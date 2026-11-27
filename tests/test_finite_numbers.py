@@ -284,6 +284,21 @@ class TestPass5ReadsTheSameRule:
             {"authority_score": 0.9, "similarity_score": 0.5}]
         assert source_quality(claim, scored=True) > 0.0
 
+    @pytest.mark.parametrize("token", ["NaN", "1e400", LONG])
+    def test_an_unusable_similarity_beside_a_usable_authority(self, token):
+        """Each of the two is checked: a source whose similarity alone is
+        unusable is skipped, so the claim is worth what its other source
+        is worth. Before, `1e400` was full relevance and the long integer
+        raised."""
+        claim = Claim(id="c1", text="t", type="factual")
+        claim.grounding_sources = [
+            {"authority_score": 0.9, "similarity_score": _parsed(token)},
+            {"authority_score": 0.9, "similarity_score": 0.5}]
+        alone = Claim(id="c2", text="t", type="factual")
+        alone.grounding_sources = [claim.grounding_sources[1]]
+        assert source_quality(claim, scored=True) == \
+            source_quality(alone, scored=True)
+
 
 # ===========================================================================
 # ---- NF2: a URL the normalizer cannot parse -------------------------------

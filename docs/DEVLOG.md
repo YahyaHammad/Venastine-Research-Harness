@@ -33798,10 +33798,10 @@ chunks a provider would:
 
 **Verified.**
 - Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
-  batch's first commit `7648c32`, which adds `test_output_ceiling.py`: 3 failed, 10773 passed, 89
-  skipped (10865) in 13:30. Its one warning is the deliberately duplicated name in a hostile test
-  archive. The final commit fixes the one failure the batch caused and adds nothing else to the
-  suite.
+  batch's final commit `70de6e8`: 10776 passed, 89 skipped (10865), 0 failed, in 2:42. Its one
+  warning is the deliberately duplicated name in a hostile test archive. The first commit,
+  `7648c32`, adds `test_output_ceiling.py`; the final one fixes the one failure the batch caused
+  there and adds nothing else to the suite.
 - The first full run, on `7648c32`, was 3 failed, 10773 passed, 89 skipped in 13:30, with the
   machine loaded by other programs: the line-number pin above, and two `discrete_math` calls past
   their 20 s limit (`test_an_ordinary_call_still_returns_its_result`,
@@ -33832,3 +33832,89 @@ chunks a provider would:
 - Anthropic's `model_context_window_exceeded` is not mapped.
 - Nothing has seen a live cut through this code.
 - The wiki does not describe the stop.
+
+## Batch 290 -- a number with no finite value is not a number, and a citation the URL normalizer cannot parse no longer fails the run (ROADMAP_v3 §117, NF1, NF2, NF3) (2026-11-27)
+
+**Asked.** The owner pasted seventeen findings from an outside review and asked for each to be
+checked against the code before anything was fixed. Checked against `main` (`04089d8`, 0.3.31):
+fourteen present, one already fixed by §102's MW4, two observations rather than defects; the
+review's line numbers were from a checkout 72 commits behind. Asked which group to fix first, the
+owner chose the two research-correctness findings.
+
+**Checked first.** Driven with values from the pipeline's own parser, `parse_json_response`, which
+is `json.loads` and reads `NaN`, `Infinity` and `1e400` as floats with no finite value and a long
+run of digits as an integer:
+- **A citation's port raised out of the URL normalizer.** `normalize_url` caught `urlsplit`'s
+  errors and then read `.port` outside the guard, so `http://example.com:abc/x` raised
+  `ValueError: Port could not be cast to integer value as 'abc'` (`:99999`: `Port out of range
+  0-65535`) inside `score_source`; nothing between Pass 3a's payload check and the scorer reads a
+  URL, so one citation failed the run. An IPv6 host lost its brackets: `[2001:db8::1]` became
+  `http://2001:db8::1/a`, which raised when normalized again.
+- **NaN was full credit.** `_clamp` is `max(low, min(high, value))`, and `min(1.0, nan)` is 1.0: a
+  NaN similarity scored 1.0, and a NaN authority adjustment with a reason was kept (`nan or 0.0` is
+  NaN, `abs(nan) > cap` is False), scored the source's authority 1.0 on a 0.45 base, and wrote
+  `NaN` into `03_grounding.json`. `1e400` was 1.0 and the full `+cap`. A 400-digit integer raised
+  `OverflowError` out of Pass 3a.
+- **The critic's severity had the same hole, which the review did not name.** The payload check
+  tests `isinstance(value, (int, float))`, so `"severity": NaN` passed Pass 3b's and Pass 5 tiered
+  the claim HIGH at `raw_score` 1.0, where 0.9 tiered it LOW at 0.535; the 400-digit severity
+  raised out of Pass 5.
+- `confidence_scoring.source_quality` read a NaN as 0.0 only by argument order (`max(0.0, nan)`
+  keeps its first argument), and raised on the long integer.
+
+**Settled with the owner.** One round, the recommended option each time:
+- NF1: not a number, where read -- one definition, refused and asked again at the payload boundary
+  for a typed field, unusable at the scorer, skipped by Pass 5; the parser unchanged.
+- NF2: a URL the normalizer cannot parse is kept and matches nothing.
+- NF3: every number a model sends, the critic's severity included.
+
+**Built.**
+- `core/reasoning/payload_validation.py`: `finite_number`; `_of_type` refuses what it rejects in any
+  declared field, members included; `_type_name` says why (`not a finite number`, `too large a
+  number`).
+- `core/reasoning/source_scoring.py`: `_as_number` is `finite_number`; a sent adjustment that is
+  not a number is dropped with a trace line of its own.
+- `core/reasoning/confidence_scoring.py`: `source_quality` reads `finite_number`.
+- `core/reasoning/source_corpus.py`: `normalize_url` reads the port inside its guard and keeps an
+  IPv6 host's brackets.
+
+**Changed in the tests.**
+- `tests/test_finite_numbers.py` (71), from reply text through the real parser, payload
+  check, scorer, Pass 5 and the artifact writer the shells call.
+- `test_the_rule_is_the_one_the_scorer_already_applies` read `source_quality`'s source for
+  `isinstance(v, bool)`; it now asserts the three readers hold one function.
+- `tests/BREAKING_CHANGES.md` has a row for each.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `cacd421`, which adds `test_finite_numbers.py`: 10844 passed, 89 skipped
+  (10933), 0 failed, in 2:29. Its one warning is the deliberately duplicated name in a hostile test
+  archive. The second commit adds the mutation pass's three tests and no production code; the
+  suite is run on it again before the branch is pushed, and the pull request records that run.
+- 19 deliberate breaks, one per line of the new code that carries a decision -- the
+  definition's four rejections and its float, the boundary's refusal and its two names, the
+  scorer's reader, the adjustment's line both ways and its zero, Pass 5's reader and each of its
+  two checks, the port's guard, the brackets both ways, and the default port. 18 were killed by
+  failed assertions on the first pass, none by an error. The survivor was Pass 5 checking the
+  authority alone: no test sent a usable authority beside an unusable similarity.
+  `test_an_unusable_similarity_beside_a_usable_authority` does, and kills it. The control was
+  733 tests across seven files.
+- Against `04089d8`'s production files, 59 of the new tests fail: 50 on assertions and 9 on the
+  defect itself raising (the port's `ValueError` out of `normalize_url`, `OverflowError` out of the
+  scorer and Pass 5); the 12 that pass there are the controls.
+- ruff is clean. bandit 1.9.4 finds nothing outside the baseline, and
+  `scripts/bandit-count-check.py` reports that no count grew. gitleaks 8.30.1 with CI's config finds
+  nothing in an export of the tracked files, and pip-audit is clean on both requirements files. No
+  workflow or requirements file is in the diff.
+- Batch 289's entry named the wrong run as its full suite: its first Verified line gave the first
+  run's 3 failures on `7648c32`, which the next line already describes. It now gives the final
+  run, as PR #308 did.
+
+**Not done** (§117's gap register):
+- Pass 3c's `coverage_score` is untyped and written to `03_completeness.json` as parsed, so a NaN
+  there is written as `NaN`.
+- Any other field the boundary does not type keeps what the parser read.
+- Computed scores (SQ2's embedding similarity, the scholarly authority) are not checked, and
+  `_clamp` still reads a NaN as its upper bound.
+- No model has been seen sending one.
+- The other twelve findings that are present wait for their own batches.

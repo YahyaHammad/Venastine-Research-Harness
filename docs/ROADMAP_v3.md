@@ -3143,16 +3143,17 @@ rule rewritten for one function:
 - the boundary refusing each value in Pass 3b, Pass 6b and Pass 2's members, the message saying
   why, and a finite severity still passing; the consequence it prevents, at `score_claim`;
 - the scorer reading each as unusable, the adjustment's line said only when something was sent, the
-  clamp unchanged for 1.5, and what it writes being JSON; Pass 5 skipping each;
+  clamp unchanged for 1.5, and what it writes being JSON; Pass 5 skipping each, its two
+  numbers checked apart;
 - `normalize_url` keeping a URL it cannot parse, every key its own normalization, the corpus and the
   scorer keeping the source;
 - the pipeline from reply text: a grounding answer carrying all of them completing, every artifact
   the shells' writer writes being JSON, and a NaN or overlong severity asked again rather than
   scored HIGH or raised.
 
-Against 0.3.31's code, 57 of the new tests fail: 49 on assertions and 8 on the defect itself
+Against 0.3.31's code, 59 of the new tests fail: 50 on assertions and 9 on the defect itself
 raising (the port's `ValueError` out of `normalize_url`, `OverflowError` out of the scorer and
-Pass 5); the 11 that pass there are the controls. The mutation result is in `DEVLOG.md`.
+Pass 5); the 12 that pass there are the controls. The mutation result is in `DEVLOG.md`.
 
 ### Gap register (§117)
 
