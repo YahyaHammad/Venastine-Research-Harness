@@ -33918,3 +33918,89 @@ run of digits as an integer:
   `_clamp` still reads a NaN as its upper bound.
 - No model has been seen sending one.
 - The other twelve findings that are present wait for their own batches.
+
+## Batch 291 -- a resend that times out is retried, and a stopped stream is closed at once (ROADMAP_v3 §118, ER1, ER2, SC1) (2026-11-27)
+
+**Asked.** The next set of the outside review's findings, after batch 290's. The owner chose the
+two about the model call (findings 4 and 7) and to build them on batch 290's branch, so one branch
+and one pull request carry both batches.
+
+**Checked first.** Re-driven on the branch, then measured on the real openai 3.45.0 and
+google-genai 2.34.0 SDKs, over httpx2's `MockTransport` and against a local server that streamed
+one chunk every 50 ms for ten seconds:
+- **A resend that failed the way a retry is for came out as the refusal.** When a model refused
+  `reasoning_effort` with a 400 and the resend without it timed out, could not connect or was
+  answered 503 or 429, `_resend_without_effort` raised the first 400 in its place. A refusal is
+  never retried, so the turn failed on a question the resend never got to answer.
+- **A resend whose stream opened was recorded at once.** A drop after that left the model recorded
+  as taking no effort, where the docstring said "only if the resend succeeds".
+- **A stop left the OpenAI-compatible stream open.** The SDK's `Stream` refers to itself through
+  its iterator, so dropping the branch's generator did not release the response: the body was
+  still open after `close()` and closed only by `gc.collect()`, and the local server went on
+  writing all 200 chunks, ten seconds after the stop, unless a collection ran first.
+- **The Google branch did not leak, though the review said it had the same shape.** google-genai
+  never closes the response, but nothing else referred to its generator, so the connection went
+  0.1 s after the stop, with the branch's frame. A first version of that probe matched the
+  server's path case-sensitively, answered the Google client with the other wire format, and read
+  as a ten-second stream; the corrected probe is the figure above.
+- `core/loop.py` said every branch yields from inside its own context manager; the Anthropic
+  branch does, and the ChatGPT branch closes in a `finally`. §61's measurement of 2026-10-04 said
+  the same of the Anthropic branch alone.
+
+**Settled with the owner.** One round, the recommended option each time:
+- ER1: a resend that fails the way a retry is for raises its own error, chained from the refusal,
+  and the loop retries it; anything else still raises the refusal; nothing is recorded either way.
+- ER2: the model is recorded once the resend is accepted, as the code did; the words change.
+- SC1: every branch closes what it opened, however its loop ends.
+
+**Built.**
+- `core/client.py`: `_resend_without_effort` raises a transient failure as itself, `from` the
+  refusal, and its docstring says "accepted"; the OpenAI-compatible branch's loop and the Google
+  branch's are each under a `try` whose `finally` closes what the SDK returned, the resend's stream
+  included. Most of the diff is that re-indent; `git diff -w` shows the change.
+- `core/loop.py`: the comment after the stream loop says which branch closes how.
+- §61's measurement carries an amendment saying it was true of the branch it measured.
+
+**Changed in the tests.**
+- `tests/test_resend_and_stream_release.py` (34): the resend on the real openai SDK over
+  `MockTransport`, the loop on the real SDK retrying a timed-out resend until the turn answers and
+  sending no effort the turn after an accepted one, a stop closing the response with garbage
+  collection off, and every branch closing what it opened on a stop, an error and the end through
+  stand-ins that hold what they hand out. Its model name is neutral.
+- Its garbage-collection fixture collects again on the way out, while the real package is still
+  installed: a stopped stream leaves the SDK's own generators suspended, and finalizing them
+  beside the suite's fake `httpx` raised inside the SDK's `except` clause, which pytest reported as
+  an unraisable-exception warning on a later test.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `3c14817`, which adds `test_resend_and_stream_release.py`: 10881 passed, 89
+  skipped (10970), 0 failed, in 2:28. Its one warning is the deliberately duplicated name in a
+  hostile test archive. The second commit adds this entry and nothing else.
+- 11 deliberate breaks, one per line of the new code that carries a decision -- the resend's
+  transient branch removed, made unconditional and read off the refusal, its cause dropped, the
+  accepted resend's record removed; the OpenAI-compatible close removed and made error-only, the
+  first request's and the resend's streams each wrapped so the close misses them; the Google close
+  removed and made error-only. All 11 were killed by failed assertions on the first pass, none by
+  an error. The control was 490 tests across eleven files.
+- Against the production files before it (`3fff197`, whose `core/client.py` and `core/loop.py` are
+  0.3.31's), 18 of the new tests fail: 17 on assertions and 1 on the defect itself, the 400 raised
+  out of the loop. The 16 that pass there are the controls: ER2, which keeps the code; a resend
+  refused too; nothing recorded after a transient failure; a stream read to the end; and the
+  Anthropic and ChatGPT branches, which already closed.
+- The probes, after the fix: the local server saw the client go 0.1 s after a stop on both the
+  OpenAI-compatible and Google branches, with and without a collection, and a resend timeout came
+  out as `APITimeoutError`, transient, with nothing recorded.
+- ruff is clean. bandit 1.9.4 finds nothing outside the baseline (47 findings against 127
+  entries), and `scripts/bandit-count-check.py` reports that no count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 437 tracked files, and pip-audit is clean on both
+  requirements files. No workflow or requirements file is in the diff.
+
+**Not done** (§118's gap register):
+- Within a turn the record is not read: a retry after an accepted resend dropped sends the effort
+  once more and is refused once more.
+- The Google response is released by unwinding its generator, not by a call; nothing pins the
+  SDK's half.
+- No real socket in the suite: the ten seconds are from a probe.
+- The other ten findings that are present wait for their own batches.
