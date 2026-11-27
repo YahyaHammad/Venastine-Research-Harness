@@ -15,6 +15,17 @@ other name.
 
 ---
 
+## A resend that answered nothing, and a stream a stop left open (batch 291, ROADMAP_v3 §118)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A resend that fails the way a retry is for raises its own error** | `TestAResendThatFailsTheWayARetryIsFor`, `test_a_resend_that_timed_out_is_retried_and_the_turn_answers` | ER1. A stand-in resend that raises a timeout, a connection error or a 5xx or 429 status error now surfaces as that error, with the 400 as its `__cause__`, and the loop retries it; a test expecting the 400 for it gets the transient error. A resend refused too still raises the 400: `test_a_resend_that_fails_too_reports_the_first_refusal` is unchanged |
+| **The model is recorded when the resend is accepted** | `TestRecordedWhenTheResendIsAccepted`, `test_after_an_accepted_resend_dropped_the_next_turn_sends_none` | ER2. Unchanged code, pinned: a resend whose stream opens records the model as taking no effort even if the stream then drops |
+| **The OpenAI-compatible branch closes what `chat.completions.create` returned** | `TestTheStreamIsClosedOnAStop`, `TestEveryBranchClosesWhatItOpened` | SC1. Through `getattr`, so a stand-in list iterator or generator needs nothing; a stand-in with a `close` sees it called once per call, on a stop, an error part way or the end. The resend's stream is the same one |
+| **The Google branch closes what `generate_content_stream` returned** | `TestEveryBranchClosesWhatItOpened` | SC1. The same rule; a stand-in generator is closed after it is exhausted, which is a no-op |
+
+---
+
 ## A number with no finite value, and a URL the normalizer could not parse (batch 290, ROADMAP_v3 §117)
 
 | Change | Test | Fix |

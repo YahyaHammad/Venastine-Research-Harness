@@ -58,6 +58,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
+- **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
 - **§92. A page read as its text, and a PDF read at all** - **(BUILT in batch 240)** (`fetch_url` returned raw HTML -- 80-96% markup on the first page of seven live sites, Wikipedia refused by its user agent and cut before its article, a PDF returned as binary -- and `web_search` spent 14% of a result on fields that were always null or false)
@@ -1959,7 +1960,9 @@ partial output kept -- but nothing here is shaped by it.
   `ValueError: generator already executing`. A flag is the only thing that can cross.
 - **Closing the stream early already releases the connection.** `core/client.py` yields from inside
   `with client.messages.stream(...) as stream:`, so breaking the `for` unwinds the context manager.
-  Nothing had to be written to avoid leaking a socket.
+  Nothing had to be written to avoid leaking a socket. **Amended by §118 (batch 291):** true
+  of the branch measured, the Anthropic one. The OpenAI-compatible branch had no context
+  manager, and a stop left its stream open until a garbage collection ran.
 - **The loop had to grow its own accumulator.** That same branch builds its text from
   `stream.get_final_message()`, which a stream broken off part way never produces. There was no
   partial answer anywhere to keep until `_run_steps` began keeping one, which is why CN4 is a change
@@ -3077,6 +3080,95 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §118. A resend that answered nothing, and a stream a stop left open
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 291.** Two of the review's findings were about the model
+call itself: the reasoning-effort resend (batch 258) reported the wrong failure when it failed, and
+the OpenAI-compatible branch left its stream open after a stop. Both were present. The review said
+the Google branch had the second one's shape; measured, it did not leak, but only because nothing
+else held its generator, and it now closes like the others.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 290)
+
+Measured on the real openai 3.45.0 and google-genai 2.34.0 SDKs, over httpx2's `MockTransport` and
+against a local server that streamed one chunk every 50 ms for ten seconds:
+
+| what happened | what the turn saw |
+|---|---|
+| a model refused `reasoning_effort` with a 400, and the resend without it timed out | the 400, `BadRequestError`, which `provider_errors.is_transient` reads as final: the loop did not retry, and the turn failed on a refusal the resend never got to answer |
+| the same, the resend unable to connect or answered 503 or 429 | the same 400 |
+| the resend's stream opened and then dropped | `APIConnectionError`, which is retried; the model was already recorded as taking no effort, where the docstring said "only if the resend succeeds" |
+| a stop after the first token, OpenAI-compatible | the response left open: the SDK's `Stream` refers to itself through its iterator, so dropping the branch's generator did not release it. The server went on writing all 200 chunks, ten seconds after the stop, unless `gc.collect()` ran first, which closed it in 0.1 s |
+| a stop after the first token, Google | released in 0.1 s. google-genai never closes the response, but nothing else referred to its generator, so the connection went when the branch's frame did |
+
+`core/loop.py` said, after the stream loop, that "every branch yields from inside its own context
+manager". The Anthropic branch does (`with client.messages.stream(...)`) and the ChatGPT branch
+closes its stream in a `finally`; the OpenAI-compatible and Google branches had neither. §61's
+measurement of 2026-10-04 said the same thing about the Anthropic branch alone, and was read as true
+of all of them.
+
+### Decisions (ER1, ER2, SC1)
+
+| # | Decision |
+|---|---|
+| **ER1** | **A resend that fails the way a retry is for raises its own error** (owner: the resend's error). When `provider_errors.is_transient` reads the resend's failure as one a retry is for -- a timeout, a dropped connection, a 5xx, a 429 -- `_resend_without_effort` raises it, chained from the refusal (`raise failure from refusal`), and the loop retries the call as for any such failure. The retry sends the effort again, because `effort_for` settles the level once a turn, before the first call; it is refused again, and resent. A resend that fails for any other reason still raises the first refusal, batch 258's rule. Nothing is recorded either way: the resend answered nothing about the effort. |
+| **ER2** | **The model is recorded as taking no effort when the resend is accepted** (owner: when the resend is accepted). The code is unchanged: the server took the same request without the effort right after refusing it with one, and a stream that drops later is the network's, not the model's. The docstring and AGENTS.md said "succeeds"; they now say "accepted". The record is read from the next turn on. |
+| **SC1** | **Every branch closes what it opened, however its loop ends** (owner: every branch closes its own). The OpenAI-compatible branch closes its stream in a `finally`, the resend's included, as the ChatGPT branch does; the Google branch keeps the SDK's generator and closes it in a `finally` rather than leaving it to be dropped; the Anthropic branch's `with` was already right. A stop, an error part way and the end of the stream all close it. `core/loop.py`'s comment says which branch does it how. |
+
+All three are the owner's choices (batch 291).
+
+### What §118 deliberately does not change
+
+- **Who retries.** `core/loop.py` is still the only retry; `_resend_without_effort` makes one
+  different request, never the same one again (AGENTS.md's ownership table).
+- **The rest of batch 258's resend**: a request that carried no effort is never resent, and a
+  resend refused too raises the first refusal.
+- **A retry within the turn sends the effort again.** The level is settled once a turn; the record
+  changes what the next turn sends.
+- **A stop still cannot reach a read already blocked in the SDK** (`core/cancel.py`, §102): it
+  lands when the read gives up. SC1 is about what is released once the branch is closed.
+- **google-genai's response.** Nothing public closes it; closing its generator unwinds the frames
+  that hold it, which is what released the connection in the measurement.
+
+### Built (batch 291)
+
+- **`core/client.py`**: `_resend_without_effort` raises a transient failure as itself, chained from
+  the refusal, and its docstring says "accepted"; the OpenAI-compatible branch closes its stream in
+  a `finally`; the Google branch closes the SDK's generator in one.
+- **`core/loop.py`**: the comment after the stream loop.
+
+Tests: `tests/test_resend_and_stream_release.py`:
+- on the real openai SDK: a resend that times out, cannot connect, or is answered 503 or 429 raises
+  its own transient error with the refusal as its cause and records nothing; a resend answered 401
+  or 404 still raises the refusal; a resend whose stream opens and drops records the model;
+- through the loop on the real SDK: a timed-out resend is retried and the turn answers, four
+  requests with the effort sent twice; after an accepted resend dropped, the turn retries and the
+  next turn sends no effort;
+- on the real SDK with garbage collection off: a stop after the first token closes the response,
+  the resend's included, and so does a stop in the loop; a stream read to the end is closed (a
+  control);
+- every branch, through stand-ins that hold what they hand out as the openai SDK's stream holds
+  itself: closed on a stop, on an error part way, and at the end.
+
+Against the code before §118, 18 of the 34 new tests fail: 17 on assertions and 1 on the defect
+itself, the 400 raised out of the loop. The 16 that pass there are the controls: ER2, which keeps
+the code; a resend refused too; nothing recorded after a transient failure; a stream read to the
+end; and the Anthropic and ChatGPT branches, which already closed. The mutation result is in
+`DEVLOG.md`.
+
+### Gap register (§118)
+
+- **Within a turn, the record is not read.** A retry after an accepted resend dropped sends the
+  effort once more and is refused once more before it is resent.
+- **The Google response is released by unwinding, not by a call.** A google-genai that held its
+  generator somewhere else would leave the response open until collected; the stand-in tests pin
+  the branch's half, and nothing pins the SDK's.
+- **No real socket in the suite.** The ten seconds a stop left the server writing are from a probe;
+  the tests read the response's close on the real SDK over `MockTransport`.
+
 ---
 
 ## §117. A number with no finite value, and a URL the normalizer could not parse
