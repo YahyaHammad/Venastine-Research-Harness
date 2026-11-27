@@ -57,6 +57,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
+- **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
 - **§92. A page read as its text, and a PDF read at all** - **(BUILT in batch 240)** (`fetch_url` returned raw HTML -- 80-96% markup on the first page of seven live sites, Wikipedia refused by its user agent and cut before its article, a PDF returned as binary -- and `web_search` spent 14% of a result on fields that were always null or false)
@@ -3076,6 +3077,94 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §117. A number with no finite value, and a URL the normalizer could not parse
+
+**Found by an outside review of the code (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 290.** Two of the review's findings were about research
+correctness: a malformed citation URL could fail a whole run, and a number with no finite value
+could earn a source full credit. Both were present. The second was wider than the review said: the
+critic's severity had the same hole, and it tiered a claim HIGH.
+
+### What the code did (main `04089d8`, 0.3.31)
+
+Driven through `score_source`, `score_grounding_sources`, `validate` and `score_claim` with values
+from the pipeline's own parser, `parse_json_response`, which is `json.loads` and so reads `NaN`,
+`Infinity` and `1e400` as floats with no finite value and a long run of digits as an integer:
+
+| what the model sent | where | what happened |
+|---|---|---|
+| `"url": "http://example.com:abc/x"` or `:99999` | Pass 3a's scoring | `normalize_url` raised `ValueError: Port could not be cast to integer value as 'abc'` (or `Port out of range 0-65535`); nothing between Pass 3a's payload check and the scorer reads a URL, so the run failed on one citation |
+| `"url": "http://[2001:db8::1]/a"` | the corpus key | `http://2001:db8::1/a`, which raised when normalized again, its last group read as a port; `[::1]:8080` became `http://::1:8080/a` |
+| `"similarity_score": NaN` | a source | 1.0, full credit, through `max(0.0, min(1.0, nan))` |
+| `"authority_adjustment": NaN`, with a reason | a source | kept as NaN (`nan or 0.0` is NaN, `abs(nan) > cap` is False): `authority_score` 1.0 on a 0.45 base, and `NaN` written into `03_grounding.json`, which is not JSON |
+| `1e400` or `Infinity` | a similarity / an adjustment | 1.0 / the full `+cap` |
+| a 400-digit integer | either | `OverflowError: int too large to convert to float` out of Pass 3a |
+| `"severity": NaN` | Pass 3b or Pass 6b | passed the payload check, which tests `isinstance(value, (int, float))`; Pass 5 tiered the claim HIGH, `raw_score` 1.0, where 0.9 tiered it LOW at 0.535 |
+| `"severity": 1e400` / a 400-digit integer | the same | UNVERIFIED at 0.0 / `OverflowError` out of Pass 5, which makes no model call and has nothing to retry |
+
+`confidence_scoring.source_quality` read a NaN as 0.0, by argument order: `max(0.0, nan)` keeps its
+first argument, where `_clamp`'s `min` first made the same NaN 1.0.
+
+### Decisions (NF1, NF2, NF3)
+
+| # | Decision |
+|---|---|
+| **NF1** | **A number is one the pipeline can do arithmetic with, by one definition, read where the number is read** (owner: not a number, where read). `payload_validation.finite_number(value)` returns a float, or None for a boolean, a non-number, a float with no finite value and an integer too long for a float. The payload boundary's `_of_type` refuses a value it rejects whatever type was declared, so a typed field is asked again as a string `severity` already was, with the message saying why (`which is not a finite number; expected number`, `which is too large a number`); the source scorer's `_as_number` is it, so a similarity reads as unusable (0.0, `gave no usable similarity_score`) and an adjustment is dropped with a new trace line, `adjusted authority by something that is not a number, so it was dropped`, said only when something was sent; and `source_quality` reads it, so a source with one is skipped like a string. The parser is unchanged: no reply is re-asked whole for one number. |
+| **NF2** | **A cited URL the normalizer cannot parse is kept as it was sent, and matches nothing** (owner: kept, matching nothing). `.port` is read inside `normalize_url`'s guard, so a port that is not a number from 0 to 65535 returns the stripped URL, as the function's docstring already promised for an unparseable one; the source keeps its host's domain authority and its quote has nothing to be checked against, like any URL the run never fetched. A key is its own normalization: an IPv6 host keeps the brackets `hostname` takes off. |
+| **NF3** | **Every number a model sends** (owner: yes, every model number). The critic's `severity` in Pass 3b and Pass 6b is refused by NF1 at the boundary, and Pass 2's `asserted_by_candidates` members with it, since `_of_type` checks members too. |
+
+All three are the owner's choices (batch 290).
+
+### What §117 deliberately does not change
+
+- **The parser.** `NaN` and `Infinity` still parse, so a reply is never re-asked whole for a number
+  in a field nothing does arithmetic with.
+- **The clamp for a finite number out of range.** A similarity of 1.5 is still 1.0, traced as
+  `outside 0-1`; an adjustment past the cap is still clamped to it.
+- **The artifact writer.** Nothing a model sends reaches it non-finite through the scorer, and a
+  writer that refused a NaN would lose a finished run's artifacts over it.
+- **A URL the run did fetch.** Every URL the normalizer could parse keys as before.
+
+### Built (batch 290)
+
+- **`core/reasoning/payload_validation.py`**: `finite_number`; `_of_type` refuses what it rejects;
+  `_type_name` names why.
+- **`core/reasoning/source_scoring.py`**: `_as_number` is `finite_number`; the dropped adjustment's
+  trace line.
+- **`core/reasoning/confidence_scoring.py`**: `source_quality` reads `finite_number`.
+- **`core/reasoning/source_corpus.py`**: `normalize_url` reads the port inside its guard and keeps
+  an IPv6 host's brackets.
+
+Tests: `tests/test_finite_numbers.py`, with `tests/test_payload_validation.py`'s pin of the shared
+rule rewritten for one function:
+- the definition, from the parser's own output, and the three readers holding the same function;
+- the boundary refusing each value in Pass 3b, Pass 6b and Pass 2's members, the message saying
+  why, and a finite severity still passing; the consequence it prevents, at `score_claim`;
+- the scorer reading each as unusable, the adjustment's line said only when something was sent, the
+  clamp unchanged for 1.5, and what it writes being JSON; Pass 5 skipping each;
+- `normalize_url` keeping a URL it cannot parse, every key its own normalization, the corpus and the
+  scorer keeping the source;
+- the pipeline from reply text: a grounding answer carrying all of them completing, every artifact
+  the shells' writer writes being JSON, and a NaN or overlong severity asked again rather than
+  scored HIGH or raised.
+
+Against 0.3.31's code, 57 of the new tests fail: 49 on assertions and 8 on the defect itself
+raising (the port's `ValueError` out of `normalize_url`, `OverflowError` out of the scorer and
+Pass 5); the 11 that pass there are the controls. The mutation result is in `DEVLOG.md`.
+
+### Gap register (§117)
+
+- **Pass 3c's `coverage_score` is untyped.** Only traced and written to `03_completeness.json`, so
+  a NaN there is written as `NaN`, which is not JSON. Typing it would re-ask a pass over a field
+  nothing does arithmetic with.
+- **Any other field the boundary does not type** keeps what the parser read, NaN included.
+- **Computed scores are not checked**: SQ2's embedding similarity and the scholarly authority are
+  arithmetic on what the harness measured, not on what a model sent, and `_clamp` still reads a
+  NaN as its upper bound.
+- **No model has been seen sending one.** The cases are offline, from the review and from reading.
+
 ---
 
 ## §113. Asking for the paper instead of plowing on

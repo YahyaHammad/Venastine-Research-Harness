@@ -178,7 +178,12 @@ def normalize_url(url: str) -> str:
 
     An unparseable URL is returned stripped rather than raising. This runs
     on model-supplied strings; a malformed one should fail to match a
-    document, not fail the run.
+    document, not fail the run. Unparseable includes a port that is not a
+    number from 0 to 65535 (ROADMAP_v3 §117, NF2): `urlsplit` accepts
+    `example.com:abc` and `.port` is what raises.
+
+    The result is its own normalization: an IPv6 host keeps the brackets
+    `hostname` takes off, so a key normalized again is the same key.
     """
     raw = (url or "").strip()
     if not raw:
@@ -190,17 +195,26 @@ def normalize_url(url: str) -> str:
 
     try:
         parts = urlsplit(raw)
+        # INSIDE the guard (§117, NF2). `.port` raised ValueError for
+        # `:abc` and `:99999` below it, out of this function and out of
+        # Pass 3a's scoring, and the run failed on one citation.
+        port = parts.port
     except ValueError:
         return raw
 
     host = (parts.hostname or "").lower()
     if not host:
         return raw
-    if parts.port and not (
-        (parts.scheme == "http" and parts.port == 80)
-        or (parts.scheme == "https" and parts.port == 443)
+    if ":" in host:
+        # An IPv6 literal. `hostname` hands it back bare, and the key was
+        # `http://2001:db8::1/a` -- which reads its last group as a port
+        # when normalized again, and raised.
+        host = f"[{host}]"
+    if port and not (
+        (parts.scheme == "http" and port == 80)
+        or (parts.scheme == "https" and port == 443)
     ):
-        host = f"{host}:{parts.port}"
+        host = f"{host}:{port}"
 
     path = parts.path
     if path == "/":

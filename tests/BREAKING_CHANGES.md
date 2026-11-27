@@ -15,6 +15,18 @@ other name.
 
 ---
 
+## A number with no finite value, and a URL the normalizer could not parse (batch 290, ROADMAP_v3 §117)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The payload boundary refuses NaN, the infinities and an integer too long for a float** | `TestTheBoundaryRefusesIt` | NF1, NF3. In any declared field, members included: a scripted Pass 3b, Pass 6b or Pass 2 answer carrying one is sent the corrective. A finite number passes as before |
+| **`source_scoring._as_number` is `payload_validation.finite_number`** | `TestTheScorerReadsItAsUnusable`, `test_every_reader_reads_this_one` | NF1. A NaN or infinite similarity is 0.0 with `gave no usable similarity_score`, where it was 1.0; a finite one out of range is clamped as before |
+| **A sent authority adjustment that is not a number is traced** | `test_a_string_adjustment_is_said_too`, `test_an_absent_adjustment_is_not_a_coercion` | NF1. `adjusted authority by something that is not a number, so it was dropped`, a string included. A test counting a run's coercion lines sees one more when it sends one; an absent adjustment adds none |
+| **`source_quality` reads `finite_number`** | `TestPass5ReadsTheSameRule`, `test_the_rule_is_the_one_the_scorer_already_applies` | NF1. The old test read `source_quality`'s source for `isinstance(v, bool)`; it now asserts the three readers hold one function |
+| **`normalize_url` returns a URL whose port it cannot read as it was sent, and keeps an IPv6 host's brackets** | `TestAUrlItCannotParse` | NF2. A test expecting the old `http://::1:8080/a` key gets `http://[::1]:8080/a` |
+
+---
+
 ## A reply the output ceiling cut (batch 289, ROADMAP_v3 §104)
 
 | Change | Test | Fix |

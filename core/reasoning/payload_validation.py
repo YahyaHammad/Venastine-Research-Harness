@@ -83,6 +83,7 @@ has a spec here (see tests/test_payload_validation.py).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -99,9 +100,38 @@ from core.reasoning.base import CLAIM_TYPES, GROUNDING_STATUSES  # noqa: F401
 #
 # The exclusion is not new to the codebase, only to the boundary:
 # `source_scoring._as_number` and `confidence_scoring.source_quality` both
-# spell it out already, each guarding a value that is supposed to have
-# been rejected HERE. See `_of_type` below, which is what applies it.
+# spelled it out already, each guarding a value that is supposed to have
+# been rejected HERE. Since ROADMAP_v3 §117 all three read `finite_number`
+# below, so the boundary and the readers behind it cannot disagree about
+# what a number is. See `_of_type`, which is what applies it here.
 NUMBER = (int, float)
+
+
+def finite_number(value: Any) -> Optional[float]:
+    """`value` as a float if it is a number the pipeline can do arithmetic
+    with, else None (ROADMAP_v3 §117, NF1).
+
+    THE ONE DEFINITION, for every number a model sends: the payload
+    boundary refuses a typed field that fails it and asks again, and the
+    source scorer and Pass 5 read a value that fails it as unusable.
+
+    Three things `isinstance(value, (int, float))` lets through are not
+    numbers here. A boolean, above. A float with no finite value, which
+    `json.loads` returns for `NaN`, `Infinity` and `1e400` from a reply
+    that parsed: NaN compares false with everything, so
+    `max(0.0, min(1.0, nan))` is 1.0, and a NaN similarity, authority
+    adjustment or critic severity was full credit -- a NaN severity tiered
+    a claim HIGH where 0.9 tiered it LOW. And an integer too long to become
+    a float, whose `float()` raised OverflowError inside Pass 3a's scoring
+    and Pass 5, which make no model call and have nothing to retry.
+    """
+    if isinstance(value, bool) or not isinstance(value, NUMBER):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 class PayloadShapeError(ValueError):
@@ -296,7 +326,15 @@ SPECS = {
 
 def _type_name(value: Any) -> str:
     """JSON's vocabulary, not Python's -- the message goes back to a model
-    that was asked for JSON, so `object`/`array` is what it can act on."""
+    that was asked for JSON, so `object`/`array` is what it can act on.
+
+    A number `finite_number` refuses is named for why (§117, NF1): "which
+    is number; expected number" would tell the model nothing."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return "not a finite number"
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and finite_number(value) is None:
+        return "too large a number"
     return {dict: "object", list: "array", str: "string",
             bool: "boolean", int: "number", float: "number",
             type(None): "null"}.get(type(value), type(value).__name__)
@@ -319,6 +357,13 @@ def _of_type(value, types) -> bool:
     the tree has reached it so far.
     """
     if isinstance(value, bool) and bool not in _as_tuple(types):
+        return False
+    if isinstance(value, NUMBER) and not isinstance(value, bool) \
+            and finite_number(value) is None:
+        # §117 (NF1, NF3). NaN, an infinity or an integer no float can
+        # hold, refused whatever type was declared: no field a pass sends
+        # is meant to be one, and the declared one that is arithmetic,
+        # `severity`, tiered a claim HIGH on NaN.
         return False
     return isinstance(value, types)
 

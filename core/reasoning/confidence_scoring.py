@@ -24,6 +24,7 @@ from core.reasoning.base import (
     ConfidenceTier,
     PipelineRun,
 )
+from core.reasoning.payload_validation import finite_number
 
 # --- Tunable weights -- change these, not the logic below, to retune scoring ---
 GROUNDING_WEIGHTS = {"grounded": 1.0, "partial": 0.5, "ungrounded": 0.0, None: 0.0}
@@ -176,10 +177,16 @@ def source_quality(claim: Claim, scored: bool,
     for source in sources:
         if not isinstance(source, dict):
             continue
-        authority = source.get("authority_score")
-        relevance = source.get("similarity_score")
-        if any(isinstance(v, bool) or not isinstance(v, (int, float))
-               for v in (authority, relevance)):
+        # ROADMAP_v3 §117 (NF1): the boundary's definition of a number,
+        # so a value that reached a source by some other path is skipped
+        # like a string. An integer too long for a float raised
+        # OverflowError in `float()` here; a NaN happened to come out 0.0,
+        # because `max(0.0, nan)` keeps its first argument -- an answer
+        # that depends on argument order, and `source_scoring._clamp`'s
+        # order made the same NaN 1.0.
+        authority = finite_number(source.get("authority_score"))
+        relevance = finite_number(source.get("similarity_score"))
+        if authority is None or relevance is None:
             continue
         # Authority is normalised against AUTHORITY_FULL_CREDIT before the
         # product: the table ranks source types, and a rank multiplied by
@@ -187,8 +194,8 @@ def source_quality(claim: Claim, scored: bool,
         # than allowed to compensate for weak relevance -- a government
         # site that does not discuss the claim is still not evidence for
         # it, which is the property the product exists to express.
-        credit = min(1.0, max(0.0, float(authority)) / full_credit)
-        values.append(credit * min(1.0, max(0.0, float(relevance))))
+        credit = min(1.0, max(0.0, authority) / full_credit)
+        values.append(credit * min(1.0, max(0.0, relevance)))
     # 0.0 rather than None for a claim with no scorable source at all:
     # scoring DID run, and it found nothing behind a claim the model
     # asserted. source_scoring already says so in the trace; this is the

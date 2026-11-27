@@ -603,16 +603,20 @@ class TestABooleanIsNotANumber:
                  claim_ids=["c1"])
 
     def test_the_rule_is_the_one_the_scorer_already_applies(self):
-        """Not a new idea, only a new place for it. `source_quality`
-        excludes bools from the same tuple when it reads a source's two
-        numbers -- guarding a value that was supposed to have been
-        rejected here."""
-        import inspect
+        """Not a new idea, only a new place for it. `source_quality` and
+        the source scorer read a source's numbers with the boundary's own
+        definition since ROADMAP_v3 §117 -- one function, so the three
+        cannot come to disagree about a boolean, or about a NaN."""
+        from core.reasoning import (
+            confidence_scoring,
+            payload_validation,
+            source_scoring,
+        )
 
-        from core.reasoning import confidence_scoring
-
-        source = inspect.getsource(confidence_scoring.source_quality)
-        assert "isinstance(v, bool)" in source
+        defined = payload_validation.finite_number
+        assert confidence_scoring.finite_number is defined
+        assert source_scoring.finite_number is defined
+        assert defined(True) is None and defined(False) is None
 
 
 class TestWhatEachOfTheseChecksIsFor:
