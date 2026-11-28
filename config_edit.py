@@ -32,6 +32,13 @@ FOUR RULES, all of them load-bearing.
    file exactly -- measured, byte for byte -- and a one-value change comes
    out as a one-line diff.
 
+   NOR ANYTHING SAVED SINCE IT READ THE FILE (ROADMAP_v3 §119, UC1 and
+   UC2). Every writer works on the whole document and writes the whole of
+   it back, so `write()` refuses a file that no longer holds the text the
+   change was built from, and `commit()` builds the change again on the
+   file as it is now. The case that needed it is `/config`'s confirmation,
+   which waits on a person for as long as they take.
+
 3. NOTHING HERE APPLIES A CHANGE TO A RUNNING PROCESS. `config.py` binds at
    import and `security/posture.py` depends on that (UN1); `tools/builtin/
    shell.py` validates the approval mode at ITS import. A reload would leave
@@ -585,8 +592,32 @@ def place(tree, name: str, value: Any) -> None:
         slot[3] = None
 
 
-def write(text: str, newline: str = "\n") -> None:
-    """Replace `config.yaml` with `text`, atomically. Raises OSError.
+class ConfigChanged(Exception):
+    """`config.yaml` no longer holds the text a change was built from.
+
+    ROADMAP_v3 §119 (UC2). Not an `OSError`: the shell reads that as "this
+    install cannot be written", which would send a person to check a
+    directory's permissions over a file someone had just saved.
+    """
+
+
+class KeyMoved(ConfigChanged):
+    """The key being changed is one of the things that changed (UC1).
+
+    `now` is what the file holds for it at the check, for the sentence that
+    says so.
+    """
+
+    def __init__(self, name: str, now: Any) -> None:
+        super().__init__(
+            f"{name} changed in config.yaml after this change was built")
+        self.name = name
+        self.now = now
+
+
+def write(text: str, newline: str = "\n", *, expected: str) -> None:
+    """Replace `config.yaml` with `text`, atomically. Raises OSError and
+    `ConfigChanged`.
 
     Temp file plus `os.replace`, which is `json_store.write_json_atomic`'s
     reasoning applied to the one file in this project that is not JSON: a
@@ -596,6 +627,14 @@ def write(text: str, newline: str = "\n") -> None:
 
     Not that function itself, which serialises JSON and would have to grow
     a "or just write these bytes" mode to be shared.
+
+    `expected` IS THE TEXT THE CHANGE WAS BUILT FROM, and it has no default
+    (ROADMAP_v3 §119, UC2): a writer reads the document, works on it and
+    writes the whole of it back, so anything saved in between was replaced
+    without a trace. The file is read once more just before the rename, and
+    the write is refused if it no longer holds `expected` with the same
+    newline. That narrows the window to the read and the rename. It does not
+    close it, since nothing here takes a lock.
     """
     path = config_schema.CONFIG_PATH
     # A UNIQUE NAME, not a fixed `config.yaml.tmp` sibling. Two writers --
@@ -609,6 +648,9 @@ def write(text: str, newline: str = "\n") -> None:
     try:
         with open(handle_fd, "w", encoding="utf-8", newline="") as handle:
             handle.write(text.replace("\n", newline))
+        if read_text() != (expected, newline):
+            raise ConfigChanged(
+                "config.yaml changed after this change was built from it")
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -619,6 +661,55 @@ def write(text: str, newline: str = "\n") -> None:
     # See `document()`: a one-value change can leave the size identical, so
     # the stamp alone would not always notice our own write.
     forget_document()
+
+
+def commit(proposal: Proposal) -> Proposal:
+    """Write `proposal` onto `config.yaml` as the file is NOW.
+
+    Returns what was written: `proposal` itself, or the same change built
+    again on the file as it is.
+
+    ROADMAP_v3 §119 (UC1). A proposal is built from the file as it was
+    read, and `/config`'s confirmation for an authority key then waits on a
+    person for as long as they take. Measured on 0.3.31: a hand edit saved
+    while it waited was replaced by the document read when it opened. So the
+    file is read again here. If it still holds the text the proposal was
+    built from, the proposal is written as it is. If it does not, and the
+    key still holds what the proposal replaced, the same change is built
+    again on the file as it is and validated whole again, and the other edit
+    is kept. If the key itself moved, `KeyMoved` and nothing is written: the
+    "now" the confirmation showed is no longer true, so what was confirmed
+    is not what would happen.
+
+    THE ONE WAY IN for every writer outside the launcher's merge -- `/config`
+    and the hosted single-user unlock -- which keeps the merge's own
+    decision (fail, and retry at the next launch) its own.
+
+    Raises `KeyMoved`; `ConfigChanged` when the file moves again between
+    this read and the write's own check (UC2); `ValueError` when the change
+    no longer validates against the file as it is, or the file no longer
+    parses or has the key; and `OSError`.
+    """
+    current = read_text()
+    if current != (proposal.base, proposal.newline):
+        was = _value_in(proposal.base, proposal.name)
+        now = _value_in(current[0], proposal.name)
+        if now != was:
+            raise KeyMoved(proposal.name, now)
+        proposal = propose(proposal.name, proposal.after)
+    write(proposal.text, proposal.newline, expected=proposal.base)
+    return proposal
+
+
+def _value_in(text: str, name: str) -> Any:
+    """What `text` says for `name`, through the parser `propose` used."""
+    try:
+        tree = _round_trip().load(io.StringIO(text))
+    except YAMLError as exc:
+        raise ValueError(
+            f"{config_schema.CONFIG_PATH} can no longer be parsed ({exc}), "
+            f"so nothing was written over it.") from exc
+    return _in_file(tree, name)
 
 
 # ---------------------------------------------------------------------------
@@ -1279,6 +1370,7 @@ class Proposal:
     text: str          # the whole document, as it would be written
     newline: str
     lines: list        # the changed lines, `(number, old, new)`
+    base: str          # the document as it was read (ROADMAP_v3 §119)
 
 
 def propose(name: str, value: Any) -> Proposal:
@@ -1312,7 +1404,8 @@ def propose(name: str, value: Any) -> Proposal:
     # first write of a session, which is why taking the wrong one read as
     # correct for as long as nobody changed two values in one sitting.
     return Proposal(name=name, before=row.in_file, after=value,
-                    text=candidate, newline=newline, lines=changed)
+                    text=candidate, newline=newline, lines=changed,
+                    base=text)
 
 
 # ---------------------------------------------------------------------------

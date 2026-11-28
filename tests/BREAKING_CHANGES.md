@@ -15,6 +15,19 @@ other name.
 
 ---
 
+## A merge that stopped part way, and a confirmation that waited (batch 292, ROADMAP_v3 §119)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`config_edit.write` requires `expected`** | `test_the_check_cannot_be_left_out`, `test_a_file_saved_since_is_not_replaced` | UC2. A call with no `expected` is a `TypeError`. Pass the text the change was built from, `proposal.base`, or write through `config_edit.commit(proposal)`. A write whose file has changed since raises `config_edit.ConfigChanged`, which is not an `OSError`. `tests/test_config_edit.py`'s nine direct writes pass `expected=proposal.base` |
+| **`Proposal` has a `base` field** | `TestAConfirmationThatWaited` | UC1. A `Proposal` built by hand needs it; `propose()` fills it |
+| **`/config` and the hosted unlock write through `config_edit.commit`** | `TestAConfirmationThatWaited`, `TestEveryWriterChecks` | UC1. A test that patches `config_edit.write` still sees one call. If the file changed since the proposal, the call carries a proposal built again, and a moved key raises `config_edit.KeyMoved` before any call |
+| **`config_update.merge` returns five values** | `TestAMergeThatFindsTheFileChanged` | UC2. The fifth is the text the merge was worked out on, which the live write passes as `expected` |
+| **A merge stages `incoming.yaml` and `incoming.version`** | `TestWhatARetryTrusts`, `test_nothing_is_left_staged` | MR1. A test listing the state directory after a failed merge finds them; a merge that is recorded removes them |
+| **State files are renamed into place, and `config_update` imports no `shutil`** | `test_the_file_it_was_replacing_is_left_whole`, `TestTheOtherSavesAreWholeToo` | MR1. Each is written to `<name>.<pid>.writing` beside it and renamed; to make one fail, patch `os.replace` or `open`, not `shutil.copyfile`. The mirror is now saved before the baseline |
+
+---
+
 ## A resend that answered nothing, and a stream a stop left open (batch 291, ROADMAP_v3 §118)
 
 | Change | Test | Fix |

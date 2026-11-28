@@ -26,13 +26,15 @@ file's whole content, which is why a pristine copy is kept to diff against.
 
 THE THREE-WAY MERGE. `~/.config/venastine/config-state/` holds `version`,
 `shipped.yaml` (the pristine `config.yaml` of that version) and `yours.yaml`
-(the user's, mirrored at each launch and each exit). Deviations are `yours`
-against `shipped`, and they are re-applied onto the newly shipped file. Keys
+(the user's, mirrored at each launch and each exit); while a merge is under
+way it also holds `incoming.yaml` and `incoming.version` (rule 5).
+Deviations are `yours` against `shipped`, and they are re-applied onto the
+newly shipped file. Keys
 the user never touched therefore adopt the new version's defaults, and keys
 the new version ADDS are simply already present -- that half needs no code at
 all, which is what makes this the right shape.
 
-FOUR RULES, all of them load-bearing.
+FIVE RULES, all of them load-bearing.
 
 1. THE MIRROR IS REFRESHED ONLY WHEN THE VERSION STILL MATCHES. Copying
    `config.yaml` over `yours.yaml` before the version check would overwrite
@@ -60,6 +62,17 @@ FOUR RULES, all of them load-bearing.
    test the launcher must not have the tracked `config.yaml` rewritten from a
    mirror of their own edits. A `.git` beside the live file means git is
    already managing this file and nothing here should.
+
+5. A MERGE THAT STOPS PART WAY IS FINISHED BY THE NEXT LAUNCH (ROADMAP_v3
+   §119, MR1). Measured on 0.3.31: a merge stopped after the live write --
+   at the mirror, the baseline or the version -- was retried, and the retry
+   read the merged file as the one npm shipped. It recorded that as the
+   baseline, the user's values stopped being deviations, and the update
+   after put the defaults back over them. So the shipped bytes are staged
+   before `config.yaml` is touched and a retry reads those; the mirror is
+   saved before the baseline and the version last, so a retry diffs a
+   mirror against the baseline it was taken against; and a state file is
+   replaced whole or not at all.
 """
 
 from __future__ import annotations
@@ -68,7 +81,6 @@ import dataclasses
 import hashlib
 import json
 import os
-import shutil
 import sys
 from typing import Any, Optional
 
@@ -96,6 +108,11 @@ YOURS_FILE = "yours.yaml"
 REPORT_FILE = "last-update.txt"
 SEEN_FILE = "last-update.seen"
 INSTALLS_FILE = "installs.json"
+#: The bytes the version being merged shipped, and that version: saved
+#: before `config.yaml` is touched, removed once the merge is recorded.
+#: Rule 5.
+INCOMING_FILE = "incoming.yaml"
+INCOMING_VERSION_FILE = "incoming.version"
 
 
 def state_base() -> str:
@@ -402,8 +419,11 @@ def _validates(text: str, live: str) -> Optional[str]:
             pass
 
 
-def merge(wanted: dict, live: str) -> tuple[str, str, list, list]:
-    """Apply `wanted` to the live document. `(text, newline, kept, dropped)`.
+def merge(wanted: dict, live: str) -> tuple[str, str, list, list, str]:
+    """Apply `wanted` to the live document.
+
+    `(text, newline, kept, dropped, base)`, where `base` is the document the
+    merge was worked out on, which the write checks the file still holds.
 
     BATCHED, THEN WALKED. The common case is that every value still fits the
     new schema, and that costs ONE validation. Only when the batch fails does
@@ -440,7 +460,7 @@ def merge(wanted: dict, live: str) -> tuple[str, str, list, list]:
             candidates[name] = value
 
     if not candidates:
-        return text, newline, kept, dropped
+        return text, newline, kept, dropped, text
 
     pristine = {name: _get(tree, name) for name in candidates}
     for name, value in candidates.items():
@@ -468,7 +488,7 @@ def merge(wanted: dict, live: str) -> tuple[str, str, list, list]:
     for name, value in candidates.items():
         if name not in dropped_names:
             kept.append((name, value, name.split(".")[0] in authority))
-    return candidate_text, newline, kept, dropped
+    return candidate_text, newline, kept, dropped, text
 
 
 # ---------------------------------------------------------------------------
@@ -487,6 +507,67 @@ def _write(path: str, text: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(text)
+
+
+def _save(path: str, data: bytes) -> None:
+    """Replace a state file whole, or leave it as it was. Rule 5.
+
+    A truncate-then-write leaves a torn file for the length of the write,
+    and a torn `yours.yaml` or `shipped.yaml` is a merge that fails at every
+    launch from then on -- rule 1 keeps the mirror from being refreshed
+    while the version is stale -- or one that reads half the user's edits as
+    all of them. A per-process name rather than `tempfile`, which this path
+    does not otherwise import (rule 3).
+    """
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.writing"
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        _forget(tmp)
+        raise
+
+
+def _copy_whole(source: str, target: str) -> None:
+    """Copy `source` over `target`, through `_save`."""
+    with open(source, "rb") as handle:
+        _save(target, handle.read())
+
+
+def _stage(state: str, live: str, now: str) -> bytes:
+    """The bytes `now` shipped, saved before `config.yaml` is touched.
+
+    ROADMAP_v3 §119 (MR1). npm keeps no copy of the file it wrote, so once
+    the merge has written `config.yaml` this is the only place those bytes
+    still exist -- and the baseline the next update diffs against has to be
+    them, not the merged file. A retry finds them here, tagged with the
+    version they belong to. A copy tagged with another version, or with no
+    tag beside it, is from something else and is staged again; the tag is
+    removed first and written last, so a copy torn part way is never
+    trusted.
+    """
+    staged = os.path.join(state, INCOMING_FILE)
+    tag = os.path.join(state, INCOMING_VERSION_FILE)
+    if _read(tag) == now:
+        try:
+            with open(staged, "rb") as handle:
+                return handle.read()
+        except OSError:
+            pass  # a tag with no copy beside it is not a copy; stage again
+    _forget(tag)
+    with open(live, "rb") as handle:
+        pristine = handle.read()
+    _save(staged, pristine)
+    _save(tag, now.encode("utf-8"))
+    return pristine
+
+
+def _unstage(state: str) -> None:
+    """Drop the staged copy once the merge it served is recorded."""
+    _forget(os.path.join(state, INCOMING_VERSION_FILE))
+    _forget(os.path.join(state, INCOMING_FILE))
 
 
 def _same_bytes(one: str, two: str) -> bool:
@@ -549,7 +630,7 @@ def mirror(state: Optional[str] = None,
             # of us may be one npm has just written, and mirroring it would
             # destroy the very edits the mirror exists to carry.
             return Report(action="skipped", note="version is not current")
-        shutil.copyfile(live, os.path.join(state, YOURS_FILE))
+        _copy_whole(live, os.path.join(state, YOURS_FILE))
         return Report(action="mirrored", detail=recorded)
     except Exception as exc:                       # noqa: BLE001 -- rule 2
         return Report(action="failed", note=f"{type(exc).__name__}: {exc}")
@@ -572,12 +653,12 @@ def _reconcile(state: str, first_run: bool, live: str) -> Report:
         # of us may already carry edits, and recording it as pristine would
         # make those edits the baseline and lose them at the next update.
         os.makedirs(state, exist_ok=True)
-        shutil.copyfile(live, yours)
+        _copy_whole(live, yours)
         if first_run:
-            shutil.copyfile(live, shipped)
+            _copy_whole(live, shipped)
         elif os.path.exists(shipped):
             os.unlink(shipped)
-        _write(os.path.join(state, VERSION_FILE), version)
+        _save(os.path.join(state, VERSION_FILE), version.encode("utf-8"))
         _record_install(live)
         return Report(action="adopted", detail=version,
                       note="" if first_run else
@@ -591,7 +672,7 @@ def _reconcile(state: str, first_run: bool, live: str) -> Report:
         if not reinstalled:
             # THE ORDINARY LAUNCH. Mirror and nothing else -- and only here,
             # after the version has been confirmed unchanged. See rule 1.
-            shutil.copyfile(live, yours)
+            _copy_whole(live, yours)
             return Report(action="mirrored", detail=version)
         return _merge_into(state, live, version, version, "reinstalled")
 
@@ -600,11 +681,17 @@ def _reconcile(state: str, first_run: bool, live: str) -> Report:
 
 def _merge_into(state: str, live: str, was: str, now: str,
                 action: str) -> Report:
-    """Put the user's values back into the file npm just wrote."""
+    """Put the user's values back into the file npm just wrote.
+
+    RESTARTABLE FROM ANY LINE (rule 5): see the order below.
+    """
     import config_schema
 
     yours_path = os.path.join(state, YOURS_FILE)
     shipped_path = os.path.join(state, SHIPPED_FILE)
+
+    # STAGED FIRST, before anything below can touch `config.yaml`.
+    pristine = _stage(state, live, now)
 
     mine = config_schema.read_document(yours_path)
     theirs = config_schema.read_document(live)
@@ -612,7 +699,7 @@ def _merge_into(state: str, live: str, was: str, now: str,
                    if os.path.exists(shipped_path) else None)
 
     wanted = deviations(mine, was_shipped)
-    text, newline, kept, dropped = merge(wanted, live)
+    text, newline, kept, dropped, base = merge(wanted, live)
 
     old_leaves = leaves(was_shipped) if was_shipped is not None else {}
     new_leaves = leaves(theirs)
@@ -625,25 +712,34 @@ def _merge_into(state: str, live: str, was: str, now: str,
                     else now, restored=kept, dropped=dropped,
                     overridden=overridden, added=added)
 
-    # THE PRISTINE BYTES ARE HELD, NOT COMMITTED YET. They are what the next
-    # update diffs against, and the live file stops being pristine the moment
-    # the write lands -- but committing them BEFORE the write meant a write
-    # that raised left the baseline advanced while `version` still named the
-    # old release. The retry then diffed `yours` against the NEW pristine,
-    # read every default that changed between the two as a user edit, and
-    # pinned them forever on top of the original failure. Nothing is recorded
-    # until the write it describes has actually happened.
-    with open(live, "rb") as handle:
-        pristine = handle.read()
-
+    # THE ORDER IS THE DESIGN (ROADMAP_v3 §119, MR1). A launch can stop at
+    # any line below -- a full disk, a read-only file, a closed terminal --
+    # and the next launch retries the merge, because `version` is written
+    # last and names the old release until then. What the retry reads has
+    # to be right wherever this stopped:
+    #   * the shipped bytes come from the copy staged above, never from
+    #     `config.yaml`, which may already hold the merge. Read from there,
+    #     a retry recorded the merged file as the baseline, and the update
+    #     after found none of the user's values to put back;
+    #   * the mirror is saved BEFORE the baseline, so a retry diffs a mirror
+    #     against the baseline it was taken against. The other way round, a
+    #     stop between the two diffed the old mirror against the new
+    #     baseline, read every default this version changed as a user edit
+    #     and pinned the old one;
+    #   * `config.yaml` is written only if it still holds the text the merge
+    #     was worked out on (UC2) -- a file saved meanwhile fails this launch
+    #     and is merged onto at the next -- and every state file is replaced
+    #     whole or not at all.
+    # Batch 86's rule stands inside this one: nothing is recorded until the
+    # write it describes has happened.
     if kept:
         import config_edit
-        config_edit.write(text, newline)
+        config_edit.write(text, newline, expected=base)
 
-    with open(shipped_path, "wb") as handle:
-        handle.write(pristine)
-    shutil.copyfile(live, yours_path)
-    _write(os.path.join(state, VERSION_FILE), now)
+    _copy_whole(live, yours_path)
+    _save(shipped_path, pristine)
+    _save(os.path.join(state, VERSION_FILE), now.encode("utf-8"))
+    _unstage(state)
     if not report.quiet:
         # A quiet report used to leave a file holding one newline, which the
         # launcher's doctor line then read as "last merged at <date>".

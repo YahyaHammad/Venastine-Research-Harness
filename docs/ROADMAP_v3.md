@@ -59,6 +59,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
+- **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
 - **§92. A page read as its text, and a PDF read at all** - **(BUILT in batch 240)** (`fetch_url` returned raw HTML -- 80-96% markup on the first page of seven live sites, Wikipedia refused by its user agent and cut before its article, a PDF returned as binary -- and `web_search` spent 14% of a result on fields that were always null or false)
@@ -3080,6 +3081,142 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §119. A merge that stopped part way, and a confirmation that waited
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 292.** Two of the review's findings were about writes to
+`config.yaml` that lost something the user had set. An update's merge (batch 86) that stopped part
+way was retried wrongly. `/config`'s confirmation for an authority key (batch 84) wrote the file as
+it was when the confirmation opened. Both were present. Measured, the merge was wider than the
+review said: it named one stopping point, and three lose the user's own value.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 291)
+
+The merge was measured on a scratch install. The old release shipped `max_tokens: 8000`, the user
+set `max_json_retries: 5`, and npm had just written 0.3.31's file, which ships `max_tokens: 16000`.
+Then one write of the merge failed, and the next launch retried. Then one more update ran:
+
+| where the merge stopped | what the retry did | what the update after did |
+|---|---|---|
+| copying `config.yaml` to the mirror, after `shipped.yaml` had advanced (the review's case) | diffed the old mirror against the new baseline, read the old `max_tokens: 8000` as the user's and wrote it back; recorded the merged file as the baseline | put `max_json_retries` back to 2: the user's 5 was in the baseline, so it was no longer a deviation |
+| writing `shipped.yaml`, after the live write | found the values already in `config.yaml` and restored nothing; recorded the merged file as the baseline | the same: the user's 5 was gone |
+| writing `version`, after `shipped.yaml` and the mirror | the same | the same |
+
+The baseline came from reading `config.yaml` at the start of each attempt. A stop after the live
+write had already put the merge there, and npm keeps no copy of the file it shipped. Batch 86's
+comment fixed this shape for a failed live write only, by recording nothing until that write had
+happened. The state files were also written over themselves, so a stop part way through one left
+it torn. A torn mirror fails every merge after it, because rule 1 keeps it from being refreshed
+while the version is stale.
+
+`/config shell_approval_mode never` opened its confirmation with a proposal: the whole document,
+read and validated when the command ran. Confirming wrote that document. A hand edit saved to
+`config.yaml` while the confirmation was open was replaced without a trace: the probe's
+`max_json_retries: 7` came back as 2. Keys that need no confirmation had the same gap, for as long
+as validation takes (it runs the loader on a candidate file). So did the hosted single-user unlock.
+
+### Decisions (MR1, UC1, UC2)
+
+| # | Decision |
+|---|---|
+| **MR1** | **The baseline is staged before `config.yaml` is touched** (owner: stage the baseline first). The merge first saves the bytes npm shipped as `incoming.yaml` in the install's state directory, tagged by `incoming.version`. The tag is removed before a copy is staged and written after it, so a copy torn part way is never trusted. A retry for the same version reads those bytes and never re-reads `config.yaml`. The writes then go in this order: `config.yaml`, the mirror, the baseline, and `version` last, which is the commit. With the mirror before the baseline, a retry always diffs a mirror against the baseline it was taken against. The staged copy is removed once `version` is written. Every state file -- the mirror, the baseline, the version, the staged copy, at the merge, at adoption, at the ordinary launch and at the end of a session -- is written to a per-process `.writing` file and renamed into place, so it is replaced whole or not at all. |
+| **UC1** | **A confirmed change is checked again on confirm** (owner: check again on confirm). `config_edit.commit(proposal)` reads the file again. Still the text the proposal was built from: it writes the proposal. Otherwise, if the key still holds what the proposal replaced, it builds the same change again on the file as it is now and validates the whole document again. It then writes it, keeping the other edit, and `/config` says so. If the key itself moved, it raises `KeyMoved` and nothing is written: the "now" the confirmation showed is no longer true. If the rebuilt change no longer validates, nothing is written and the loader's reason is shown. Every `/config` write goes through it, with or without a confirmation, and so does the hosted single-user unlock. |
+| **UC2** | **Every writer checks the file is unchanged just before the rename** (owner: every writer). `config_edit.write` takes the text the change was built from as `expected`, a required keyword with no default. Just before the rename it reads the file again and raises `ConfigChanged` if the file no longer holds that text with the same newline. `/config` then writes nothing and says the file changed as it was being written. The launcher's merge passes the text it read: a file saved meanwhile fails that launch, like any failed merge, and the next launch merges onto it, from the staged copy. |
+
+All three are the owner's choices (batch 292).
+
+### What §119 deliberately does not change
+
+- **No lock.** The check narrows the window to the read and the rename; two writers that both pass
+  it in that window can still race, and the later rename wins.
+- **Where a merge writes.** A retry still merges onto `config.yaml` as it is at that launch, so a
+  hand edit made between a failed launch and the retry is kept. The user's values still come from
+  the mirror. Only the baseline's source changed.
+- **Batch 86's rule.** Nothing is recorded until the write it describes has happened; MR1 extends
+  it to every write after that one.
+- **`/config` still never applies a change to a running process** (config_edit.py's rule 3), and a
+  key that needs no confirmation still opens none.
+
+### Built (batch 292)
+
+- **`config_update.py`**:
+  - `_stage` and `_unstage` handle the staged copy and its tag;
+  - `_save` and `_copy_whole` replace a state file whole;
+  - `_merge_into` stages first, writes in the order above, and passes `expected` to the live write;
+  - `merge` returns the text it was worked out on as a fifth value;
+  - the docstring gains rule 5.
+- **`config_edit.py`**:
+  - `ConfigChanged` and `KeyMoved` are new;
+  - `write` requires `expected`;
+  - `commit` is new;
+  - `Proposal` carries the `base` it was built from.
+- **`tui/app.py`**: `_config_write` writes through `config_edit.commit` and has a sentence for each
+  way it can refuse.
+- **`deploy/hosted/single_user.py`**: `unlock_config` writes through `config_edit.commit`.
+
+Tests: `tests/test_config_merge_and_confirm.py`:
+- a merge stopped by a full disk at each of five points: staging, `config.yaml`, the mirror, the
+  baseline, the version. The fault is injected through the calls every version of the merge makes,
+  so the same stop lands on the code before §119. For each point:
+  - the launch reports the failure;
+  - the file it was writing is left whole;
+  - the retry keeps the user's value and takes the new default;
+  - the retry records the shipped bytes as the baseline;
+  - the user's value survives the update after;
+  - nothing is left staged;
+- which staged copy a retry trusts. A copy for this version is the baseline whatever `config.yaml`
+  holds. A copy for another version, or one with no tag, is not. A hand edit made before the retry
+  is kept and is not recorded as the baseline. An update that did not stop leaves nothing staged;
+- the mirror saved at an ordinary launch and at the end of a session, and adoption's baseline, each
+  left whole by a full disk;
+- a merge that finds `config.yaml` saved meanwhile writes nothing over it, and the next launch
+  merges onto it;
+- through `/config` and the confirmation's own callback:
+  - a hand edit saved while it waited is kept;
+  - a moved key writes nothing and says what it holds now;
+  - a hand edit the change no longer fits is left alone;
+  - an unchanged file is written as proposed;
+- every writer:
+  - an ordinary key is written onto an edit saved while it was validated;
+  - the hosted unlock keeps one too;
+  - a save between the check and the rename writes nothing;
+  - `write` without `expected` is a `TypeError`;
+  - a file saved since, or with its newline changed, is not replaced.
+
+`tests/test_config_edit.py`'s nine direct writes pass `expected=proposal.base`.
+
+Against the code before §119, 29 of the 50 new tests fail: 26 on assertions, 2 on the missing
+`ConfigChanged`, and 1 because a write with no `expected` did not raise. Among the 29 are the
+measured loss itself: the baseline and the update after, at the mirror, the baseline and the
+version. The 21 that pass there are:
+- the two stops before anything is changed: staging, which the old code does not do, and the live
+  write, which batch 86 already handled;
+- nothing left staged and a staged copy not trusted, since the old code staged nothing;
+- a `/config` write onto an unchanged file;
+- the stops after the live write at the points the old code also got right: it too reported the
+  launch at the mirror and the baseline as failed, and its retry kept the user's value at the
+  mirror and the version, losing it only at the update after.
+
+The mutation result is in `DEVLOG.md`.
+
+### Gap register (§119)
+
+- **The window between the read and the rename.** No lock is taken.
+- **A failed launch after the live write says the wrong thing.** Its line says `config.yaml` was
+  left as the update shipped it, which is true only of a stop before the write. The retry then
+  finds nothing left to restore, so its report is quiet, and the user is told neither that the
+  values came back nor which.
+- **A stop between the mirror and the baseline, followed by something else before the next
+  launch.** This ordering keeps that gap the narrowest of the orders, and it is not closed. The
+  retry diffs the merged mirror against the old baseline, so every default this version moved
+  reads as the user's. That is harmless while `config.yaml` still holds those defaults, but not in
+  two cases:
+  - a hand edit of such a key before the next launch is overwritten by the default;
+  - a second update before the next launch pins the first update's defaults.
+- **No fsync.** A rename is atomic against a stop, not against a power cut on every filesystem.
+
 ---
 
 ## §118. A resend that answered nothing, and a stream a stop left open

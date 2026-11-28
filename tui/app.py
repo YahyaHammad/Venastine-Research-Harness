@@ -8051,19 +8051,49 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
 
 
 def _config_write(app: VenastineApp, proposal) -> None:
-    """Write the validated document, then offer the relaunch."""
+    """Write the validated document, then offer the relaunch.
+
+    ONTO THE FILE AS IT IS NOW (ROADMAP_v3 §119, UC1). An authority key's
+    confirmation stays open for as long as a person takes to read it, and a
+    hand edit saved meanwhile used to be replaced by the document read when
+    it opened. `config_edit.commit` builds the change again on the file as
+    it is and keeps the other edit, or writes nothing if this key moved.
+    """
     try:
-        config_edit.write(proposal.text, proposal.newline)
+        written = config_edit.commit(proposal)
+    except config_edit.KeyMoved as exc:
+        app._transcript.write_error(
+            f"{proposal.name} changed in config.yaml while this was waiting: "
+            f"it is now {config_edit.shown(exc.now)}, not "
+            f"{config_edit.shown(proposal.before)}. Nothing written; run "
+            f"/config {proposal.name} again to change it from there.")
+        return
+    except config_edit.ConfigChanged:
+        app._transcript.write_error(
+            "config.yaml changed as this change was being written. Nothing "
+            "written; run the /config command again.")
+        return
+    except ValueError as exc:
+        # Only the rebuilt change raises this here: the first was validated
+        # before the confirmation opened.
+        app._transcript.write_error(
+            f"config.yaml changed while this was waiting, and {proposal.name} "
+            f"cannot be written onto it as it is now: {exc} Nothing written.")
+        return
     except OSError as exc:
         app._transcript.write_error(
             f"config.yaml could not be written ({exc}). Nothing changed. "
             f"An installed copy may sit in a directory you cannot write.")
         return
+    if written is not proposal:
+        app._transcript.write_system(
+            "config.yaml had changed since this was asked for. The change "
+            "was made on top of it, and the other edit is kept.")
     app._transcript.write_system(
-        f"config.yaml: {proposal.name} is now "
-        f"{config_edit.shown(proposal.after)} "
-        f"(was {config_edit.shown(proposal.before)}).")
-    _config_offer_restart(app, proposal.name)
+        f"config.yaml: {written.name} is now "
+        f"{config_edit.shown(written.after)} "
+        f"(was {config_edit.shown(written.before)}).")
+    _config_offer_restart(app, written.name)
 
 
 def _config_offer_restart(app: VenastineApp, key: str) -> None:
