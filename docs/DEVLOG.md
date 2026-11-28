@@ -34004,3 +34004,120 @@ one chunk every 50 ms for ten seconds:
   SDK's half.
 - No real socket in the suite: the ten seconds are from a probe.
 - The other ten findings that are present wait for their own batches.
+
+## Batch 292 -- an update merge that stopped is finished safely, and /config keeps an edit saved meanwhile (ROADMAP_v3 §119, MR1, UC1, UC2) (2026-11-28)
+
+**Asked.** "lets fix another batch of issues": the next set of the outside review's findings, after
+batches 290 and 291. The owner chose the two about writes to `config.yaml` (findings 8 and 9), and
+to stack them on the same branch, so one pull request carries all three batches.
+
+**Checked first.** Re-driven on the branch, whose config code was still 0.3.31's.
+
+The merge was measured on a scratch install: the old release shipped `max_tokens: 8000`, the user
+set `max_json_retries: 5`, and npm had just written 0.3.31's file. One of the merge's writes was
+failed, the next launch retried, and then one more update ran.
+
+- **The review named one stopping point; three lose the user's value.**
+  - Stopped at the mirror, after `shipped.yaml` had advanced (the review's case): the retry diffed
+    the old mirror against the new baseline and wrote the old `max_tokens: 8000` back.
+  - Stopped at `shipped.yaml`, or at `version`: the retry restored nothing.
+  - All three: the retry read `config.yaml`, which already held the merge, as what the release had
+    shipped, and recorded it as the baseline. The user's 5 was then no deviation, and the update
+    after put `max_json_retries` back to 2.
+  - Batch 86's comment fixed this shape for a failed live write only. npm keeps no copy of the file
+    it shipped, so once the merge has written `config.yaml` the bytes exist nowhere.
+- **The state files were written over themselves.** A stop part way left a torn one, and a torn
+  mirror fails every merge after it, since rule 1 keeps it from being refreshed while the version
+  is stale.
+- **`/config`'s confirmation wrote the file as it was when it opened.** `propose()` captured the
+  whole document; confirming wrote it. The probe's hand edit, `max_json_retries: 7`, came back
+  as 2. Keys with no confirmation had the same gap for as long as validation runs the loader on a
+  candidate, and so did the hosted single-user unlock.
+
+**Settled with the owner.** One round, the recommended option each time:
+- MR1: stage the baseline first. The bytes npm shipped are saved before `config.yaml` is touched,
+  the mirror is saved before the baseline and the version last, and every state file is renamed
+  into place whole.
+- UC1: check again on confirm. If the file changed and the key still holds what the change
+  replaced, the change is built and validated again on the file as it is, and the other edit is
+  kept. If the key itself moved, nothing is written.
+- UC2: every writer checks that the file still holds the text its change was built from, just
+  before the rename: `/config`, the hosted unlock and the launcher's merge.
+
+**Built.**
+- `config_update.py`:
+  - `_stage` saves `incoming.yaml` and its tag `incoming.version`. The tag is removed first and
+    written last, so a torn copy is never trusted;
+  - `_merge_into` reads the staged bytes as the baseline and writes `config.yaml`, the mirror, the
+    baseline and the version in that order, then removes the staged copy;
+  - `_save` writes every state file to `<name>.<pid>.writing` and renames it, at the merge, at
+    adoption, at the ordinary launch and at the end of a session. A per-process name rather than
+    `tempfile`, which the cheap path does not import;
+  - `merge` returns the text it was worked out on, which the live write passes as `expected`;
+  - the docstring gains rule 5, and `shutil` is no longer imported.
+- `config_edit.py`:
+  - `write(text, newline, *, expected)` has no default for `expected`;
+  - `ConfigChanged` and `KeyMoved` are new;
+  - `commit(proposal)` is new;
+  - `Proposal` carries `base`.
+- `tui/app.py`: `_config_write` writes through `commit`, with a sentence for a moved key, a file
+  saved during the write, a rebuilt change that no longer validates, and a rebuilt write.
+- `deploy/hosted/single_user.py`: `unlock_config` writes through `commit`.
+
+Two lines were written and then put back before the mutation pass, because working out their
+mutants found no case where either changed anything:
+- the merge's tree built from the text it had read rather than a second read: a change between
+  the two reads fails the write's check either way;
+- the report's shipped side read from the staged copy: on every retry the report is the same.
+
+**Changed in the tests.**
+- `tests/test_config_merge_and_confirm.py` (50):
+  - a merge stopped by a full disk at each of five points, through the calls every version of the
+    merge makes, so the same stop lands on the old code;
+  - which staged copy a retry trusts;
+  - the mirrors and adoption left whole;
+  - a merge that finds the file saved meanwhile;
+  - `/config` through the confirmation's own callback;
+  - every writer and the write's check.
+- `tests/test_config_edit.py`'s nine direct writes pass `expected=proposal.base`.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+- The first version of the stop was an `os.replace` fault. Against the old code it never fired at
+  the mirror, the baseline or the version, because those writes were not renames there, and 23 of
+  the tests passed over the defect. The full-disk fault goes through `open` as well and fixed
+  that.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `3d69b21`: 10931 passed, 89 skipped (11020), 0 failed, in 3:10. Its one
+  warning is the deliberately duplicated name in a hostile test archive.
+- 22 deliberate breaks, one per line that carries a decision, and all 22 were killed on the first
+  pass by failing tests, none by an error:
+  - the staged copy: never read, trusted whatever its tag, the baseline read off `config.yaml`;
+  - the order: the mirror after the baseline, the version first, nothing unstaged;
+  - each of the four whole-file saves written over itself;
+  - the merge's check removed;
+  - in the write: the check removed, the newline not compared, the check moved before the temp
+    file, `expected` given a default;
+  - in `commit`: the rebuild skipped, a moved key rebuilt anyway, the rebuild keeping the old text;
+  - in the shell: `/config` writing straight, the rebuilt write not said, a moved key falling
+    through to the generic sentence;
+  - the hosted unlock writing straight.
+
+  The control was 323 tests across seven files and classes.
+- Against the production files before it (`b60811d`, whose config code is 0.3.31's), 29 of the new
+  tests fail: 26 on assertions, 2 on the missing `ConfigChanged` and 1 because a write with no
+  `expected` did not raise. The 21 that pass there are the controls §119 lists.
+- ruff is clean. bandit 1.9.4 finds nothing outside the baseline (47 findings against 127
+  entries), and `scripts/bandit-count-check.py` reports that no count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 438 tracked files. pip-audit is clean on all three
+  requirements files. No workflow or requirements file is in the diff.
+
+**Not done** (§119's gap register):
+- No lock: two writers that both pass the check between the read and the rename can still race.
+- A failed launch after the live write still says `config.yaml` was left as the update shipped it,
+  and the retry, finding nothing to restore, says nothing.
+- A stop between the mirror and the baseline, followed by a hand edit of a key whose default
+  moved, or by a second update, before the next launch: the retry reads the moved default as the
+  user's.
+- No fsync.
+- Findings 5, 6 and 10 to 15 wait for their own batches.
