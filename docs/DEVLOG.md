@@ -34659,3 +34659,82 @@ An explicitly set `AGENT_PROVIDERS_FILE` stays a plaintext file, which was said 
 - The macOS Keychain is unmeasured.
 - A clone's `providers.json` is imported and deleted at its first unnamed launch.
 - On a machine with no keystore there are two passphrases.
+
+## Batch 299 -- Providers are added, edited and removed in the TUI (ROADMAP_v3 §125, PE1-PE7) (2026-11-29)
+
+**Asked.** In the same message as §124: users "should be able to modify their existing entires,
+create new ones, modify the api parameters (such as echoes reasoning, etc)", from one slash command
+that offers both, "preferably without needing to restart". Modifying means deleting the entry whole
+or changing its parameters. Creating means naming it and giving its base URL, with the key and the
+parameters optional.
+
+**Settled with the owner.** A new `/providers`, with `/connect` and `/disconnect` kept, was the
+recommended answer to batch 298's questions. The rest follows from the request, from §124, and from
+what `/connect` and `/disconnect` already refuse.
+
+**Checked first.**
+- Since §124 the entries are in an encrypted SQLite store, so the hand edit a user used to make in
+  `providers.json` has no file to make it in. Nothing changed a URL or a flag, and nothing removed an
+  entry: `/disconnect` blanks the key and keeps the rest, on purpose.
+- `core/client.py` builds an OpenAI client for any entry with `is_v1_compatible`, but the stream
+  path picks ANTHROPIC's and GOOGLE's SDKs by name. A native name is therefore never asked a URL or
+  the echo flag, even with the flag set by hand.
+- Every flag is read per call, and a URL or key change needs the cached client forgotten, which is
+  what `/connect` already does with `forget_client`.
+
+**Built.**
+- `tui/screens.py`: `ProviderPickerScreen` (every provider with its URL and whether a key is held,
+  then "+ New provider") and `ProviderFormScreen` (the URL on an OpenAI-compatible entry, the key
+  masked, the three flags, and Save, Delete and Cancel). The form's validation is a callback, so a
+  refusal keeps it open with the reason under it.
+- `tui/app.py`: `_cmd_providers` and its helpers.
+  - The refusals: arguments, a shared demo, and a running turn or background session.
+  - A session-only entry is listed and not edited.
+  - PE7's three checks: the new name, the URL and the key, by the rules `/connect` applies.
+  - The save: the entry written whole, the client forgotten, and what changed said, never a key.
+  - The delete: asked first, and refused for the provider in use.
+- `credentials.py`: `update_provider`, `delete_provider` and `session_provider_names`, on the store
+  or the named file.
+- `core/connect.py`: `NATIVE_PROVIDERS` is public, and `check_endpoint_url` is taken out of
+  `custom_preset`.
+- `core/commands.py`: the catalog entry, absent from the CLI. `tui/app.tcss`: the two screens' rules.
+
+**Changed in the tests.**
+- `tests/test_providers_command.py` (104, new). Every flow runs on the store and on a named file.
+- `tests/test_tui.py`: three rows in `_modal_cases` and one in the overflow table.
+- `tests/test_command_catalog.py`: `providers` is one of the commands the CLI lacks.
+- `tests/BREAKING_CHANGES.md`: four rows.
+- AGENTS.md's modal sentence is 3 sizes x 33 cases = 99 now.
+- The two fake keys are assembled from pieces, after gitleaks read one as a key.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in the pinned venv, on `9230689`:
+  11261 passed, 91 skipped (11352), 0 failed, in 3:29.
+  - The first run, before the last five tests, found 1 failure: AGENTS.md still said 3 x 29 = 87
+    modal node ids. Fixed.
+- Mutation: 67 mutants, one per line that carries PE1-PE7, counted only by failed tests. Three tests
+  were written from the table before it ran: the file fixture writes its entries out of order, so the
+  picker's sort is what is pinned; a native name with the flag set by hand; and the first provider
+  making the store. 65 were killed on the first pass. The two survivors were both stylesheet rules,
+  and both were measured:
+  - Without the list's own bound, thirty providers drew a 31-row list in 16 rows of dialog with
+    nothing to scroll, so "+ New provider" could not be reached. A test now scrolls to it.
+  - With the fields given a fraction, every form was the dialog's full 22 rows, against the edit
+    form's 18. A test now pins that a short form draws a short dialog, and a third row, a definite
+    height, was added.
+  - All 68 are killed.
+- Against the code before it (`e281610`), in an export of the commit:
+  - With all six production files old, all 104 new tests fail, and so does the catalog test that
+    lists what the CLI lacks. The catalog's other 23 pass.
+  - With only the stylesheet old, the three new rows of the modal sweep fail and its 141 other cases
+    pass.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks with CI's config finds
+  nothing in an export of the tracked files, once the two fake keys were assembled from pieces.
+  pip-audit is clean on all three requirements files; none of them changed.
+
+**Not done** (§125's gap register):
+- A locked store cannot be unlocked from the TUI; relaunching does.
+- A save on the file route can lose a hand edit made while the form was open.
+- A field the form does not show cannot be removed from it.
+- The typed key is not zeroed after the form closes.
