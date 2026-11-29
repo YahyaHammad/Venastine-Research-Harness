@@ -114,6 +114,8 @@ from tui import diffs, history, hosted_driver, meters, preferences, ravens, them
 from tui.commands import SlashCommand, bind
 from tui.commands import registry as commands
 from tui.screens import (
+    NEW_PROVIDER,
+    PROVIDER_FLAGS,
     AgentPickerScreen,
     ClaimsScreen,
     ConfirmScreen,
@@ -121,6 +123,8 @@ from tui.screens import (
     NoticeScreen,
     PermissionScreen,
     ProjectKindScreen,
+    ProviderFormScreen,
+    ProviderPickerScreen,
     QuestionScreen,
     ResumeRunPickerScreen,
     ReviewScreen,
@@ -8398,18 +8402,22 @@ def _secret_twin(name: str):
 def _connect_policy(app: "VenastineApp") -> tuple:
     """`(persist, paste_allowed, where)` for `/connect` in this session.
 
-    `persist` writes the key to `providers.json`; otherwise it lives in this
-    process alone (HD5). `paste_allowed` is whether a typed key is accepted
-    at all. `where` is the sentence that tells the person which.
+    `persist` writes the key where provider entries are kept -- the
+    encrypted store, or the file AGENT_PROVIDERS_FILE names (ROADMAP_v3
+    §124); otherwise it lives in this process alone (HD5). `paste_allowed`
+    is whether a typed key is accepted at all. `where` is the sentence that
+    tells the person which.
     """
-    from credentials import LLM_PROVIDERS_FILE
+    import credentials
 
     if hosted.is_shared():
         return (False, False,
                 "This shared demo keeps a connected key in this session's "
                 "memory only: it is never written, and it is gone when you "
                 "close the tab.")
-    return True, True, f"Keys are saved to {LLM_PROVIDERS_FILE} (0600)."
+    if credentials.using_store():
+        return True, True, f"Keys are saved to {credentials.location()}."
+    return True, True, f"Keys are saved to {credentials.location()} (0600)."
 
 
 def _signs_in_here(preset) -> bool:
@@ -8767,8 +8775,6 @@ def _sign_in_huggingface(app: "VenastineApp", preset) -> None:
 
 # ---- ROADMAP_v3 §83: the ChatGPT plan ---------------------------------------
 
-# core/connect.py's since §89, so the CLI's /model says the same.
-_CHATGPT_SIGNED_OUT = model_connect.CHATGPT_SIGNED_OUT
 # OpenAI's words for the indicator and its link (CG8), and the one action the
 # header's link runs (CG19). Constants: nothing else reaches that markup.
 _USING_PLAN = "Using ChatGPT plan"
@@ -9085,15 +9091,17 @@ def _finish_connect(app: "VenastineApp", preset, key: str) -> None:
     unknown-provider check, the remembered pair and the effort revalidation
     all happen exactly as they do when the switch is typed.
     """
+    import provider_store
+
     persist, _paste_allowed, _where = _connect_policy(app)
     try:
         model_connect.store(preset, key, persist=persist)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, provider_store.StoreError) as exc:
         app._transcript.write_error(f"Could not save the key: {exc}")
         return
-    from credentials import LLM_PROVIDERS_FILE
+    import credentials
 
-    kept = (f"saved to {LLM_PROVIDERS_FILE}" if persist
+    kept = (f"saved to {credentials.location()}" if persist
             else "kept in this session only")
     app._transcript.write_system(
         f"Connected {preset.label} as {preset.provider} ({kept}).")
@@ -9170,8 +9178,8 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
     the result names where to revoke it; only the ChatGPT plan's is revoked
     from here, because only OpenAI offers that to an app.
     """
+    import credentials
     from core import chatgpt_auth
-    from credentials import LLM_PROVIDERS_FILE
 
     say = app._transcript.write_system
     err = app._transcript.write_error
@@ -9236,7 +9244,8 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
         label = preset.label if preset else provider
         title = f"Remove the {label} key?"
         where = _revoke_where(provider)
-        body = (f"This blanks {provider}'s API_KEY in {LLM_PROVIDERS_FILE}; "
+        body = (f"This blanks {provider}'s API_KEY in "
+                f"{credentials.location()}; "
                 f"its other settings stay for a later /connect. The key "
                 f"itself still works anywhere else it was copied"
                 + (f" until you revoke it at {where}." if where else "."))
@@ -9265,10 +9274,15 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
             app.run_worker(work, thread=True, exit_on_error=False,
                            name="disconnect")
             return
+        import provider_store
         from core.client import forget_client
         from credentials import forget_key
 
-        kept = forget_key(provider)
+        try:
+            kept = forget_key(provider)
+        except provider_store.StoreError as exc:
+            err(f"Could not remove {provider}'s key: {exc}")
+            return
         forget_client(provider)
         if kept is None:
             err(f"{provider} had no stored key to remove.")
@@ -9276,7 +9290,7 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
         where = _revoke_where(provider)
         say(f"Removed {provider}'s key"
             + (" from this session." if kept == "session"
-               else f" from {LLM_PROVIDERS_FILE}.")
+               else f" from {credentials.location()}.")
             + (f" Revoke the key itself at {where}." if where else ""))
         if in_use:
             err(f"{provider} is this session's provider: /model or /connect "
@@ -9332,6 +9346,225 @@ def _finish_disconnect(app: "VenastineApp", message: DisconnectFinished) -> None
     app.refresh_status()
 
 
+# ---- ROADMAP_v3 §125: /providers ---------------------------------------------
+
+def _provider_row(name: str, entry: dict, session_only: bool) -> str:
+    """One picker row: the name, where it points and whether a key is held.
+
+    Never the key. `has_key` is what a store that is not open this session
+    says instead of a key (§124, KS5).
+    """
+    if session_only:
+        held = "this session only"
+    elif entry.get("API_KEY") or entry.get("has_key"):
+        held = "key held"
+    elif name == "CHATGPT":
+        held = "signs in, no key"
+    else:
+        held = "no key"
+    url = entry.get("API_URL") or "its own SDK"
+    return f"{name}  --  {url}  --  {held}"
+
+
+def _cmd_providers(app: "VenastineApp", args: str) -> None:
+    """Add, edit or remove a model provider in the TUI (ROADMAP_v3 §125).
+
+    A picker of every configured provider and a "New provider" row; then
+    one form for the chosen one (PE2): its base URL, its key (masked; empty
+    keeps the stored one), and the flags that decide what the harness sends
+    it. Saving writes where provider entries are kept -- the encrypted
+    store, or the file AGENT_PROVIDERS_FILE names (§124) -- and forgets the
+    cached client, so the next request uses it: no restart (PE3).
+
+    NOT MODEL-REACHABLE, /connect's property: a slash command is typed by a
+    person, and nothing in a context window can drive one.
+    """
+    err = app._transcript.write_error
+    if args.strip():
+        err("Usage: /providers")
+        return
+    if hosted.is_shared():
+        # PE5: HD5 writes no key here, so there is nothing to edit.
+        err("This shared demo keeps a connected provider in this session's "
+            "memory only and edits none: /connect connects one.")
+        return
+    if app.refuse_if_occupied("edit providers"):
+        return
+    import credentials
+
+    providers = credentials.load_provider_data()
+    session_only = credentials.session_provider_names()
+    rows = [(name, _provider_row(name, providers[name], name in session_only))
+            for name in sorted(providers)]
+    app.push_screen(ProviderPickerScreen(rows),
+                    lambda chosen: _provider_chosen(app, chosen))
+
+
+def _provider_chosen(app: "VenastineApp", chosen) -> None:
+    import credentials
+
+    if chosen is None:
+        app._transcript.write_system("No provider changed.")
+        return
+    if chosen is NEW_PROVIDER:
+        app.push_screen(
+            ProviderFormScreen(validate=_validate_new_provider),
+            lambda answer: _provider_answered(app, None, answer))
+        return
+    if chosen in credentials.session_provider_names():
+        # PE6: a session-only entry is a key held in memory (HD5); editing
+        # it here would write it.
+        app._transcript.write_error(
+            f"{chosen} is connected for this session only and is not saved "
+            f"anywhere, so there is nothing to edit; /disconnect {chosen.lower()} "
+            f"removes it.")
+        return
+    entry = credentials.load_provider_data().get(chosen)
+    if entry is None:
+        app._transcript.write_error(f"{chosen} is no longer configured.")
+        return
+    native = chosen in model_connect.NATIVE_PROVIDERS
+    v1 = bool(entry.get("is_v1_compatible")) and not native
+    app.push_screen(
+        ProviderFormScreen(chosen, entry, asks_url=v1, echoes=v1,
+                           validate=_validate_provider_edit),
+        lambda answer: _provider_answered(app, chosen, answer))
+
+
+def _validate_new_provider(answer: dict):
+    """The form's refusal for a new provider, or None (PE7): core/connect's
+    name and URL rules, and a name that is not already configured."""
+    import credentials
+
+    if not answer.get("name"):
+        return "A new provider needs a name."
+    if not answer.get("url"):
+        return "A new provider needs its base URL."
+    try:
+        preset = model_connect.custom_preset(answer["name"], answer["url"])
+    except model_connect.ConnectError as exc:
+        return str(exc)
+    if preset.provider in credentials.load_provider_data():
+        return (f"{preset.provider} is already configured; choose it from "
+                f"the list to edit it.")
+    return _key_refusal(answer)
+
+
+def _validate_provider_edit(answer: dict):
+    """An edited entry's refusal, or None (PE7): its URL by the rule it was
+    added under, when the form asked for one, and the key's."""
+    if answer.get("url") is not None:
+        if not answer["url"]:
+            return "The base URL cannot be empty."
+        try:
+            model_connect.check_endpoint_url(answer["url"])
+        except model_connect.ConnectError as exc:
+            return str(exc)
+    return _key_refusal(answer)
+
+
+def _key_refusal(answer: dict):
+    """`clean_key`'s refusal of a typed key, /connect's rule, while the form
+    is still open to fix it in. None and "" are keep and remove, not keys."""
+    if not answer.get("key"):
+        return None
+    try:
+        model_connect.clean_key(answer["key"])
+    except model_connect.ConnectError as exc:
+        return str(exc)
+    return None
+
+
+def _provider_answered(app: "VenastineApp", name, answer) -> None:
+    import credentials
+    import provider_store
+    from core.client import forget_client
+
+    say = app._transcript.write_system
+    err = app._transcript.write_error
+    if answer is None:
+        say("No provider changed.")
+        return
+    if answer["action"] == "delete":
+        _confirm_provider_delete(app, name)
+        return
+    existing = credentials.load_provider_data().get(name or "", {})
+    if name is None:
+        name = model_connect.custom_preset(answer["name"],
+                                           answer["url"]).provider
+        fields = {"API_URL": answer["url"].strip(), "is_v1_compatible": True}
+    else:
+        fields = {k: v for k, v in existing.items()
+                  if k not in ("API_KEY", "has_key")}
+        if answer["url"] is not None:
+            fields["API_URL"] = answer["url"].strip()
+    fields.update(answer["flags"])
+    # Validated while the form was open (`_key_refusal`), so this only
+    # trims what a paste brings with it.
+    key = answer["key"]
+    if key:
+        key = model_connect.clean_key(key)
+    try:
+        credentials.update_provider(name, fields, key=key)
+    except (OSError, ValueError, provider_store.StoreError) as exc:
+        err(f"Could not save {name}: {exc}")
+        return
+    forget_client(name)
+    say(f"Saved {name} in {credentials.location()}: "
+        f"{_provider_changes(existing, fields, key)}. The next request uses "
+        f"it.")
+    app.refresh_status()
+
+
+def _provider_changes(before: dict, after: dict, key) -> str:
+    """What a save changed, in words -- never a key's value."""
+    changed = []
+    if not before:
+        changed.append(f"added at {after.get('API_URL')}")
+    elif before.get("API_URL") != after.get("API_URL"):
+        changed.append(f"URL now {after.get('API_URL')}")
+    if key == "":
+        changed.append("key removed")
+    elif key:
+        changed.append("key set" if not before else "key replaced")
+    for flag, _words in PROVIDER_FLAGS:
+        if flag in after and bool(before.get(flag)) != bool(after[flag]):
+            changed.append(f"{flag} {'on' if after[flag] else 'off'}")
+    return ", ".join(changed) or "nothing changed"
+
+
+def _confirm_provider_delete(app: "VenastineApp", name: str) -> None:
+    """PE4: asked, and refused for the provider this session is using."""
+    import credentials
+    from core.client import forget_client
+
+    if name == app.provider_name:
+        app._transcript.write_error(
+            f"{name} is this session's provider. Switch with /model first, "
+            f"then delete it.")
+        return
+    note = (" The ChatGPT sign-in stays: /disconnect chatgpt signs out."
+            if name == "CHATGPT" else "")
+
+    def confirmed(yes) -> None:
+        if not yes:
+            app._transcript.write_system(f"{name} is kept.")
+            return
+        if not credentials.delete_provider(name):
+            app._transcript.write_error(f"{name} was not configured.")
+            return
+        forget_client(name)
+        app._transcript.write_system(
+            f"Deleted {name} from {credentials.location()}.{note}")
+        app.refresh_status()
+
+    app.push_screen(ConfirmScreen(
+        f"Delete {name}?",
+        f"This removes {name}'s entry from {credentials.location()}: its "
+        f"URL, its flags and its key. The key itself still works anywhere "
+        f"else it was copied.{note}", confirm_label="Delete"), confirmed)
+
+
 def _cmd_mentions(app: VenastineApp, args: str) -> None:
     if args and args not in ("ignored on", "ignored off"):
         app._transcript.write_error("Usage: /mentions [ignored on|off]")
@@ -9361,6 +9594,7 @@ def register_builtin_commands() -> None:
         bind("model", _cmd_model),
         bind("connect", _cmd_connect, complete=_connect_rows),
         bind("disconnect", _cmd_disconnect, complete=_disconnect_rows),
+        bind("providers", _cmd_providers),
         bind("critic", _cmd_critic),
         bind("embedder", _cmd_embedder),
         bind("submodel", _cmd_submodel),

@@ -135,6 +135,9 @@ _SPECS = (
     # with its name, inside the slash panel's 50 at 80x24.
     CommandSpec("network", "network data used against its limits"),
     CommandSpec("new", "start a new thread"),
+    # ROADMAP_v3 §125. TUI only, /connect's reason: the editor is a form.
+    CommandSpec("providers", "add, edit or remove a model provider",
+                absent={CLI: _IN_THE_TUI}),
     CommandSpec("quit", "exit the harness", aliases=("exit", "bye")),
     CommandSpec("ref", "reference another conversation's summary",
                 "[--list|--clear]"),

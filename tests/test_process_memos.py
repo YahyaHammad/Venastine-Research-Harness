@@ -128,6 +128,10 @@ RESET_ELSEWHERE = {
         "isolate_sandbox_probes",
     ("security/sandbox.py", "_ssh_auth_rejected"): "isolate_sandbox_probes",
     ("security/sandbox.py", "_sudo_rejected"): "isolate_sandbox_probes",
+    # ROADMAP_v3 §124: the data keys this process opened, and why the store
+    # is not open -- both set back by the provider store's own fixture.
+    ("provider_store.py", "_open_keys"): "isolate_provider_store",
+    ("credentials.py", "_store_problem"): "isolate_provider_store",
 }
 
 #: State whose value cannot decide what a test asserts, with the reason.

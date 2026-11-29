@@ -1846,10 +1846,12 @@ def stream_deep_research_pipeline(
 
     # ROADMAP_v3 §98. A resume is prepared BEFORE the record is touched, so a
     # refusal leaves a failed run failed. `point` stays None for a new run,
-    # and every `done()` below is then False.
+    # and every `done()` below is then False. The module is bound on both
+    # branches: the log lines further down use it whenever `point` is set,
+    # and a name bound on one branch only reads to a checker as unbound.
+    from core.reasoning import resume as resume_module
     point = None
     if resume is not None:
-        from core.reasoning import resume as resume_module
         point = resume_module.prepare(resume)
         run = point.run
         user_query = run.user_query

@@ -632,14 +632,15 @@ def attach_summary(memory, source: UUID, model: str,
     first-message preview, as the TUI's picker attaches (#171). Raises
     whatever summarising raises; the caller says so in its own words.
     """
+    import storage
     from core import compaction
     from core.loop import attach_ref
-    from storage import thread_preview
 
     notice = compaction.summarize_thread(source, model, provider_name)
     if notice is None:
         return False, f"nothing to summarise in {source}"
-    return attach_ref(memory, source, notice["text"], thread_preview(source))
+    return attach_ref(memory, source, notice["text"],
+                      storage.thread_preview(source))
 
 
 def _cmd_ref(session: ChatSession, args: str) -> None:
@@ -726,14 +727,14 @@ def forget_memory(raw: str, listing: str) -> bool:
     By ID and never by substring: a substring that hit two memories would
     have to pick one, and picking silently deletes something nobody named.
     """
-    from storage import forget_memory as _forget
+    import storage
 
     try:
         memory_id = UUID(raw)
     except ValueError:
         _out(f"Not a memory id: {raw!r}. Run {listing} to list them.")
         return False
-    if _forget(memory_id):
+    if storage.forget_memory(memory_id):
         _out(f"Forgot {memory_id}.")
         return True
     _out(f"No memory with id {memory_id}.")

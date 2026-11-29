@@ -141,6 +141,15 @@ class TestPlacement:
         assert "`c001" not in _body(text)
         assert "## Claims not found in the draft (1)" in text
 
+    def test_the_unplaced_claims_say_why_in_one_sentence(self):
+        """One sentence wrapped across source lines (code scanning #169):
+        its halves are one string, not two list items."""
+        draft = "Memory grows with the sequence. Nothing else is here."
+        span = "memory grows linearly with depth and width in every layer"
+        text = render(_run(draft, [_claim("c001", span)]))
+        assert ("\n\nPass 2 recorded where each of these came from, and no "
+                "part of the draft matched what it recorded.\n\n") in text
+
     def test_a_long_run_under_most_of_the_span_does_not_place_it(self):
         # 31 characters shared of 88: long enough, not most of it.
         draft = "Memory grows with the sequence length in every layer."

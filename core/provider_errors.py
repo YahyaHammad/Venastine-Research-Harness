@@ -72,6 +72,7 @@ Their retried statuses were already this module's set.
 """
 
 import json
+import math
 from random import random
 from time import sleep
 from typing import Optional
@@ -282,8 +283,8 @@ def retry_after_s(exc: BaseException) -> Optional[float]:
         except (TypeError, ValueError):
             continue
         # A NaN compares false with everything, so it would pass `< 0`
-        # and reach the wait; `!=` is how it is caught without `math`.
-        if seconds != seconds or seconds < 0:
+        # and reach the wait. An infinity is kept: the cap below bounds it.
+        if math.isnan(seconds) or seconds < 0:
             continue
         return min(seconds, RETRY_AFTER_CAP_S)
     return None
@@ -423,7 +424,7 @@ def explain_route_miss(exc: BaseException) -> BaseException:
     text = (f"{exc} -- {ROUTE_MISS_MARK} {url}. That is the server's "
             f"page-not-found, sent before any model was asked, so the "
             f"address is wrong rather than the model: API_URL in "
-            f"{credentials.LLM_PROVIDERS_FILE} is not where this server's "
+            f"{credentials.location()} is not where this server's "
             f"API is. An OpenAI-compatible server's API_URL usually ends in "
             f"/v1, as a local Ollama's does (http://localhost:11434/v1).")
     exc.args = (text,)

@@ -172,6 +172,23 @@ class TestRetryAfter:
         error = status_error(429, headers={"retry-after": value})
         assert provider_errors.retry_after_s(error) is None
 
+    @pytest.mark.parametrize("name", ["retry-after", "retry-after-ms"])
+    def test_a_nan_is_ignored(self, name):
+        """`float("nan")` parses, and compares false with everything, so a
+        check of `< 0` alone would hand the wait a NaN."""
+        error = status_error(429, headers={name: "nan"})
+        assert provider_errors.retry_after_s(error) is None
+
+    def test_a_nan_in_milliseconds_falls_back_to_the_seconds_form(self):
+        error = status_error(429, headers={"retry-after-ms": "NaN",
+                                           "retry-after": "4"})
+        assert provider_errors.retry_after_s(error) == 4.0
+
+    def test_an_infinity_is_capped_rather_than_ignored(self):
+        error = status_error(429, headers={"retry-after": "inf"})
+        assert provider_errors.retry_after_s(error) == \
+            provider_errors.RETRY_AFTER_CAP_S
+
     def test_no_response_means_no_value(self):
         assert provider_errors.retry_after_s(api_error("x")) is None
 

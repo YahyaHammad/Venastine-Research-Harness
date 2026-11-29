@@ -2986,9 +2986,11 @@ def _word_number(word):
 
 
 def _documented_provider_fields():
-    """The field names in README.md's `providers.json` entries table."""
+    """The field names in README.md's provider entries table -- headed
+    "`providers.json` entries" until ROADMAP_v3 §124 put the same fields in
+    the encrypted store too."""
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-        section = f.read().split("#### `providers.json` entries", 1)[1]
+        section = f.read().split("#### Provider entries", 1)[1]
     fields, started = [], False
     for line in section.splitlines():
         if line.startswith("|"):

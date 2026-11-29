@@ -167,8 +167,9 @@ PRESETS: dict[str, Preset] = {p.name: p for p in (
 # The names `core/client.py` routes by NAME rather than by the
 # `is_v1_compatible` flag. A custom endpoint under one would be sent to a
 # native SDK it is not -- or, for CHATGPT, to the plan's sign-in (§83) --
-# so `custom` refuses them.
-_NATIVE_PROVIDERS = frozenset({"ANTHROPIC", "GOOGLE", "CHATGPT"})
+# so `custom` refuses them. Public since ROADMAP_v3 §125: /providers asks it
+# which entries have no URL or reasoning flag to offer.
+NATIVE_PROVIDERS = frozenset({"ANTHROPIC", "GOOGLE", "CHATGPT"})
 _PROVIDER_NAME = re.compile(r"^[A-Z0-9][A-Z0-9_.-]{0,39}$")
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -185,10 +186,21 @@ def custom_preset(name: str, url: str) -> Preset:
         raise ConnectError(
             f"{name!r} is not a usable provider name: letters, digits, "
             f"'_', '.' and '-', starting with a letter or digit.")
-    if provider in _NATIVE_PROVIDERS:
+    if provider in NATIVE_PROVIDERS:
         raise ConnectError(
             f"{provider} is reserved for its own SDK; use /connect "
             f"{provider.lower()} instead.")
+    check_endpoint_url(url)
+    return Preset(provider.lower(), provider, f"{provider} (custom)",
+                  url.strip(), True, False)
+
+
+def check_endpoint_url(url: str) -> None:
+    """Refuse a base URL a key should not be sent to, or return.
+
+    Moved out of `custom_preset` for ROADMAP_v3 §125, where /providers edits
+    an existing entry's URL by the same rule it was added under.
+    """
     parts = urlsplit(url.strip())
     local = parts.hostname in _LOOPBACK_HOSTS
     if not parts.hostname or parts.scheme not in ("https", "http") or (
@@ -196,8 +208,6 @@ def custom_preset(name: str, url: str) -> Preset:
         raise ConnectError(
             f"{url!r} is not an https URL (plain http is accepted only for "
             f"localhost).")
-    return Preset(provider.lower(), provider, f"{provider} (custom)",
-                  url.strip(), True, False)
 
 
 def clean_key(raw: str) -> str:

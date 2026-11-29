@@ -531,13 +531,12 @@ function childEnv() {
   const env = { ...process.env };
   const cwd = process.cwd();
 
-  // Credentials. cwd wins, because per-project keys are a real workflow; the
-  // user-level file is the fallback that makes a globally-installed CLI
-  // usable from directories that have no providers.json of their own.
-  if (!env.AGENT_PROVIDERS_FILE && !fs.existsSync(path.join(cwd, 'providers.json'))) {
-    const shared = path.join(CONFIG_HOME, 'providers.json');
-    if (fs.existsSync(shared)) env.AGENT_PROVIDERS_FILE = shared;
-  }
+  // Credentials: NOTHING set here since ROADMAP_v3 §124 (KS3). Provider keys
+  // live in the encrypted store in CONFIG_HOME, which every directory shares,
+  // and the harness itself imports a providers.json from the launch folder or
+  // CONFIG_HOME into it (KS4). Pointing AGENT_PROVIDERS_FILE at the shared
+  // file, as this did, would now mean "keep the keys in plaintext" -- the
+  // variable is the user's way of saying that, never the launcher's.
 
   // State. ONE decision drives BOTH variables -- a global database writing to
   // a local log is worse than either arrangement on its own.
@@ -611,13 +610,15 @@ function doctor(python, rt) {
     `  venv ready    : ${isReady(rt) ? 'yes' : 'no (first run will build it)'}`,
     `  installed by  : ${installedBy(rt)}`,
     `  cwd           : ${cwd}`,
-    `  providers.json: ${env.AGENT_PROVIDERS_FILE
-        || (fs.existsSync(localProviders) ? localProviders : '(none found)')}`,
+    `  providers     : ${env.AGENT_PROVIDERS_FILE
+        ? `${env.AGENT_PROVIDERS_FILE} (plaintext, named by AGENT_PROVIDERS_FILE)`
+        : `${path.join(CONFIG_HOME, 'providers.db')} (encrypted)`
+          + (fs.existsSync(localProviders) ? `; ${localProviders} is imported at the next launch` : '')}`,
     `  .env          : ${env.AGENT_ENV_FILE || findEnvFile() || '(none found)'}`,
     `  app.db        : ${env.APP_DB_PATH || path.join(cwd, 'app.db')}`,
     `  log file      : ${env.AGENT_LOG_FILE || path.join(cwd, 'logs', 'app.log')}`,
     `  output dir    : ${env.AGENT_OUTPUT_DIR || path.join(cwd, 'output')}`,
-    `  workspace     : ${env.AGENT_WORKSPACE || path.join(cwd, 'workspace')}`,
+    `  workspace     : ${env.AGENT_WORKSPACE || cwd} (unless config.yaml's workspace_dir names another)`,
     `  config.yaml   : ${CONFIG_FILE}`,
     `  config state  : ${configStateSummary()}`,
   ];

@@ -359,6 +359,12 @@ with where each value came from (shipped, user `config.yaml`, project settings, 
   headless path, so no research pass can call it; `remember.py`'s docstring makes exactly their argument.
   The thread told them it is "off by default"; it is on, and asks every time. `/doctor` should say so.
 
+**Built differently, as ROADMAP_v3 §124 (batch 298).** The owner chose an encrypted store for
+every user rather than an opt-in, unlocked by the OS keystore so an unattended run starts, and
+by a passphrase only where no keystore answers. LC4's drawback is therefore confined to machines
+with no keystore, and `AGENT_PROVIDERS_FILE` is the way to start unattended there. The proposal
+below is kept as written.
+
 **Keys at rest, offered rather than imposed.** Provider keys are plain text in `providers.json`, mode
 0600 on POSIX; on Windows the mode bits do nothing and the profile directory's inherited ACL is the
 protection. §49 slice 5a's store (scrypt, an AEAD, KDF parameters bound into the associated data)

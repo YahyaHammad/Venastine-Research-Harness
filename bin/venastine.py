@@ -16,9 +16,9 @@ from pathlib import Path
 def child_env(cwd, home, inherited):
     env = dict(inherited)
     shared = home / ".config" / "venastine"
-    if not env.get("AGENT_PROVIDERS_FILE") and not (cwd / "providers.json").exists():
-        if (shared / "providers.json").exists():
-            env["AGENT_PROVIDERS_FILE"] = str(shared / "providers.json")
+    # No AGENT_PROVIDERS_FILE since ROADMAP_v3 §124 (KS3): keys live in the
+    # encrypted store in `shared`, and the harness imports a providers.json
+    # into it. Naming the shared file here would keep them in plaintext.
     if not env.get("APP_DB_PATH") and not (cwd / "app.db").exists():
         env["APP_DB_PATH"] = str(shared / "app.db")
         if not env.get("AGENT_LOG_FILE"):

@@ -34401,3 +34401,340 @@ batches 290 to 294, stacked on the same branch, so one pull request carries all 
 - Without `PR_MERGE_SHA` the planner plans as before; the workflow test pins that it is passed.
 - `.github/workflows/release.yml` is in this batch's diff, so the owner pushes it: the token this
   work is pushed with cannot push workflow files.
+
+## Batch 296 -- every open code scanning alert triaged again (2026-11-29)
+
+**Asked.** The third of three things for the next patch: "there are some new code scanning alerts
+that need to be checked". On a new branch, `provider-store-workspace-dot`, cut from `ad3af6b`
+(0.3.32, after PR #309 merged), which carries the other two as batches 297 onward.
+
+**Found.** 76 alerts open, all from the weekly quality scans of 2026-11-09, -16 and -23. None is a
+security rule. 65 are `py/cyclic-import`, 7 `py/import-and-import-from`, and one each of
+`py/uninitialized-local-variable`, `py/comparison-of-identical-expressions`,
+`py/implicit-string-concatenation-in-list` and `py/unused-global-variable`.
+
+**Settled with the owner.** Fix the 11 in code, and dismiss the 65 cycles as won't fix the way
+#82-#91 were, after checking each one.
+
+**Checked first.**
+- The SARIF names only a cycle's first edge, so the cycles were rebuilt from this tree: an AST
+  import graph with every edge marked module-level or inside a function. For each alert, the
+  flagged import was found in today's code, and the way back from its target was searched twice,
+  once over every edge and once over module-level edges alone. All 65 close only through an
+  import inside a function, so each cycle is one Python resolves at call time.
+- All 33 modules in them import first in a fresh interpreter, with HOME, the database and the
+  provider file redirected.
+- Each was then dismissed as won't fix, with a comment naming its own chain and the import that
+  closes it (65 of 65 accepted by the API).
+
+**Built.** Each fix leaves what the code does unchanged.
+- #168 `core/provider_errors.py`: Retry-After's NaN test is `math.isnan`, not `x != x`. An
+  infinity is still capped, as before.
+- #174 `core/reasoning/orchestrator.py`: `resume_module` is bound on both branches. The log lines
+  below read it whenever `point` is set, which only the resume branch does, so it was never
+  unbound in practice.
+- #169 `core/reasoning/annotated_draft.py`: the wrapped sentence is parenthesized.
+- #152-#155 and #173: `cli_commands.py` and `memories/tui_commands.py` reach `storage` one way.
+- #157 `core/client.py`: `load_provider_data` is a name of the module's own, bound from
+  `credentials`, because the suite replaces `core.client.load_provider_data`. The two messages are
+  called through `credentials`.
+- #156 `main.py`: `import ctypes.wintypes as wintypes` beside `import ctypes`.
+- #94 `tui/app.py`: the `_CHATGPT_SIGNED_OUT` alias is gone. Only a test read it, and that test
+  now reads `core.connect.CHATGPT_SIGNED_OUT`.
+
+The 11 close at the first Monday scan after this merges (quality alerts come only from the
+scheduled run).
+
+**Changed in the tests.**
+- `tests/test_provider_errors.py` (4). A NaN in either header is ignored; one in milliseconds falls
+  back to the seconds form; an infinity is capped. Nothing pinned the NaN case before.
+- `tests/test_annotated_draft.py` (1). The unplaced claims' sentence is one string. Added after
+  the mutation pass, which a dropped sentence survived.
+- `tests/test_chatgpt_tui.py` (one changed): the sentence is read from `core.connect`.
+- `tests/BREAKING_CHANGES.md` has a row for the alias and one for the client's binding.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on `a705f46`:
+  11002 passed, 89 skipped (11091), 0 failed, in 3:10. The first run, before the version was set
+  through `scripts/version.py branch`, failed only the version-equivalence test.
+- Mutation: 11 mutants, one per edited site, counted only by failed tests. 10 were killed. Two of
+  them first survived for want of a test: the client mutant was run against files that patch the
+  binding, and `test_credentials.py` kills it; the dropped sentence needed the new test. The one
+  survivor is `wintypes` in the console echo switch. Only a real console reaches past its
+  `except AttributeError`, so the suite cannot tell the mutant apart.
+- Against the code before it (`ad3af6b`), all 6 new and changed tests pass. This batch changes no
+  behaviour, so they are controls that hold it in place.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks 8.30.1 with CI's config
+  finds nothing in an export of the tracked files. pip-audit 2.10.1 is clean on all three
+  requirements files. No workflow file is in the diff.
+
+**Not done.**
+- Nothing guards a NEW cycle from being dismissed by the same reasoning: each weekly scan re-raises
+  old shapes under new numbers whenever the code moves, so this triage will recur.
+
+## Batch 297 -- The launch folder is the workspace, with its .git read-only (ROADMAP_v3 §123, WD1-WD5) (2026-11-29)
+
+**Asked.** "change the default workspace_dir to . instead of ./workspace because a lot of the time
+existing projects are not structured around the same project structure this harness builds by
+default". During the batch the owner added two things. The first launch should say that `.` is the
+default and that a subfolder is recommended, because it gives the agent less room for harm. And a
+config key should let `.git` be made writable on purpose, while it stays read-only by default.
+
+**Settled with the owner.**
+- An install that never changed `./workspace` moves to `.` at its next update.
+- A home folder, a folder containing it and a drive root are refused as a workspace.
+- `.git`: the owner first chose read-only hooks and config. The measurement below showed that was
+  not enough, and asked again, they chose a read-only `.git`.
+
+**Checked first.**
+- `.git` under bind mounts shaped like the sandbox's, in WSL inside `unshare -Urm`, on a real
+  repository:
+  - read-only `.git/hooks` and `.git/config` refused a write into either, and a rename of either;
+  - but `.git` itself, their parent, could be renamed away;
+  - with `.git` as a mount point of its own the rename was refused, and a commit and a new branch
+    still worked;
+  - a `.git/commondir` the command wrote, naming a directory of its own, made git run that
+    directory's pre-commit hook at the next commit.
+- The update merge re-applies only deviations from what was shipped, so an unchanged
+  `workspace_dir` takes the new default with no code here.
+- What `.` brings into reach: the project's `.git`, the whole home folder when launched from it, and
+  a project's `.venastine/` and hub `AGENTS.md`. The read-only bind of `.venastine/` is now live in
+  the default layout.
+
+**Built.**
+- `config.yaml`: `workspace_dir: .` and `allow_git_writes: false`. `config_schema.py` and
+  `config_edit.py` give the key its field and its confirmation sentence.
+- `security/protected_paths.py`: `too_broad` in `check_workspace`, refusals that name the launch
+  folder as the default, and `write_protected_segment` and `git_readonly_mounts`.
+- `security/posture.py`: `allow_git_writes` and its `git writable` badge entry.
+- `security/sandbox.py`: `_docker_argv` adds the `.git` mount.
+- `tools/builtin/file_ops.py`: `write` and `edit` refuse a `.git` segment, before approval and in
+  the handlers.
+- `tools/builtin/shell.py`: a command naming `.git` asks.
+- `core/launch_notices.py` (new), whose line `main()` puts on `startup_notices`, the channel the
+  `mcp.json` line uses. A first draft wrote it from the TUI and printed it in `main()` separately;
+  the existing channel replaced both before the commit.
+- `bin/venastine.mjs`: the doctor names the launch folder.
+
+**Changed in the tests.**
+- `tests/test_workspace_default.py` (62, new). Among them are three links that need a junction on
+  Windows, where symlinks need a privilege this machine lacks. They cover a `.git` whose real path
+  leaves the workspace, and a link and a cancelled traversal that each only one of the shell
+  check's two branches can answer.
+- `tests/test_cli.py` (3 new). The notice reaches the TUI and the CLI once. The `startup` fixture
+  and one other test now take a home beside the launch folder, since a home inside it is now
+  refused.
+- `tests/conftest.py`: `isolate_launch_notices` starts every test as a returning user.
+- Tests that relied on the old default now name a workspace of their own. Under pytest the launch
+  folder is the harness tree, which the shell refuses as a workspace: `test_shell_threads_the_backend`,
+  and the two config-file tests through `workspace_elsewhere`. The sensitive-path test uses a
+  project now.
+- The `Posture` constructors gained the field. The counts moved to 22 authority keys and 177
+  settable scalars.
+- `tests/BREAKING_CHANGES.md` has a row for each.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in the pinned venv, on `09f91fa`:
+  11066 passed, 90 skipped (11156), 0 failed, in 2:57. The one new skip is the symlink test, which
+  the junction tests cover here. A first full run on the uncommitted work found 5 failures
+  (the docs gate twice, the scalar count twice, and the WSL test above), each fixed before the
+  commit.
+- Mutation: 31 mutants, one per line that carries WD1-WD5, each against its own tests and counted
+  only by failed tests. 29 were killed on the first pass.
+  - The `.git` case fold survived, because every case test had a `.git` on disk, whose case Windows'
+    realpath fixes. A write of `.GIT/config` with no `.git` yet kills it, and is the case that
+    matters on a case-insensitive filesystem.
+  - The `HOME=/` guard survived because it could never fire: `_relation` compares against the root
+    plus a separator, so a root contains nothing. It was removed, and its test stays.
+  - 30 of 30 remaining are killed.
+- Against the code before it (`d38556d`), 46 of the new and changed tests fail and 32 pass. The 32
+  controls are the notice module's own unit tests (present but unwired there), the merge's
+  deviation rule, a project inside the home folder, the read and neighbouring-name controls, and
+  the tests that only moved to a workspace of their own.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks with CI's config finds
+  nothing in an export of the tracked files. pip-audit is clean on all three requirements files. No
+  workflow or requirements file is in the diff.
+
+**Not done** (§123's gap register):
+- A repository nested below the workspace's top `.git` is protected from the file tools, not in the
+  container.
+- A `.git` a sandboxed `git init` makes is the agent's.
+- A project's other host-run files (`Makefile`, package scripts, `.envrc`) are writable.
+- The hub `AGENTS.md` is in the default workspace. A rewrite is caught by the next trust check,
+  not stopped.
+- WSL and SSH mount nothing.
+- The notice is once per user, not once per folder.
+
+## Batch 298 -- Provider keys move to an encrypted store, one per user (ROADMAP_v3 §124, KS1-KS7) (2026-11-29)
+
+**Asked.** "migrating api key storage from providers.json to an encrypted database (there should
+already be an open roadmap item on this)". The items were §49's gap register ("migrating the EXISTING
+plaintext credential stores") and the researcher-feedback proposal LC4. The editor asked for in the
+same message is batch 299.
+
+**Settled with the owner.** All four were the recommended options:
+- OS keystore, with a passphrase fallback;
+- one store per user at `~/.config/venastine/providers.db`;
+- import, then delete, an old `providers.json`;
+- a new `/providers`, with `/connect` and `/disconnect` kept.
+
+An explicitly set `AGENT_PROVIDERS_FILE` stays a plaintext file, which was said in the question.
+
+**Checked first.**
+- `keyring` 25.7.0 picks Credential Manager here, at priority 5.
+- On this project's WSL Ubuntu it picks the Secret Service at priority 5, because GNOME Keyring is
+  activatable on the session bus. Then `get_password` and opening the default collection were both
+  still blocked when killed at 20 s. So every keystore call got a deadline.
+- No installer creates `providers.json`. Both launchers set `AGENT_PROVIDERS_FILE` to the shared one
+  when it existed, which would now mean plaintext forever, so that stops.
+- `chatgpt_auth.json` lives beside the entries, so the import has to move it or sign the plan out.
+
+**Built.**
+- `provider_store.py` (new):
+  - SQLite with one row per provider. Each key is AES-GCM sealed, with the store id and the row's
+    name as associated data.
+  - The rest of the row is plain JSON.
+  - The data key is held in the keystore, or wrapped under scrypt where none answers.
+  - Every keystore call runs on a daemon thread with a 5 s deadline.
+- `credentials.py`:
+  - the store route, and the messages that name it;
+  - `prepare_store`: opens or makes the store at launch, up to 3 passphrase tries, and a new one asked
+    twice;
+  - `legacy_files` and `migrate_legacy`: a conflict keeps the file, a failed read-back keeps it, and
+    the sign-in moves.
+- `main.py`: the store opens before either shell, and its lines go on `startup_notices`.
+- The callers that took `LLM_PROVIDERS_FILE` for a path ask `credentials` instead.
+- Both launchers stop naming the shared file. The npm doctor names the store.
+- `keyring==25.7.0` is in the requirements and the third-party notices. `package.json` ships the
+  module.
+
+**Changed in the tests.**
+- `tests/test_provider_store.py` (67, new).
+- `tests/test_cli.py` (3 new): a launch imports and both shells say so, and a data command neither
+  opens nor imports.
+- `tests/test_installers.py` (3 new, one changed): the launchers and the npm doctor.
+- `tests/test_credentials.py`: the default is the store, and an empty variable is too.
+- `tests/conftest.py`: `isolate_provider_store`, whose comment says why each of its three seams
+  exists.
+- `tests/test_process_memos.py`: its two memos.
+- `tests/test_docs_consistency.py`: the README table's new heading.
+- `tests/BREAKING_CHANGES.md`: a row for each.
+- One fake key was moved to a named marker after gitleaks read it as a key.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in the pinned venv, on `b029b13`:
+  11139 passed, 91 skipped (11230), 0 failed, in 2:38. The same figures came from `c1e7e9a`,
+  before one test's fake key became a named marker.
+  - The first run found 2 failures. One was the process-memo guard, which was right and is fixed. The
+    other was `test_a_crlf_checkout_stays_crlf`, from batch 297's revert check restoring
+    `config.yaml` with `git checkout`, which wrote CRLF in this checkout. The file was renormalized.
+- Mutation: 43 mutants, one per line that carries KS1-KS7, counted only by failed tests. 40 were
+  killed on the first pass.
+  - The KDF parameters bound into the wrap could never decide an outcome: an edited parameter already
+    derives another key. So could the store id that replaced them, since another store's wrap opens
+    to a key this store's check blob refuses. The wrap now carries no associated data, and a test
+    pins the cross-store case.
+  - The passphrase confirmation survived a test whose answers never made the mismatch matter. It now
+    requires that the first try's typo is not the passphrase.
+  - The 0600 file mode has a POSIX-only test. Run in WSL against this worktree, it passes as written
+    and fails with 0644.
+  - Every remaining mutant is killed.
+- Against the code before it (`00a4f62`), 37 of the new and changed tests fail and 38 pass. The 38
+  controls are the store module's own tests (present, and called by nothing there) and the
+  data-command test. The old `credentials.py` was given the three names the new conftest patches,
+  inert there, because the fixture that keeps the suite off the real keystore and the checkout's own
+  `providers.json` must run.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks with CI's config finds
+  nothing in an export of the tracked files, once the marker change was made. pip-audit is clean on
+  all three requirements files, `keyring` included.
+
+**Not done** (§124's gap register):
+- The keystore decrypts for any process running as the user.
+- A store keyed in the keystore cannot open where it is unreachable.
+- There is no variable for the passphrase.
+- The data key is not zeroed.
+- The macOS Keychain is unmeasured.
+- A clone's `providers.json` is imported and deleted at its first unnamed launch.
+- On a machine with no keystore there are two passphrases.
+
+## Batch 299 -- Providers are added, edited and removed in the TUI (ROADMAP_v3 §125, PE1-PE7) (2026-11-29)
+
+**Asked.** In the same message as §124: users "should be able to modify their existing entires,
+create new ones, modify the api parameters (such as echoes reasoning, etc)", from one slash command
+that offers both, "preferably without needing to restart". Modifying means deleting the entry whole
+or changing its parameters. Creating means naming it and giving its base URL, with the key and the
+parameters optional.
+
+**Settled with the owner.** A new `/providers`, with `/connect` and `/disconnect` kept, was the
+recommended answer to batch 298's questions. The rest follows from the request, from §124, and from
+what `/connect` and `/disconnect` already refuse.
+
+**Checked first.**
+- Since §124 the entries are in an encrypted SQLite store, so the hand edit a user used to make in
+  `providers.json` has no file to make it in. Nothing changed a URL or a flag, and nothing removed an
+  entry: `/disconnect` blanks the key and keeps the rest, on purpose.
+- `core/client.py` builds an OpenAI client for any entry with `is_v1_compatible`, but the stream
+  path picks ANTHROPIC's and GOOGLE's SDKs by name. A native name is therefore never asked a URL or
+  the echo flag, even with the flag set by hand.
+- Every flag is read per call, and a URL or key change needs the cached client forgotten, which is
+  what `/connect` already does with `forget_client`.
+
+**Built.**
+- `tui/screens.py`: `ProviderPickerScreen` (every provider with its URL and whether a key is held,
+  then "+ New provider") and `ProviderFormScreen` (the URL on an OpenAI-compatible entry, the key
+  masked, the three flags, and Save, Delete and Cancel). The form's validation is a callback, so a
+  refusal keeps it open with the reason under it.
+- `tui/app.py`: `_cmd_providers` and its helpers.
+  - The refusals: arguments, a shared demo, and a running turn or background session.
+  - A session-only entry is listed and not edited.
+  - PE7's three checks: the new name, the URL and the key, by the rules `/connect` applies.
+  - The save: the entry written whole, the client forgotten, and what changed said, never a key.
+  - The delete: asked first, and refused for the provider in use.
+- `credentials.py`: `update_provider`, `delete_provider` and `session_provider_names`, on the store
+  or the named file.
+- `core/connect.py`: `NATIVE_PROVIDERS` is public, and `check_endpoint_url` is taken out of
+  `custom_preset`.
+- `core/commands.py`: the catalog entry, absent from the CLI. `tui/app.tcss`: the two screens' rules.
+
+**Changed in the tests.**
+- `tests/test_providers_command.py` (104, new). Every flow runs on the store and on a named file.
+- `tests/test_tui.py`: three rows in `_modal_cases` and one in the overflow table.
+- `tests/test_command_catalog.py`: `providers` is one of the commands the CLI lacks.
+- `tests/BREAKING_CHANGES.md`: four rows.
+- AGENTS.md's modal sentence is 3 sizes x 33 cases = 99 now.
+- The two fake keys are assembled from pieces, after gitleaks read one as a key.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in the pinned venv, on `9230689`:
+  11261 passed, 91 skipped (11352), 0 failed, in 3:29.
+  - The first run, before the last five tests, found 1 failure: AGENTS.md still said 3 x 29 = 87
+    modal node ids. Fixed.
+- Mutation: 67 mutants, one per line that carries PE1-PE7, counted only by failed tests. Three tests
+  were written from the table before it ran: the file fixture writes its entries out of order, so the
+  picker's sort is what is pinned; a native name with the flag set by hand; and the first provider
+  making the store. 65 were killed on the first pass. The two survivors were both stylesheet rules,
+  and both were measured:
+  - Without the list's own bound, thirty providers drew a 31-row list in 16 rows of dialog with
+    nothing to scroll, so "+ New provider" could not be reached. A test now scrolls to it.
+  - With the fields given a fraction, every form was the dialog's full 22 rows, against the edit
+    form's 18. A test now pins that a short form draws a short dialog, and a third row, a definite
+    height, was added.
+  - All 68 are killed.
+- Against the code before it (`e281610`), in an export of the commit:
+  - With all six production files old, all 104 new tests fail, and so does the catalog test that
+    lists what the CLI lacks. The catalog's other 23 pass.
+  - With only the stylesheet old, the three new rows of the modal sweep fail and its 141 other cases
+    pass.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks with CI's config finds
+  nothing in an export of the tracked files, once the two fake keys were assembled from pieces.
+  pip-audit is clean on all three requirements files; none of them changed.
+
+**Not done** (§125's gap register):
+- A locked store cannot be unlocked from the TUI; relaunching does.
+- A save on the file route can lose a hand edit made while the form was open.
+- A field the form does not show cannot be removed from it.
+- The typed key is not zeroed after the form closes.

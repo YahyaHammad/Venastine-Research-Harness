@@ -439,8 +439,9 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
                           unread)
         if unplaced:
             out += ["", f"## Claims not found in the draft ({len(unplaced)})",
-                    "", "Pass 2 recorded where each of these came from, and "
-                    "no part of the draft matched what it recorded.", ""]
+                    "", ("Pass 2 recorded where each of these came from, "
+                         "and no part of the draft matched what it "
+                         "recorded."), ""]
             for claim in unplaced:
                 out += _entry(claim, weights, titles, ensemble, False,
                               unread)

@@ -77,7 +77,7 @@ def _cmd_forget(app, args: str) -> None:
     if not raw:
         _pick_and_forget(app)
         return
-    from storage import forget_memory
+    import storage
 
     try:
         memory_id = UUID(raw)
@@ -85,7 +85,7 @@ def _cmd_forget(app, args: str) -> None:
         app._transcript.write_error(
             f"Not a memory id: {raw!r}. Run /memories to see the ids.")
         return
-    if forget_memory(memory_id):
+    if storage.forget_memory(memory_id):
         app._transcript.write_system(f"Forgot {memory_id}.")
     else:
         app._transcript.write_error(f"No memory with id {memory_id}.")
@@ -132,12 +132,13 @@ def _pick_and_forget(app) -> None:
 
 
 def _forget_confirmed(app, ids: list, confirmed: bool) -> None:
-    from storage import forget_memory
+    import storage
 
     if not confirmed:
         app._transcript.write_system("Nothing forgotten.")
         return
-    gone = [memory_id for memory_id in ids if forget_memory(UUID(memory_id))]
+    gone = [memory_id for memory_id in ids
+            if storage.forget_memory(UUID(memory_id))]
     if gone:
         app._transcript.write_system(
             f"Forgot {len(gone)} memor{'y' if len(gone) == 1 else 'ies'}.")

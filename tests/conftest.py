@@ -11,6 +11,7 @@ behavior.
 
 import ipaddress
 import itertools
+import json
 import os
 import shutil
 import socket
@@ -1324,6 +1325,32 @@ def isolate_pipeline_models(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_launch_notices(tmp_path_factory, monkeypatch):
+    """Point the once-only launch notices (ROADMAP_v3 §123, WD4) at a store
+    that has ALREADY SHOWN them.
+
+    The sibling stores above start each test empty; this one starts each
+    test as a returning user, and the difference is the point. The shipped
+    workspace is the launch folder, so an empty store would put the
+    workspace sentence into every launch a test drives -- every TUI mount
+    and every CLI run -- and a test reading its transcript would be reading
+    a sentence it never asked about. One shared file, written once and never
+    written again: `_record` writes only for a notice not yet shown. A test
+    of the notice itself points `store_path` at a file of its own.
+    """
+    from core import launch_notices
+
+    path = tmp_path_factory.getbasetemp() / "launch-notices-shown.json"
+    if not path.exists():
+        path.write_text(json.dumps({"version": launch_notices.STORE_VERSION,
+                                    "shown": {launch_notices.WORKSPACE_IS_LAUNCH_FOLDER:
+                                              "2026-11-29T00:00:00+00:00"}}),
+                        encoding="utf-8")
+    monkeypatch.setattr(launch_notices, "store_path", lambda: str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def isolate_provider_check(tmp_path_factory, monkeypatch):
     """Give the launch provider check a keyed copy of providers.json.
 
@@ -1349,7 +1376,10 @@ def isolate_provider_check(tmp_path_factory, monkeypatch):
 
     import credentials
 
-    source = credentials.LLM_PROVIDERS_FILE
+    # The checkout's own file, by its old default name: since ROADMAP_v3
+    # §124 the attribute is None unless AGENT_PROVIDERS_FILE names one, and
+    # the roster this copies is still the file a checkout carries.
+    source = credentials.LLM_PROVIDERS_FILE or credentials.LEGACY_FILE_NAME
     if not os.path.exists(source):
         return None
     with open(source, encoding="utf-8") as f:
@@ -1363,6 +1393,74 @@ def isolate_provider_check(tmp_path_factory, monkeypatch):
         json.dump(data, f)
     monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE", str(path))
     return path
+
+
+class MemoryKeystore:
+    """An OS keystore that lives in a dict, for the provider store's tests
+    and as the one every other test gets (ROADMAP_v3 §124)."""
+
+    name = "a test keystore"
+
+    def __init__(self):
+        self.entries = {}
+
+    def get(self, account):
+        return self.entries.get(account)
+
+    def set(self, account, value):
+        self.entries[account] = value
+
+
+@pytest.fixture(autouse=True)
+def isolate_provider_store(tmp_path_factory, monkeypatch):
+    """The encrypted provider store, somewhere disposable, keyed by a
+    keystore in memory, with nothing to import (ROADMAP_v3 §124).
+
+    THREE DOORS, EACH TO SOMETHING REAL. `store_path` would put a test's
+    store in the developer's `~/.config/venastine`; `keystore_factory` would
+    write the data key into their Credential Manager, Keychain or Secret
+    Service -- and, measured on this project's WSL, block a test for good on
+    a Secret Service with no desktop; and `legacy_files` would find the
+    checkout's own `providers.json` in the launch folder and IMPORT AND
+    DELETE it. A test that wants the real `legacy_files` asks for
+    `real_legacy_files`.
+
+    The store is a path per test and nothing is made until something
+    writes, so the common case costs a lambda.
+    """
+    import credentials
+    import provider_store
+
+    path = (tmp_path_factory.getbasetemp()
+            / f"provider-store-{next(_ui_prefs_counter)}" / "providers.db")
+    keystore = MemoryKeystore()
+    monkeypatch.setattr(provider_store, "store_path", lambda: str(path))
+    monkeypatch.setattr(provider_store, "keystore_factory", lambda: keystore)
+    monkeypatch.setattr(credentials, "legacy_files", lambda: [])
+    monkeypatch.setattr(credentials, "_store_problem", None)
+    provider_store.close_all()
+    yield keystore
+    provider_store.close_all()
+
+
+@pytest.fixture
+def real_legacy_files(monkeypatch):
+    """`credentials.legacy_files` as it ships, for the tests of it -- each
+    of which must chdir and redirect HOME first."""
+    import credentials
+
+    monkeypatch.setattr(credentials, "legacy_files",
+                        _REAL_LEGACY_FILES)
+    return _REAL_LEGACY_FILES
+
+
+def _capture_real_legacy_files():
+    import credentials
+
+    return credentials.legacy_files
+
+
+_REAL_LEGACY_FILES = _capture_real_legacy_files()
 
 
 @pytest.fixture

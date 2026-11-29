@@ -155,6 +155,11 @@ AUTHORITY_EFFECT = {
         "machine this harness cannot inspect: no isolation, no memory or "
         "process limits, and it uses credentials you issued. Nothing "
         "runs there without asking you first."),
+    "allow_git_writes": (
+        "whether the agent may write the workspace's .git, from the "
+        "container and through the file tools. Git runs hooks and the "
+        "commands its configuration names on this machine, outside the "
+        "sandbox, so a write there can run at your next git command."),
     "redact_tool_outputs": (
         "whether secrets are stripped from tool output before it reaches "
         "the model and the transcript."),

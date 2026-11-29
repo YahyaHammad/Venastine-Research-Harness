@@ -2705,6 +2705,11 @@ def _docker_argv(
     # decides what it trusts and what it spawns. See
     # security/protected_paths.py for the geometry and its limits.
     docker_args.extend(protected_paths.readonly_mounts(workspace_real))
+    # ROADMAP_v3 §123 (WD3). The workspace's .git, which git runs hooks
+    # from on the HOST. Off only by `allow_git_writes`, read through the
+    # frozen posture like the backends are.
+    if not posture.current().allow_git_writes:
+        docker_args.extend(protected_paths.git_readonly_mounts(workspace_real))
 
     docker_args.extend(["-e", "PATH=/usr/bin:/bin:/usr/local/bin"])
     docker_args.append(config.SANDBOX_DOCKER_IMAGE)

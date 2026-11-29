@@ -205,6 +205,10 @@ class Posture:
     # whether this machine may run agent commands on a machine it cannot
     # inspect.
     allow_ssh_backend: bool
+    # ROADMAP_v3 §123 (WD5). Whether the agent may write the workspace's
+    # .git: the sandbox's mount and the file tools' refusal both follow it.
+    # Frozen with the rest, because it decides what a command may reach.
+    allow_git_writes: bool
     # Master switch for pattern-based redaction of what leaves a tool.
     redact_tool_outputs: bool
     # VENASTINE_REDACT_OFF, the per-run weakening of the line above.
@@ -353,6 +357,16 @@ class Posture:
                 "without asking you first -- running as root included "
                 "(slice 5b) -- and `write` still saves locally while the "
                 "shell runs remotely"))
+        # ROADMAP_v3 §123 (WD5). A fourth pair: not a backend but a hole in
+        # the workspace mount, and the one that reaches past the sandbox
+        # without the agent running anything outside it.
+        if self.allow_git_writes:
+            reasons.append((
+                "git writable",
+                "allow_git_writes is on -- the sandbox mounts the workspace's "
+                ".git read-write and the file tools may write it, so a "
+                "command can plant a hook that runs on this machine, outside "
+                "the sandbox, at your next git command"))
         if not self.redact_tool_outputs:
             reasons.append((
                 "no redaction",
@@ -387,6 +401,7 @@ def _from_config() -> Posture:
         auto_approve_fallback=bool(config.AUTO_APPROVE_SANDBOX_FALLBACK),
         allow_wsl_backend=bool(config.ALLOW_WSL_BACKEND),
         allow_ssh_backend=bool(config.ALLOW_SSH_BACKEND),
+        allow_git_writes=bool(config.ALLOW_GIT_WRITES),
         redact_tool_outputs=bool(config.REDACT_TOOL_OUTPUTS),
         redact_off_env=_redact_off_from_env(),
         shell_classifier=classifier_from_config(),

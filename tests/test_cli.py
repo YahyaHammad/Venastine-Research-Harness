@@ -1149,6 +1149,114 @@ class TestTheUserTierFileIsAnnouncedOnBothShells:
         assert "created" not in capsys.readouterr().out
 
 
+class TestTheWorkspaceNoticeReachesBothShells:
+    """ROADMAP_v3 §123 (WD4). The first launch on the launch-folder default
+    says so once, on the channel the mcp line above uses: the TUI carries it
+    into the transcript, where a print would be erased, and the CLI prints
+    it."""
+
+    @pytest.fixture
+    def first_launch(self, startup, monkeypatch, tmp_path):
+        import config
+        from core import launch_notices
+
+        path = tmp_path / "fresh-notices.json"
+        monkeypatch.setattr(launch_notices, "store_path", lambda: str(path))
+        monkeypatch.delenv("AGENT_WORKSPACE", raising=False)
+        monkeypatch.setattr(config, "WORKSPACE_DIR", ".")
+        return path
+
+    def test_the_tui_carries_it(self, first_launch, monkeypatch):
+        import main
+        import tui.app
+
+        seen = {}
+        monkeypatch.setattr(
+            tui.app, "run",
+            lambda *a, **k: seen.update(notices=list(
+                k.get("startup_notices") or ())))
+
+        main.main(["--tui"])
+
+        lines = [line for line in seen["notices"]
+                 if line.startswith("[workspace] ")]
+        assert len(lines) == 1, seen
+        assert "the folder you launched from" in lines[0]
+        assert "./workspace" in lines[0]
+
+    def test_the_cli_prints_it_once(self, first_launch, capsys):
+        import main
+
+        main.main([])
+        assert "[workspace] The workspace is the folder you launched from" \
+            in capsys.readouterr().out
+        main.main([])
+        assert "[workspace]" not in capsys.readouterr().out
+
+    def test_a_named_workspace_says_nothing(self, first_launch, monkeypatch,
+                                            tmp_path, capsys):
+        import config
+        import main
+
+        project = tmp_path / "project"
+        project.mkdir()
+        monkeypatch.setenv("AGENT_WORKSPACE", str(project))
+        monkeypatch.setattr(config, "WORKSPACE_DIR", str(project))
+        main.main([])
+        assert "[workspace]" not in capsys.readouterr().out
+
+
+class TestTheLaunchImportsAnOldProvidersFile:
+    """ROADMAP_v3 §124 (KS4). Unnamed, a launch opens the encrypted store
+    and moves an old providers.json into it, and both shells say so on the
+    startup_notices channel. The data commands neither open nor prompt."""
+
+    @pytest.fixture
+    def old_file(self, startup, monkeypatch, tmp_path):
+        import json
+
+        import credentials
+
+        path = tmp_path / "providers.json"
+        path.write_text(json.dumps({"OPENAI": {
+            "API_URL": "https://api.openai.com/v1", "API_KEY": "sk-old",
+            "is_v1_compatible": True}}), encoding="utf-8")
+        monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE", None)
+        monkeypatch.setattr(credentials, "legacy_files",
+                            lambda: [str(path)] if path.exists() else [])
+        return path
+
+    def test_the_cli_says_it_moved_them(self, old_file, capsys):
+        import credentials
+        import main
+
+        main.main([])
+        out = capsys.readouterr().out
+        assert "[providers] moved 1 provider from" in out, out
+        assert not old_file.exists()
+        assert credentials.load_provider_data()["OPENAI"]["API_KEY"] == "sk-old"
+
+    def test_the_tui_carries_it(self, old_file, monkeypatch):
+        import main
+        import tui.app
+
+        seen = {}
+        monkeypatch.setattr(
+            tui.app, "run",
+            lambda *a, **k: seen.update(notices=list(
+                k.get("startup_notices") or ())))
+        main.main(["--tui"])
+        assert any(line.startswith("[providers] moved 1 provider")
+                   for line in seen["notices"]), seen
+
+    def test_a_data_command_neither_opens_nor_imports(self, old_file):
+        import main
+        import provider_store
+
+        main.main(["--memories"])
+        assert old_file.exists() and not provider_store.exists()
+
+
 class TestTheDeadlineBelongsToTheChannel:
     """N2. What decides whether a prompt may expire is whether there is a
     RUN waiting on the answer -- not what is being asked."""
@@ -1824,7 +1932,7 @@ class TestTheChoiceRenderer:
 # ===========================================================================
 
 @pytest.fixture
-def startup(monkeypatch, tmp_path):
+def startup(monkeypatch, tmp_path, tmp_path_factory):
     """Run main(argv) with every side effect stubbed, recording the order.
 
     #102: all of this sat under `if __name__ == "__main__":`, so no test
@@ -1843,7 +1951,11 @@ def startup(monkeypatch, tmp_path):
     """
     import main
 
-    home = tmp_path / "home"
+    # A SIBLING of the launch folder, not a child, since ROADMAP_v3 §123:
+    # the fixture chdirs into `tmp_path` and the workspace is now the launch
+    # folder, so a home inside it made the workspace a folder that contains
+    # the home -- which the launch refuses (WD2) before anything counted here.
+    home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("HOME", str(home))
 
@@ -2824,7 +2936,8 @@ def test_resolve_effort_precedence():
     assert resolve_effort(ns(None), {"effort": "auto"}) is None
 
 
-def test_main_resolves_and_passes_effort_to_run_chat(monkeypatch, tmp_path):
+def test_main_resolves_and_passes_effort_to_run_chat(monkeypatch, tmp_path,
+                                                     tmp_path_factory):
     """main() computes the level beside provider/model and hands it to the
     chat loop -- a flag that resolved to nothing would make --effort a
     decorative argument.
@@ -2846,8 +2959,9 @@ def test_main_resolves_and_passes_effort_to_run_chat(monkeypatch, tmp_path):
     # Batch 121, and for the reason the paragraph above gives about
     # AGENT_WORKSPACE: main() creates the user-level mcp.json when there
     # isn't one, and the `startup` fixture this test deliberately does
-    # without is where that redirect otherwise lives.
-    home = tmp_path / "home"
+    # without is where that redirect otherwise lives. A sibling of the
+    # launch folder, for the fixture's reason since ROADMAP_v3 §123.
+    home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("HOME", str(home))
 

@@ -62,6 +62,9 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
+- **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
+- **§123. The launch folder is the workspace** - **(BUILT in batch 297)** (owner request: `workspace_dir` defaults to `.`, because existing projects are rarely laid out around a `./workspace` subfolder. A home folder, a folder containing it and a drive root are refused as a workspace; the project's `.git` is read-only to the agent unless `allow_git_writes` says otherwise, decided after a measurement showed read-only hooks alone could be got around; and the first launch on the default says once that a subfolder made for the agent is the narrower choice)
 - **§122. Two at once: compaction checkpoints, first launches and releases** - **(BUILT in batch 295)** (found by the same outside review: two compactions of one thread could move its checkpoint back, two first launches of the npm launcher could delete each other's runtime -- leaving it stamped as ready -- and a release run used its own pull request's labels for a tip that held later merges. The checkpoint's check now runs holding the write lock, a second launch waits for the first, and a release reads the labels of every merge it covers)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
@@ -625,6 +628,8 @@ Then background subagents as their own section (SS10). Built as §100 in batch 2
   too** (SS63) rather than waiting for sudo, because stacked `publickey,password` auth is a real
   configuration and the two are one security class. **Still open, and recorded rather than decided:**
   migrating the EXISTING plaintext credential stores (`providers.json`, `.env`) behind the same
+  [`providers.json`'s half BUILT differently in §124, batch 298: an encrypted store unlocked by
+  the OS keystore, or a passphrase where none answers; `.env` is still open]
   passphrase, which is a different decision with a different cost -- it would put an API key behind
   a prompt on every launch; and an idle re-lock timer, declined by the owner in favour of the
   explicit lock plus SS60's triggers.
@@ -3084,6 +3089,256 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §125. Providers edited in the TUI
+
+**Asked by the owner (2026-11-29) and built in batch 299,** in the same message as §124: users
+"should be able to modify their existing entires, create new ones, modify the api parameters (such
+as echoes reasoning, etc)", from a slash command that offers both, "preferably without needing to
+restart". Modifying an entry means deleting it whole or changing its parameters. Creating one means
+naming it and giving its base URL, with the key and the parameters optional.
+
+### What it replaces (§124, batch 298)
+
+Since §124 the entries live in an encrypted SQLite store, so the edit a user used to make by hand in
+`providers.json` has no file to make it in. `/connect <name>` replaced a key and
+`/connect custom <NAME> <url>` added an OpenAI-compatible entry. Nothing changed a URL or a flag
+(`supports_stream_usage`, `echoes_reasoning`, `accepts_images`), and nothing removed an entry:
+`/disconnect` blanks the key and keeps the rest, on purpose, for a later `/connect`.
+
+### Decisions (PE1-PE7)
+
+| # | Decision |
+|---|---|
+| **PE1** | **`/providers` opens a picker of every configured provider and a "New provider" row** (owner: a new `/providers`, with `/connect` and `/disconnect` kept). Each row names the provider, its base URL ("its own SDK" for the three native ones) and whether a key is held -- never the key. The ChatGPT plan's row says it signs in, since it holds no key by design. A store that is not open this session still lists its rows, from `has_key` (§124, KS5). |
+| **PE2** | **One form per provider, asking only what does something for it.** A base URL on an OpenAI-compatible entry; the key, masked; and the three flags, with `echoes_reasoning` on OpenAI-compatible entries only, because that is the only wire it is read on. ANTHROPIC, GOOGLE and CHATGPT are routed by name (`core/client.py`), so `is_v1_compatible` is never a box: the form shows it by what it asks. A new provider is an OpenAI-compatible entry, made from a name, a base URL and, optionally, a key and the flags. |
+| **PE3** | **A save writes the entry whole where entries are kept, and the next request uses it.** `credentials.update_provider` writes the store or the named file, as every other write does since §124. An empty key field KEEPS the stored key, so changing one flag cannot also lose the key; a "Remove the stored key" box removes it, and wins over a typed key. A field the form does not show stays as it was. The cached client is forgotten (`forget_client`), so no restart is needed. The transcript says what changed, and never a key. |
+| **PE4** | **Delete removes the whole entry, after a yes.** The confirmation says the key still works anywhere else it was copied. The provider this session is using is refused, naming `/model`, because its next request would fail with "unknown provider". Deleting CHATGPT's entry leaves the plan's sign-in, and says `/disconnect chatgpt` signs out. |
+| **PE5** | **Refused where there is nothing to edit, or while something is running.** A shared hosted session writes no key (HD5), so it refuses the command and names `/connect`. A running turn or a background session holding the shell refuses it as other commands are refused (`refuse_if_occupied`). It takes no arguments. TUI only: the CLI says so, for `/connect`'s reason -- the editor is a form. |
+| **PE6** | **A session-only provider is listed and not edited** (HD5). Its key is in this process's memory only, and a form that saved it would write it to disk. Choosing it says so and names `/disconnect`. |
+| **PE7** | **A refusal keeps the form open with the reason under it.** A new name answers to `custom_preset`'s rules -- letters, digits, `_`, `.` and `-`, not a native name -- and must not be configured already. A URL, new or edited, answers to `check_endpoint_url`: https, or plain http on a loopback host only, the rule `/connect custom` applies. A key answers to `clean_key`: no whitespace inside it. Everything typed stays in the form. |
+
+PE1 is the owner's choice (batch 298's questions). PE2-PE7 follow from the request, from §124, and
+from what `/connect` and `/disconnect` already refuse.
+
+### What §125 deliberately does not change
+
+- **`/connect` and `/disconnect`.** They keep their flows, their messages and what they write.
+- **The entry's fields.** The form edits the fields README's "Provider entries" table lists, under
+  the same names. It adds none.
+- **A named `providers.json`.** It is still read and written the way §124 left it: atomically, 0600
+  on POSIX. A save rewrites the file, as `save_credentials` does.
+- **The session's model.** A save never switches provider; `/model` does.
+
+### Built (batch 299)
+
+- **`tui/screens.py`**: `ProviderPickerScreen`, `ProviderFormScreen`, `NEW_PROVIDER` and
+  `PROVIDER_FLAGS`. The form's validation is a callback, so the rules stay beside the writes they
+  protect.
+- **`tui/app.py`**: `_cmd_providers` and its helpers, bound as `providers`. `_validate_new_provider`,
+  `_validate_provider_edit` and `_key_refusal` are PE7.
+- **`credentials.py`**: `update_provider`, `delete_provider` and `session_provider_names`.
+- **`core/connect.py`**: `NATIVE_PROVIDERS` is public, and `check_endpoint_url` is taken out of
+  `custom_preset` so an edited URL answers to the rule it was added under.
+- **`core/commands.py`**: the catalog entry, absent from the CLI.
+- **`tui/app.tcss`**: the two screens' rules, with the form's fields in a bounded `ScrollBox`.
+- **`tests/test_providers_command.py`** (new), and the screens' rows in `tests/test_tui.py`'s modal
+  tables.
+
+### Gap register (§125)
+
+- **A locked store cannot be unlocked from the TUI.** A passphrase store nobody unlocked at launch
+  lists its providers and refuses a save, saying why (KS5). Relaunching unlocks it.
+- **A save on the file route can lose a hand edit made between the picker opening and the save**,
+  as `save_credentials` always could. Nothing locks the file across the two.
+- **A field the form does not show cannot be removed from it.** It is kept as it was. Deleting the
+  entry and making it again is the way.
+- **The typed key lives in the masked field until the form closes**, as `SecretScreen`'s does, and
+  is not zeroed afterwards.
+
+---
+
+## §124. Provider keys in an encrypted store
+
+**Asked by the owner (2026-11-29) and built in batch 298.** The request was to migrate API key
+storage from `providers.json` to an encrypted database, which was the open item §49's gap register
+recorded and the researcher-feedback proposal LC4 described. The in-harness editor that came with
+the same request (`/providers`) is §125, built on this store.
+
+### What it replaces (main `ad3af6b`, 0.3.32)
+
+Every provider key sat in the clear in `providers.json`. That file was cwd-relative by default, and
+the launchers pointed `AGENT_PROVIDERS_FILE` at `~/.config/venastine/providers.json` when the launch
+folder had none. It was written 0600 on POSIX; on Windows the mode bits do nothing and the profile
+folder's ACL was the protection. Since §123 the launch folder is also the workspace, which puts a
+`providers.json` there inside it: `read` could serve the keys once it was turned on, and only the
+container's read-only mount stood in the way of a sandboxed command.
+
+**Measured before it was built** (batch 298):
+
+| machine | measured |
+|---|---|
+| this Windows 11 box | `keyring` 25.7.0 picks `WinVaultKeyring` (Credential Manager) at priority 5. The chainer and `fail` backends are the only others it has |
+| this project's WSL Ubuntu | `keyring` picks the Secret Service at priority 5, because GNOME Keyring is activatable on the session bus. **`get_password` was still blocked when killed at 20 s**, and so was opening the default collection. Nothing on the screen asks to unlock it |
+
+### Decisions (KS1-KS7)
+
+| # | Decision |
+|---|---|
+| **KS1** | **The data key is kept in the OS keystore, else wrapped under a passphrase** (owner: OS keystore, passphrase fallback). Through the `keyring` package, a store keeps its random 256-bit data key in Windows Credential Manager, the macOS Keychain or a Linux Secret Service. Nothing asks, and an unattended run starts. A backend from `keyrings.alt`, keyring's `fail` and `null` backends, an empty chainer and a priority of zero or less all count as no keystore. With none, the data key is wrapped with AES-256-GCM under a key that scrypt derives from a passphrase, with §49's measured parameters and floor. An edited parameter derives another key and fails the wrap's tag, and a wrap copied from another store is refused by this store's check blob, so the wrap carries no associated data. (A first version bound both into it, and the mutation pass showed neither binding could ever decide an outcome.) Which way a store unlocks is decided when it is made and recorded in it. This is the trade §49 rejected for `/secrets` in batch 103: any process running as the user can ask the keystore to decrypt. The owner took it the other way here, for the unattended run. |
+| **KS2** | **One SQLite file per user, `~/.config/venastine/providers.db`; only the key is sealed** (owner: one per user). Each provider is a row. Its key is sealed with AES-256-GCM, with the store's id and the provider's NAME as associated data, so a key moved onto another row fails its tag. The URL and the flags are plain JSON on the same row. They are no secret, and keeping them readable lets a launch list providers and say which have no key without unlocking anything. A check blob confirms a data key before any row is read. The file is created 0600 before SQLite writes to it. |
+| **KS3** | **Unnamed, entries live in the store; `AGENT_PROVIDERS_FILE` names a plaintext file, as before.** `credentials.LLM_PROVIDERS_FILE` is None unless the variable names a file (an empty value is unnamed). Every reader asks `using_store()`. A named file is read and written exactly as it was, which is the route for the hosted supervisor's per-session file, for CI, and for a run that must start where no keystore answers and nobody can type. |
+| **KS4** | **A launch imports an old `providers.json`, reads it back, and deletes it** (owner: import, then delete). The files are the launch folder's and the shared one in `~/.config/venastine`, each once. An entry the store lacks is added, and one where the file only lacks the store's key is passed over. A key the store lacks is taken. An entry whose key or fields differ from what the store already holds keeps the whole file, named on the launch line, so no key is deleted unread. The file goes only when every entry reads back as the file had it. A `chatgpt_auth.json` beside it moves beside the store, since `core/chatgpt_auth.auth_path` follows the entries. |
+| **KS5** | **A store that cannot open leaves the launch going, and says why.** `credentials.prepare_store` runs in `main()` before either shell, because a passphrase is asked on the terminal the TUI is about to take. It asks up to three times. A new passphrase is asked twice and must be at least 8 characters. Locked, the providers are still listed. A provider whose key is in the store is said to be locked rather than missing, and the line names `AGENT_PROVIDERS_FILE` as the way to run without the store. The data commands (`--memories`, `--forget`, `--secrets`) neither open it nor prompt. |
+| **KS6** | **Every keystore call has a 5 s deadline** (from the WSL measurement). It runs on a daemon thread and is abandoned when the deadline passes. A store not yet made then falls back to the passphrase; one already keyed in the keystore says it cannot be opened this session. |
+| **KS7** | **The launchers no longer name the shared file.** `bin/venastine.mjs` and `bin/venastine.py` used to set `AGENT_PROVIDERS_FILE` to the shared `providers.json`, which would now mean "keep the keys in plaintext". The harness imports that file itself (KS4). `--venastine-doctor` names the store, or the file the variable names. |
+
+All of KS1-KS4 are the owner's choices (batch 298). KS5-KS7 follow from them and from the
+measurements.
+
+### What §124 deliberately does not change
+
+- **The entry's shape.** The same fields, read by the same names. `/connect` and `/disconnect` write
+  through `save_credentials` and `forget_key` as before, and a replaced key keeps every other field.
+- **A shared hosted session's keys (HD5).** They are still in process memory only, laid over
+  whatever the store or file holds, and never written.
+- **`.env`.** Tool keys and the OpenAlex key are not provider keys and were not asked about.
+- **§49's `/secrets`.** It is a separate store with its own passphrase. The two are not merged.
+- **Hot reload.** Flags are read per call, and a write forgets the cached client, as before.
+
+### Built (batch 298)
+
+- **`provider_store.py`** (new root module): `create`, `open_store`, `entries`, `put` and `delete`.
+  It holds the keystore adapter with its deadline (`os_keystore`, `usable_backend`, `_with_deadline`)
+  and the KDF. `keystore_factory` is the seam the suite replaces.
+- **`credentials.py`**: `using_store`, `storage_path`, `location`, `source_exists`, `prepare_store`,
+  `legacy_files` and `migrate_legacy`, plus a store route in `save_credentials`, `forget_key` and
+  `_load_file_data`. The messages name the store.
+- **`main.py`**: `prepare_store` before either shell, its lines on `startup_notices`, and
+  `_store_passphrase_ask`.
+- **`core/client.py`, `core/chatgpt_auth.py`, `core/provider_errors.py`,
+  `security/protected_paths.py`, `tui/app.py`**: they ask `credentials` where the entries are
+  instead of taking `LLM_PROVIDERS_FILE` for a path.
+- **`bin/venastine.mjs`, `bin/venastine.py`**: KS7.
+- **`requirements.txt`**: `keyring==25.7.0`. `package.json` ships `provider_store.py`.
+- **`tests/conftest.py`**: `isolate_provider_store` gives every test a store path of its own and a
+  keystore in memory, with nothing to import.
+
+### Gap register (§124)
+
+- **The keystore decrypts for any process running as the user**, the agent's host-fallback shell
+  included (KS1's stated trade). The container cannot reach it.
+- **A store keyed in the keystore cannot be opened where that keystore cannot be reached**: an SSH
+  session into the same Linux box, a container, the WSL hang above. The launch says so. The way out
+  is to delete `providers.db` and connect again, or to name a plaintext file.
+- **There is no variable to pass the passphrase.** It would sit in an environment the agent's
+  host-fallback shell inherits. An unattended run on a machine with no keystore names a plaintext
+  file instead.
+- **The data key stays in process memory for the session**, as a plain `bytes`. It is not zeroed
+  the way §49's `Secret` is.
+- **The macOS Keychain is not measured here**: there is no Mac. It is keyring's own backend.
+- **A clone's `providers.json` is imported and deleted** at the first unnamed launch from it.
+  Someone who keeps keys there for scripts names it with `AGENT_PROVIDERS_FILE`.
+- **The store's passphrase and `/secrets`' passphrase are two passphrases** on a machine with no
+  keystore.
+
+---
+
+## §123. The launch folder is the workspace
+
+**Asked by the owner (2026-11-29) and built in batch 297.** The owner asked for `workspace_dir` to
+default to `.` instead of `./workspace`, "because a lot of the time existing projects are not
+structured around the same project structure this harness builds by default". During the batch they
+asked for a first-launch line saying `.` is the default and a subfolder is recommended, because it
+gives the agent less room to do harm. They also asked for a config key that makes `.git` writable on
+purpose, read-only by default.
+
+### What changes with the default (main `ad3af6b`, 0.3.32)
+
+The workspace is two boundaries at once. The file tools auto-approve a write inside it, and the
+sandbox mounts it read-write, where a contained command with no network runs without asking. Under
+`./workspace` that was a folder made for the agent wherever the harness was launched. Under `.` it
+is the launch folder itself, and three things that were out of reach come into it:
+
+| launched from | the workspace was | now |
+|---|---|---|
+| a project | `<project>/workspace`, empty until the agent wrote there | the project, its `.git` included |
+| the home folder | `~/workspace` | the whole home folder: `~/.ssh`, the shell's start-up files, every other project |
+| the harness's own clone | `<harness>/workspace`, exempt | the install tree, which `check_workspace` refuses |
+
+**The `.git` design was measured before it was decided** (batch 297). This ran in WSL, inside
+`unshare -Urm`, on a real repository, with bind mounts shaped like the sandbox's:
+
+| arrangement | measured |
+|---|---|
+| `.git/hooks` and `.git/config` mounted read-only | a write into either was refused, and so was a rename of either. But **`.git` itself, their parent, could be renamed away**, and a new one built in its place |
+| `.git` made a mount point of its own, hooks and config read-only inside it | the rename was refused. A commit and a new branch still worked, and `git config` could not write |
+| the same, with a `.git/commondir` written by the command, naming a directory of its own | **git ran that directory's `pre-commit` hook** on the next commit |
+
+A name that does not exist cannot be mounted over without changing what git does when it finds it.
+So while `.git` stays writable, nothing a mount can do stops the commondir redirect. The owner had
+first chosen read-only hooks and config. After the measurement they chose a read-only `.git` instead.
+
+### Decisions (WD1-WD5)
+
+| # | Decision |
+|---|---|
+| **WD1** | **`workspace_dir` ships as `.`**, the launch folder (owner). An install whose `config.yaml` still has the shipped `./workspace` moves with the default at its next update (owner: move as well), because the update merge re-applies deviations from what was shipped, and an unchanged key is not one. The project path is unchanged: with nothing naming the workspace as the project it was already the launch folder, so the two now coincide. `./output` lands inside the workspace instead of beside it. |
+| **WD2** | **A workspace that is the home folder, contains it, or is a filesystem or drive root is refused** (owner: refuse home and drive roots), however it was named: the default, `workspace_dir` or `AGENT_WORKSPACE`. `protected_paths.too_broad` answers it inside `check_workspace`, before the install-tree check, so launch stops with exit 2 before anything is created. A folder inside the home folder is where projects live, and is fine. A home folder that is itself a root (`HOME=/`, as some containers run) answers nothing: by `_relation`'s comparison a root contains nothing, and the root check refuses the one workspace that is it. This amends `protected_paths`' two-class note, which kept a `$HOME` workspace usable so that a log file in `$HOME` could not refuse it: the log file still refuses nothing, and the home folder is now refused for a reason of its own. |
+| **WD3** | **The workspace's `.git` is read but never written** (owner, after the measurement above). The file tools refuse `write` and `edit` for any path with a `.git` segment, case-folded, before approval and again in the handlers. `read` is unaffected. The shell asks for any command whose tokens name `.git`, whatever WD5 says, because the shell cannot tell a read from a write in a command's text, and on the host fallback `rm -rf .git` is the whole history. The container mounts the workspace's own `.git` read-only, as a mount point of its own: a directory, or the file a worktree or submodule has there. A symlinked `.git`, one whose real path leaves the workspace, and a missing one are not mounted. `.gitignore`, `.github` and `.gitattributes` are names of their own. |
+| **WD4** | **The first launch on the launch-folder default says so, once per user** (owner). It says the folder the workspace is, that the agent can change files anywhere in it without asking once the file tools or the shell are on, and that a subfolder made for the agent, such as `./workspace`, is recommended because it keeps that reach smaller. It goes on `startup_notices`, the channel the user-tier `mcp.json` line already uses, so the TUI writes it into the transcript and the CLI prints it. It is recorded in `~/.config/venastine/notices.json` when shown. A workspace named by `AGENT_WORKSPACE`, or a `workspace_dir` that is not the launch folder, says nothing. |
+| **WD5** | **`allow_git_writes: false` turns WD3 off on purpose** (owner). It is part of the frozen posture beside `allow_wsl_backend` and `allow_ssh_backend`, an authority key that `/config` confirms with the effect stated, and a `git writable` entry on the startup banner and the TUI badge while it is on. On, the container mounts `.git` read-write and the file tools may write it. |
+
+### What §123 deliberately does not change
+
+- **The project.** `WORKSPACE_DIR_EXPLICIT` still reads the PRESENCE of `AGENT_WORKSPACE` or
+  `workspace_is_project`, never the value. That rule is now argued from anyone's choice of a
+  subfolder rather than from the shipped one.
+- **`.venastine/`.** It is still the hard deny for all three file tools, and WD5 does not lift it.
+  The read-only bind `_venastine_readonly_mount` makes is now live in the default layout, where it
+  was dormant: a project's `.venastine/` sits inside the workspace by default.
+- **Working on the harness itself** is still `AGENT_WORKSPACE=./workspace`, the one exempt folder.
+  The refusal says so.
+- **The WSL and SSH backends.** They mount nothing, so WD3's mount does not reach them. The file
+  tools' refusal and the shell's ask do.
+
+### Built (batch 297)
+
+- **`config.yaml`**: `workspace_dir: .` and `allow_git_writes: false`, each with the reason beside it.
+  `config_schema.py` gains the field, and it joins `HARNESS_AUTHORITY_KEYS`. `config_edit.py` gives
+  its confirmation a sentence.
+- **`security/protected_paths.py`**: `too_broad` in `check_workspace`. Every refusal names the default
+  as the folder you launch from. `WRITE_PROTECTED_SEGMENTS`, `write_protected_segment` and
+  `git_readonly_mounts` are new.
+- **`security/posture.py`**: `allow_git_writes`, read once at bind, and its `unsafe_reasons` entry.
+- **`security/sandbox.py`**: `_docker_argv` adds the `.git` mount unless the posture allows writes.
+- **`tools/builtin/file_ops.py`**: `_protected_path_error(..., writing=)`, set by `write` and `edit`.
+  `_git_write_error` reads the posture.
+- **`tools/builtin/shell.py`**: the token check asks for `.git` as it does for `.venastine`.
+- **`core/launch_notices.py`** (new), and `main.py` puts its line on `startup_notices`.
+- **`bin/venastine.mjs`**: `--venastine-doctor` names the launch folder as the workspace.
+
+### Gap register (§123)
+
+- **Only the workspace's top `.git` is mounted.** A repository nested deeper, such as a vendored
+  checkout with its own `.git` directory, is protected from the file tools, whose rule is by segment,
+  but not in the container. Finding every one would walk the whole tree at each command.
+- **A `.git` that does not exist at launch is not protected in the container.** A sandboxed
+  `git init` makes one the agent can write, hooks included. It only matters if someone later uses
+  that repository on the host.
+- **Other things a project runs on the host are still writable**: `Makefile`, `package.json` scripts,
+  `.envrc`, an editor's task file. Git is singled out because it runs hooks with no command naming
+  them. The rest run when the user runs them, which is what the recommended subfolder is for.
+- **The hub `AGENTS.md` is now inside the default workspace.** §44 put it in D17's trust hash but
+  outside the `.venastine/` bind, so a sandboxed command can rewrite it. The next launch's trust
+  check then sees the change and asks again. `_venastine_readonly_mount`'s docstring recorded this
+  as dormant, and the default makes it live.
+- **WSL and SSH mount nothing**, so a command there can write `.git` once approved. Neither backend is
+  a sandbox, and both are opt-in and on the badge.
+- **The notice is once per user, not once per folder.** A second project launched later gets no
+  line, because the sentence is about the default, not about the folder.
+
 ---
 
 ## §122. Two at once: compaction checkpoints, first launches and releases

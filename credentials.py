@@ -1,10 +1,15 @@
 import json
+import logging
 import os
+import shutil
 
-# A root module importing a root module: no new edge, and json_store.py's
+# Root modules importing root modules: no new edge, and json_store.py's
 # docstring names `credentials` among the things already imported from
-# everywhere for that reason.
+# everywhere for that reason. `provider_store` is a root module beside it.
+import provider_store
 from json_store import write_json_atomic
+
+logger = logging.getLogger(__name__)
 
 # #24. Resolved at IMPORT time, exactly like its four siblings --
 # config.DB_PATH / OUTPUT_DIR / WORKSPACE_DIR and logging_setup's log
@@ -14,7 +19,57 @@ from json_store import write_json_atomic
 # The default stays CWD-relative on purpose: for a repo-local tool,
 # per-checkout state is what you want, and repo-relative would share
 # one key file across every clone on the machine.
-LLM_PROVIDERS_FILE = os.environ.get("AGENT_PROVIDERS_FILE", "providers.json")
+#
+# ROADMAP_v3 §124 (KS3). NONE BY DEFAULT since batch 298: unnamed, provider
+# entries live in the encrypted store (`provider_store.py`), one per user,
+# and an old `providers.json` is imported into it and deleted at launch
+# (KS4). NAMED, the file is read and written exactly as before, in the
+# clear -- the route for a deployment that hands the harness its keys (the
+# hosted supervisor writes one per session), for CI, and for a run that
+# must start where no keystore answers and no one can type a passphrase.
+# Every reader asks `using_store()` rather than testing this for a path.
+LLM_PROVIDERS_FILE = os.environ.get("AGENT_PROVIDERS_FILE") or None
+
+#: The files an unnamed launch imports from (KS4): the old cwd-relative
+#: default, and the shared one the launchers used to point at.
+LEGACY_FILE_NAME = "providers.json"
+
+
+def using_store() -> bool:
+    """Whether provider entries live in the encrypted store (KS3).
+
+    The ATTRIBUTE, not the environment, so a test's monkeypatch of
+    LLM_PROVIDERS_FILE chooses the file route the way a user's variable does.
+    """
+    return LLM_PROVIDERS_FILE is None
+
+
+def storage_path() -> str:
+    """The file that holds provider entries, whichever route is in use."""
+    return provider_store.store_path() if using_store() else LLM_PROVIDERS_FILE
+
+
+def location() -> str:
+    """Where provider entries are, for a sentence."""
+    if using_store():
+        return f"the encrypted provider store ({provider_store.store_path()})"
+    return LLM_PROVIDERS_FILE
+
+
+def source_exists() -> bool:
+    """Whether anything is there to hold providers -- the file, or the store."""
+    if using_store():
+        return provider_store.exists()
+    return os.path.exists(LLM_PROVIDERS_FILE)
+
+
+#: Why the store is not open this session, when it is not (KS5): said at
+#: launch, and by the check that a provider has a credential.
+_store_problem = None
+
+
+def store_problem():
+    return _store_problem
 
 
 def no_providers_message() -> str:
@@ -34,6 +89,12 @@ def no_providers_message() -> str:
     anticipate. An absolute path is already the whole answer and needs no
     second location.
     """
+    if using_store():
+        return ("No providers configured yet. /providers adds one in the "
+                "TUI, and /connect signs in or takes a pasted key; their keys "
+                "are kept in the encrypted provider store "
+                f"({provider_store.store_path()}). Or name a plaintext file "
+                "with AGENT_PROVIDERS_FILE -- copy providers.json.example.")
     if os.path.isabs(LLM_PROVIDERS_FILE):
         found = f"No providers configured: {LLM_PROVIDERS_FILE} was not found."
     else:
@@ -56,7 +117,7 @@ def unknown_provider_message(provider_name: str, providers: dict) -> str:
     configured = ", ".join(sorted(providers)) or "none"
     return (
         f"Unknown provider: {provider_name}. Configured: {configured} "
-        f"(file: {LLM_PROVIDERS_FILE})."
+        f"({'store' if using_store() else 'file'}: {storage_path()})."
     )
 
 
@@ -80,7 +141,26 @@ def clear_session_providers() -> None:
     _SESSION_PROVIDERS.clear()
 
 
+def session_provider_names() -> frozenset:
+    """The providers connected for this process only (HD5): listed, never
+    written, so /providers shows them and edits none."""
+    return frozenset(_SESSION_PROVIDERS)
+
+
 def _load_file_data() -> dict:
+    """The persisted entries: the store's, or the named file's.
+
+    A store that is not open this session (KS5) still lists its providers,
+    keys left out and `has_key` saying which had one, so launch can name
+    them and say why their keys are missing rather than calling them absent.
+    """
+    if using_store():
+        try:
+            return provider_store.entries(
+                with_keys=provider_store.is_open())
+        except provider_store.StoreError as exc:
+            logger.warning("%s", exc)
+            return provider_store.entries(with_keys=False)
     if not os.path.exists(LLM_PROVIDERS_FILE):
         return {}
     with open(LLM_PROVIDERS_FILE, encoding="utf-8") as file:
@@ -157,6 +237,10 @@ def save_credentials(
 ) -> None:
     # The FILE, never the merged view: a session-only entry (HD5) read here
     # would be written to disk by this save.
+    if using_store():
+        _store_save(provider_name, api_key, api_url, is_v1_compatible,
+                    supports_stream_usage)
+        return
     provider_data = _load_file_data()
 
     if provider_name in provider_data:
@@ -190,6 +274,13 @@ def forget_key(provider_name: str) -> "str | None":
     """
     if _SESSION_PROVIDERS.pop(provider_name, None) is not None:
         return "session"
+    if using_store():
+        entry = provider_store.entries(with_keys=False).get(provider_name)
+        if not entry or not entry.get("has_key"):
+            return None
+        _require_store()
+        provider_store.put(provider_name, entry, key="")
+        return "file"
     provider_data = _load_file_data()
     entry = provider_data.get(provider_name)
     if not entry or not entry.get("API_KEY"):
@@ -204,7 +295,7 @@ def load_credentials(provider_name: str) -> tuple[str, str]:
     # #24. The two failure modes say different things now -- "the file is
     # not there" is a setup problem with a one-line remedy; "the provider
     # is not in it" is a typo. Same builders api_initialization uses.
-    if not provider_data and not os.path.exists(LLM_PROVIDERS_FILE):
+    if not provider_data and not source_exists():
         raise ValueError(no_providers_message())
     if provider_name not in provider_data:
         raise ValueError(unknown_provider_message(provider_name, provider_data))
@@ -224,7 +315,7 @@ def missing_key_message(provider_name: str) -> str:
     both call sites: a local OpenAI-compatible endpoint legitimately takes
     no key, and refusing would block a real configuration.
     """
-    return (f"{provider_name} has no API_KEY in {LLM_PROVIDERS_FILE} "
+    return (f"{provider_name} has no API_KEY in {location()} "
             f"— calls will fail unless it is a local endpoint that "
             f"needs none.")
 
@@ -241,9 +332,11 @@ def empty_key_refusal(provider_name: str) -> str:
     it as "Connection error." -- which core/provider_errors.py rightly
     treats as transient, so it was retried as a network blip.
     """
-    return (f"{provider_name} has no API_KEY in {LLM_PROVIDERS_FILE}, and its "
-            f"SDK cannot send a request without one. Add the key there, or "
-            f"with /connect {provider_name.lower()} in the TUI.")
+    where = ("Add it with /providers or "
+             if using_store() else "Add the key there, or with ")
+    return (f"{provider_name} has no API_KEY in {location()}, and its "
+            f"SDK cannot send a request without one. {where}"
+            f"/connect {provider_name.lower()} in the TUI.")
 
 
 def missing_credential_message(provider_name: str,
@@ -278,6 +371,10 @@ def missing_credential_message(provider_name: str,
                 "/connect chatgpt signs in.")
     if entry.get("API_KEY"):
         return None
+    if entry.get("has_key"):
+        # KS5: the key is there, in a store this session could not open.
+        return (f"{provider_name}'s key is in {location()}, which is not open "
+                f"this session: {_store_problem or 'it was not unlocked'}")
     return missing_key_message(provider_name)
 
 
@@ -299,10 +396,302 @@ def provider_startup_issues(provider_name: str) -> list:
     shell's (CLI prints, TUI write_error), so one wording reaches both.
     """
     providers = load_provider_data()
-    if not providers and not os.path.exists(LLM_PROVIDERS_FILE):
-        return [no_providers_message()]
+    if not providers and not source_exists():
+        return ([_store_problem] if using_store() and _store_problem
+                else [no_providers_message()])
     if provider_name not in providers:
         return [unknown_provider_message(provider_name, providers)]
     message = missing_credential_message(provider_name,
                                          providers[provider_name])
     return [message] if message else []
+
+
+# ===========================================================================
+# ---- The encrypted store (ROADMAP_v3 §124) --------------------------------
+# ===========================================================================
+
+def _require_store() -> None:
+    """Open, or make, the store for a write, or raise a StoreError saying
+    why it cannot be (KS5).
+
+    Launch has already tried (`prepare_store`), so this is the path for a
+    write that arrives after a launch that could not -- or, with a keystore,
+    for the first write ever, which makes the store with no question.
+    """
+    if provider_store.is_open():
+        return
+    if provider_store.exists():
+        provider_store.open_store()
+        return
+    provider_store.create()
+
+
+def _plain_fields(entry: dict) -> dict:
+    return {k: v for k, v in entry.items() if k not in ("API_KEY", "has_key")}
+
+
+def _store_save(provider_name: str, api_key: str, api_url: str,
+                is_v1_compatible: bool, supports_stream_usage: bool) -> None:
+    """`save_credentials` for the store: the same fields, kept the same way.
+
+    An existing entry keeps every field it has -- `echoes_reasoning`,
+    `accepts_images` and any other -- and takes a new URL only when one is
+    given, exactly as the file route does.
+    """
+    _require_store()
+    existing = provider_store.entries(with_keys=False).get(provider_name)
+    if existing is not None:
+        fields = _plain_fields(existing)
+        if api_url:
+            fields["API_URL"] = api_url
+        fields["is_v1_compatible"] = is_v1_compatible
+        fields["supports_stream_usage"] = supports_stream_usage
+    else:
+        fields = {"API_URL": api_url, "is_v1_compatible": is_v1_compatible,
+                  "supports_stream_usage": supports_stream_usage}
+    provider_store.put(provider_name, fields, key=api_key)
+
+
+def legacy_files() -> list:
+    """The plaintext files an unnamed launch imports (KS4), each once.
+
+    `providers.json` in the launch folder -- the old default -- and the
+    shared one in `~/.config/venastine`, which the launchers used to point
+    AGENT_PROVIDERS_FILE at. Only files that exist, deduplicated by real
+    path, so launching from the config folder does not read one file twice.
+    """
+    seen, found = set(), []
+    for candidate in (os.path.abspath(LEGACY_FILE_NAME),
+                      os.path.expanduser(
+                          os.path.join("~", ".config", "venastine",
+                                       LEGACY_FILE_NAME))):
+        real = os.path.realpath(candidate)
+        if real in seen or not os.path.isfile(real):
+            continue
+        seen.add(real)
+        found.append(real)
+    return found
+
+
+def _same(entry: dict, other: dict) -> bool:
+    return (_plain_fields(entry) == _plain_fields(other)
+            and (entry.get("API_KEY") or "") == (other.get("API_KEY") or ""))
+
+
+def migrate_legacy(files=None) -> list:
+    """Import each plaintext file into the open store, read it back, delete
+    it, and say so (KS4). Returns the lines a launch shows.
+
+    AN ENTRY THE STORE ALREADY HAS is not overwritten. Where the two agree,
+    or the file's copy only lacks the store's key, nothing is lost and the
+    file goes. Where the file holds something the store does not -- a
+    different key, a different URL -- the file is KEPT and named, so a key
+    is never deleted unread: deleting it is the point of the migration,
+    and doing it to a key nobody has seen would be the one way it could
+    lose one.
+
+    THE ChatGPT SIGN-IN MOVES TOO. `chatgpt_auth.json` lives beside the
+    provider entries (`core/chatgpt_auth.auth_path`), so one left beside the
+    imported file is moved beside the store when none is there yet -- else
+    the import would sign the plan out.
+    """
+    files = legacy_files() if files is None else files
+    lines = []
+    for path in files:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError) as exc:
+            lines.append(f"[providers] could not read {path} to import it "
+                         f"({exc}); it is left where it is.")
+            continue
+        if not isinstance(data, dict):
+            lines.append(f"[providers] {path} is not a providers file; it is "
+                         f"left where it is.")
+            continue
+        stored = provider_store.entries()
+        kept, imported = [], []
+        for name, entry in data.items():
+            if not isinstance(entry, dict):
+                kept.append(name)
+                continue
+            have = stored.get(name)
+            key = entry.get("API_KEY") or ""
+            if have is None:
+                provider_store.put(name, _plain_fields(entry), key=key)
+                imported.append((name, entry))
+            elif _same(entry, have):
+                continue
+            elif (_plain_fields(entry) == _plain_fields(have) and not key):
+                continue
+            elif (_plain_fields(entry) == _plain_fields(have)
+                  and not have.get("API_KEY")):
+                provider_store.put(name, _plain_fields(entry), key=key)
+                imported.append((name, entry))
+            else:
+                kept.append(name)
+        after = provider_store.entries()
+        lost = [name for name, entry in imported
+                if not _same(entry, after.get(name, {}))]
+        if lost:
+            lines.append(f"[providers] {', '.join(lost)} did not read back "
+                         f"from the store as {path} has it; the file is left "
+                         f"where it is.")
+            continue
+        if kept:
+            lines.append(
+                f"[providers] imported {len(imported)} of {len(data)} from "
+                f"{path}. {', '.join(sorted(kept))} differ from what the store "
+                f"already holds, so the file is kept: compare them with "
+                f"/providers, then delete it.")
+            continue
+        _move_chatgpt_sign_in(path)
+        os.remove(path)
+        lines.append(
+            f"[providers] moved {len(imported)} provider"
+            f"{'' if len(imported) == 1 else 's'} from {path} into "
+            f"{location()}, unlocked by "
+            f"{provider_store.keystore_name()}; the plaintext file is "
+            f"deleted.")
+    return lines
+
+
+def _move_chatgpt_sign_in(legacy_path: str) -> None:
+    source = os.path.join(os.path.dirname(legacy_path), "chatgpt_auth.json")
+    target = os.path.join(os.path.dirname(provider_store.store_path()),
+                          "chatgpt_auth.json")
+    if (os.path.realpath(source) == os.path.realpath(target)
+            or not os.path.isfile(source) or os.path.exists(target)):
+        return
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.move(source, target)
+
+
+#: How many wrong passphrases a launch takes before it goes on locked.
+PASSPHRASE_TRIES = 3
+#: The shortest passphrase a store is made with.
+MIN_PASSPHRASE = 8
+
+
+def prepare_store(ask=None) -> list:
+    """Open (or make) the store at launch and import any old file (KS4, KS5).
+
+    *ask* is the shell's masked prompt, `ask(prompt) -> str | None`, or None
+    where no one can type. Returns the lines the launch shows. Never raises:
+    a store that cannot open leaves `store_problem()` saying why, and the
+    launch goes on, as it does for a missing key.
+    """
+    global _store_problem
+    _store_problem = None
+    if not using_store():
+        return []
+    legacy = legacy_files()
+    try:
+        if provider_store.exists():
+            _open_existing(ask)
+        else:
+            _make_new(ask)
+    except provider_store.StoreError as exc:
+        _store_problem = (
+            f"{exc} Provider keys are not available this session; name a "
+            f"plaintext file with AGENT_PROVIDERS_FILE to run without the "
+            f"store.")
+        lines = [f"[providers] {_store_problem}"]
+        if legacy:
+            lines.append(f"[providers] {', '.join(legacy)} not imported, and "
+                         f"left where it is.")
+        return lines
+    return migrate_legacy(legacy) if legacy else []
+
+
+def _open_existing(ask) -> None:
+    if provider_store.unlock_method() != provider_store.UNLOCK_PASSPHRASE:
+        provider_store.open_store()
+        return
+    if ask is None:
+        raise provider_store.StoreLocked(
+            "The provider store needs its passphrase, and there is no "
+            "terminal to ask it on.")
+    for _attempt in range(PASSPHRASE_TRIES):
+        passphrase = ask("Provider store passphrase: ")
+        if not passphrase:
+            raise provider_store.StoreLocked(
+                "No passphrase was given for the provider store.")
+        try:
+            provider_store.open_store(passphrase)
+            return
+        except provider_store.WrongPassphrase:
+            continue
+    raise provider_store.WrongPassphrase(
+        f"{PASSPHRASE_TRIES} passphrases did not open the provider store.")
+
+
+def _make_new(ask) -> None:
+    try:
+        provider_store.create()
+        return
+    except provider_store.StoreLocked:
+        if ask is None:
+            raise provider_store.StoreLocked(
+                "This machine has no OS keystore that answers, so the "
+                "provider store needs a passphrase to be made, and there is "
+                "no terminal to ask for one.") from None
+    for _attempt in range(PASSPHRASE_TRIES):
+        first = ask(f"No OS keystore answers here, so provider keys are "
+                    f"kept under a passphrase you will type at each launch. "
+                    f"Choose one ({MIN_PASSPHRASE}+ characters): ")
+        if not first:
+            raise provider_store.StoreLocked(
+                "No passphrase was chosen for the provider store.")
+        if len(first) < MIN_PASSPHRASE:
+            continue
+        if ask("Type it again: ") != first:
+            continue
+        provider_store.create(first)
+        return
+    raise provider_store.StoreLocked(
+        "No passphrase was chosen for the provider store.")
+
+
+# ===========================================================================
+# ---- /providers' writes (ROADMAP_v3 §125) ---------------------------------
+# ===========================================================================
+
+def update_provider(provider_name: str, fields: dict, *,
+                    key: "str | None" = None) -> None:
+    """Write *provider_name*'s entry whole: *fields*, and its key (PE3).
+
+    *key* None keeps the stored key, `""` removes it, anything else replaces
+    it. Where entries are kept -- the store or the named file -- is
+    `using_store()`'s answer, as for every other write here. `API_KEY` in
+    *fields* is ignored: the key goes in *key* or not at all.
+    """
+    plain = _plain_fields(fields)
+    if using_store():
+        _require_store()
+        provider_store.put(provider_name, plain, key=key,
+                           keep_key=key is None)
+        return
+    provider_data = _load_file_data()
+    old = provider_data.get(provider_name, {})
+    entry = {"API_URL": plain.pop("API_URL", old.get("API_URL", "")),
+             "API_KEY": old.get("API_KEY", "") if key is None else key}
+    entry.update(plain)
+    provider_data[provider_name] = entry
+    _write_provider_data(provider_data)
+
+
+def delete_provider(provider_name: str) -> bool:
+    """Remove *provider_name*'s entry whole (PE4). True if there was one.
+
+    A session-only entry (HD5) is not touched: it is not written anywhere,
+    and /disconnect is what drops it.
+    """
+    if using_store():
+        return provider_store.delete(provider_name)
+    provider_data = _load_file_data()
+    if provider_name not in provider_data:
+        return False
+    del provider_data[provider_name]
+    _write_provider_data(provider_data)
+    return True

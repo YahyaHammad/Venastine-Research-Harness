@@ -137,16 +137,16 @@ Both are derived in `config_schema.derived_values()` because neither is a static
 default, and giving either a key would change behaviour:
 
 - **`OUTPUT_DIR`** is `AGENT_OUTPUT_DIR`, else `<AGENT_WORKSPACE or ".">/output`
-  -- one expression with no branch in it. Note the `"."` default here against
-  `workspace_dir`'s `"./workspace"`: an unset variable still means `./output`
-  rather than `./workspace/output`. A key would have to be ignored whenever
+  -- one expression with no branch in it. Its `"."` was not `workspace_dir`'s
+  default until ROADMAP_v3 §123 moved that from `"./workspace"`, so an unset
+  variable meant `./output` beside the workspace then and inside it now. A key would have to be ignored whenever
   `AGENT_WORKSPACE` is named, which is the branch this form exists to avoid.
 - **`WORKSPACE_DIR_EXPLICIT`** answers "was this workspace named as the project?",
   and since batch 111 it has **two inputs, OR'd**: the **presence** of
   `AGENT_WORKSPACE`, never its value, and the `workspace_is_project` key. The
-  presence rule is why the variable cannot be a value test -- the default
-  `./workspace` is a subdirectory of the launch directory, so comparing values
-  would move the project one level down for everyone who set nothing, and YAML
+  presence rule is why the variable cannot be a value test -- a `workspace_dir`
+  naming a subfolder (the shipped `./workspace` until §123) would otherwise
+  move the project one level down for everyone who set nothing else, and YAML
   cannot express "was this variable named?". The key exists because that left a
   person editing `config.yaml` with no way to say it at all (TECHNICAL_DEBT 28),
   which cost them a refused launch telling them to set a variable in a session
@@ -823,6 +823,18 @@ one expression with no branch in it -- an unset AGENT_WORKSPACE gives
 
 ### `workspace_dir`
 
+`.` -- the folder you launch from -- since ROADMAP_v3 §123 (WD1), and
+`./workspace` before. The owner's reason: an existing project is rarely laid
+out around a subfolder the harness made. The cost is the reach. The file
+tools write inside the workspace without asking and the sandbox mounts it
+read-write, so a subfolder made for the agent stays the narrower choice, and
+the first launch on this default says so once (WD4). Two guards came with
+it. A workspace that is the home folder, contains it, or is a drive root is
+refused however it is named (WD2, `protected_paths.too_broad`). And the
+project's `.git` is read-only to the agent unless `allow_git_writes` is on
+(WD3, WD5). An update moves an install that never changed `./workspace`, as
+it moves any default nobody changed.
+
 An empty one is refused by name at startup, by
 `protected_paths.check_workspace`, which answers both routes to it -- this
 key and an empty `AGENT_WORKSPACE`. The schema deliberately does not
@@ -845,8 +857,8 @@ meant. The refusal's own last paragraph used to say so.
 
 THE TWO OPTIONS THE DEBT ENTRY OFFERED WERE BOTH WORSE, and the second
 for a reason the entry did not have. "Any value in the file counts" is
-always true, because the shipped file writes `workspace_dir: ./workspace`
-out in full -- so it moves the project for every install nobody has
+always true, because the shipped file writes `workspace_dir` out in full
+(`./workspace` then, `.` since §123) -- so it moves the project for every install nobody has
 edited. "Differs from the shipped default" needs a shipped default to
 compare against, and `HarnessConfig` has none: every field is required
 and comes from the file, by design, so the comparison would need either
@@ -871,9 +883,9 @@ Whether the workspace was NAMED as the project, as opposed to defaulted
 
 `cfg.workspace_is_project or "AGENT_WORKSPACE" in os.environ`. The
 variable half is its PRESENCE, never its value: the default
-"./workspace" is a subdirectory of wherever you launched, so a value
-test would make `./workspace` the project for everyone who never set
-anything -- which is the whole population this must not disturb. main()
+"./workspace" (until §123) was a subdirectory of wherever you launched,
+so a value test would have made it the project for everyone who never set
+anything, and still would for anyone who names a subfolder -- which is the whole population this must not disturb. main()
 reads this to decide the project path; the decision is there, because
 the config layer holds plain values and this is one.
 
@@ -1246,6 +1258,25 @@ auto-approved tier is defined by does not exist on this route at all.
 
 `never` still means never, because SS1 already said so and this slice
 widened no mode.
+
+### `allow_git_writes`
+
+ROADMAP_v3 §123 (WD5). Whether the agent may write the workspace's `.git`.
+Ships `false`, and is part of the frozen posture like the two backends
+above. `/config` confirms it with what it permits, and the startup banner
+and the TUI badge show `git writable` while it is on.
+
+Off, the container mounts the workspace's own `.git` read-only as a mount
+point of its own, and `write` and `edit` refuse any path with a `.git`
+segment. A shell command naming `.git` asks either way. Git RUNS what is in
+there, on this machine and outside every sandbox, at your next git command:
+a hook, or a command that `core.hooksPath` or `core.fsmonitor` names.
+
+**The whole directory, because the measurement said so** (batch 297). Read-only
+hooks and config alone let a command rename `.git` away and build another, or
+write a `.git/commondir` that sent git to a directory whose hook then ran. On,
+git commands that write (commit, branch, checkout) work inside the sandbox,
+and so does planting a hook.
 
 ### `ssh_host`, `ssh_user`, `ssh_port`
 
@@ -2111,7 +2142,8 @@ credentials.save_credentials stores the key value directly in
 providers.json. Anyone following it ended up with the literal string
 "MY_KEY_VAR" as their API key.
 
-Credentials flow through credentials.py (providers.json) and env_secrets.py
+Credentials flow through credentials.py (the encrypted provider store, or
+the providers.json AGENT_PROVIDERS_FILE names -- ROADMAP_v3 §124) and env_secrets.py
 (.env) -- the deliberate two-mechanism split D19 describes, which
 env_secrets.py documents at length on the other side. The provider roster
 lives in providers.json.example, beside the file it describes.

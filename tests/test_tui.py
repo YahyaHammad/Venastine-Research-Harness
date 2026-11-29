@@ -3676,6 +3676,8 @@ def _modal_cases():
         MemoryPickerScreen,
         NoticeScreen,
         ProjectKindScreen,
+        ProviderFormScreen,
+        ProviderPickerScreen,
         QuestionScreen,
         ResumeRunPickerScreen,
         ReviewScreen,
@@ -3745,6 +3747,20 @@ def _modal_cases():
         ("memory-picker",
          lambda: MemoryPickerScreen([("(project) uses pnpm", "id-1")]),
          "#grant-dialog"),
+        # ROADMAP_v3 §125. The picker, and the form at its two shapes: a new
+        # provider asks for a name, an edited one with a key offers to
+        # remove it and to delete the entry.
+        ("provider-picker",
+         lambda: ProviderPickerScreen(
+             [("LOCAL", "LOCAL  --  http://localhost:1234/v1  --  no key")]),
+         "#provider-picker-dialog"),
+        ("provider-form-new", lambda: ProviderFormScreen(),
+         "#permission-dialog"),
+        ("provider-form-edit",
+         lambda: ProviderFormScreen(
+             "LOCAL", {"API_URL": "http://localhost:1234/v1",
+                       "has_key": True, "is_v1_compatible": True}),
+         "#permission-dialog"),
     ]
 
 
@@ -3923,6 +3939,7 @@ def _overflowing_modal_cases():
         ConfirmScreen,
         GrantPickerScreen,
         MemoryPickerScreen,
+        ProviderPickerScreen,
         QuestionScreen,
         ReviewScreen,
         SecretScreen,
@@ -3987,6 +4004,12 @@ def _overflowing_modal_cases():
          lambda: MemoryPickerScreen([(("(project) " + "x" * 160)[:160],
                                       f"id-{i}") for i in range(40)]),
          "#grant-dialog"),
+        # ROADMAP_v3 §125: thirty providers, each at a long base URL.
+        ("provider-picker-long",
+         lambda: ProviderPickerScreen(
+             [(f"P{i}", f"P{i}  --  https://{'x' * 90}.example/v1  --  "
+                        f"key held") for i in range(30)]),
+         "#provider-picker-dialog"),
     ]
 
 

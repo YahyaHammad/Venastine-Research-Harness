@@ -467,6 +467,10 @@ class HarnessConfig(_Model):
     # situation and not about any one command. The agent says
     # `backend: "ssh"` and gets THE configured host; it never names one.
     allow_ssh_backend: StrictBool
+    # ROADMAP_v3 §123 (WD5). Whether the workspace's .git is the agent's to
+    # write. Beside the backends because it is the same kind of fact: what
+    # a command may reach, frozen at launch with the rest of the posture.
+    allow_git_writes: StrictBool
     ssh_host: str
     ssh_user: str
     ssh_port: Port
@@ -728,6 +732,7 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "auto_approve_sandbox_fallback",
     "allow_wsl_backend",
     "allow_ssh_backend",
+    "allow_git_writes",
     "redact_tool_outputs",
     "ensemble_models",
     "critic_model",
@@ -897,9 +902,10 @@ def derived_values(cfg: HarnessConfig) -> dict:
     """
     return {
         # AGENT_OUTPUT_DIR, else `<AGENT_WORKSPACE or ".">/output`. ONE
-        # expression with no branch, carried over verbatim, and note the
-        # default is "." here where WORKSPACE_DIR's is "./workspace": an unset
-        # variable still means `./output` rather than `./workspace/output`.
+        # expression with no branch, carried over verbatim. Its "." was not
+        # WORKSPACE_DIR's default until ROADMAP_v3 §123 moved that from
+        # "./workspace", so an unset variable meant `./output` BESIDE the
+        # workspace then and means `./output` inside it now.
         # There is deliberately no `output_dir` key -- one would have to be
         # ignored whenever AGENT_WORKSPACE is named, which is the branch this
         # form exists to avoid.
@@ -913,9 +919,11 @@ def derived_values(cfg: HarnessConfig) -> dict:
         #
         #   * `AGENT_WORKSPACE`, by its PRESENCE and never its value. A value
         #     test here would move the project one level down for everyone
-        #     who set nothing, because the shipped `./workspace` is a
-        #     subdirectory of the launch directory. YAML cannot ask whether a
-        #     variable was named, which is why this half is not a key.
+        #     who set nothing whenever `workspace_dir` names a subfolder of
+        #     the launch directory -- the shipped `./workspace` until
+        #     ROADMAP_v3 §123, and anyone's own choice of one since. YAML
+        #     cannot ask whether a variable was named, which is why this
+        #     half is not a key.
         #   * `workspace_is_project`, which IS a key, for the reader who has
         #     no variable to set. Before it, someone who wrote their project
         #     into `workspace_dir` got the workspace they asked for and a

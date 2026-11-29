@@ -15,6 +15,54 @@ other name.
 
 ---
 
+## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`core.connect._NATIVE_PROVIDERS` is public as `NATIVE_PROVIDERS`** | `test_a_native_provider_has_no_url_or_echo_field` | PE2. `/providers` asks it which entries have no URL or echo field. Import the public name |
+| **`custom_preset`'s URL rule is `check_endpoint_url`** | `test_a_bad_url_keeps_the_form_open`, `test_a_refusal_keeps_the_form_open_and_says_why` | PE7. `custom_preset` calls it, and so does an edited URL. A test that changes the rule changes `check_endpoint_url` |
+| **The form refuses a bad key before it closes, and `_provider_answered` does not** | `test_a_key_with_whitespace_inside_keeps_the_form_open`, `test_a_new_providers_key_answers_to_the_same_rule` | PE7. A test that dismisses `ProviderFormScreen` by hand skips its `validate` callback, so it must hand over a key `clean_key` accepts |
+| **Two more modal screens** | `test_the_table_has_a_row_for_every_modal_screen` | PE1, PE2. `_modal_cases` has `provider-picker`, `provider-form-new` and `provider-form-edit`, and the overflow table `provider-picker-long` |
+
+---
+
+## Provider keys in an encrypted store (batch 298, ROADMAP_v3 §124)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`credentials.LLM_PROVIDERS_FILE` is None unless `AGENT_PROVIDERS_FILE` names a file** | `test_unnamed_the_entries_are_in_the_store`, which replaced ~~`test_the_default_stays_cwd_relative`~~ | KS3. None means the encrypted store. A test that reads it as a path sets it, as the root conftest's `isolate_provider_check` does with a keyed copy whenever the checkout has a `providers.json`, or asks `credentials.storage_path()` / `location()` / `source_exists()` |
+| **Every test gets a provider store of its own, a keystore in memory, and nothing to import** | `test_it_is_imported_read_back_and_deleted`, `test_the_launch_folder_and_the_shared_one` | KS4. The root conftest's `isolate_provider_store` replaces `provider_store.store_path`, `provider_store.keystore_factory` and `credentials.legacy_files`. A test of `legacy_files` asks for `real_legacy_files` and redirects HOME and the cwd first |
+| **`main()` opens the provider store before either shell** | `test_the_cli_says_it_moved_them`, `test_a_data_command_neither_opens_nor_imports` | KS5. Only in store mode. A test driving `main()` with a passphrase store and no terminal gets the locked line on `startup_notices`, not a prompt |
+| **The launchers no longer set `AGENT_PROVIDERS_FILE`** | `test_launcher_defaults_match_npm_and_local_files_win` | KS7. `child_env` sets `APP_DB_PATH` and `AGENT_LOG_FILE` alone, even with a shared `providers.json` there: the harness imports that file into the store |
+| **README's field table is headed "Provider entries"** | `test_the_providers_example_carries_every_field_where_it_has_an_effect` | Batch 298. `_documented_provider_fields` splits on the new heading |
+
+---
+
+## The launch folder is the workspace (batch 297, ROADMAP_v3 §123)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The shipped workspace is the launch folder** (`workspace_dir: .`) | `test_the_shipped_workspace_is_the_launch_folder`, `test_shell_threads_the_backend`, `test_writing_config_py_still_needs_a_human` | WD1. Under pytest the launch folder is the harness tree, which `check_workspace` refuses and which holds the harness's own files. A test that leaned on the old `./workspace` names a workspace of its own: `config.WORKSPACE_DIR` set to `tmp_path`, or `test_posture.py`'s `workspace_elsewhere` fixture |
+| **`check_workspace` refuses a home folder, a folder containing it and a filesystem root** | `test_the_home_folder_is_refused`, `test_a_sensitive_path_never_refuses_a_workspace`, `test_effort_reaches_the_tui_pinned` | WD2. A launch test whose HOME sits inside its launch folder is refused before anything it counts; `test_cli.py`'s `startup` fixture and `test_main_resolves_and_passes_effort_to_run_chat` take a home from `tmp_path_factory`, a sibling. The sensitive-path test now uses a project, since a `$HOME` workspace is refused for a reason of its own |
+| **`write` and `edit` refuse a path with a `.git` segment** | `test_a_write_under_it_is_refused`, `test_allow_git_writes_lifts_it` | WD3. A test that writes under `.git` through the file tools sets `allow_git_writes` with `set_posture`. `_protected_path_error` takes `writing=`; `read` and `view_image` pass nothing and are unchanged |
+| **`_docker_argv` binds the workspace's `.git` read-only** when there is one | `test_the_container_command_carries_it`, `test_allow_git_writes_leaves_it_out` | WD3. A test comparing a whole argv against a workspace with a `.git` sees one more `-v` pair |
+| **The shell asks for a command naming `.git`** | `test_an_inert_command_naming_it_asks`, `test_it_asks_even_with_git_writes_allowed` | WD3. `ls .git` and `cat .git/config` are no longer auto-approved INERT reads under `tiered`; `git` itself names no `.git` token and is unaffected |
+| **`Posture` has an `allow_git_writes` field**, with no default | `test_the_shipped_posture_says_nothing`, `test_classified_says_who_decides` | WD5. A constructor that names every field names this one too (`test_posture.py`'s `_shipped` does, and the two in `test_decision_classifier.py`) |
+| **22 authority keys** | `test_the_config_command_gates_every_posture_key` | WD5: `allow_git_writes`, with its `AUTHORITY_EFFECT` sentence |
+| **177 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 297 (ROADMAP_v3 §123, WD5): `allow_git_writes` |
+| **Every test starts with the launch notices already shown** | `test_the_first_launch_says_it`, `test_the_tui_carries_it` | WD4. The root conftest's `isolate_launch_notices` points `launch_notices.store_path` at one shared file that has shown them, so no launch a test drives carries the workspace sentence. A test of a notice points `store_path` at a file of its own |
+
+---
+
+## Eleven code scanning alerts fixed in code (batch 296)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`tui.app._CHATGPT_SIGNED_OUT` is gone** | `test_model_chatgpt_while_signed_out_says_how_to_sign_in` | Code scanning #94: nothing in the app read it. Read `core.connect.CHATGPT_SIGNED_OUT`, the sentence both shells' /model say |
+| **`core.client.load_provider_data` is bound from `credentials`, not from-imported** | `test_stream_anthropic_d21_raises_on_zero_usage_when_flag_true` | Code scanning #157. Patching `core.client.load_provider_data` still reaches every call in `core/client.py`; `core.client.no_providers_message` and `unknown_provider_message` no longer exist, and `credentials`' own are called |
+
+---
+
 ## Two at once: compaction checkpoints, first launches and releases (batch 295, ROADMAP_v3 §122)
 
 | Change | Test | Fix |

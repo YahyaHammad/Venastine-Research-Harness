@@ -91,7 +91,9 @@ from security.capability import (
 )
 from security.protected_paths import (
     PROTECTED_SEGMENTS_FOLDED,
+    WRITE_PROTECTED_SEGMENTS_FOLDED,
     protected_segment,
+    write_protected_segment,
 )
 from security.sandbox import (
     BACKEND_CONTAINER,
@@ -407,17 +409,27 @@ def _command_touches_protected(command: str) -> str | None:
                 # This is the branch for a token realpath cannot help with,
                 # so an exact-case compare here was the half of the fold
                 # that `protected_segment` could not reach.
-                if part.casefold() in PROTECTED_SEGMENTS_FOLDED:
+                if part.casefold() in _ASKED_SEGMENTS_FOLDED:
                     return part
             try:
                 resolved = os.path.realpath(
                     os.path.join(config.WORKSPACE_DIR, candidate))
             except (OSError, ValueError):
                 continue
-            segment = protected_segment(resolved)
+            segment = (protected_segment(resolved)
+                       or write_protected_segment(resolved))
             if segment is not None:
                 return segment
     return None
+
+
+#: What a command's tokens may name only with a human asked: the segments
+#: the file tools deny outright, and `.git` (ROADMAP_v3 §123, WD3), which
+#: they only refuse to write. One ask for both, because the shell cannot
+#: tell a read from a write in a command's text, and on the host fallback
+#: `rm -rf .git` is the whole history.
+_ASKED_SEGMENTS_FOLDED = (PROTECTED_SEGMENTS_FOLDED
+                          | WRITE_PROTECTED_SEGMENTS_FOLDED)
 
 
 # The binaries that make a command somebody else's. `sudo` is the one

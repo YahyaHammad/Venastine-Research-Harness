@@ -3,7 +3,6 @@ import binascii
 import json
 import logging
 import math
-import os
 from dataclasses import dataclass, field
 from typing import Optional
 from uuid import UUID, uuid4
@@ -11,11 +10,11 @@ from uuid import UUID, uuid4
 import config
 import credentials
 from core import provider_errors
-from credentials import (
-    load_provider_data,
-    no_providers_message,
-    unknown_provider_message,
-)
+
+# A name of this module's own, not a from-import of the function: the suite
+# replaces `core.client.load_provider_data` to hand a call a provider table,
+# and one module imported both ways reads as an accident to a checker.
+load_provider_data = credentials.load_provider_data
 
 # ROADMAP_v2 §33 W7 (#135). The three provider SDKs are NOT imported here.
 #
@@ -132,12 +131,13 @@ def api_initialization(provider_name: str):
     # the type, not the text. The constant is read THROUGH the module,
     # not imported: a from-import would freeze the value at this module's
     # import time and a test's monkeypatch of credentials.LLM_PROVIDERS_FILE
-    # would not be seen here.
-    if not provider_data and not os.path.exists(
-            credentials.LLM_PROVIDERS_FILE):
-        raise ValueError(no_providers_message())
+    # would not be seen here. `source_exists` asks the file or, since
+    # ROADMAP_v3 §124, the encrypted store, whichever holds the entries.
+    if not provider_data and not credentials.source_exists():
+        raise ValueError(credentials.no_providers_message())
     if provider_name not in provider_data:
-        raise ValueError(unknown_provider_message(provider_name, provider_data))
+        raise ValueError(credentials.unknown_provider_message(
+            provider_name, provider_data))
 
     entry = provider_data[provider_name]
 

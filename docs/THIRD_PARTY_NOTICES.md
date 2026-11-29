@@ -46,6 +46,7 @@ PyPI release metadata and the relevant wheel license files.
 | PyJWT | `>=2.15.0,<3` | MIT | Yes | https://pypi.org/project/PyJWT/ |
 | defusedxml | `==0.7.1` | PSF-2.0 | Yes | https://pypi.org/project/defusedxml/ |
 | pypdf | `==6.21.4` | BSD-3-Clause | Yes | https://pypi.org/project/pypdf/ |
+| keyring | `==25.7.0` | MIT | Yes | https://pypi.org/project/keyring/ |
 
 `google-re2` and `cryptography` ship compiled native code. RE2's wheels
 include the RE2 C++ library (BSD-3-Clause) and Abseil (Apache-2.0).
@@ -54,6 +55,12 @@ The source installers fetch these wheels onto the user's machine; a distributor
 of an installed environment must inspect their bundled notices separately.
 Declaring cryptography did not introduce it to the install closure: Google
 Auth already required it through Google Gen AI.
+
+`keyring` (ROADMAP_v3 §124, batch 298) brings `jaraco.classes`,
+`jaraco.context`, `jaraco.functools` and `more-itertools` (all MIT) everywhere;
+`pywin32-ctypes` (BSD-3-Clause) on Windows; and `SecretStorage` (BSD-3-Clause)
+and `jeepney` (MIT) on Linux. All are pure Python. It talks to the OS keystore
+the machine already has and ships none of its own.
 
 `pillow` was declared on 2026-10-28 (batch 201), as a floor under what `matplotlib` pulled in, and removed with `matplotlib` in batch 212: the default harness install no longer reaches it; optional document/PDF dependencies can still bring it. The hosted demo's Gradio bridge still installs it, in an environment of its own (`deploy/hosted/requirements.txt`).
 

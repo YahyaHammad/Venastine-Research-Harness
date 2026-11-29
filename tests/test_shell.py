@@ -2032,17 +2032,23 @@ class TestTheWorkspaceCannotBeTheHarness:
         (clone / "main.py").write_text("# a clone, not the running install")
         assert protected_paths.check_workspace(str(clone)) is None
 
-    def test_a_sensitive_path_never_refuses_a_workspace(self, monkeypatch):
+    def test_a_sensitive_path_never_refuses_a_workspace(self, monkeypatch,
+                                                        tmp_path):
         """The two-class split. AGENT_LOG_FILE can legitimately point
-        into $HOME, and letting that refuse a $HOME workspace would turn
-        a logging preference into a launch failure."""
-        home = os.path.realpath(os.path.expanduser("~"))
+        into a project, and letting that refuse the project as a
+        workspace would turn a logging preference into a launch failure.
+
+        It said `$HOME` until ROADMAP_v3 §123, and a home-folder workspace
+        IS refused now -- by `too_broad`, for a reason of its own (WD2):
+        the home folder is too wide, whatever the log file says."""
+        project = os.path.realpath(str(tmp_path / "project"))
+        os.makedirs(project)
         monkeypatch.setattr(protected_paths, "harness_root",
                             lambda: os.path.realpath("/nowhere/harness"))
         monkeypatch.setattr(protected_paths, "user_config_dir",
                             lambda: os.path.realpath("/nowhere/config"))
-        monkeypatch.setenv("AGENT_LOG_FILE", os.path.join(home, "app.log"))
-        assert protected_paths.check_workspace(home) is None
+        monkeypatch.setenv("AGENT_LOG_FILE", os.path.join(project, "app.log"))
+        assert protected_paths.check_workspace(project) is None
 
 
 class TestTheHarnessTreesAreBoundReadOnly:
