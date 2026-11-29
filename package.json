@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.3.32-b.5.provider-store-workspace-dot.r99c3ff2a20c1",
+  "version": "0.3.32-b.6.provider-store-workspace-dot.r99c3ff2a20c1",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",

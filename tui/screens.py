@@ -64,6 +64,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
+    Checkbox,
     Input,
     Label,
     ListItem,
@@ -1431,4 +1432,186 @@ class SourcesScreen(ModalScreen[object]):
             self.dismiss({"choice": None, "text": self._typed()})
 
     def action_dismiss_unanswered(self) -> None:
+        self.dismiss(None)
+
+
+#: What a ProviderPickerScreen answers for its last row.
+NEW_PROVIDER = object()
+
+
+class ProviderPickerScreen(ModalScreen[object]):
+    """Pick a provider to edit, or make a new one (ROADMAP_v3 §125, PE1).
+
+    Dismisses with a provider's name, NEW_PROVIDER, or None. The rows are
+    the app's: `(name, label)`, where the label already says the URL and
+    whether a key is held -- never the key itself.
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, rows: list):
+        super().__init__()
+        self._rows = list(rows)
+
+    def compose(self) -> ComposeResult:
+        items = [ListItem(Label(Text(label))) for _name, label in self._rows]
+        items.append(ListItem(Label(Text("+ New provider")),
+                              classes="new-provider"))
+        yield Vertical(
+            Label("Edit which provider?", id="provider-picker-title"),
+            ListView(*items, id="provider-picker-list"),
+            id="provider-picker-dialog")
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        index = event.list_view.index
+        if index is None:
+            self.dismiss(None)
+        elif index == len(self._rows):
+            self.dismiss(NEW_PROVIDER)
+        elif 0 <= index < len(self._rows):
+            self.dismiss(self._rows[index][0])
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+#: The flags a provider's form offers, with the words it offers them in.
+#: `is_v1_compatible` is not one: it says which wire a provider speaks, a
+#: custom name only works on the OpenAI-compatible one, and the three
+#: native names are routed by name (core/client.py) -- so it is a fact the
+#: form shows by what it asks, never a box to tick.
+PROVIDER_FLAGS = (
+    ("supports_stream_usage", "Reports token usage while streaming"),
+    ("echoes_reasoning", "Send its reasoning back on the next request"),
+    ("accepts_images", "Accepts images"),
+)
+
+
+class ProviderFormScreen(ModalScreen[object]):
+    """One provider's settings, to save or to delete (ROADMAP_v3 §125, PE2).
+
+    Dismisses with None (cancelled), `{"action": "delete"}`, or
+    `{"action": "save", "name", "url", "key", "flags"}`, where `key` is None
+    to keep the stored key, `""` to remove it, or the new key; and `url` is
+    None when the form did not ask for one.
+
+    THE KEY IS MASKED and handled as SecretScreen handles a secret: read
+    from the widget at submit and handed straight out, never put in a
+    reactive or a label. An empty field KEEPS the stored key, because a
+    form that cleared a key whenever its field was left alone would make
+    "change one flag" also mean "lose the key".
+
+    VALIDATION IS THE CALLER'S, passed in as `validate(answer) -> str|None`,
+    so the rules stay beside the writes they protect (core/connect.py's
+    name and URL rules) while a refusal still keeps the form open with the
+    reason under it, rather than closing it and making the person type
+    everything again.
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, name=None, entry=None, *, asks_url: bool = True,
+                 echoes: bool = True, validate=None):
+        super().__init__()
+        self._name = name
+        self._entry = dict(entry or {})
+        self._asks_url = asks_url
+        self._echoes = echoes
+        self._validate = validate or (lambda answer: None)
+
+    @property
+    def is_new(self) -> bool:
+        return self._name is None
+
+    def compose(self) -> ComposeResult:
+        title = ("New provider (OpenAI-compatible)" if self.is_new
+                 else f"Edit {self._name}")
+        fields = []
+        if self.is_new:
+            fields += [Label("Name"),
+                       Input(placeholder="MYPROVIDER", id="provider-name",
+                             compact=True)]
+        if self._asks_url:
+            fields += [Label("Base URL"),
+                       Input(value=self._entry.get("API_URL", ""),
+                             placeholder="https://host/v1", id="provider-url",
+                             compact=True)]
+        has_key = bool(self._entry.get("API_KEY")
+                       or self._entry.get("has_key"))
+        if self.is_new:
+            key_words = "API key"
+        elif has_key:
+            key_words = "API key -- leave empty to keep the stored one"
+        else:
+            key_words = "API key -- none stored"
+        fields += [Label(Text(key_words)),
+                   Input(password=True, placeholder="optional",
+                         id="provider-key", compact=True)]
+        if has_key:
+            fields.append(Checkbox("Remove the stored key",
+                                   id="provider-clear-key", compact=True))
+        for flag, words in PROVIDER_FLAGS:
+            if flag == "echoes_reasoning" and not self._echoes:
+                continue
+            fields.append(Checkbox(Text(words), bool(self._entry.get(flag)),
+                                   id=f"provider-flag-{flag}", compact=True))
+        buttons = [Button("Save", variant="success", id="provider-save")]
+        if not self.is_new:
+            buttons.append(Button("Delete", variant="error",
+                                  id="provider-delete"))
+        buttons.append(Button("Cancel", id="provider-cancel"))
+        yield Vertical(
+            Label(Text(title), id="permission-title"),
+            ScrollBox(*fields, id="provider-fields"),
+            Static("", id="provider-error"),
+            Horizontal(*buttons, id="permission-buttons"),
+            id="permission-dialog")
+
+    def on_mount(self) -> None:
+        first = "#provider-name" if self.is_new else "#provider-key"
+        self.query_one(first, Input).focus()
+
+    def _answer(self) -> dict:
+        name = (self.query_one("#provider-name", Input).value.strip()
+                if self.is_new else self._name)
+        url = (self.query_one("#provider-url", Input).value.strip()
+               if self._asks_url else None)
+        typed = self.query_one("#provider-key", Input).value
+        clear = self.query("#provider-clear-key")
+        if clear and clear.first(Checkbox).value:
+            key = ""
+        elif typed.strip():
+            key = typed
+        else:
+            key = None
+        flags = {}
+        for flag, _words in PROVIDER_FLAGS:
+            box = self.query(f"#provider-flag-{flag}")
+            if box:
+                flags[flag] = bool(box.first(Checkbox).value)
+        return {"action": "save", "name": name, "url": url, "key": key,
+                "flags": flags}
+
+    def _save(self) -> None:
+        answer = self._answer()
+        problem = self._validate(answer)
+        if problem:
+            self.query_one("#provider-error", Static).update(Text(problem))
+            return
+        self.dismiss(answer)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self._save()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "provider-save":
+            self._save()
+        elif event.button.id == "provider-delete":
+            self.dismiss({"action": "delete"})
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
         self.dismiss(None)

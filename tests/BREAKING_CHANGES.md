@@ -15,6 +15,17 @@ other name.
 
 ---
 
+## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`core.connect._NATIVE_PROVIDERS` is public as `NATIVE_PROVIDERS`** | `test_a_native_provider_has_no_url_or_echo_field` | PE2. `/providers` asks it which entries have no URL or echo field. Import the public name |
+| **`custom_preset`'s URL rule is `check_endpoint_url`** | `test_a_bad_url_keeps_the_form_open`, `test_a_refusal_keeps_the_form_open_and_says_why` | PE7. `custom_preset` calls it, and so does an edited URL. A test that changes the rule changes `check_endpoint_url` |
+| **The form refuses a bad key before it closes, and `_provider_answered` does not** | `test_a_key_with_whitespace_inside_keeps_the_form_open`, `test_a_new_providers_key_answers_to_the_same_rule` | PE7. A test that dismisses `ProviderFormScreen` by hand skips its `validate` callback, so it must hand over a key `clean_key` accepts |
+| **Two more modal screens** | `test_the_table_has_a_row_for_every_modal_screen` | PE1, PE2. `_modal_cases` has `provider-picker`, `provider-form-new` and `provider-form-edit`, and the overflow table `provider-picker-long` |
+
+---
+
 ## Provider keys in an encrypted store (batch 298, ROADMAP_v3 §124)
 
 | Change | Test | Fix |

@@ -141,6 +141,12 @@ def clear_session_providers() -> None:
     _SESSION_PROVIDERS.clear()
 
 
+def session_provider_names() -> frozenset:
+    """The providers connected for this process only (HD5): listed, never
+    written, so /providers shows them and edits none."""
+    return frozenset(_SESSION_PROVIDERS)
+
+
 def _load_file_data() -> dict:
     """The persisted entries: the store's, or the named file's.
 
@@ -645,3 +651,47 @@ def _make_new(ask) -> None:
         return
     raise provider_store.StoreLocked(
         "No passphrase was chosen for the provider store.")
+
+
+# ===========================================================================
+# ---- /providers' writes (ROADMAP_v3 §125) ---------------------------------
+# ===========================================================================
+
+def update_provider(provider_name: str, fields: dict, *,
+                    key: "str | None" = None) -> None:
+    """Write *provider_name*'s entry whole: *fields*, and its key (PE3).
+
+    *key* None keeps the stored key, `""` removes it, anything else replaces
+    it. Where entries are kept -- the store or the named file -- is
+    `using_store()`'s answer, as for every other write here. `API_KEY` in
+    *fields* is ignored: the key goes in *key* or not at all.
+    """
+    plain = _plain_fields(fields)
+    if using_store():
+        _require_store()
+        provider_store.put(provider_name, plain, key=key,
+                           keep_key=key is None)
+        return
+    provider_data = _load_file_data()
+    old = provider_data.get(provider_name, {})
+    entry = {"API_URL": plain.pop("API_URL", old.get("API_URL", "")),
+             "API_KEY": old.get("API_KEY", "") if key is None else key}
+    entry.update(plain)
+    provider_data[provider_name] = entry
+    _write_provider_data(provider_data)
+
+
+def delete_provider(provider_name: str) -> bool:
+    """Remove *provider_name*'s entry whole (PE4). True if there was one.
+
+    A session-only entry (HD5) is not touched: it is not written anywhere,
+    and /disconnect is what drops it.
+    """
+    if using_store():
+        return provider_store.delete(provider_name)
+    provider_data = _load_file_data()
+    if provider_name not in provider_data:
+        return False
+    del provider_data[provider_name]
+    _write_provider_data(provider_data)
+    return True

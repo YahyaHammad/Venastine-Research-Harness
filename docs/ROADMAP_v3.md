@@ -62,6 +62,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
 - **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
 - **§123. The launch folder is the workspace** - **(BUILT in batch 297)** (owner request: `workspace_dir` defaults to `.`, because existing projects are rarely laid out around a `./workspace` subfolder. A home folder, a folder containing it and a drive root are refused as a workspace; the project's `.git` is read-only to the agent unless `allow_git_writes` says otherwise, decided after a measurement showed read-only hooks alone could be got around; and the first launch on the default says once that a subfolder made for the agent is the narrower choice)
 - **§122. Two at once: compaction checkpoints, first launches and releases** - **(BUILT in batch 295)** (found by the same outside review: two compactions of one thread could move its checkpoint back, two first launches of the npm launcher could delete each other's runtime -- leaving it stamped as ready -- and a release run used its own pull request's labels for a tip that held later merges. The checkpoint's check now runs holding the write lock, a second launch waits for the first, and a release reads the labels of every merge it covers)
@@ -3088,6 +3089,74 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §125. Providers edited in the TUI
+
+**Asked by the owner (2026-11-29) and built in batch 299,** in the same message as §124: users
+"should be able to modify their existing entires, create new ones, modify the api parameters (such
+as echoes reasoning, etc)", from a slash command that offers both, "preferably without needing to
+restart". Modifying an entry means deleting it whole or changing its parameters. Creating one means
+naming it and giving its base URL, with the key and the parameters optional.
+
+### What it replaces (§124, batch 298)
+
+Since §124 the entries live in an encrypted SQLite store, so the edit a user used to make by hand in
+`providers.json` has no file to make it in. `/connect <name>` replaced a key and
+`/connect custom <NAME> <url>` added an OpenAI-compatible entry. Nothing changed a URL or a flag
+(`supports_stream_usage`, `echoes_reasoning`, `accepts_images`), and nothing removed an entry:
+`/disconnect` blanks the key and keeps the rest, on purpose, for a later `/connect`.
+
+### Decisions (PE1-PE7)
+
+| # | Decision |
+|---|---|
+| **PE1** | **`/providers` opens a picker of every configured provider and a "New provider" row** (owner: a new `/providers`, with `/connect` and `/disconnect` kept). Each row names the provider, its base URL ("its own SDK" for the three native ones) and whether a key is held -- never the key. The ChatGPT plan's row says it signs in, since it holds no key by design. A store that is not open this session still lists its rows, from `has_key` (§124, KS5). |
+| **PE2** | **One form per provider, asking only what does something for it.** A base URL on an OpenAI-compatible entry; the key, masked; and the three flags, with `echoes_reasoning` on OpenAI-compatible entries only, because that is the only wire it is read on. ANTHROPIC, GOOGLE and CHATGPT are routed by name (`core/client.py`), so `is_v1_compatible` is never a box: the form shows it by what it asks. A new provider is an OpenAI-compatible entry, made from a name, a base URL and, optionally, a key and the flags. |
+| **PE3** | **A save writes the entry whole where entries are kept, and the next request uses it.** `credentials.update_provider` writes the store or the named file, as every other write does since §124. An empty key field KEEPS the stored key, so changing one flag cannot also lose the key; a "Remove the stored key" box removes it, and wins over a typed key. A field the form does not show stays as it was. The cached client is forgotten (`forget_client`), so no restart is needed. The transcript says what changed, and never a key. |
+| **PE4** | **Delete removes the whole entry, after a yes.** The confirmation says the key still works anywhere else it was copied. The provider this session is using is refused, naming `/model`, because its next request would fail with "unknown provider". Deleting CHATGPT's entry leaves the plan's sign-in, and says `/disconnect chatgpt` signs out. |
+| **PE5** | **Refused where there is nothing to edit, or while something is running.** A shared hosted session writes no key (HD5), so it refuses the command and names `/connect`. A running turn or a background session holding the shell refuses it as other commands are refused (`refuse_if_occupied`). It takes no arguments. TUI only: the CLI says so, for `/connect`'s reason -- the editor is a form. |
+| **PE6** | **A session-only provider is listed and not edited** (HD5). Its key is in this process's memory only, and a form that saved it would write it to disk. Choosing it says so and names `/disconnect`. |
+| **PE7** | **A refusal keeps the form open with the reason under it.** A new name answers to `custom_preset`'s rules -- letters, digits, `_`, `.` and `-`, not a native name -- and must not be configured already. A URL, new or edited, answers to `check_endpoint_url`: https, or plain http on a loopback host only, the rule `/connect custom` applies. A key answers to `clean_key`: no whitespace inside it. Everything typed stays in the form. |
+
+PE1 is the owner's choice (batch 298's questions). PE2-PE7 follow from the request, from §124, and
+from what `/connect` and `/disconnect` already refuse.
+
+### What §125 deliberately does not change
+
+- **`/connect` and `/disconnect`.** They keep their flows, their messages and what they write.
+- **The entry's fields.** The form edits the fields README's "Provider entries" table lists, under
+  the same names. It adds none.
+- **A named `providers.json`.** It is still read and written the way §124 left it: atomically, 0600
+  on POSIX. A save rewrites the file, as `save_credentials` does.
+- **The session's model.** A save never switches provider; `/model` does.
+
+### Built (batch 299)
+
+- **`tui/screens.py`**: `ProviderPickerScreen`, `ProviderFormScreen`, `NEW_PROVIDER` and
+  `PROVIDER_FLAGS`. The form's validation is a callback, so the rules stay beside the writes they
+  protect.
+- **`tui/app.py`**: `_cmd_providers` and its helpers, bound as `providers`. `_validate_new_provider`,
+  `_validate_provider_edit` and `_key_refusal` are PE7.
+- **`credentials.py`**: `update_provider`, `delete_provider` and `session_provider_names`.
+- **`core/connect.py`**: `NATIVE_PROVIDERS` is public, and `check_endpoint_url` is taken out of
+  `custom_preset` so an edited URL answers to the rule it was added under.
+- **`core/commands.py`**: the catalog entry, absent from the CLI.
+- **`tui/app.tcss`**: the two screens' rules, with the form's fields in a bounded `ScrollBox`.
+- **`tests/test_providers_command.py`** (new), and the screens' rows in `tests/test_tui.py`'s modal
+  tables.
+
+### Gap register (§125)
+
+- **A locked store cannot be unlocked from the TUI.** A passphrase store nobody unlocked at launch
+  lists its providers and refuses a save, saying why (KS5). Relaunching unlocks it.
+- **A save on the file route can lose a hand edit made between the picker opening and the save**,
+  as `save_credentials` always could. Nothing locks the file across the two.
+- **A field the form does not show cannot be removed from it.** It is kept as it was. Deleting the
+  entry and making it again is the way.
+- **The typed key lives in the masked field until the form closes**, as `SecretScreen`'s does, and
+  is not zeroed afterwards.
+
 ---
 
 ## §124. Provider keys in an encrypted store
