@@ -34307,3 +34307,97 @@ batches 290 to 293, stacked on the same branch, so one pull request carries all 
 - A set with no number is drawn over anything; only a test builds one.
 - Findings 10, 11 and 12 wait for their own batch, and 12 edits a workflow file, so the owner pushes
   it.
+
+## Batch 295 -- Checkpoints, first launches and releases each hold when two happen at once (ROADMAP_v3 §122, CK1, FL1, RC1) (2026-11-29)
+
+**Asked.** "lets take the last 3 findings": findings 10, 11 and 12 of the outside review, after
+batches 290 to 294, stacked on the same branch, so one pull request carries all six batches.
+
+**Checked first.** Re-driven on the branch, where all three areas were still 0.3.31's.
+
+- **Finding 10, present.** On a real database, two writers saved a checkpoint for one thread. The
+  one proposing the earlier row was held just after its `advances()` check, until the other had
+  finished. Its older watermark then became the live checkpoint 5 times in 5, so the thread
+  un-compacted back to it. The check read in sessions of its own, with no lock held, and the insert
+  ran in another.
+- **Finding 11, present, and worse than reported.** Two first launches of the npm launcher, the
+  second started once the first's venv had a python. With both installs working they shared the
+  folder and both finished. With the second's install failing (a pip constraint it cannot meet),
+  its cleanup removed the folder under the first, 3 times in 3. The first launch's harness then
+  could not import its package. The folder was left stamped as ready, with no packages and no
+  `pyvenv.cfg`, so every later launch would have started a broken runtime.
+- **Finding 12, present.** In a scratch repository, two pull requests merged before the first's
+  release run, the second labelled `release:major`. The first's run released the tip, the second
+  merge included, as the patch 0.3.9. The second's run found the tip tagged and skipped. A run
+  GitHub cancels while it is pending has its merge's labels read by nobody at all.
+
+**Settled with the owner.** One round, the recommended option each time:
+- CK1: one transaction, the write lock taken before the check.
+- FL1: a second launch waits for the first.
+- RC1: a release covers every merge since the newest release tag, and every one's labels count.
+
+**Built.**
+- `storage.py`: `save_checkpoint` opens its session with `BEGIN IMMEDIATE`, then makes the same
+  check and the insert. A first version passed the session into `_ordered_rows`,
+  `latest_checkpoint` and `advances` as well. That was dropped before the commit: once the lock is
+  held no other writer can commit, so reads in sessions of their own see what the transaction would,
+  and a mutation pass could not have told the plumbing apart. An explicit rollback on the refusal
+  went for the same reason: closing the session hands its connection back, and the pool rolls it
+  back.
+- `bin/venastine.mjs`:
+  - `withRuntimeLock` with `lockHolder`, `running`, `lockIsStale` and `releaseLock`;
+  - `ensureRuntime` takes the lock and reads the stamp again before `buildRuntime`;
+  - `--venastine-reinstall` removes the folder holding the lock.
+- `scripts/release_after_merge.py`:
+  - `decide` takes `covered`;
+  - `unreleased_commits`, `merged_as` (gh) and `covered_pull_requests` build it;
+  - `plan` reads `PR_NUMBER` and `PR_MERGE_SHA`.
+- `.github/workflows/release.yml`: the plan step gets `PR_NUMBER`, `PR_MERGE_SHA` and `GH_TOKEN`,
+  and the job gets `pull-requests: read`.
+
+**Changed in the tests.**
+- `tests/test_storage_e2e.py` (3). One test holds a writer in `advances()`, a call the code before
+  §122 makes too. One has a real second process write first, its commit delayed after the insert, so
+  nothing in the test process is held. One checks a refusal lets go of the lock.
+- `tests/test_installers.py` (10). Real launches, building with pip from the offline wheel, so they
+  run on Windows as well as Linux. Only three build a venv. The others prove a launch got past the
+  lock by the refusal a launch with no terminal makes, which is made holding the lock and builds
+  nothing: the first draft built nine venvs and took 78 s, this one 28 s.
+- `tests/test_release_after_merge.py` (15, and one existing assertion changed). The command-line
+  tests run in a real repository, with GitHub's API answered at the `subprocess.run` the planner
+  already calls for git. A test for a release tag on another branch was added after the first full
+  suite, because no test held `--merged HEAD`. The `_decide` helper passes `covered` only when a test
+  gives one. The first revert check showed why: passing it always made 19 tests from before §122
+  fail against the old planner on the argument alone.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `43e53d8`: 10997 passed, 89 skipped (11086), 0 failed, in 2:34 at the
+  default worker count. Its one warning is the deliberately duplicated name in a hostile test
+  archive. The machine had 16 GB of 32 free and was not paging, and nothing ran beside it. The
+  same run before the last two test changes passed too (11085 and 11086).
+- Mutation: 32 mutants, one per line that carries CK1, FL1 or RC1 plus the existing pin CK1
+  sits beside (a backwards watermark refused), each running its own area's tests and counted as
+  killed only by failed tests. All 32 were killed on the first pass, on the production files of
+  this commit. Among them: a deferred `BEGIN`, the lock taken after the check, the stamp not read
+  again under the lock, another machine's lock judged by its pid, the release not riding on the
+  exit, the lock inside the folder, the smallest part winning, a released merge's labels counting
+  again, and every tag bounding the range. Controls: 223, 47 (10 POSIX-only skipped) and 53
+  passed.
+- Against the code before it (`6bbe340`), 22 of the 28 new tests fail: 16 on assertions and 6
+  because `decide` there takes no `covered`. The changed assertion fails there too. The six that
+  pass there are the controls §122 lists.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127,
+  none of them new, and the count check finds no (file, test) count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 441 tracked files. pip-audit is clean on all three
+  requirements files. No requirements file is in the diff; `.github/workflows/release.yml` is.
+
+**Not done** (§122's gap register):
+- Two launches finding the same abandoned lock at the same instant can both take it.
+- A reused pid makes an abandoned lock look held; the waiting line names the file.
+- A checkpoint writer that waits more than 5 s for the lock fails as any write here would.
+- A covered merge's labels are read when the release runs.
+- Without `PR_MERGE_SHA` the planner plans as before; the workflow test pins that it is passed.
+- `.github/workflows/release.yml` is in this batch's diff, so the owner pushes it: the token this
+  work is pushed with cannot push workflow files.
