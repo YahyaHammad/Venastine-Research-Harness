@@ -1194,18 +1194,37 @@ def save_checkpoint(
     Enforced rather than documented, for the same reason D24's declared-
     permission check is: the invariant is cheap to state and its violation
     is silent and durable.
-    """
-    if not advances(thread_id, _current_watermark(thread_id),
-                    covers_up_to_message_id):
-        existing = latest_checkpoint(thread_id)
-        logger.warning(
-            "Refused a compaction checkpoint for thread %s whose watermark "
-            "does not advance on the existing one; keeping the existing "
-            "checkpoint. This would have made the thread larger, not "
-            "smaller.", thread_id)
-        return existing["id"] if existing is not None else None
 
+    THE WRITE LOCK IS TAKEN BEFORE THE CHECK (ROADMAP_v3 §122, CK1), so
+    the check and the insert are one step for every process and thread
+    sharing app.db -- two terminals compacting one thread, say. The check
+    used to run with no lock held, so a writer that had passed it could
+    insert after a later watermark had landed, and its older one became
+    the live checkpoint. Measured on a real database: with one writer
+    held just after its check, the other's later watermark was undone 5
+    times in 5.
+
+    `BEGIN IMMEDIATE` asks for the lock at once, and a second writer waits
+    for it within the busy timeout database.py sets, then is checked
+    against what this one wrote. The driver's own BEGIN would not do: it
+    is deferred to the insert, which is the window this closes. The reads
+    keep sessions of their own, and that is safe while the lock is held:
+    no other writer can commit until this transaction ends, so they read
+    what it would. A refusal ends it by closing the session, whose
+    connection the pool rolls back.
+    """
     with Session(engine) as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        if not advances(thread_id, _current_watermark(thread_id),
+                        covers_up_to_message_id):
+            existing = latest_checkpoint(thread_id)
+            logger.warning(
+                "Refused a compaction checkpoint for thread %s whose "
+                "watermark does not advance on the existing one; keeping "
+                "the existing checkpoint. This would have made the thread "
+                "larger, not smaller.", thread_id)
+            return existing["id"] if existing is not None else None
+
         checkpoint = CompactionCheckpoint(
             thread_id=thread_id,
             summary_text=summary_text,

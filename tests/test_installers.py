@@ -5,6 +5,7 @@ the launcher test uses a real child to observe argv, cwd, and environment.
 """
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -13,6 +14,7 @@ import shutil
 import stat
 import subprocess  # nosec B404 - real local launcher fixture, no network or shell
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -736,6 +738,234 @@ class TestTheNpmLauncherBuildsItsVenvWithUv:
         result, _ = _run_launcher(tmp_path, package, path, "--venastine-doctor", FAKE_UV_CALLS=calls,
                                   VENASTINE_NO_UV="1")
         assert "  installed by  : pip (on the first run)\n" in result.stdout
+
+
+
+# ROADMAP_v3 §122 (FL1): one launch at a time builds or removes a runtime.
+# These run on Windows too: pip builds the runtime (VENASTINE_NO_UV=1) from
+# the offline wheel, so no script has to be spawned as a program.
+
+def _launch(tmp_path, package, *args, stdin=subprocess.DEVNULL, **env):
+    """The launcher started in the background, as `_run_launcher` runs it."""
+    home = tmp_path / "home"
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("VENASTINE_")}
+    environment.update(HOME=str(home), USERPROFILE=str(home), VENASTINE_PYTHON=sys.executable,
+                       VENASTINE_NO_UV="1", **env)
+    return subprocess.Popen(  # nosec B603 - the repo's launcher in a scratch tree, no network
+        [_node(), str(package / "bin/venastine.mjs"), *args], cwd=tmp_path, env=environment,
+        stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def _finish(launch, timeout=300):
+    output, _ = launch.communicate(timeout=timeout)
+    return launch.returncode, output
+
+
+def _runtime_dir(tmp_path, package):
+    """Where the launcher keys this package's runtime: version and requirements hash."""
+    digest = hashlib.sha256((package / "requirements.txt").read_bytes()).hexdigest()[:12]
+    return tmp_path / "home" / ".config" / "venastine" / "runtime" / f"9.9.9-{digest}"
+
+
+def _lock(tmp_path, package):
+    runtime = _runtime_dir(tmp_path, package)
+    return runtime.parent / (runtime.name + ".lock")
+
+
+def _node_hostname():
+    """The host name as the launcher reads it, from node itself."""
+    return subprocess.run(  # nosec B603 - node, a fixed expression, no shell
+        [_node(), "-e", "process.stdout.write(require('os').hostname())"],
+        capture_output=True, text=True, check=True, timeout=60).stdout
+
+
+def _gone_pid():
+    """The pid of a process that has already exited."""
+    return int(subprocess.run(  # nosec B603 - this interpreter, a fixed expression
+        [sys.executable, "-c", "import os; print(os.getpid())"],
+        capture_output=True, text=True, check=True, timeout=60).stdout)
+
+
+def _write_lock(lock, holder, age_s=0.0):
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("" if holder is None else json.dumps(holder), encoding="utf-8")
+    if age_s:
+        then = time.time() - age_s
+        os.utime(lock, (then, then))
+
+
+def _until(condition, timeout=120.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _python_in(runtime):
+    return any((runtime / name).exists() for name in ("Scripts/python.exe", "bin/python"))
+
+
+# Waits for HARNESS_WAITS_FOR to exist, then imports the one installed package.
+_WAITING_HARNESS = (
+    "import os, time\n"
+    "flag = os.environ.get('HARNESS_WAITS_FOR')\n"
+    "deadline = time.monotonic() + 120\n"
+    "while flag and not os.path.exists(flag) and time.monotonic() < deadline:\n"
+    "    time.sleep(0.05)\n"
+    "try:\n"
+    "    import tinypkg\n"
+    "    print('HARNESS imported tinypkg', tinypkg.VALUE)\n"
+    "except ImportError as error:\n"
+    "    print('HARNESS could not import tinypkg:', type(error).__name__)\n")
+
+
+def _impossible(tmp_path):
+    """A pip constraint the offline wheel cannot meet, so an install fails."""
+    constraint = tmp_path / "impossible.txt"
+    constraint.write_text("tinypkg==2.0\n", encoding="utf-8")
+    return str(constraint)
+
+
+class TestASecondFirstLaunchWaitsForTheFirst:
+    """FL1, the finding. A first launch builds the runtime; a second one
+    starts once the first's venv has a python, with an install that would
+    fail. Before §122 the second built in the same folder, failed, and its
+    cleanup removed the folder under the first, whose harness could then
+    not import its package (3 of 3, measured), and the folder was left
+    stamped as ready. Now the second waits for the first's lock, finds the
+    runtime built, and uses it without installing anything."""
+
+    def test_it_uses_the_runtime_the_first_one_built(self, tmp_path):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        (package / "main.py").write_text(_WAITING_HARNESS, encoding="utf-8")
+        runtime = _runtime_dir(tmp_path, package)
+        flag = tmp_path / "second-launch-done"
+        first = _launch(tmp_path, package, "--venastine-yes", HARNESS_WAITS_FOR=str(flag))
+        try:
+            assert _until(lambda: _python_in(runtime) or first.poll() is not None)
+            second = _launch(tmp_path, package, "--venastine-yes", PIP_CONSTRAINT=_impossible(tmp_path))
+            second_status, second_output = _finish(second)
+        finally:
+            flag.write_text("", encoding="utf-8")
+            first_status, first_output = _finish(first)
+
+        assert (first_status, second_status) == (0, 0), first_output + second_output
+        assert "HARNESS imported tinypkg 41" in first_output
+        assert "HARNESS imported tinypkg 41" in second_output
+        assert "Waiting for it." in second_output
+        assert "needs a Python environment" not in second_output
+        assert installed_module(runtime).exists()
+        assert (runtime / "venastine-runtime.json").exists()
+        assert not _lock(tmp_path, package).exists()
+
+
+# Proved by the refusal a launch with no terminal and no --venastine-yes
+# makes: it is made holding the lock, so a launch that refuses got past it,
+# and it builds nothing, so these cost no venv.
+_REFUSED = "Refusing to install unattended"
+
+
+class TestALockHeldElsewhereIsWaitedFor:
+    """FL1. A lock this launch cannot show to be abandoned is waited for,
+    with a line that says so and names the file, and the launch goes on
+    once it is gone. Before §122 nothing waited."""
+
+    @pytest.mark.parametrize("holder", ["a running launch", "another machine", "unreadable, just written"])
+    def test_a_first_launch_waits(self, tmp_path, holder):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        lock = _lock(tmp_path, package)
+        _write_lock(lock, {"a running launch": {"pid": os.getpid(), "host": _node_hostname()},
+                           "another machine": {"pid": _gone_pid(), "host": "another-machine.invalid"},
+                           "unreadable, just written": None}[holder])
+        status, output = self._released_after_the_wait(tmp_path, package, lock)
+        assert status == 1 and _REFUSED in output, output
+
+    def test_a_reinstall_waits_before_it_removes_anything(self, tmp_path):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        runtime, lock = _runtime_dir(tmp_path, package), _lock(tmp_path, package)
+        runtime.mkdir(parents=True)
+        (runtime / "being-built").write_text("another launch's", encoding="utf-8")
+        _write_lock(lock, {"pid": os.getpid(), "host": _node_hostname()})
+        status, output = self._released_after_the_wait(
+            tmp_path, package, lock, "--venastine-reinstall",
+            while_waiting=lambda: (runtime / "being-built").exists())
+        assert status == 1 and _REFUSED in output, output
+        assert output.index("Waiting for it.") < output.index("Removed ")
+        assert not runtime.exists()
+
+    @staticmethod
+    def _released_after_the_wait(tmp_path, package, lock, *args, while_waiting=lambda: True):
+        launch = _launch(tmp_path, package, *args)
+        seen = []
+        try:
+            for line in launch.stdout:
+                seen.append(line)
+                if "Waiting for it." in line:
+                    break
+            assert seen and "Waiting for it." in seen[-1], "".join(seen)
+            seen.append(launch.stdout.readline())
+            assert str(lock) in seen[-1], "".join(seen)
+            time.sleep(0.5)
+            assert launch.poll() is None, "it stopped waiting while the lock was still there"
+            assert while_waiting(), "it acted before the lock was let go"
+        finally:
+            lock.unlink(missing_ok=True)
+            status, rest = _finish(launch)
+        assert not lock.exists()
+        return status, "".join(seen) + rest
+
+
+class TestALockWhoseLaunchIsGoneIsTakenOver:
+    """FL1. A lock naming a process on this machine that has exited, or one
+    nobody could read for ten seconds, is taken over without a wait."""
+
+    @pytest.mark.parametrize("holder", ["a process that has exited", "unreadable for a minute"])
+    def test_the_launch_goes_on(self, tmp_path, holder):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        lock = _lock(tmp_path, package)
+        if holder == "a process that has exited":
+            _write_lock(lock, {"pid": _gone_pid(), "host": _node_hostname()})
+        else:
+            _write_lock(lock, None, age_s=60)
+        status, output = _finish(_launch(tmp_path, package), timeout=120)
+        assert status == 1 and _REFUSED in output, output
+        assert "Waiting for it." not in output
+        assert not lock.exists()
+
+
+class TestEveryWayOutLetsGoOfTheLock:
+    """FL1. The lock goes with the launch however the build ends: fail()
+    ends the process, which runs no finally block, so the release also
+    rides on the process's exit."""
+
+    @pytest.mark.parametrize("ending", ["refused for want of a terminal", "the install failed"])
+    def test_a_launch_that_stops_leaves_no_lock(self, tmp_path, ending):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        if ending == "refused for want of a terminal":
+            status, output = _finish(_launch(tmp_path, package))
+            assert "Refusing to install unattended" in output
+        else:
+            status, output = _finish(_launch(tmp_path, package, "--venastine-yes",
+                                             PIP_CONSTRAINT=_impossible(tmp_path)))
+            assert "Environment setup failed" in output
+            assert not _runtime_dir(tmp_path, package).exists()
+        assert status == 1, output
+        assert not _lock(tmp_path, package).exists()
+
+    def test_a_lock_that_is_no_longer_its_own_is_left_alone(self, tmp_path):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        runtime, lock = _runtime_dir(tmp_path, package), _lock(tmp_path, package)
+        launch = _launch(tmp_path, package, "--venastine-yes")
+        try:
+            assert _until(lambda: _python_in(runtime) or launch.poll() is not None)
+            someone_else = {"pid": os.getpid(), "host": _node_hostname()}
+            _write_lock(lock, someone_else)
+        finally:
+            status, output = _finish(launch)
+        assert status == 0, output
+        assert json.loads(lock.read_text(encoding="utf-8")) == someone_else
 
 
 def _real_uv():

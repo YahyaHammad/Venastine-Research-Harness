@@ -62,6 +62,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§122. Two at once: compaction checkpoints, first launches and releases** - **(BUILT in batch 295)** (found by the same outside review: two compactions of one thread could move its checkpoint back, two first launches of the npm launcher could delete each other's runtime -- leaving it stamped as ready -- and a release run used its own pull request's labels for a tip that held later merges. The checkpoint's check now runs holding the write lock, a second launch waits for the first, and a release reads the labels of every merge it covers)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
 - **§92. A page read as its text, and a PDF read at all** - **(BUILT in batch 240)** (`fetch_url` returned raw HTML -- 80-96% markup on the first page of seven live sites, Wikipedia refused by its user agent and cut before its article, a PDF returned as binary -- and `web_search` spent 14% of a result on fields that were always null or false)
@@ -3083,6 +3084,135 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §122. Two at once: compaction checkpoints, first launches and releases
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 295.** The review's last three findings are in three
+places with one shape: two of something at once, and nothing that made the second wait for the
+first or see what it had done. The places are the compaction checkpoint's guard (§21, AC1), the npm
+launcher's first-run build (batch 35, §93) and the release a merge gets (§91, A86-A90). All three
+were present, and the launcher's reached further than reported.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 294)
+
+Measured on the branch:
+
+| case | measured |
+|---|---|
+| two writers saving a checkpoint for one thread on a real database, the one proposing the earlier row held just after its `advances()` check | the earlier watermark became the live checkpoint 5 times in 5, so the thread un-compacted back to it |
+| two first launches of the npm launcher, the second started once the first's venv had a python, both installing with pip | both finished, sharing the folder |
+| the same, with the second launch's install failing (a pip constraint it cannot meet) | 3 of 3: the second's cleanup removed the folder under the first, whose harness then could not import its package. The folder was left stamped as ready with no packages and no `pyvenv.cfg`, so every later launch would have started a broken runtime |
+| two pull requests merged before the first one's release run checks `main` out, the second labelled `release:major` | the first's run released the tip, the second merge included, as the patch 0.3.9; the second's run found the tip tagged and skipped |
+
+Each check read a state that a second actor could change before the write it guarded:
+- `save_checkpoint` read the watermark in sessions of its own, with no lock held, and inserted in
+  another. A writer that had passed the check could insert after a later watermark landed, and
+  `latest_checkpoint` resolves by timestamp, so its older row became the live one.
+- The launcher checked the stamp, asked for consent and built the runtime in the one folder keyed by
+  version and requirements, with nothing between two launches. A failed install removes that folder
+  so the next launch starts clean, and it removed the other launch's work with it.
+- `release.yml` lets merges in quick succession share a release, and each run works from `main`'s tip
+  as it finds it. The planner read only its own pull request's labels, and a tip already tagged is
+  skipped whatever the labels. GitHub also cancels a pending run when a newer one queues behind it,
+  so that merge's labels were never read by any run.
+
+### Decisions (CK1, FL1, RC1)
+
+| # | Decision |
+|---|---|
+| **CK1** | **The write lock is taken before the check** (owner: one transaction). `save_checkpoint` opens its session with `BEGIN IMMEDIATE`, so SQLite's write lock is held before the current watermark is read. The check and the insert are then one step for every process and thread sharing `app.db`. A second writer waits for the lock within the 5 s busy timeout `database.py` sets, and is checked against what the first one wrote: refused if it no longer advances, written if it does. The reads keep sessions of their own. That is safe while the lock is held, because no other writer can commit until the transaction ends. A refusal ends the transaction by closing the session, whose connection the pool rolls back. |
+| **FL1** | **A second launch waits for the first** (owner: wait for the first). Every build of a runtime folder, and every removal of one, holds `<folder>.lock`. That covers the install, its failure cleanup, the uv fallback's fresh venv and `--venastine-reinstall`. The lock is made by exclusive creation beside the folder, not in it, and holds the launch's pid and host name. A second launch says it is waiting and names the lock file. Once the lock is free it reads the stamp again: it uses the runtime the first one built, or asks its own consent if the first one gave up. A lock naming a process on this machine that is no longer running, or one nobody could read for ten seconds, is taken over. One written on another machine (a shared home) is only ever waited for. The lock goes with the launch however it ends, including through `fail()`, which exits the process. A launch never removes a lock that is no longer its own. |
+| **RC1** | **A release covers every merge since the newest release tag, and every one's labels count** (owner: every merge it covers). The planner lists `main`'s first-parent commits after the newest release tag `main` holds. The triggering pull request's labels are the event's, as it had them when it closed, and they count only while its merge commit is in that list. Every other commit there is looked up on GitHub's API (`commits/{sha}/pulls`, through `gh`), keeping only a pull request that merged that commit into `main`. The largest part any of them asks for is released, and the release is skipped only when every one asks to skip. An unknown label or two parts on any one of them refuses, naming that pull request, and so does a lookup that fails; either way nothing is pushed. `release.yml` hands the planner `PR_NUMBER`, `PR_MERGE_SHA` and `GH_TOKEN` through `env:`, and the job gains `pull-requests: read`. This amends A87: the part asked for is now the largest across the pull requests one release covers. It is also what makes A86's "a tip that already carries a release tag is not released again" right when a release covers several merges. |
+
+All three are the owner's choices (batch 295).
+
+### What §122 deliberately does not change
+
+- **What a checkpoint guards, and when compaction runs.** The check is the same check; only when it
+  reads has moved. `save_thread_summary` still has no guard, for the reason its docstring gives.
+- **Consent (D17, D31).** A launch still asks before it installs. A launch that waited asks only if
+  it then installs.
+- **A runtime in use.** The lock covers building and removing a runtime, not running one.
+  `--venastine-reinstall` still removes a runtime a running harness was started from, as it always
+  has. It now does so only once no other launch is building it.
+- **One release at a time, and runs sharing a release.** The concurrency group is unchanged.
+- **The deploy key, the arming and the prepublish check (A88, A89).** The new token reads pull
+  requests and writes nothing.
+
+### Built (batch 295)
+
+- **`storage.py`**: `save_checkpoint` runs its check and its insert in one session, opened with
+  `BEGIN IMMEDIATE`.
+- **`bin/venastine.mjs`**:
+  - `withRuntimeLock` and its helpers (`lockHolder`, `running`, `lockIsStale`, `releaseLock`);
+  - `ensureRuntime` takes the lock and reads the stamp again before `buildRuntime`;
+  - `--venastine-reinstall` removes the folder holding the lock.
+- **`scripts/release_after_merge.py`**:
+  - `decide` takes `covered`, every pull request the release would cover;
+  - `unreleased_commits`, `merged_as` and `covered_pull_requests` build it;
+  - `plan` reads `PR_NUMBER` and `PR_MERGE_SHA`, and without the merge commit it plans from
+    `PR_LABELS` alone, as before.
+- **`.github/workflows/release.yml`**: the plan step's three new variables and the job's
+  `pull-requests: read`. The owner pushes this file, because the token this work is pushed with
+  cannot push workflow files.
+
+Tests:
+- `tests/test_storage_e2e.py` (3), on real SQLite:
+  - a writer held just after its `advances()` check, a call the code before §122 makes too, cannot
+    undo a later watermark;
+  - a real second process that writes first and keeps its transaction open is waited for;
+  - a refusal lets go of the write lock.
+- `tests/test_installers.py` (10), with real launches building with pip from an offline wheel, so
+  they run on Windows too:
+  - a second first launch, started once the first's venv has a python and given an install that
+    would fail, waits and uses the runtime the first one built;
+  - a lock held by a running launch, by another machine or unreadable but new is waited for, by a
+    first launch and by a reinstall that removes nothing until it is free;
+  - a lock whose process has exited, or unreadable for a minute, is taken over;
+  - the lock is gone after a refusal and after a failed install;
+  - a lock that is no longer the launch's own is left alone.
+- `tests/test_release_after_merge.py` (15, and one existing assertion changed):
+  - the part across covered pull requests: the largest wins, a skip holds back only itself, all
+    skipping skips, an unclear label refuses naming its pull request, nothing covered skips, and a
+    clean version never released keeps its exception;
+  - through the command line in a real repository, with GitHub's API answered at the
+    `subprocess.run` the planner already calls:
+    - the first merge's run releases the part the second asked for;
+    - a cancelled run's merge is covered by the next;
+    - a merge an earlier release covered is not counted again;
+    - a release tag on another branch does not widen the merges covered;
+    - only the other merges since the newest tag are looked up;
+    - a pull request that did not merge that commit is not counted;
+    - a failed lookup refuses and releases nothing;
+    - a malformed repository name is refused;
+  - `release.yml` hands the plan the merge and the token, and the job reads pull requests.
+
+Against the code before §122, 22 of the 28 new tests fail: 16 on assertions, and 6 because `decide`
+there takes no `covered`. The changed assertion fails there too. The six that pass there are
+controls:
+- a refusal letting go of the write lock;
+- the lock gone after a refusal and after a failed install;
+- a lock that is no longer the launch's own left alone;
+- a pull request that did not merge that commit not counted;
+- a release tag on another branch not widening the merges covered.
+
+The mutation result is in `DEVLOG.md`.
+
+### Gap register (§122)
+
+- **Taking over an abandoned lock is two steps.** Two launches that find the same abandoned lock at
+  the same instant can both take it: a removal and a creation are separate calls. It needs a crashed
+  launch and two more starting together.
+- **A reused pid** makes an abandoned lock look held. The waiting line names the file to remove.
+- **A busy timeout spent.** A second checkpoint writer that waits more than 5 s for the lock, behind
+  another process's long write, fails with "database is locked", as any write here would.
+- **Labels read at run time.** A covered merge's labels are read when the release runs, so a label
+  edited after that merge counts as edited. The triggering pull request's are the event's.
+- **Without `PR_MERGE_SHA`** the planner plans from the triggering pull request alone, as before. The
+  workflow test pins that `release.yml` passes it.
+
 ---
 
 ## §121. The session sidebar shows the newest state, and a failed start is kept like any finished session

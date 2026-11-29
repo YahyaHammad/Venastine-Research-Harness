@@ -15,6 +15,18 @@ other name.
 
 ---
 
+## Two at once: compaction checkpoints, first launches and releases (batch 295, ROADMAP_v3 §122)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`save_checkpoint` opens its session with `BEGIN IMMEDIATE`** | `test_a_writer_held_after_its_check_cannot_undo_a_later_watermark` | CK1. It calls `session.connection().exec_driver_sql`, which the root conftest's stub `Session` does not have, so the real function runs only on real storage (`real_storage`); arrange a checkpoint through `FakeStorage` as before. A test holding SQLite's write lock in another connection now makes it wait, up to the 5 s busy timeout |
+| **The launcher writes `<runtime>.lock` beside the runtime folder** | `TestASecondFirstLaunchWaitsForTheFirst` | FL1. A test that lists `~/.config/venastine/runtime/` sees a `.lock` file while a launch builds or removes a runtime; glob for folders. A test that leaves a lock with its own pid makes the next launch wait |
+| **`decide` takes `covered`** | `TestAReleaseCoversEveryMergeSinceTheLast` | RC1. Every pull request a release would cover, as (number, labels); None, the default, is the triggering one alone, so a call with four arguments is unchanged |
+| **`plan` reads `PR_MERGE_SHA` and `PR_NUMBER`, and looks merges up with `gh api`** | `TestEachRunReadsEveryMergeItCovers` | RC1. A test that sets `PR_MERGE_SHA` must answer `gh api` (the `github` fixture answers it at the planner's `subprocess.run`) and set `GITHUB_REPOSITORY`; without `PR_MERGE_SHA` it plans from `PR_LABELS` alone |
+| **The release job reads pull requests** | `test_the_key_lives_in_the_release_environment` | RC1. Its permissions are `contents: write` and `pull-requests: read` |
+
+---
+
 ## The session sidebar shows the newest state, and a failed start is kept like any finished session (batch 294, ROADMAP_v3 §121)
 
 | Change | Test | Fix |

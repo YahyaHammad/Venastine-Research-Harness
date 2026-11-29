@@ -56,7 +56,9 @@ import contextlib
 import json
 import os
 import pathlib
+import site
 import sqlite3
+import subprocess  # nosec B404 - a second interpreter of this one, no shell
 import sys
 import threading
 from datetime import UTC
@@ -932,6 +934,148 @@ def test_an_unchanged_watermark_is_refused(real_storage, compactor):
         memory.thread_id, "Second.", rows[7]["id"]) == first
     assert real_storage.latest_checkpoint(
         memory.thread_id)["summary_text"] == "First."
+
+
+# ---------------------------------------------------------------------------
+# ---- ROADMAP_v3 §122 (CK1): the write lock is taken before the check -------
+# ---------------------------------------------------------------------------
+
+def test_a_writer_held_after_its_check_cannot_undo_a_later_watermark(
+        real_storage, compactor, monkeypatch):
+    """CK1. Two writers on one thread: A proposes row 4 and is held just
+    after its `advances()` check -- a call the code before §122 makes too --
+    until B, proposing row 8, has finished or 1.5 s have passed. Before §122
+    B finished during the hold and A's older watermark then went in on top,
+    so the thread un-compacted. Now A holds the write lock through its
+    check: B waits for it, and is checked against A's checkpoint, which row
+    8 still advances."""
+    from core.memory import ConversationMemory
+
+    memory = ConversationMemory()
+    _add_turns(memory, 6, "first")
+    rows = real_storage._ordered_rows(memory.thread_id)
+    real_storage.save_checkpoint(memory.thread_id, "First.", rows[1]["id"])
+
+    a_checked, b_done = threading.Event(), threading.Event()
+    seen = {}
+    real_advances = real_storage.advances
+
+    def held(*args, **kwargs):
+        answer = real_advances(*args, **kwargs)
+        if threading.current_thread().name == "writer-a":
+            a_checked.set()
+            b_done.wait(1.5)
+            seen["B finished while A was held"] = b_done.is_set()
+        return answer
+
+    monkeypatch.setattr(real_storage, "advances", held)
+
+    def writer_b():
+        a_checked.wait(30)
+        real_storage.save_checkpoint(memory.thread_id, "B.", rows[7]["id"])
+        b_done.set()
+
+    a = threading.Thread(target=real_storage.save_checkpoint, name="writer-a",
+                         args=(memory.thread_id, "A.", rows[3]["id"]))
+    b = threading.Thread(target=writer_b, name="writer-b")
+    a.start()
+    b.start()
+    a.join(60)
+    b.join(60)
+
+    live = real_storage.latest_checkpoint(memory.thread_id)
+    assert (live["summary_text"], live["covers_up_to_message_id"]) == (
+        "B.", rows[7]["id"])
+    assert seen == {"B finished while A was held": False}
+
+
+# The other process, with the real storage against the same file: it writes
+# a checkpoint and holds its transaction open for 1.5 s after the insert.
+_ANOTHER_PROCESS = """
+import sys, time
+from uuid import UUID
+sys.path.insert(0, sys.argv[1])
+import core.reasoning.pipeline_storage  # noqa: F401 -- registers its table
+import sqlmodel
+import storage
+
+commit = sqlmodel.Session.commit
+
+def commit_late(self):
+    self.flush()
+    print("holding", flush=True)
+    time.sleep(1.5)
+    commit(self)
+
+sqlmodel.Session.commit = commit_late
+storage.save_checkpoint(UUID(sys.argv[2]), "The other process.", UUID(sys.argv[3]))
+"""
+
+
+def test_another_process_writing_first_is_waited_for(real_storage, compactor,
+                                                     tmp_path):
+    """CK1 across processes, with nothing held in this one. Another process
+    writes row 8's checkpoint and keeps its transaction open; this one then
+    proposes row 4. Before §122 this one read the watermark with no lock,
+    saw row 2, and its insert waited for the other's commit and went in on
+    top. Now it waits for the lock before it reads, sees row 8, and is
+    refused."""
+    from core.memory import ConversationMemory
+
+    memory = ConversationMemory()
+    _add_turns(memory, 6, "first")
+    rows = real_storage._ordered_rows(memory.thread_id)
+    real_storage.save_checkpoint(memory.thread_id, "First.", rows[1]["id"])
+
+    script = tmp_path / "another_process.py"
+    script.write_text(_ANOTHER_PROCESS, encoding="utf-8")
+    root = pathlib.Path(__file__).resolve().parents[1]
+    # The home is tmp_path's; PYTHONUSERBASE keeps a user site's packages
+    # importable there, as they are in this process.
+    env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path),
+               PYTHONUSERBASE=site.getuserbase(),
+               AGENT_LOG_FILE=str(tmp_path / "app.log"))
+    other = subprocess.Popen(  # nosec B603 - this interpreter, a script written above
+        [sys.executable, str(script), str(root), str(memory.thread_id),
+         str(rows[7]["id"])], cwd=root, env=env, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for line in other.stdout:
+            if line.strip() == "holding":
+                break
+        else:
+            pytest.fail("the other process never wrote: " + other.stderr.read())
+        returned = real_storage.save_checkpoint(
+            memory.thread_id, "This process.", rows[3]["id"])
+    finally:
+        _, errors = other.communicate(timeout=120)
+    assert other.returncode == 0, errors
+
+    live = real_storage.latest_checkpoint(memory.thread_id)
+    assert (live["summary_text"], live["covers_up_to_message_id"]) == (
+        "The other process.", rows[7]["id"])
+    assert returned == live["id"]
+
+
+def test_a_refused_watermark_lets_go_of_the_write_lock(real_storage, compactor):
+    """CK1. A refusal ends the transaction it opened, so the next writer, in
+    any process, gets the lock at once."""
+    from core.memory import ConversationMemory
+
+    memory = ConversationMemory()
+    _add_turns(memory, 6, "first")
+    rows = real_storage._ordered_rows(memory.thread_id)
+    good = real_storage.save_checkpoint(memory.thread_id, "Good.", rows[7]["id"])
+    assert real_storage.save_checkpoint(
+        memory.thread_id, "Backwards.", rows[3]["id"]) == good
+
+    probe = sqlite3.connect(os.environ["APP_DB_PATH"], timeout=0,
+                            isolation_level=None)
+    try:
+        probe.execute("BEGIN IMMEDIATE")
+        probe.execute("ROLLBACK")
+    finally:
+        probe.close()
 
 
 def test_a_first_compaction_refuses_a_watermark_from_another_thread(
