@@ -609,7 +609,8 @@ init_diff_shown_lines: 2000
 # ======================================================================
 
 # Seconds allowed for MCP session teardown at shutdown before the harness
-# stops waiting.
+# stops waiting. Never exceeded: a value too small for a server to be
+# stopped may leave its process running, and the warning names it.
 teardown_budget_s: 10.0
 
 # ======================================================================

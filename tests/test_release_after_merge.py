@@ -17,6 +17,7 @@ import json
 import subprocess  # nosec B404 - git in a temporary repository, fixed arguments
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -34,8 +35,11 @@ BETA = "0.3.8-b.1.code-scanning.rf20662208f33"
 TAGS = ["v0.3.6", "v0.3.7", "v0.3.8"]
 
 
-def _decide(labels=(), current=BETA, tags=TAGS, tip=()):
-    return release.decide(list(labels), current, list(tags), list(tip))
+def _decide(labels=(), current=BETA, tags=TAGS, tip=(), covered=None):
+    # `covered` only when a test gives it (ROADMAP_v3 §122), so the tests
+    # before it call decide() exactly as they always have.
+    extra = () if covered is None else (covered,)
+    return release.decide(list(labels), current, list(tags), list(tip), *extra)
 
 
 class TestTheVersionAMergeGets:
@@ -107,6 +111,39 @@ class TestWhatMakesItDoNothing:
 
     def test_a_version_it_cannot_read_refuses(self):
         assert _decide(current="0.3.8rc1").action == "refuse"
+
+
+class TestAReleaseCoversEveryMergeSinceTheLast:
+    """ROADMAP_v3 §122 (RC1): a release covers every pull request merged
+    since the newest release tag, and each one's labels count."""
+
+    def test_the_largest_part_asked_for_wins(self):
+        plan = _decide(covered=[(10, ["release:patch"]), (11, ["release:major"]), (12, [])])
+        assert (plan.action, plan.version) == ("release", "1.0.0")
+        assert "3 pull requests (#10, #11, #12)" in plan.reason
+
+    def test_a_skip_among_them_holds_back_only_itself(self):
+        plan = _decide(covered=[(10, ["release:skip"]), (11, ["release:minor"])])
+        assert (plan.action, plan.version) == ("release", "0.4.0")
+
+    def test_it_skips_only_when_every_one_asks_to(self):
+        plan = _decide(covered=[(10, ["release:skip"]), (11, ["Release:Skip"])])
+        assert plan.action == "skip"
+        assert "on every pull request it would cover" in plan.reason
+
+    def test_an_unclear_label_on_any_of_them_refuses_and_names_it(self):
+        plan = _decide(covered=[(10, []), (11, ["release:minor", "release:major"])])
+        assert plan.action == "refuse"
+        assert plan.reason.startswith("PR #11: more than one part")
+
+    def test_with_nothing_merged_since_the_newest_release_nothing_is_released(self):
+        plan = _decide(covered=[])
+        assert (plan.action, plan.version) == ("skip", "")
+
+    def test_a_clean_version_never_released_keeps_its_exception(self):
+        plan = _decide(current="0.3.9", covered=[(10, []), (11, ["release:patch"])])
+        assert (plan.version, plan.allocate) == ("0.3.9", False)
+        assert "2 pull requests" in plan.reason
 
 
 def _git(root, *args):
@@ -226,6 +263,141 @@ class TestTheCommandLine:
                              "--allocate", "true"], root=repo) == 1
 
 
+def _merge(repo, number, name):
+    """A pull request merged into main as GitHub merges one; its merge commit."""
+    _git(repo, "checkout", "-q", "-b", name)
+    (repo / f"{name}.txt").write_text(name, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", f"work on {name}")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--no-ff", name, "-m",
+         f"Merge pull request #{number} from owner/{name}")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _pull(number, commit, labels=(), base="main"):
+    """One pull request as GitHub's commits/{sha}/pulls lists it."""
+    return {"number": number, "merge_commit_sha": commit, "base": {"ref": base},
+            "labels": [{"name": name} for name in labels]}
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """GitHub's API as `gh api` answers it, at the subprocess.run the
+    planner already calls for git. `pulls` maps a commit to what the API
+    lists for it; `calls` is every path asked for; `fail` makes gh fail."""
+    api = SimpleNamespace(pulls={}, calls=[], fail=False)
+    real = subprocess.run
+
+    def run(argv, **kwargs):
+        if argv[:2] != ["gh", "api"]:
+            return real(argv, **kwargs)
+        api.calls.append(argv[2])
+        if api.fail:
+            raise subprocess.CalledProcessError(1, argv, stderr="HTTP 502")
+        commit = argv[2].split("/")[-2]
+        return subprocess.CompletedProcess(argv, 0, json.dumps(api.pulls.get(commit, [])), "")
+
+    monkeypatch.setattr(release, "subprocess", SimpleNamespace(
+        run=run, CalledProcessError=subprocess.CalledProcessError))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    return api
+
+
+@pytest.fixture
+def run_for(repo, tmp_path_factory, monkeypatch):
+    """release.yml's run for one merged pull request: plan, then commit and
+    tag when it releases. Returns the exit status and the outputs."""
+    out = tmp_path_factory.mktemp("gh") / "output"
+
+    def run(number, labels, merge):
+        monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+        monkeypatch.setenv("PR_LABELS", json.dumps(labels))
+        monkeypatch.setenv("PR_NUMBER", str(number))
+        monkeypatch.setenv("PR_MERGE_SHA", merge)
+        out.write_text("", encoding="utf-8")
+        status = release.main(["plan"], root=repo)
+        plan = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
+        if plan.get("action") == "release":
+            release.apply(plan["version"], number, plan["allocate"] == "true", root=repo)
+        return status, plan
+
+    return run
+
+
+class TestEachRunReadsEveryMergeItCovers:
+    """RC1 through the command line, in a real repository. Before §122 a run
+    planned from its own pull request's labels alone: PR #10's run tagged a
+    tip that already held PR #11's release:major merge as a patch, and #11's
+    own run then found the tip tagged and skipped."""
+
+    def test_the_first_merges_run_releases_the_part_the_second_asked_for(self, repo, github, run_for):
+        first, second = _merge(repo, 10, "small-fix"), _merge(repo, 11, "breaking-change")
+        github.pulls[first] = [_pull(10, first, ["release:patch"])]
+        github.pulls[second] = [_pull(11, second, ["release:major"])]
+        assert run_for(10, ["release:patch"], first) == (0, {
+            "action": "release", "version": "1.0.0", "allocate": "true"})
+        assert run_for(11, ["release:major"], second)[1]["action"] == "skip"
+        assert _git(repo, "tag", "--list").split() == ["v0.3.8", "v1.0.0"]
+
+    def test_a_cancelled_runs_merge_is_covered_by_the_next(self, repo, github, run_for):
+        """GitHub cancels a pending run when a newer one queues behind it."""
+        cancelled, last = _merge(repo, 10, "breaking-change"), _merge(repo, 11, "small-fix")
+        github.pulls[cancelled] = [_pull(10, cancelled, ["release:major"])]
+        assert run_for(11, ["release:patch"], last)[1]["version"] == "1.0.0"
+
+    def test_a_merge_an_earlier_release_covered_is_not_counted_again(self, repo, github, run_for):
+        first, second = _merge(repo, 10, "small-fix"), _merge(repo, 11, "breaking-change")
+        github.pulls[first] = [_pull(10, first, ["release:patch"])]
+        github.pulls[second] = [_pull(11, second, ["release:major"])]
+        assert run_for(10, ["release:patch"], first)[1]["version"] == "1.0.0"
+        third = _merge(repo, 12, "another-fix")
+        github.pulls[third] = [_pull(12, third)]
+        # #11's run comes late, after #12 merged: its major went out in 1.0.0.
+        assert run_for(11, ["release:major"], second)[1]["version"] == "1.0.1"
+
+    def test_a_release_tag_main_does_not_hold_does_not_widen_the_merges(self, repo, github, run_for):
+        """Only main's own release tags bound the merges a release covers. A
+        clean tag on another branch, newer than main's newest, would put
+        main's released merges back in the range, #10's major among them."""
+        first = _merge(repo, 10, "breaking-change")
+        github.pulls[first] = [_pull(10, first, ["release:major"])]
+        assert run_for(10, ["release:major"], first)[1]["version"] == "1.0.0"
+        _git(repo, "checkout", "-q", "-b", "side", "v0.3.8")
+        (repo / "side.txt").write_text("side", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "on a side branch")
+        _git(repo, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
+        _git(repo, "checkout", "-q", "main")
+        second = _merge(repo, 11, "small-fix")
+        assert run_for(11, [], second)[1]["version"] == "1.0.2"
+
+    def test_only_the_other_merges_since_the_newest_tag_are_looked_up(self, repo, github, run_for):
+        """The repository's commit at the beta is on main after v0.3.8 and no
+        pull request merged it: it is asked about, and asks for nothing."""
+        beta = _git(repo, "rev-parse", "HEAD")
+        own = _merge(repo, 10, "small-fix")
+        assert run_for(10, [], own)[1]["version"] == "0.3.9"
+        assert github.calls == [f"repos/owner/repo/commits/{beta}/pulls"]
+
+    def test_a_pull_request_that_did_not_merge_that_commit_is_not_counted(self, repo, github, run_for):
+        first, second = _merge(repo, 10, "small-fix"), _merge(repo, 11, "unrelated")
+        github.pulls[second] = [_pull(99, "0" * 40, ["release:major"]),
+                                _pull(98, second, ["release:major"], base="develop")]
+        assert run_for(10, [], first)[1]["version"] == "0.3.9"
+
+    def test_a_lookup_that_fails_refuses_and_releases_nothing(self, repo, github, run_for, capsys):
+        github.fail = True
+        assert run_for(10, [], _merge(repo, 10, "small-fix")) == (1, {})
+        assert "HTTP 502" in capsys.readouterr().err
+        assert _git(repo, "tag", "--list") == "v0.3.8"
+
+    def test_a_repository_that_is_not_owner_and_name_is_refused(self, repo, github, run_for, monkeypatch):
+        monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo/../other")
+        assert run_for(10, [], _merge(repo, 10, "small-fix")) == (1, {})
+        assert github.calls == []
+
+
 def _workflow(name):
     with open(WORKFLOWS / name, encoding="utf-8") as handle:
         doc = yaml.safe_load(handle)
@@ -258,7 +430,10 @@ class TestTheReleaseWorkflow:
         job = doc["jobs"]["release"]
         assert job["environment"] == "release"
         assert doc["permissions"] == {}
-        assert job["permissions"] == {"contents": "write"}
+        # pull-requests: read is for the labels of every merge a release
+        # covers (ROADMAP_v3 §122, RC1); it writes nothing.
+        assert job["permissions"] == {"contents": "write",
+                                      "pull-requests": "read"}
 
     def test_nothing_is_pushed_or_published_unless_armed(self):
         """Without the deploy key the push would be GITHUB_TOKEN's, which
@@ -287,6 +462,18 @@ class TestTheReleaseWorkflow:
         assert check < push
         assert 'GITHUB_REF_TYPE=tag GITHUB_REF_NAME="v$VERSION"' in runs[check]
         assert runs[push].index("HEAD:main") < runs[push].index('"v$VERSION"')
+
+    def test_the_plan_is_handed_the_merge_and_a_token_to_read_the_others(self):
+        """RC1: the triggering pull request's number and merge commit, and
+        the token gh reads every other covered merge's labels with."""
+        doc, _ = _workflow("release.yml")
+        [plan] = [s for s in doc["jobs"]["release"]["steps"] if s.get("id") == "plan"]
+        assert plan["env"] == {
+            "PR_LABELS": "${{ toJSON(github.event.pull_request.labels.*.name) }}",
+            "PR_NUMBER": "${{ github.event.pull_request.number }}",
+            "PR_MERGE_SHA": "${{ github.event.pull_request.merge_commit_sha }}",
+            "GH_TOKEN": "${{ github.token }}"}
+        assert plan["run"] == "python scripts/release_after_merge.py plan"
 
     def test_one_release_at_a_time(self):
         doc, _ = _workflow("release.yml")

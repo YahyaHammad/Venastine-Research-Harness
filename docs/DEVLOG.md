@@ -33798,10 +33798,10 @@ chunks a provider would:
 
 **Verified.**
 - Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
-  batch's first commit `7648c32`, which adds `test_output_ceiling.py`: 3 failed, 10773 passed, 89
-  skipped (10865) in 13:30. Its one warning is the deliberately duplicated name in a hostile test
-  archive. The final commit fixes the one failure the batch caused and adds nothing else to the
-  suite.
+  batch's final commit `70de6e8`: 10776 passed, 89 skipped (10865), 0 failed, in 2:42. Its one
+  warning is the deliberately duplicated name in a hostile test archive. The first commit,
+  `7648c32`, adds `test_output_ceiling.py`; the final one fixes the one failure the batch caused
+  there and adds nothing else to the suite.
 - The first full run, on `7648c32`, was 3 failed, 10773 passed, 89 skipped in 13:30, with the
   machine loaded by other programs: the line-number pin above, and two `discrete_math` calls past
   their 20 s limit (`test_an_ordinary_call_still_returns_its_result`,
@@ -33832,3 +33832,572 @@ chunks a provider would:
 - Anthropic's `model_context_window_exceeded` is not mapped.
 - Nothing has seen a live cut through this code.
 - The wiki does not describe the stop.
+
+## Batch 290 -- a number with no finite value is not a number, and a citation the URL normalizer cannot parse no longer fails the run (ROADMAP_v3 §117, NF1, NF2, NF3) (2026-11-27)
+
+**Asked.** The owner pasted seventeen findings from an outside review and asked for each to be
+checked against the code before anything was fixed. Checked against `main` (`04089d8`, 0.3.31):
+fourteen present, one already fixed by §102's MW4, two observations rather than defects; the
+review's line numbers were from a checkout 72 commits behind. Asked which group to fix first, the
+owner chose the two research-correctness findings.
+
+**Checked first.** Driven with values from the pipeline's own parser, `parse_json_response`, which
+is `json.loads` and reads `NaN`, `Infinity` and `1e400` as floats with no finite value and a long
+run of digits as an integer:
+- **A citation's port raised out of the URL normalizer.** `normalize_url` caught `urlsplit`'s
+  errors and then read `.port` outside the guard, so `http://example.com:abc/x` raised
+  `ValueError: Port could not be cast to integer value as 'abc'` (`:99999`: `Port out of range
+  0-65535`) inside `score_source`; nothing between Pass 3a's payload check and the scorer reads a
+  URL, so one citation failed the run. An IPv6 host lost its brackets: `[2001:db8::1]` became
+  `http://2001:db8::1/a`, which raised when normalized again.
+- **NaN was full credit.** `_clamp` is `max(low, min(high, value))`, and `min(1.0, nan)` is 1.0: a
+  NaN similarity scored 1.0, and a NaN authority adjustment with a reason was kept (`nan or 0.0` is
+  NaN, `abs(nan) > cap` is False), scored the source's authority 1.0 on a 0.45 base, and wrote
+  `NaN` into `03_grounding.json`. `1e400` was 1.0 and the full `+cap`. A 400-digit integer raised
+  `OverflowError` out of Pass 3a.
+- **The critic's severity had the same hole, which the review did not name.** The payload check
+  tests `isinstance(value, (int, float))`, so `"severity": NaN` passed Pass 3b's and Pass 5 tiered
+  the claim HIGH at `raw_score` 1.0, where 0.9 tiered it LOW at 0.535; the 400-digit severity
+  raised out of Pass 5.
+- `confidence_scoring.source_quality` read a NaN as 0.0 only by argument order (`max(0.0, nan)`
+  keeps its first argument), and raised on the long integer.
+
+**Settled with the owner.** One round, the recommended option each time:
+- NF1: not a number, where read -- one definition, refused and asked again at the payload boundary
+  for a typed field, unusable at the scorer, skipped by Pass 5; the parser unchanged.
+- NF2: a URL the normalizer cannot parse is kept and matches nothing.
+- NF3: every number a model sends, the critic's severity included.
+
+**Built.**
+- `core/reasoning/payload_validation.py`: `finite_number`; `_of_type` refuses what it rejects in any
+  declared field, members included; `_type_name` says why (`not a finite number`, `too large a
+  number`).
+- `core/reasoning/source_scoring.py`: `_as_number` is `finite_number`; a sent adjustment that is
+  not a number is dropped with a trace line of its own.
+- `core/reasoning/confidence_scoring.py`: `source_quality` reads `finite_number`.
+- `core/reasoning/source_corpus.py`: `normalize_url` reads the port inside its guard and keeps an
+  IPv6 host's brackets.
+
+**Changed in the tests.**
+- `tests/test_finite_numbers.py` (71), from reply text through the real parser, payload
+  check, scorer, Pass 5 and the artifact writer the shells call.
+- `test_the_rule_is_the_one_the_scorer_already_applies` read `source_quality`'s source for
+  `isinstance(v, bool)`; it now asserts the three readers hold one function.
+- `tests/BREAKING_CHANGES.md` has a row for each.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `cacd421`, which adds `test_finite_numbers.py`: 10844 passed, 89 skipped
+  (10933), 0 failed, in 2:29. Its one warning is the deliberately duplicated name in a hostile test
+  archive. The second commit adds the mutation pass's three tests and no production code; the
+  suite is run on it again before the branch is pushed, and the pull request records that run.
+- 19 deliberate breaks, one per line of the new code that carries a decision -- the
+  definition's four rejections and its float, the boundary's refusal and its two names, the
+  scorer's reader, the adjustment's line both ways and its zero, Pass 5's reader and each of its
+  two checks, the port's guard, the brackets both ways, and the default port. 18 were killed by
+  failed assertions on the first pass, none by an error. The survivor was Pass 5 checking the
+  authority alone: no test sent a usable authority beside an unusable similarity.
+  `test_an_unusable_similarity_beside_a_usable_authority` does, and kills it. The control was
+  733 tests across seven files.
+- Against `04089d8`'s production files, 59 of the new tests fail: 50 on assertions and 9 on the
+  defect itself raising (the port's `ValueError` out of `normalize_url`, `OverflowError` out of the
+  scorer and Pass 5); the 12 that pass there are the controls.
+- ruff is clean. bandit 1.9.4 finds nothing outside the baseline, and
+  `scripts/bandit-count-check.py` reports that no count grew. gitleaks 8.30.1 with CI's config finds
+  nothing in an export of the tracked files, and pip-audit is clean on both requirements files. No
+  workflow or requirements file is in the diff.
+- Batch 289's entry named the wrong run as its full suite: its first Verified line gave the first
+  run's 3 failures on `7648c32`, which the next line already describes. It now gives the final
+  run, as PR #308 did.
+
+**Not done** (§117's gap register):
+- Pass 3c's `coverage_score` is untyped and written to `03_completeness.json` as parsed, so a NaN
+  there is written as `NaN`.
+- Any other field the boundary does not type keeps what the parser read.
+- Computed scores (SQ2's embedding similarity, the scholarly authority) are not checked, and
+  `_clamp` still reads a NaN as its upper bound.
+- No model has been seen sending one.
+- The other twelve findings that are present wait for their own batches.
+
+## Batch 291 -- a resend that times out is retried, and a stopped stream is closed at once (ROADMAP_v3 §118, ER1, ER2, SC1) (2026-11-27)
+
+**Asked.** The next set of the outside review's findings, after batch 290's. The owner chose the
+two about the model call (findings 4 and 7) and to build them on batch 290's branch, so one branch
+and one pull request carry both batches.
+
+**Checked first.** Re-driven on the branch, then measured on the real openai 3.45.0 and
+google-genai 2.34.0 SDKs, over httpx2's `MockTransport` and against a local server that streamed
+one chunk every 50 ms for ten seconds:
+- **A resend that failed the way a retry is for came out as the refusal.** When a model refused
+  `reasoning_effort` with a 400 and the resend without it timed out, could not connect or was
+  answered 503 or 429, `_resend_without_effort` raised the first 400 in its place. A refusal is
+  never retried, so the turn failed on a question the resend never got to answer.
+- **A resend whose stream opened was recorded at once.** A drop after that left the model recorded
+  as taking no effort, where the docstring said "only if the resend succeeds".
+- **A stop left the OpenAI-compatible stream open.** The SDK's `Stream` refers to itself through
+  its iterator, so dropping the branch's generator did not release the response: the body was
+  still open after `close()` and closed only by `gc.collect()`, and the local server went on
+  writing all 200 chunks, ten seconds after the stop, unless a collection ran first.
+- **The Google branch did not leak, though the review said it had the same shape.** google-genai
+  never closes the response, but nothing else referred to its generator, so the connection went
+  0.1 s after the stop, with the branch's frame. A first version of that probe matched the
+  server's path case-sensitively, answered the Google client with the other wire format, and read
+  as a ten-second stream; the corrected probe is the figure above.
+- `core/loop.py` said every branch yields from inside its own context manager; the Anthropic
+  branch does, and the ChatGPT branch closes in a `finally`. §61's measurement of 2026-10-04 said
+  the same of the Anthropic branch alone.
+
+**Settled with the owner.** One round, the recommended option each time:
+- ER1: a resend that fails the way a retry is for raises its own error, chained from the refusal,
+  and the loop retries it; anything else still raises the refusal; nothing is recorded either way.
+- ER2: the model is recorded once the resend is accepted, as the code did; the words change.
+- SC1: every branch closes what it opened, however its loop ends.
+
+**Built.**
+- `core/client.py`: `_resend_without_effort` raises a transient failure as itself, `from` the
+  refusal, and its docstring says "accepted"; the OpenAI-compatible branch's loop and the Google
+  branch's are each under a `try` whose `finally` closes what the SDK returned, the resend's stream
+  included. Most of the diff is that re-indent; `git diff -w` shows the change.
+- `core/loop.py`: the comment after the stream loop says which branch closes how.
+- §61's measurement carries an amendment saying it was true of the branch it measured.
+
+**Changed in the tests.**
+- `tests/test_resend_and_stream_release.py` (34): the resend on the real openai SDK over
+  `MockTransport`, the loop on the real SDK retrying a timed-out resend until the turn answers and
+  sending no effort the turn after an accepted one, a stop closing the response with garbage
+  collection off, and every branch closing what it opened on a stop, an error and the end through
+  stand-ins that hold what they hand out. Its model name is neutral.
+- Its garbage-collection fixture collects again on the way out, while the real package is still
+  installed: a stopped stream leaves the SDK's own generators suspended, and finalizing them
+  beside the suite's fake `httpx` raised inside the SDK's `except` clause, which pytest reported as
+  an unraisable-exception warning on a later test.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `3c14817`, which adds `test_resend_and_stream_release.py`: 10881 passed, 89
+  skipped (10970), 0 failed, in 2:28. Its one warning is the deliberately duplicated name in a
+  hostile test archive. The second commit adds this entry and nothing else.
+- 11 deliberate breaks, one per line of the new code that carries a decision -- the resend's
+  transient branch removed, made unconditional and read off the refusal, its cause dropped, the
+  accepted resend's record removed; the OpenAI-compatible close removed and made error-only, the
+  first request's and the resend's streams each wrapped so the close misses them; the Google close
+  removed and made error-only. All 11 were killed by failed assertions on the first pass, none by
+  an error. The control was 490 tests across eleven files.
+- Against the production files before it (`3fff197`, whose `core/client.py` and `core/loop.py` are
+  0.3.31's), 18 of the new tests fail: 17 on assertions and 1 on the defect itself, the 400 raised
+  out of the loop. The 16 that pass there are the controls: ER2, which keeps the code; a resend
+  refused too; nothing recorded after a transient failure; a stream read to the end; and the
+  Anthropic and ChatGPT branches, which already closed.
+- The probes, after the fix: the local server saw the client go 0.1 s after a stop on both the
+  OpenAI-compatible and Google branches, with and without a collection, and a resend timeout came
+  out as `APITimeoutError`, transient, with nothing recorded.
+- ruff is clean. bandit 1.9.4 finds nothing outside the baseline (47 findings against 127
+  entries), and `scripts/bandit-count-check.py` reports that no count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 437 tracked files, and pip-audit is clean on both
+  requirements files. No workflow or requirements file is in the diff.
+
+**Not done** (§118's gap register):
+- Within a turn the record is not read: a retry after an accepted resend dropped sends the effort
+  once more and is refused once more.
+- The Google response is released by unwinding its generator, not by a call; nothing pins the
+  SDK's half.
+- No real socket in the suite: the ten seconds are from a probe.
+- The other ten findings that are present wait for their own batches.
+
+## Batch 292 -- an update merge that stopped is finished safely, and /config keeps an edit saved meanwhile (ROADMAP_v3 §119, MR1, UC1, UC2) (2026-11-28)
+
+**Asked.** "lets fix another batch of issues": the next set of the outside review's findings, after
+batches 290 and 291. The owner chose the two about writes to `config.yaml` (findings 8 and 9), and
+to stack them on the same branch, so one pull request carries all three batches.
+
+**Checked first.** Re-driven on the branch, whose config code was still 0.3.31's.
+
+The merge was measured on a scratch install: the old release shipped `max_tokens: 8000`, the user
+set `max_json_retries: 5`, and npm had just written 0.3.31's file. One of the merge's writes was
+failed, the next launch retried, and then one more update ran.
+
+- **The review named one stopping point; three lose the user's value.**
+  - Stopped at the mirror, after `shipped.yaml` had advanced (the review's case): the retry diffed
+    the old mirror against the new baseline and wrote the old `max_tokens: 8000` back.
+  - Stopped at `shipped.yaml`, or at `version`: the retry restored nothing.
+  - All three: the retry read `config.yaml`, which already held the merge, as what the release had
+    shipped, and recorded it as the baseline. The user's 5 was then no deviation, and the update
+    after put `max_json_retries` back to 2.
+  - Batch 86's comment fixed this shape for a failed live write only. npm keeps no copy of the file
+    it shipped, so once the merge has written `config.yaml` the bytes exist nowhere.
+- **The state files were written over themselves.** A stop part way left a torn one, and a torn
+  mirror fails every merge after it, since rule 1 keeps it from being refreshed while the version
+  is stale.
+- **`/config`'s confirmation wrote the file as it was when it opened.** `propose()` captured the
+  whole document; confirming wrote it. The probe's hand edit, `max_json_retries: 7`, came back
+  as 2. Keys with no confirmation had the same gap for as long as validation runs the loader on a
+  candidate, and so did the hosted single-user unlock.
+
+**Settled with the owner.** One round, the recommended option each time:
+- MR1: stage the baseline first. The bytes npm shipped are saved before `config.yaml` is touched,
+  the mirror is saved before the baseline and the version last, and every state file is renamed
+  into place whole.
+- UC1: check again on confirm. If the file changed and the key still holds what the change
+  replaced, the change is built and validated again on the file as it is, and the other edit is
+  kept. If the key itself moved, nothing is written.
+- UC2: every writer checks that the file still holds the text its change was built from, just
+  before the rename: `/config`, the hosted unlock and the launcher's merge.
+
+**Built.**
+- `config_update.py`:
+  - `_stage` saves `incoming.yaml` and its tag `incoming.version`. The tag is removed first and
+    written last, so a torn copy is never trusted;
+  - `_merge_into` reads the staged bytes as the baseline and writes `config.yaml`, the mirror, the
+    baseline and the version in that order, then removes the staged copy;
+  - `_save` writes every state file to `<name>.<pid>.writing` and renames it, at the merge, at
+    adoption, at the ordinary launch and at the end of a session. A per-process name rather than
+    `tempfile`, which the cheap path does not import;
+  - `merge` returns the text it was worked out on, which the live write passes as `expected`;
+  - the docstring gains rule 5, and `shutil` is no longer imported.
+- `config_edit.py`:
+  - `write(text, newline, *, expected)` has no default for `expected`;
+  - `ConfigChanged` and `KeyMoved` are new;
+  - `commit(proposal)` is new;
+  - `Proposal` carries `base`.
+- `tui/app.py`: `_config_write` writes through `commit`, with a sentence for a moved key, a file
+  saved during the write, a rebuilt change that no longer validates, and a rebuilt write.
+- `deploy/hosted/single_user.py`: `unlock_config` writes through `commit`.
+
+Two lines were written and then put back before the mutation pass, because working out their
+mutants found no case where either changed anything:
+- the merge's tree built from the text it had read rather than a second read: a change between
+  the two reads fails the write's check either way;
+- the report's shipped side read from the staged copy: on every retry the report is the same.
+
+**Changed in the tests.**
+- `tests/test_config_merge_and_confirm.py` (50):
+  - a merge stopped by a full disk at each of five points, through the calls every version of the
+    merge makes, so the same stop lands on the old code;
+  - which staged copy a retry trusts;
+  - the mirrors and adoption left whole;
+  - a merge that finds the file saved meanwhile;
+  - `/config` through the confirmation's own callback;
+  - every writer and the write's check.
+- `tests/test_config_edit.py`'s nine direct writes pass `expected=proposal.base`.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+- The first version of the stop was an `os.replace` fault. Against the old code it never fired at
+  the mirror, the baseline or the version, because those writes were not renames there, and 23 of
+  the tests passed over the defect. The full-disk fault goes through `open` as well and fixed
+  that.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `3d69b21`: 10931 passed, 89 skipped (11020), 0 failed, in 3:10. Its one
+  warning is the deliberately duplicated name in a hostile test archive.
+- 22 deliberate breaks, one per line that carries a decision, and all 22 were killed on the first
+  pass by failing tests, none by an error:
+  - the staged copy: never read, trusted whatever its tag, the baseline read off `config.yaml`;
+  - the order: the mirror after the baseline, the version first, nothing unstaged;
+  - each of the four whole-file saves written over itself;
+  - the merge's check removed;
+  - in the write: the check removed, the newline not compared, the check moved before the temp
+    file, `expected` given a default;
+  - in `commit`: the rebuild skipped, a moved key rebuilt anyway, the rebuild keeping the old text;
+  - in the shell: `/config` writing straight, the rebuilt write not said, a moved key falling
+    through to the generic sentence;
+  - the hosted unlock writing straight.
+
+  The control was 323 tests across seven files and classes.
+- Against the production files before it (`b60811d`, whose config code is 0.3.31's), 29 of the new
+  tests fail: 26 on assertions, 2 on the missing `ConfigChanged` and 1 because a write with no
+  `expected` did not raise. The 21 that pass there are the controls §119 lists.
+- ruff is clean. bandit 1.9.4 finds nothing outside the baseline (47 findings against 127
+  entries), and `scripts/bandit-count-check.py` reports that no count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 438 tracked files. pip-audit is clean on all three
+  requirements files. No workflow or requirements file is in the diff.
+
+**Not done** (§119's gap register):
+- No lock: two writers that both pass the check between the read and the rename can still race.
+- A failed launch after the live write still says `config.yaml` was left as the update shipped it,
+  and the retry, finding nothing to restore, says nothing.
+- A stop between the mirror and the baseline, followed by a hand edit of a key whose default
+  moved, or by a second update, before the next launch: the retry reads the moved default as the
+  user's.
+- No fsync.
+- Findings 5, 6 and 10 to 15 wait for their own batches.
+
+## Batch 293 -- MCP servers connect at once, and teardown keeps to its budget (ROADMAP_v3 §120, MC1, MC2, MC3, TB1) (2026-11-29)
+
+**Asked.** "lets take another batch of findings to be fixed": the next set of the outside
+review's findings, after batches 290 to 292. The owner chose the three about the MCP client's
+connect and teardown (findings 13, 14 and 15), stacked on the same branch, so one pull request
+carries all four batches.
+
+**Checked first.** Re-driven on the branch, whose MCP client was still 0.3.31's.
+
+- **Finding 13, present.** With real child processes and the shipped bounds (20 s per server, 60 s
+  for all), two working servers with three that never answer between them: `connect_all` raised
+  after 62.3 s. The first working server, already connected, was torn down; the last was never
+  spawned. `setup_mcp` then went on without MCP. Scaled to the same ratio in process, the same
+  thing happened in 1.5 s.
+- **Finding 14, present.** A stdio server that answers the handshake and then fails `tools/list`,
+  either with an error or by never answering, kept its process running 2 s and 7 s after
+  `connect_all` returned, until `disconnect_all`. The never-answering case also read
+  `no handshake within 3.0s`, of a server whose handshake had worked.
+- **Finding 15, present but smaller than reported.** One server whose close hangs: a 0.1 s budget
+  took 1.0 s, or 2.0 s when the close also ignored the cancel. 1 s and 2 s ran over too; 3 s and
+  more fitted. The review's 2.5 s assumed the join always waited its 0.5 s floor, and a stopped
+  loop's join returns at once.
+- The first real-child run of finding 13 overlapped a second probe, whose cleanup killed the first
+  run's children, and read as a pass. It was run again alone.
+
+**Settled with the owner.** One round, the recommended option each time:
+- MC1: all at once. Each server connects in its own task, still inside its own 20 s, and results
+  keep mcp.json's order.
+- MC2: keep what connected. A server still connecting when the limit for every server runs out is
+  stopped and reported, and only a loop that stops answering fails setup.
+- MC3: close it, startup goes on. A failed listing is closed at once, startup does not wait for the
+  close, and the reason names the listing.
+- TB1: never exceed the budget. No floors under the three teardown waits.
+
+**Built.**
+- `mcp_client/client.py`:
+  - `_manager(window)` creates one `_serve` task per server, waits for each to settle within
+    `window`, cancels and reports the ones that have not, and rebuilds `clients` and `failures` in
+    mcp.json's order;
+  - `_serve` enters one server's connection, parks, and closes it, and closes it at once after a
+    failed listing, after telling startup;
+  - `_wind_down` waits for every server's task, and passes a cancel that reaches the manager on to
+    each, which is how the force-cancel still reaps them all;
+  - `_connect_window(timeout)` is the caller's budget less 5 s, at most half;
+  - `_reason` takes the step;
+  - `disconnect_all` splits the budget 60% / the rest less the join's reserve / the remainder,
+    with no floors, and names a server task still running with the stragglers;
+  - the module docstring records how MC1 changes §17's note: the rule still holds per server.
+
+**Changed in the tests.**
+- `tests/test_mcp_connect_at_once.py` (21), over the real SDK and an in-process server. Its
+  doubles delay, withhold or break one step of a real `Client`, and every test that leaves the loop
+  stopped with work on it finishes that work first, so no task is ever collected pending inside
+  another test.
+- `tests/test_mcp_integration.py`:
+  - three new tests with real children: three silent servers beside two good ones, a server
+    stopped at the limit, and a server that refuses its listing, with a third fixture,
+    `tests/stdio_server_fixture_nolist.py`;
+  - the caller-side timeout's test blocks the loop with a transport that sleeps on the loop thread.
+- `tests/test_mcp_client.py`: the two except-branch tests block the loop (`_BlocksTheLoop`), the
+  one thing that reaches that branch now, and the reason's source relation reads `_serve`.
+- `pytest.ini` counts eleven integration tests.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `e75f2df`: 10952 passed, 89 skipped (11041), 0 failed, in 5:46 with six
+  workers. Its one warning is the deliberately duplicated name in a hostile test archive.
+- Two runs before it at the default sixteen workers failed one test and then two, all in
+  `tests/test_tool_budgets.py`: a compute tool's isolated process ran past its 20 s limit. That
+  file passes on its own (32 passed, 3 skipped), and nothing in it touches MCP. The machine was
+  paging: 5.6 GB of 32 free and about 1,550 pages a second, with a browser holding 25 GB. The first
+  run also overlapped this batch's own scans, which it should not have.
+- The real-child tests, on Windows: `pytest -m integration tests/test_mcp_integration.py`, 6
+  passed.
+- 20 deliberate breaks, all killed on the first pass by failing tests, none by an error. 18 carry
+  one of §120's decisions:
+  - MC1: one at a time; clients or failures out of mcp.json's order; a force-cancel not passed on;
+    a manager stopped while connecting not cancelling its servers;
+  - MC2: nothing cut; a cut server not stopped; the limit equal to the caller's; the cut reported
+    as the server's own bound; a task still running at quit not named;
+  - MC3: a failed listing left open; startup waiting for its close; the listing step not recorded;
+    a listing error not said to be the listing's;
+  - TB1: each of the three floors put back, and the join's reserve dropped.
+
+  The other two check that the moved except-branch tests still hold their pins: `started.cancel()`
+  deleted (A33), and `self._cancel_manager()` deleted from that branch (review f7). The control was
+  113 tests in the two files.
+- One assertion was added before the pass, when working out the mutants showed that a server
+  reported as stopped at the limit and left connecting would have passed: the silent server's task
+  must be done after the cut.
+- Against the client before it (`3f196d7`), 18 of the 21 new tests fail: 10 on assertions, 4
+  because `connect_all` raised `TimeoutError`, and 4 on names the old code lacks. The 3 that pass
+  there are the controls §120 lists. The three new integration tests fail there too (two because
+  `connect_all` raised); the three existing ones pass. The moved except-branch tests pass on both,
+  and the reason's source relation fails there, since `_serve` is new.
+- ruff is clean. bandit 1.9.4 finds nothing outside the baseline (47 findings against 127
+  entries), and `scripts/bandit-count-check.py` reports that no count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 440 tracked files. pip-audit is clean on all three
+  requirements files. No workflow or requirements file is in the diff.
+
+**Not done** (§120's gap register):
+- A server that ignores cancellation is cut and named at quit, and nothing ends its process.
+- A cut server that fails later rewrites its own reason.
+- There is no cap on how many servers connect at once.
+- A very small `teardown_budget_s` may not leave the force-cancel time to be delivered.
+- Findings 5, 6 and 10 to 12 wait for their own batches.
+
+## Batch 294 -- The session sidebar shows the newest state, and a failed start is pruned (ROADMAP_v3 §121, SN1, SN2) (2026-11-29)
+
+**Asked.** "lets take the shell session findings": findings 5 and 6 of the outside review, after
+batches 290 to 293, stacked on the same branch, so one pull request carries all five batches.
+
+**Checked first.** Re-driven on the branch, whose session manager was still 0.3.31's.
+
+- **Finding 5, present, and wider than reported.** The review named `start()`: it took its
+  "running" snapshot, started the supervisor thread, then posted, so a session that ended in that
+  window posted "exited" first and the late "running" landed on top. A shell whose process had
+  already exited lost that race in 5 of 20 starts once the window after `Thread.start` was widened
+  by 50 ms, and in 0 of 500 without. `start_subagent` has the same shape with two threads: a
+  background subagent whose run returned at once was left running on the sidebar in 200 of 200
+  starts, one whose run raised at once in 2 of 200, and one that named its thread at once lost it
+  from its posted row in 300 of 300. That last one is invisible today, because a click on the row
+  reads the manager again.
+- **The sidebar's own queue reorders too.** Textual 8.2.8 handled a message posted on its own
+  thread before one another thread had posted first, 3 of 3, and `note_user_input` posts from the
+  UI thread. So ordering the manager's posts alone would not be enough.
+- **Finding 6, present.** Thirty starts whose backend raised held thirty rows, and
+  `shell_sessions` listed all thirty, until an ordinary finish pruned back to twenty: only
+  `_finish` called `_prune_locked`.
+
+**Settled with the owner.** One round, the recommended option each time:
+- SN1: the newest state wins, in the manager and where the sidebar draws, including the panel's
+  seed at mount.
+- SN2: a failed start is kept like any finished session, within the twenty kept.
+
+**Built.**
+- `core/shell_sessions.py`:
+  - `SessionRows`, a list with a `generation`, numbered from `_GENERATIONS`, one counter for every
+    manager;
+  - `_snapshot_locked` replaces `_rows_locked` and is the only way rows are built, and `rows()` is
+    numbered too;
+  - `_post` hands sets to the sink one at a time under `_post_lock`, a reentrant lock held across
+    the call, and drops a set older than one already handed over;
+  - `start`'s failure path prunes;
+  - the `SessionActivity` docstring says a sink must not block and must compare the numbers again if
+    it queues the rows.
+- `tui/app.py`: `SessionRowsChanged` keeps the number, `refresh_session_panel` draws only a newer
+  numbered set and says whether it drew, and `on_session_rows_changed` stops there for an older
+  one.
+
+**Changed in the tests.**
+- `tests/test_session_rows_in_order.py` (17). The three races are set up by holding `Thread.start`,
+  which the code before §121 also calls between its snapshot and its post, until the session's own
+  thread has posted, so they fail there by losing the race and not by missing a name. The sidebar's
+  reordering is driven in a real app: a start and a finish posted from their own threads while the
+  UI thread is held, then a newer set posted on the UI thread.
+- `tests/test_session_display.py`: the bare app has `_session_rows_drawn`.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `7d749cc`: 10969 passed, 89 skipped (11058), 0 failed, in 2:46 at the
+  default worker count. Its one warning is the deliberately duplicated name in a hostile test
+  archive. The machine had 15 GB of 32 free and was not paging, and nothing ran beside it.
+- Mutation: 13 mutants, one per line that carries SN1 or SN2 plus one existing pin (pruning never
+  drops a running session), each counted as killed only by failed tests. 12 were killed on the first
+  pass. The survivor handed the sink the snapshot itself instead of a copy. That changes nothing,
+  because `_snapshot_locked` builds a fresh list for each post and nothing else holds it, and the
+  copy before §121 was of a fresh list too. So the copy was removed rather than kept as a line no
+  test can tell apart. Control: 288 passed.
+- Against the code before it (`5bb3605`), 13 of the 17 new tests fail: 10 on assertions and 3 on
+  names the old code lacks. The 4 that pass there are the controls §121 lists.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127,
+  none of them new, and the count check finds no (file, test) count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 441 tracked files. pip-audit is clean on all three
+  requirements files. No workflow or requirements file is in the diff.
+
+**Not done** (§121's gap register):
+- A slow sink now holds up every poster; the docstring says so and nothing enforces it.
+- A sink that posts from inside `changed` is handed the newer set inside the older one's call; the
+  TUI's own comparison covers the TUI.
+- A set with no number is drawn over anything; only a test builds one.
+- Findings 10, 11 and 12 wait for their own batch, and 12 edits a workflow file, so the owner pushes
+  it.
+
+## Batch 295 -- Checkpoints, first launches and releases each hold when two happen at once (ROADMAP_v3 §122, CK1, FL1, RC1) (2026-11-29)
+
+**Asked.** "lets take the last 3 findings": findings 10, 11 and 12 of the outside review, after
+batches 290 to 294, stacked on the same branch, so one pull request carries all six batches.
+
+**Checked first.** Re-driven on the branch, where all three areas were still 0.3.31's.
+
+- **Finding 10, present.** On a real database, two writers saved a checkpoint for one thread. The
+  one proposing the earlier row was held just after its `advances()` check, until the other had
+  finished. Its older watermark then became the live checkpoint 5 times in 5, so the thread
+  un-compacted back to it. The check read in sessions of its own, with no lock held, and the insert
+  ran in another.
+- **Finding 11, present, and worse than reported.** Two first launches of the npm launcher, the
+  second started once the first's venv had a python. With both installs working they shared the
+  folder and both finished. With the second's install failing (a pip constraint it cannot meet),
+  its cleanup removed the folder under the first, 3 times in 3. The first launch's harness then
+  could not import its package. The folder was left stamped as ready, with no packages and no
+  `pyvenv.cfg`, so every later launch would have started a broken runtime.
+- **Finding 12, present.** In a scratch repository, two pull requests merged before the first's
+  release run, the second labelled `release:major`. The first's run released the tip, the second
+  merge included, as the patch 0.3.9. The second's run found the tip tagged and skipped. A run
+  GitHub cancels while it is pending has its merge's labels read by nobody at all.
+
+**Settled with the owner.** One round, the recommended option each time:
+- CK1: one transaction, the write lock taken before the check.
+- FL1: a second launch waits for the first.
+- RC1: a release covers every merge since the newest release tag, and every one's labels count.
+
+**Built.**
+- `storage.py`: `save_checkpoint` opens its session with `BEGIN IMMEDIATE`, then makes the same
+  check and the insert. A first version passed the session into `_ordered_rows`,
+  `latest_checkpoint` and `advances` as well. That was dropped before the commit: once the lock is
+  held no other writer can commit, so reads in sessions of their own see what the transaction would,
+  and a mutation pass could not have told the plumbing apart. An explicit rollback on the refusal
+  went for the same reason: closing the session hands its connection back, and the pool rolls it
+  back.
+- `bin/venastine.mjs`:
+  - `withRuntimeLock` with `lockHolder`, `running`, `lockIsStale` and `releaseLock`;
+  - `ensureRuntime` takes the lock and reads the stamp again before `buildRuntime`;
+  - `--venastine-reinstall` removes the folder holding the lock.
+- `scripts/release_after_merge.py`:
+  - `decide` takes `covered`;
+  - `unreleased_commits`, `merged_as` (gh) and `covered_pull_requests` build it;
+  - `plan` reads `PR_NUMBER` and `PR_MERGE_SHA`.
+- `.github/workflows/release.yml`: the plan step gets `PR_NUMBER`, `PR_MERGE_SHA` and `GH_TOKEN`,
+  and the job gets `pull-requests: read`.
+
+**Changed in the tests.**
+- `tests/test_storage_e2e.py` (3). One test holds a writer in `advances()`, a call the code before
+  §122 makes too. One has a real second process write first, its commit delayed after the insert, so
+  nothing in the test process is held. One checks a refusal lets go of the lock.
+- `tests/test_installers.py` (10). Real launches, building with pip from the offline wheel, so they
+  run on Windows as well as Linux. Only three build a venv. The others prove a launch got past the
+  lock by the refusal a launch with no terminal makes, which is made holding the lock and builds
+  nothing: the first draft built nine venvs and took 78 s, this one 28 s.
+- `tests/test_release_after_merge.py` (15, and one existing assertion changed). The command-line
+  tests run in a real repository, with GitHub's API answered at the `subprocess.run` the planner
+  already calls for git. A test for a release tag on another branch was added after the first full
+  suite, because no test held `--merged HEAD`. The `_decide` helper passes `covered` only when a test
+  gives one. The first revert check showed why: passing it always made 19 tests from before §122
+  fail against the old planner on the argument alone.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `43e53d8`: 10997 passed, 89 skipped (11086), 0 failed, in 2:34 at the
+  default worker count. Its one warning is the deliberately duplicated name in a hostile test
+  archive. The machine had 16 GB of 32 free and was not paging, and nothing ran beside it. The
+  same run before the last two test changes passed too (11085 and 11086).
+- Mutation: 32 mutants, one per line that carries CK1, FL1 or RC1 plus the existing pin CK1
+  sits beside (a backwards watermark refused), each running its own area's tests and counted as
+  killed only by failed tests. All 32 were killed on the first pass, on the production files of
+  this commit. Among them: a deferred `BEGIN`, the lock taken after the check, the stamp not read
+  again under the lock, another machine's lock judged by its pid, the release not riding on the
+  exit, the lock inside the folder, the smallest part winning, a released merge's labels counting
+  again, and every tag bounding the range. Controls: 223, 47 (10 POSIX-only skipped) and 53
+  passed.
+- Against the code before it (`6bbe340`), 22 of the 28 new tests fail: 16 on assertions and 6
+  because `decide` there takes no `covered`. The changed assertion fails there too. The six that
+  pass there are the controls §122 lists.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127,
+  none of them new, and the count check finds no (file, test) count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 441 tracked files. pip-audit is clean on all three
+  requirements files. No requirements file is in the diff; `.github/workflows/release.yml` is.
+
+**Not done** (§122's gap register):
+- Two launches finding the same abandoned lock at the same instant can both take it.
+- A reused pid makes an abandoned lock look held; the waiting line names the file.
+- A checkpoint writer that waits more than 5 s for the lock fails as any write here would.
+- A covered merge's labels are read when the release runs.
+- Without `PR_MERGE_SHA` the planner plans as before; the workflow test pins that it is passed.
+- `.github/workflows/release.yml` is in this batch's diff, so the owner pushes it: the token this
+  work is pushed with cannot push workflow files.

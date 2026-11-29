@@ -154,6 +154,8 @@ def unlock_config(write: bool = True) -> list:
     Returns the names that changed. Each goes through `config_edit.propose`,
     which validates the WHOLE document before anything is written, and a
     name already true is left alone -- so a second start writes nothing.
+    Each is written through `config_edit.commit`, which keeps an edit saved
+    since the proposal was built (ROADMAP_v3 §119).
     """
     import config_edit
 
@@ -163,6 +165,6 @@ def unlock_config(write: bool = True) -> list:
             continue
         proposal = config_edit.propose(name, True)
         if write:
-            config_edit.write(proposal.text, proposal.newline)
+            config_edit.commit(proposal)
         changed.append(name)
     return changed

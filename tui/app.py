@@ -540,7 +540,11 @@ class SessionRowsChanged(Message):
 
     def __init__(self, rows) -> None:
         super().__init__()
-        self.rows = list(rows)
+        # ROADMAP_v3 §121 (SN1). The number comes along, because this
+        # message can be handled out of the order it was posted in (see
+        # `refresh_session_panel`).
+        self.rows = shell_sessions.SessionRows(
+            rows, getattr(rows, "generation", None))
 
 
 class TuiSessions(shell_sessions.SessionActivity):
@@ -1334,6 +1338,9 @@ class VenastineApp(App):
         # post into a dead app, which is what the suite does every
         # time it mounts a second one.
         self._session_sink = TuiSessions(self)
+        # ROADMAP_v3 §121 (SN1): the newest snapshot the session panel
+        # has drawn, so an older one handled after it is not drawn.
+        self._session_rows_drawn = 0
         self._session_panel_widget: SessionPanel | None = None
 
     # -- layout --------------------------------------------------------------
@@ -4154,8 +4161,14 @@ class VenastineApp(App):
         self._sync_view_poll()
 
     def on_session_rows_changed(self, message: SessionRowsChanged) -> None:
-        """The session sink spoke. Runs on the UI thread (§49, SS14)."""
-        self.refresh_session_panel(message.rows)
+        """The session sink spoke. Runs on the UI thread (§49, SS14).
+
+        AN OLDER SET THAN THE PANEL SHOWS CHANGES NOTHING (ROADMAP_v3
+        §121, SN1) -- not the panel, and not the view, the poll or the
+        bindings below, which a newer set has already brought up to
+        date."""
+        if not self.refresh_session_panel(message.rows):
+            return
         # SS14: a session that just finished changes its row's mark --
         # and the view of it, if one is open, is now showing a state
         # that has moved. Repainted here because
@@ -4173,12 +4186,22 @@ class VenastineApp(App):
         # the footer entry appears and goes with the sessions themselves.
         self.refresh_bindings()
 
-    def refresh_session_panel(self, rows) -> None:
-        """Redraw the session panel from a set of rows.
+    def refresh_session_panel(self, rows) -> bool:
+        """Redraw the session panel from a set of rows, unless the panel
+        already shows a newer one. Whether it redrew.
 
         ONE function for the sink's handler and the mount-time seed, for
         `refresh_agent_panel`'s reason: two writers of one widget is how
         the two come to draw it differently.
+
+        THE NUMBERS ARE COMPARED HERE TOO (ROADMAP_v3 §121, SN1), not only
+        in the manager, which hands the sink its sets in order. This
+        app's queue does not keep that order: a message posted on the UI
+        thread is handled before one another thread posted first
+        (measured, three of three), and `note_user_input` posts from the
+        UI thread. The mount-time seed is numbered as well, so a set
+        taken before it and handled after it is not drawn over it. A set
+        with no number -- built by hand -- is drawn.
 
         THE FILTER IS HERE, which is SS14's -- the message carries
         everything the manager holds, so this is the one place that
@@ -4189,6 +4212,11 @@ class VenastineApp(App):
         moment its wake starts the agent's next turn, so the row seemed
         to be taken by the turn.
         """
+        generation = getattr(rows, "generation", None)
+        if generation is not None:
+            if generation <= self._session_rows_drawn:
+                return False
+            self._session_rows_drawn = generation
         live = [row for row in rows
                 if row.state in shell_sessions.LIVE_STATES]
         finished = sorted(
@@ -4198,6 +4226,7 @@ class VenastineApp(App):
             reverse=True)[:PANEL_FINISHED_SHOWN]
         self._session_panel.show(_panel_rows(live) + _panel_rows(finished))
         self._sync_sidebar_timer()
+        return True
 
     def _sync_sidebar_timer(self) -> None:
         """Run the sidebar's clock exactly while a panel has a running row
@@ -8051,19 +8080,49 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
 
 
 def _config_write(app: VenastineApp, proposal) -> None:
-    """Write the validated document, then offer the relaunch."""
+    """Write the validated document, then offer the relaunch.
+
+    ONTO THE FILE AS IT IS NOW (ROADMAP_v3 §119, UC1). An authority key's
+    confirmation stays open for as long as a person takes to read it, and a
+    hand edit saved meanwhile used to be replaced by the document read when
+    it opened. `config_edit.commit` builds the change again on the file as
+    it is and keeps the other edit, or writes nothing if this key moved.
+    """
     try:
-        config_edit.write(proposal.text, proposal.newline)
+        written = config_edit.commit(proposal)
+    except config_edit.KeyMoved as exc:
+        app._transcript.write_error(
+            f"{proposal.name} changed in config.yaml while this was waiting: "
+            f"it is now {config_edit.shown(exc.now)}, not "
+            f"{config_edit.shown(proposal.before)}. Nothing written; run "
+            f"/config {proposal.name} again to change it from there.")
+        return
+    except config_edit.ConfigChanged:
+        app._transcript.write_error(
+            "config.yaml changed as this change was being written. Nothing "
+            "written; run the /config command again.")
+        return
+    except ValueError as exc:
+        # Only the rebuilt change raises this here: the first was validated
+        # before the confirmation opened.
+        app._transcript.write_error(
+            f"config.yaml changed while this was waiting, and {proposal.name} "
+            f"cannot be written onto it as it is now: {exc} Nothing written.")
+        return
     except OSError as exc:
         app._transcript.write_error(
             f"config.yaml could not be written ({exc}). Nothing changed. "
             f"An installed copy may sit in a directory you cannot write.")
         return
+    if written is not proposal:
+        app._transcript.write_system(
+            "config.yaml had changed since this was asked for. The change "
+            "was made on top of it, and the other edit is kept.")
     app._transcript.write_system(
-        f"config.yaml: {proposal.name} is now "
-        f"{config_edit.shown(proposal.after)} "
-        f"(was {config_edit.shown(proposal.before)}).")
-    _config_offer_restart(app, proposal.name)
+        f"config.yaml: {written.name} is now "
+        f"{config_edit.shown(written.after)} "
+        f"(was {config_edit.shown(written.before)}).")
+    _config_offer_restart(app, written.name)
 
 
 def _config_offer_restart(app: VenastineApp, key: str) -> None:

@@ -344,7 +344,7 @@ class TestTheRoundTripIsLossless:
         target = _copy_config(tmp_path, monkeypatch)
         before = _read(target)
         proposal = config_edit.propose("max_tokens", 18000)
-        config_edit.write(proposal.text, proposal.newline)
+        config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
         after = _read(target)
         assert after.count("# AUTHORITY --") == before.count("# AUTHORITY --")
         assert after.count("#") == before.count("#")
@@ -363,7 +363,7 @@ class TestTheRoundTripIsLossless:
 
         proposal = config_edit.propose("max_tokens", 18000)
         assert proposal.newline == "\r\n"
-        config_edit.write(proposal.text, proposal.newline)
+        config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
         written = _read(target)
         assert "\r\n" in written
         assert "\n" not in written.replace("\r\n", "")
@@ -389,11 +389,11 @@ class TestTheWriteKeepsTheProseAroundIt:
 
         pair = config_edit.propose(
             "critic_model", {"provider_name": "OPENAI", "model": "gpt-4o"})
-        config_edit.write(pair.text, pair.newline)
+        config_edit.write(pair.text, pair.newline, expected=pair.base)
         assert _read(target).count("#") == before.count("#")
 
         back = config_edit.propose("critic_model", None)
-        config_edit.write(back.text, back.newline)
+        config_edit.write(back.text, back.newline, expected=back.base)
         after = _read(target)
         assert after.count("#") == before.count("#")
         assert "# AUTHORITY -- names a provider that receives claim text" in \
@@ -619,9 +619,10 @@ class TestAnUnwritableInstallIsAnOrdinaryInstall:
         target does not -- and sat in the install tree forever."""
         target = _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
+        text, newline = config_edit.read_text()
         monkeypatch.setattr(os, "replace", _boom)
         with pytest.raises(OSError):
-            config_edit.write("max_tokens: 1\n")
+            config_edit.write("max_tokens: 1\n", newline, expected=text)
         leftovers = [p for p in os.listdir(tmp_path)
                      if p != os.path.basename(str(target))]
         assert leftovers == [], leftovers
@@ -645,7 +646,7 @@ class TestTheFileAndTheSessionAreTwoThings:
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
         proposal = config_edit.propose("max_tokens", 18000)
-        config_edit.write(proposal.text, proposal.newline)
+        config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
 
         row = config_edit.find("max_tokens")
         assert row.in_file == 18000
@@ -662,7 +663,7 @@ class TestTheFileAndTheSessionAreTwoThings:
         config_edit.forget_document()
         first = config_edit.propose("max_tokens", 18000)
         assert first.before == 16000
-        config_edit.write(first.text, first.newline)
+        config_edit.write(first.text, first.newline, expected=first.base)
 
         second = config_edit.propose("max_tokens", 20000)
         assert second.before == 18000, (
@@ -677,7 +678,7 @@ class TestTheFileAndTheSessionAreTwoThings:
         for name, value in (("max_tokens", 18000), ("max_iterations", 60),
                             ("tool_approvals.read", True)):
             proposal = config_edit.propose(name, value)
-            config_edit.write(proposal.text, proposal.newline)
+            config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
 
         pending = {row.name: (row.in_session, row.in_file)
                    for row in config_edit.pending_changes()}
@@ -782,7 +783,7 @@ class TestTheDocumentIsCached:
         config_edit.forget_document()
         assert config_edit.find("max_tokens").in_file == 16000
         proposal = config_edit.propose("max_tokens", 18000)
-        config_edit.write(proposal.text, proposal.newline)
+        config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
         assert config_edit.find("max_tokens").in_file == 18000
 
     def test_an_edit_from_outside_is_picked_up(self, tmp_path, monkeypatch):
@@ -1188,7 +1189,7 @@ class TestRememberedPairIsSurfaced:
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
         proposal = config_edit.propose("model_name", "other-model")
-        config_edit.write(proposal.text, proposal.newline)
+        config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
         lines = " ".join(config_edit.explain(
             "model_name", session_pair=self.pair))
         assert ("still running OPENROUTER | "

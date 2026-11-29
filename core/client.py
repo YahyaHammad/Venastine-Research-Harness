@@ -2435,14 +2435,23 @@ def _resend_without_effort(client, provider_name: str, model: str,
     and refused it -- a local Ollama: `"llama3.2:3b" does not support
     thinking`, a 400 (measured). The owner chose to drop it and resend.
 
-    BELIEVED ONLY IF THE RESEND SUCCEEDS. `provider_errors.refuses_effort`
+    BELIEVED ONLY IF THE RESEND IS ACCEPTED. `provider_errors.refuses_effort`
     matches widely, because no two servers word this alike; what makes
-    that safe is here. A resend that fails too means the effort was not
-    the cause, so the FIRST refusal is raised -- it is about the request
-    the user's settings made -- and nothing is recorded. A resend that
-    succeeds records the model as taking no effort for the life of the
-    process (`_effort_levels`' cache), so effort_for drops the level from
-    then on and the picker stops offering one.
+    that safe is here. A resend refused too means the effort was not the
+    cause, so the FIRST refusal is raised -- it is about the request the
+    user's settings made -- and nothing is recorded. A resend that fails
+    the way a retry is for -- a timeout, a dropped connection, a 5xx, a
+    429 -- answered nothing about the effort either way, so ITS error is
+    raised, chained from the refusal, and the loop retries the call as it
+    would any such failure; nothing is recorded (ROADMAP_v3 §118, ER1).
+    Before, the refusal was raised in its place, a 400 that is never
+    retried, so a timeout on the resend failed the turn. A resend whose
+    stream opens is accepted, and that records the model as taking no
+    effort for the life of the process (`_effort_levels`' cache): the same
+    request without the effort was taken, right after it was refused with
+    one, and a stream that drops later is the network's, not the model's
+    (§118, ER2). effort_for drops the level from the next turn on and the
+    picker stops offering one.
 
     `sampling` is rebuilt for no effort: on OPENAI the effort decides
     whether a temperature may be sent at all (`_sampling_kwargs`).
@@ -2452,7 +2461,9 @@ def _resend_without_effort(client, provider_name: str, model: str,
     resend.update(_sampling_kwargs(provider_name, model, temperature, None))
     try:
         stream = client.chat.completions.create(**resend)
-    except Exception:
+    except Exception as failure:
+        if provider_errors.is_transient(failure):
+            raise failure from refusal
         raise refusal from None
     _effort_levels_cache[(provider_name, model)] = []
     logger.warning(
@@ -2685,54 +2696,66 @@ def call_model_stream(
         google_counts = dict.fromkeys(_GOOGLE_COUNTS)
         google_finish = None
 
-        for chunk in client.models.generate_content_stream(
+        # ROADMAP_v3 §118 (SC1). The SDK's generator, kept so it is closed
+        # in the `finally` below however the loop ends, rather than left to
+        # be released when the last reference to it goes. google-genai
+        # never closes the response itself; closing its generator unwinds
+        # the one holding it, which is what releases the connection
+        # (measured: 0.1 s after a stop against a local server).
+        chunks = client.models.generate_content_stream(
             model=model,
             contents=translated_messages,
             config=genai_types.GenerateContentConfig(**genai_config_kwargs),
-        ):
-            candidate = chunk.candidates[0] if chunk.candidates else None
-            # ROADMAP_v3 §104 (OC1). The last chunk to carry one says how
-            # the reply ended; getattr for the bare namespaces the stream
-            # tests build candidates from.
-            ended = getattr(candidate, "finish_reason", None)
-            if ended is not None:
-                google_finish = ended
-            content = candidate.content if candidate else None
-            # `or []`: Content.parts is Optional on the pinned type, and a
-            # chunk can carry a content with no parts at all.
-            parts = (content.parts if content else None) or []
-            for p in parts:
-                if p.text is not None:
-                    text_parts.append(p.text)
-                    yield StreamToken(text_delta=p.text)
-                if p.function_call is not None:
-                    fc = p.function_call
-                    call_id = fc.id or str(uuid4())
-                    calls.append(ToolCallRequest(
-                        id=call_id,
-                        name=fc.name,
-                        input=fc.args or {},
-                    ))
-                    # getattr: the field is on every pinned Part
-                    # (test_sdk_conformance asks the real one), but not on
-                    # the bare namespaces the stream tests build parts from.
-                    signatures.append(_google_signature_block(
-                        call_id, getattr(p, "thought_signature", None)))
-            # PER FIELD, and only when the field was reported. The
-            # guard used to be `if usage_meta:` -- which passes for a bare
-            # instance, because every field is Optional and the object is
-            # truthy anyway -- and then overwrote both counts with
-            # whatever it found, None included. A chunk that carries
-            # usage_metadata without a count now leaves an earlier chunk's
-            # figure alone: reported beats unreported whatever the order,
-            # which is the only rule that does not depend on which chunk
-            # the provider chose to put the totals on.
-            usage_meta = getattr(chunk, "usage_metadata", None)
-            if usage_meta is not None:
-                for attribute in _GOOGLE_COUNTS:
-                    reported = _token_count(usage_meta, attribute)
-                    if reported is not None:
-                        google_counts[attribute] = reported
+        )
+        try:
+            for chunk in chunks:
+                candidate = chunk.candidates[0] if chunk.candidates else None
+                # ROADMAP_v3 §104 (OC1). The last chunk to carry one says how
+                # the reply ended; getattr for the bare namespaces the stream
+                # tests build candidates from.
+                ended = getattr(candidate, "finish_reason", None)
+                if ended is not None:
+                    google_finish = ended
+                content = candidate.content if candidate else None
+                # `or []`: Content.parts is Optional on the pinned type, and a
+                # chunk can carry a content with no parts at all.
+                parts = (content.parts if content else None) or []
+                for p in parts:
+                    if p.text is not None:
+                        text_parts.append(p.text)
+                        yield StreamToken(text_delta=p.text)
+                    if p.function_call is not None:
+                        fc = p.function_call
+                        call_id = fc.id or str(uuid4())
+                        calls.append(ToolCallRequest(
+                            id=call_id,
+                            name=fc.name,
+                            input=fc.args or {},
+                        ))
+                        # getattr: the field is on every pinned Part
+                        # (test_sdk_conformance asks the real one), but not on
+                        # the bare namespaces the stream tests build parts from.
+                        signatures.append(_google_signature_block(
+                            call_id, getattr(p, "thought_signature", None)))
+                # PER FIELD, and only when the field was reported. The
+                # guard used to be `if usage_meta:` -- which passes for a bare
+                # instance, because every field is Optional and the object is
+                # truthy anyway -- and then overwrote both counts with
+                # whatever it found, None included. A chunk that carries
+                # usage_metadata without a count now leaves an earlier chunk's
+                # figure alone: reported beats unreported whatever the order,
+                # which is the only rule that does not depend on which chunk
+                # the provider chose to put the totals on.
+                usage_meta = getattr(chunk, "usage_metadata", None)
+                if usage_meta is not None:
+                    for attribute in _GOOGLE_COUNTS:
+                        reported = _token_count(usage_meta, attribute)
+                        if reported is not None:
+                            google_counts[attribute] = reported
+        finally:
+            close = getattr(chunks, "close", None)
+            if callable(close):
+                close()
 
         # §97 (UF2, UF4). Each field kept per its own last report above,
         # then combined once: thoughts join the candidates in output
@@ -2794,80 +2817,94 @@ def call_model_stream(
         stream = _resend_without_effort(
             client, provider_name, model, openai_kwargs, thinking, sampling,
             temperature, effort, refusal)
-    for chunk in stream:
-        if chunk.choices:
-            # W4 (#37): free -- chunk.choices[0] is already read here. The
-            # provider sets this on the last content chunk, and `or
-            # finish_reason` keeps it once seen because the usage chunk
-            # that follows carries none. getattr because a chunk is only
-            # required to have `delta`.
-            choice = chunk.choices[0]
-            finish_reason = getattr(choice, "finish_reason", None) or finish_reason
-            delta = choice.delta
-            if delta.content:
-                text_parts.append(delta.content)
-                yield StreamToken(text_delta=delta.content)
-            # §38 O3. Reasoning text, where the provider sends any. There
-            # is no standard field: DeepSeek, Qwen and Z.AI use
-            # `reasoning_content`, OpenRouter and Groq use `reasoning`,
-            # and OpenAI's own endpoint sends neither. openai's ChoiceDelta
-            # is extra="allow" (pinned in test_sdk_conformance.py), so an
-            # unknown-to-the-SDK field arrives as a real attribute.
-            #
-            # NEVER appended to text_parts: reasoning is not the answer,
-            # and folding it in would change every ModelResponse this
-            # branch returns and put reasoning into the thread as though
-            # the model had said it. It is accumulated SEPARATELY instead
-            # (batch 44), into ModelResponse.thinking, where it is kept as
-            # this provider's own field name rather than as prose -- an
-            # echo back on the wire has to spell it the way the provider
-            # spelled it.
-            reasoning = (getattr(delta, "reasoning_content", None)
-                         or getattr(delta, "reasoning", None))
-            if isinstance(reasoning, str) and reasoning:
-                reasoning_parts.append(reasoning)
-                yield StreamToken(thinking_delta=reasoning)
-            if delta.tool_calls:
-                for tc_delta in delta.tool_calls:
-                    idx = tc_delta.index
-                    if idx not in tool_fragments:
-                        tool_fragments[idx] = {
-                            "id": "", "name_parts": [], "arguments_parts": [],
-                        }
-                    if tc_delta.id:
-                        tool_fragments[idx]["id"] = tc_delta.id
-                    # Accumulate name like arguments: some v1-compatible
-                    # providers split function.name across deltas, so a
-                    # last-write-wins assignment would corrupt the name.
-                    if tc_delta.function and tc_delta.function.name:
-                        tool_fragments[idx]["name_parts"].append(
-                            tc_delta.function.name
-                        )
-                    if tc_delta.function and tc_delta.function.arguments:
-                        tool_fragments[idx]["arguments_parts"].append(
-                            tc_delta.function.arguments
-                        )
-        # Per field and only when reported -- the Google branch's shape,
-        # for its reason, and because `CompletionUsage` is parsed by the
-        # SDK's construct() and so can hold None against an `int`
-        # annotation (batch 147).
-        usage_obj = getattr(chunk, "usage", None)
-        if usage_obj is not None:
-            for key, attribute in (("input_tokens", "prompt_tokens"),
-                                   ("output_tokens", "completion_tokens")):
-                reported = _token_count(usage_obj, attribute)
-                if reported is not None:
-                    usage[key] = reported
-            # §97 (UF4). Part of `prompt_tokens` already on this API, so
-            # UF5 adds nothing here. A provider that spells its cache
-            # counts some other way reports none, and /usage says so.
-            cached = getattr(usage_obj, "prompt_tokens_details", None)
-            for key, attribute in (("cache_read_tokens", "cached_tokens"),
-                                   ("cache_write_tokens",
-                                    "cache_write_tokens")):
-                reported = _token_count(cached, attribute)
-                if reported is not None:
-                    usage[key] = reported
+    # ROADMAP_v3 §118 (SC1). CLOSED HERE, however the loop below ends: a
+    # stop closes this generator at a yield, an error leaves it, and a
+    # stream read to the end is closed already. The SDK's `Stream` keeps a
+    # reference to itself through its iterator, so dropping it does not
+    # release the response: measured against a local server, a stop left
+    # the server writing the whole answer, ten seconds of it, until a
+    # garbage collection happened to run. The resend's stream is this
+    # one too. `getattr` for the ChatGPT branch's reason: a stand-in
+    # stream need not have `close`.
+    try:
+        for chunk in stream:
+            if chunk.choices:
+                # W4 (#37): free -- chunk.choices[0] is already read here. The
+                # provider sets this on the last content chunk, and `or
+                # finish_reason` keeps it once seen because the usage chunk
+                # that follows carries none. getattr because a chunk is only
+                # required to have `delta`.
+                choice = chunk.choices[0]
+                finish_reason = getattr(choice, "finish_reason", None) or finish_reason
+                delta = choice.delta
+                if delta.content:
+                    text_parts.append(delta.content)
+                    yield StreamToken(text_delta=delta.content)
+                # §38 O3. Reasoning text, where the provider sends any. There
+                # is no standard field: DeepSeek, Qwen and Z.AI use
+                # `reasoning_content`, OpenRouter and Groq use `reasoning`,
+                # and OpenAI's own endpoint sends neither. openai's ChoiceDelta
+                # is extra="allow" (pinned in test_sdk_conformance.py), so an
+                # unknown-to-the-SDK field arrives as a real attribute.
+                #
+                # NEVER appended to text_parts: reasoning is not the answer,
+                # and folding it in would change every ModelResponse this
+                # branch returns and put reasoning into the thread as though
+                # the model had said it. It is accumulated SEPARATELY instead
+                # (batch 44), into ModelResponse.thinking, where it is kept as
+                # this provider's own field name rather than as prose -- an
+                # echo back on the wire has to spell it the way the provider
+                # spelled it.
+                reasoning = (getattr(delta, "reasoning_content", None)
+                             or getattr(delta, "reasoning", None))
+                if isinstance(reasoning, str) and reasoning:
+                    reasoning_parts.append(reasoning)
+                    yield StreamToken(thinking_delta=reasoning)
+                if delta.tool_calls:
+                    for tc_delta in delta.tool_calls:
+                        idx = tc_delta.index
+                        if idx not in tool_fragments:
+                            tool_fragments[idx] = {
+                                "id": "", "name_parts": [], "arguments_parts": [],
+                            }
+                        if tc_delta.id:
+                            tool_fragments[idx]["id"] = tc_delta.id
+                        # Accumulate name like arguments: some v1-compatible
+                        # providers split function.name across deltas, so a
+                        # last-write-wins assignment would corrupt the name.
+                        if tc_delta.function and tc_delta.function.name:
+                            tool_fragments[idx]["name_parts"].append(
+                                tc_delta.function.name
+                            )
+                        if tc_delta.function and tc_delta.function.arguments:
+                            tool_fragments[idx]["arguments_parts"].append(
+                                tc_delta.function.arguments
+                            )
+            # Per field and only when reported -- the Google branch's shape,
+            # for its reason, and because `CompletionUsage` is parsed by the
+            # SDK's construct() and so can hold None against an `int`
+            # annotation (batch 147).
+            usage_obj = getattr(chunk, "usage", None)
+            if usage_obj is not None:
+                for key, attribute in (("input_tokens", "prompt_tokens"),
+                                       ("output_tokens", "completion_tokens")):
+                    reported = _token_count(usage_obj, attribute)
+                    if reported is not None:
+                        usage[key] = reported
+                # §97 (UF4). Part of `prompt_tokens` already on this API, so
+                # UF5 adds nothing here. A provider that spells its cache
+                # counts some other way reports none, and /usage says so.
+                cached = getattr(usage_obj, "prompt_tokens_details", None)
+                for key, attribute in (("cache_read_tokens", "cached_tokens"),
+                                       ("cache_write_tokens",
+                                        "cache_write_tokens")):
+                    reported = _token_count(cached, attribute)
+                    if reported is not None:
+                        usage[key] = reported
+    finally:
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
 
     # D21: if the provider is marked as supporting stream usage but we
     # got no usable usage, the stream was likely interrupted before the

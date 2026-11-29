@@ -15,6 +15,79 @@ other name.
 
 ---
 
+## Two at once: compaction checkpoints, first launches and releases (batch 295, ROADMAP_v3 §122)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`save_checkpoint` opens its session with `BEGIN IMMEDIATE`** | `test_a_writer_held_after_its_check_cannot_undo_a_later_watermark` | CK1. It calls `session.connection().exec_driver_sql`, which the root conftest's stub `Session` does not have, so the real function runs only on real storage (`real_storage`); arrange a checkpoint through `FakeStorage` as before. A test holding SQLite's write lock in another connection now makes it wait, up to the 5 s busy timeout |
+| **The launcher writes `<runtime>.lock` beside the runtime folder** | `TestASecondFirstLaunchWaitsForTheFirst` | FL1. A test that lists `~/.config/venastine/runtime/` sees a `.lock` file while a launch builds or removes a runtime; glob for folders. A test that leaves a lock with its own pid makes the next launch wait |
+| **`decide` takes `covered`** | `TestAReleaseCoversEveryMergeSinceTheLast` | RC1. Every pull request a release would cover, as (number, labels); None, the default, is the triggering one alone, so a call with four arguments is unchanged |
+| **`plan` reads `PR_MERGE_SHA` and `PR_NUMBER`, and looks merges up with `gh api`** | `TestEachRunReadsEveryMergeItCovers` | RC1. A test that sets `PR_MERGE_SHA` must answer `gh api` (the `github` fixture answers it at the planner's `subprocess.run`) and set `GITHUB_REPOSITORY`; without `PR_MERGE_SHA` it plans from `PR_LABELS` alone |
+| **The release job reads pull requests** | `test_the_key_lives_in_the_release_environment` | RC1. Its permissions are `contents: write` and `pull-requests: read` |
+
+---
+
+## The session sidebar shows the newest state, and a failed start is kept like any finished session (batch 294, ROADMAP_v3 §121)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A sink is handed a numbered `SessionRows`, one at a time** | `TestTheNewestSnapshotWins` | SN1. A list with a `generation`, so a sink that reads a list is unchanged. A test sink that blocks inside `changed` now holds up every thread that posts, and one that waits there for another poster's set waits out its own bound instead |
+| **An older set is dropped, not delivered** | `test_an_older_set_is_dropped_not_delivered` | SN1. A test that counted one `changed` call per change can see fewer when two changes race; assert the newest state the sink holds, not the number of calls |
+| **`_rows_locked` is gone** | `test_rows_is_numbered_after_every_set_already_posted` | SN1. `_snapshot_locked()` is the only builder and returns a numbered set, and `rows()` returns one too |
+| **The session panel draws only a newer numbered set** | `TestTheSidebarDrawsTheNewest` | SN1. `refresh_session_panel` returns whether it drew, and `on_session_rows_changed` stops there for an older set. An app built without `__init__` (`_bare_app`) needs `_session_rows_drawn`; a set built by hand has no number and is always drawn |
+| **A failed start is pruned** | `TestAFailedStartIsKeptLikeAnyFinish` | SN2. A test that fails more than `_FINISHED_KEPT` starts and expects every row sees the newest `_FINISHED_KEPT` |
+
+---
+
+## MCP servers connect at once, and teardown keeps to its budget (batch 293, ROADMAP_v3 §120)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Servers connect at once, each in its own task** | `TestEveryServerConnectsAtOnce` | MC1. `_manager(window)` creates one `_serve` task per server; a source relation that read a server's connect in `_manager` reads `_serve` (`test_the_log_line_and_the_failures_map_are_one_string`). A `Client` double sees its handshakes in flight together, and `clients` and `failures` are rebuilt in mcp.json's order once every server has settled |
+| **`connect_all` raises only when the loop stops answering** | `TestAServerThatOutlivesEveryBound`, `test_connect_timeout_cancels_the_manager_task`, `TestTheExceptBranchReleasesBothTasks`, `test_a_caller_side_timeout_leaves_no_child_behind` | MC2. A server that never answers is stopped at `_connect_window(timeout)` and reported, and the others stay. A test that wants the except branch must block the loop thread for longer than the caller waits (`_BlocksTheLoop`), not leave a server silent |
+| **A failed tool listing closes its connection at once** | `TestAListingThatFails`, `test_a_failed_listing_closes_its_child_at_once` | MC3. A test that expected a failed server's transport to stay open until `disconnect_all` sees it closed by its own task, after startup has returned |
+| **`_reason` takes the step** | `TestTheReasonNamesTheStep` | MC2, MC3. A listing failure reads `... (while listing its tools)` or `(connected, but no tool listing within Ns)`; one at the manager's limit, `(still connecting when the Ns limit for every server ran out)`. A handshake failure reads exactly as before |
+| **`disconnect_all` has no floors** | `TestTeardownKeepsToItsBudget` | TB1. A test that passes a tiny `timeout` gets a teardown that ends on time, and may leave work on the stopped loop; finish it (`_drained` in test_mcp_connect_at_once.py) so no task is collected pending |
+| **The straggler warning names unfinished server tasks** | `test_one_still_running_at_quit_is_named` | MC2, MC3. A server that never connected but whose task is still running at the end is named beside the connected ones |
+
+---
+
+## A merge that stopped part way, and a confirmation that waited (batch 292, ROADMAP_v3 §119)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`config_edit.write` requires `expected`** | `test_the_check_cannot_be_left_out`, `test_a_file_saved_since_is_not_replaced` | UC2. A call with no `expected` is a `TypeError`. Pass the text the change was built from, `proposal.base`, or write through `config_edit.commit(proposal)`. A write whose file has changed since raises `config_edit.ConfigChanged`, which is not an `OSError`. `tests/test_config_edit.py`'s nine direct writes pass `expected=proposal.base` |
+| **`Proposal` has a `base` field** | `TestAConfirmationThatWaited` | UC1. A `Proposal` built by hand needs it; `propose()` fills it |
+| **`/config` and the hosted unlock write through `config_edit.commit`** | `TestAConfirmationThatWaited`, `TestEveryWriterChecks` | UC1. A test that patches `config_edit.write` still sees one call. If the file changed since the proposal, the call carries a proposal built again, and a moved key raises `config_edit.KeyMoved` before any call |
+| **`config_update.merge` returns five values** | `TestAMergeThatFindsTheFileChanged` | UC2. The fifth is the text the merge was worked out on, which the live write passes as `expected` |
+| **A merge stages `incoming.yaml` and `incoming.version`** | `TestWhatARetryTrusts`, `test_nothing_is_left_staged` | MR1. A test listing the state directory after a failed merge finds them; a merge that is recorded removes them |
+| **State files are renamed into place, and `config_update` imports no `shutil`** | `test_the_file_it_was_replacing_is_left_whole`, `TestTheOtherSavesAreWholeToo` | MR1. Each is written to `<name>.<pid>.writing` beside it and renamed; to make one fail, patch `os.replace` or `open`, not `shutil.copyfile`. The mirror is now saved before the baseline |
+
+---
+
+## A resend that answered nothing, and a stream a stop left open (batch 291, ROADMAP_v3 §118)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A resend that fails the way a retry is for raises its own error** | `TestAResendThatFailsTheWayARetryIsFor`, `test_a_resend_that_timed_out_is_retried_and_the_turn_answers` | ER1. A stand-in resend that raises a timeout, a connection error or a 5xx or 429 status error now surfaces as that error, with the 400 as its `__cause__`, and the loop retries it; a test expecting the 400 for it gets the transient error. A resend refused too still raises the 400: `test_a_resend_that_fails_too_reports_the_first_refusal` is unchanged |
+| **The model is recorded when the resend is accepted** | `TestRecordedWhenTheResendIsAccepted`, `test_after_an_accepted_resend_dropped_the_next_turn_sends_none` | ER2. Unchanged code, pinned: a resend whose stream opens records the model as taking no effort even if the stream then drops |
+| **The OpenAI-compatible branch closes what `chat.completions.create` returned** | `TestTheStreamIsClosedOnAStop`, `TestEveryBranchClosesWhatItOpened` | SC1. Through `getattr`, so a stand-in list iterator or generator needs nothing; a stand-in with a `close` sees it called once per call, on a stop, an error part way or the end. The resend's stream is the same one |
+| **The Google branch closes what `generate_content_stream` returned** | `TestEveryBranchClosesWhatItOpened` | SC1. The same rule; a stand-in generator is closed after it is exhausted, which is a no-op |
+
+---
+
+## A number with no finite value, and a URL the normalizer could not parse (batch 290, ROADMAP_v3 §117)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The payload boundary refuses NaN, the infinities and an integer too long for a float** | `TestTheBoundaryRefusesIt` | NF1, NF3. In any declared field, members included: a scripted Pass 3b, Pass 6b or Pass 2 answer carrying one is sent the corrective. A finite number passes as before |
+| **`source_scoring._as_number` is `payload_validation.finite_number`** | `TestTheScorerReadsItAsUnusable`, `test_every_reader_reads_this_one` | NF1. A NaN or infinite similarity is 0.0 with `gave no usable similarity_score`, where it was 1.0; a finite one out of range is clamped as before |
+| **A sent authority adjustment that is not a number is traced** | `test_a_string_adjustment_is_said_too`, `test_an_absent_adjustment_is_not_a_coercion` | NF1. `adjusted authority by something that is not a number, so it was dropped`, a string included. A test counting a run's coercion lines sees one more when it sends one; an absent adjustment adds none |
+| **`source_quality` reads `finite_number`** | `TestPass5ReadsTheSameRule`, `test_the_rule_is_the_one_the_scorer_already_applies` | NF1. The old test read `source_quality`'s source for `isinstance(v, bool)`; it now asserts the three readers hold one function |
+| **`normalize_url` returns a URL whose port it cannot read as it was sent, and keeps an IPv6 host's brackets** | `TestAUrlItCannotParse` | NF2. A test expecting the old `http://::1:8080/a` key gets `http://[::1]:8080/a` |
+
+---
+
 ## A reply the output ceiling cut (batch 289, ROADMAP_v3 §104)
 
 | Change | Test | Fix |

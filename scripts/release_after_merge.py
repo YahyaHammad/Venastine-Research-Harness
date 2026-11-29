@@ -24,6 +24,21 @@ writes `action`, `version` and `allocate` to GITHUB_OUTPUT when that is set:
                stopped after its push, or one set by hand), so a patch
                release takes it as it is, with allocate=false.
 
+A RELEASE COVERS EVERY MERGE SINCE THE NEWEST RELEASE TAG (ROADMAP_v3 §122,
+RC1), and every one of their labels counts. release.yml lets merges in quick
+succession share a release, and each run works from main's tip as it finds
+it, so a run could tag a tip that already held a later merge, with its own
+pull request's labels alone: a release:major merge shipped inside a patch
+release, and its own run then found the tip tagged and skipped. So PLAN reads
+PR_NUMBER and PR_MERGE_SHA too. The triggering pull request's names are
+PR_LABELS, as it had them when it closed, while its merge is still
+unreleased; every other merge on main's first-parent line since the newest
+release tag is looked up on GitHub's API (gh, with GH_TOKEN and
+GITHUB_REPOSITORY). The largest part any of them asks for is released, all of
+them asking to skip skips, and an unclear label on any of them refuses,
+naming that pull request. Without PR_MERGE_SHA it plans from PR_LABELS alone,
+as it did before.
+
 APPLY writes the version through scripts/version.py, which keeps its own
 refusals (a clean version off main, one older than a tag, one already in
 history), commits the two version fields as "Release X.Y.Z after PR #N" and
@@ -104,19 +119,38 @@ def bumped(base: str, part: str) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
-def decide(labels, current: str, tags, tip_tags) -> Plan:
+def decide(labels, current: str, tags, tip_tags, covered=None) -> Plan:
     """What a merge into main gets. `current` is main's package.json version,
-    `tags` every tag in the repository, `tip_tags` the tags on main's tip."""
-    try:
-        part = requested_part(labels)
-    except ValueError as error:
-        return Plan("refuse", str(error))
-    if part == SKIP:
-        return Plan("skip", f"labelled {PREFIX}{SKIP}: the version is yours "
-                            f"to set")
+    `tags` every tag in the repository, `tip_tags` the tags on main's tip.
+
+    `covered` is every pull request a release made now would cover, as
+    (number, label names), from `covered_pull_requests` (ROADMAP_v3 §122,
+    RC1). None means the triggering pull request alone, named by `labels`."""
+    entries = [(None, list(labels))] if covered is None else list(covered)
+    asked = []
+    for number, names in entries:
+        try:
+            asked.append((number, requested_part(names)))
+        except ValueError as error:
+            return Plan("refuse", ("" if number is None else f"PR #{number}: ")
+                        + str(error))
+    parts = [part for _, part in asked if part != SKIP]
+    if asked and not parts:
+        whose = ("" if len(asked) == 1 else " on every pull request it "
+                 "would cover")
+        return Plan("skip", f"labelled {PREFIX}{SKIP}{whose}: the version is "
+                            f"yours to set")
     on_tip = sorted(_released(tip_tags), key=_triple)
     if on_tip:
         return Plan("skip", f"main's tip is already released as v{on_tip[-1]}")
+    if not parts:
+        return Plan("skip", "no pull request has merged into main since the "
+                            "newest release tag")
+    part = max(parts, key=PARTS.index)
+    covering = ("" if len(asked) < 2 else
+                f"; it covers {len(asked)} pull requests "
+                f"({', '.join(f'#{number}' for number, _ in asked)}), and "
+                f"{part} is the largest part they ask for")
     newest = max(_released(tags), key=_triple, default="0.0.0")
     branch = versions.BRANCH.fullmatch(current)
     if branch:
@@ -125,15 +159,58 @@ def decide(labels, current: str, tags, tip_tags) -> Plan:
         base = current
         if part == "patch" and _triple(current) > _triple(newest):
             return Plan("release", f"{current} is main's version and no tag "
-                                   f"has it yet, so it is released as it is",
-                        current, allocate=False)
+                                   f"has it yet, so it is released as it "
+                                   f"is{covering}", current, allocate=False)
     else:
         return Plan("refuse", f"main's version {ascii(current)} is neither a "
                               f"clean version nor a branch beta")
     floor = max(base, newest, key=_triple)
     target = bumped(floor, part)
     return Plan("release", f"the {part} above {floor} (main's base {base}, "
-                           f"newest tag v{newest})", target, allocate=True)
+                           f"newest tag v{newest}){covering}", target,
+                allocate=True)
+
+
+def unreleased_commits(root: Path) -> list:
+    """main's first-parent commits after the newest release tag it holds,
+    newest first: the merges a release made now would cover (ROADMAP_v3
+    §122, RC1)."""
+    released = _released(_git(root, "tag", "--merged", "HEAD").splitlines())
+    span = f"v{max(released, key=_triple)}..HEAD" if released else "HEAD"
+    return _git(root, "rev-list", "--first-parent", span).splitlines()
+
+
+def merged_as(commit: str) -> list:
+    """The pull requests merged into main as `commit`, as (number, label
+    names), from GitHub's API through gh. A commit no pull request merged --
+    a release commit, or one pushed to main by hand -- has none."""
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+        raise ValueError(f"GITHUB_REPOSITORY {ascii(repository)} is not "
+                         f"owner/name")
+    found = json.loads(subprocess.run(  # nosec B603 B607 - gh, fixed subcommand, no shell
+        ["gh", "api", f"repos/{repository}/commits/{commit}/pulls"],
+        check=True, capture_output=True, text=True).stdout)
+    return [(pull["number"],
+             [label["name"] for label in pull.get("labels") or []])
+            for pull in found
+            if pull.get("merge_commit_sha") == commit
+            and (pull.get("base") or {}).get("ref") == "main"]
+
+
+def covered_pull_requests(root: Path, labels, number: int, merge: str,
+                          pulls=merged_as) -> list:
+    """(number, label names) for every pull request merged on main since the
+    newest release tag (ROADMAP_v3 §122, RC1). The triggering one's are
+    `labels`, as it had them when it closed, and count only while its merge
+    commit `merge` is unreleased: a release made by an earlier run has
+    already used them. Every other merge's come from `pulls`."""
+    commits = unreleased_commits(root)
+    covered = [(number, list(labels))] if merge in commits else []
+    for commit in commits:
+        if commit != merge:
+            covered.extend(pulls(commit))
+    return covered
 
 
 def _git(root: Path, *args: str) -> str:
@@ -197,10 +274,17 @@ def main(argv=None, root: Path = ROOT) -> int:
             labels = json.loads(os.environ.get("PR_LABELS") or "[]")
             if not isinstance(labels, list):
                 raise ValueError("PR_LABELS is not a JSON list of names")
-            plan = decide([str(label) for label in labels],
-                          versions.read_versions(root)[0],
-                          _git(root, "tag", "--list").splitlines(),
-                          _git(root, "tag", "--points-at", "HEAD").splitlines())
+            labels = [str(label) for label in labels]
+            tip = _git(root, "tag", "--points-at", "HEAD").splitlines()
+            covered = None
+            merge = os.environ.get("PR_MERGE_SHA")
+            if merge and not _released(tip):
+                covered = covered_pull_requests(
+                    root, labels, int(os.environ.get("PR_NUMBER") or ""),
+                    merge)
+            plan = decide(labels, versions.read_versions(root)[0],
+                          _git(root, "tag", "--list").splitlines(), tip,
+                          covered)
             _write_outputs(plan)
             print(f"{plan.action}: {plan.reason}"
                   + (f" -> {plan.version}" if plan.version else ""))

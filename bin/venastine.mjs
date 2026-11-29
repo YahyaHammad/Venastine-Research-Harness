@@ -184,6 +184,101 @@ function isReady(rt) {
   return fs.existsSync(rt.stamp) && fs.existsSync(rt.python);
 }
 
+/**
+ * ONE LAUNCH AT A TIME BUILDS OR REMOVES A RUNTIME (ROADMAP_v3 §122, FL1).
+ *
+ * Two first launches -- two terminals opened together after an install --
+ * both found the runtime unready and built it in the same folder, and when
+ * the second one's install failed, its cleanup removed the folder under the
+ * first. Measured: the first launch's harness could no longer import its
+ * packages, 3 times in 3, and the folder was left stamped as ready without
+ * them, so every later launch would have started a broken runtime.
+ *
+ * So every build of a runtime folder, and every removal of one, holds
+ * `<folder>.lock`, made by exclusive creation BESIDE the folder, not in it,
+ * because the cleanup removes the folder. A second launch waits, saying so,
+ * then checks the stamp again: it uses the runtime the first one built, or
+ * asks its own consent if the first one gave up. A lock whose launch has
+ * gone is taken over: one naming a process on this machine that is no longer
+ * running, or one nobody could read for LOCK_UNREADABLE_MS. A lock written on
+ * another machine (a shared home) is only ever waited for, since its process
+ * cannot be looked up from here.
+ */
+const LOCK_POLL_MS = 200;
+const LOCK_UNREADABLE_MS = 10000;
+
+function lockHolder(lock) {
+  try {
+    const holder = JSON.parse(fs.readFileSync(lock, 'utf8'));
+    return holder && Number.isInteger(holder.pid) ? holder : null;
+  } catch {
+    return null;
+  }
+}
+
+function running(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM: the process exists and belongs to someone this one may not signal.
+    return e.code === 'EPERM';
+  }
+}
+
+function lockIsStale(lock, holder) {
+  if (holder) return holder.host === os.hostname() && !running(holder.pid);
+  try {
+    return Date.now() - fs.statSync(lock).mtimeMs > LOCK_UNREADABLE_MS;
+  } catch {
+    return false; // gone already, so the next attempt takes it
+  }
+}
+
+/** Removes the lock only while it is still this process's own. */
+function releaseLock(lock) {
+  const holder = lockHolder(lock);
+  if (holder && holder.pid === process.pid && holder.host === os.hostname()) {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
+async function withRuntimeLock(rt, work) {
+  const lock = `${rt.dir}.lock`;
+  fs.mkdirSync(path.dirname(rt.dir), { recursive: true });
+  let said = false;
+  for (;;) {
+    try {
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname() }),
+                       { flag: 'wx' });
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    const holder = lockHolder(lock);
+    if (lockIsStale(lock, holder)) {
+      fs.rmSync(lock, { force: true });
+      continue;
+    }
+    if (!said) {
+      said = true;
+      process.stdout.write(
+        `Another venastine launch${holder ? ` (process ${holder.pid})` : ''} is setting up\n` +
+        `  ${rt.dir}\nWaiting for it. If no other launch is running, remove\n  ${lock}\n`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+  }
+  // fail() ends the process, which runs no finally block; 'exit' still runs.
+  const release = () => releaseLock(lock);
+  process.on('exit', release);
+  try {
+    return await work();
+  } finally {
+    process.removeListener('exit', release);
+    release();
+  }
+}
+
 // Non-comment lines in requirements.txt. NOT a count of pins, which is what
 // it was called until batch 140: some lines are ranges (a floor and a
 // ceiling, like `rich`'s), so the screen that said "N pinned packages" was
@@ -238,10 +333,19 @@ function ask(question) {
  * NOT A TTY AND NO --venastine-yes => REFUSE AND PRINT THE COMMAND. A CI job
  * or a piped invocation must not be able to trigger an unattended install
  * just by being unable to answer.
+ *
+ * Holding the runtime's lock (withRuntimeLock), and the stamp is read again
+ * once it is held: the launch it waited for may have built the runtime.
  */
 async function ensureRuntime(python, rt, { assumeYes }) {
   if (isReady(rt)) return;
+  await withRuntimeLock(rt, async () => {
+    if (isReady(rt)) return;
+    await buildRuntime(python, rt, { assumeYes });
+  });
+}
 
+async function buildRuntime(python, rt, { assumeYes }) {
   const uv = findUv();
   const summary =
     'Venastine needs a Python environment (first run).\n' +
@@ -548,7 +652,9 @@ async function main() {
     // The venv only. The config state in CONFIG_STATE is the user's own
     // settings history and has nothing to do with a broken environment --
     // removing it here would throw away the edits an update is about to need.
-    fs.rmSync(rt.dir, { recursive: true, force: true });
+    // Holding the lock, so it never removes a runtime another launch is
+    // building (ROADMAP_v3 §122, FL1).
+    await withRuntimeLock(rt, () => fs.rmSync(rt.dir, { recursive: true, force: true }));
     process.stdout.write(`Removed ${rt.dir}\n`);
   }
 

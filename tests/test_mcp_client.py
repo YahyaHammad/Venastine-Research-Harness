@@ -669,6 +669,30 @@ def test_non_mcperror_exceptions_become_error_dicts(client, monkeypatch, exc):
 # ---- a timed-out connect must not strand the manager (review f7) ---------
 # ---------------------------------------------------------------------------
 
+# ROADMAP_v3 §120 MC2: a server that only never answers no longer reaches
+# connect_all's except branch -- the manager stops it at its own limit, a
+# little under the caller's, and keeps the servers that connected. What
+# still reaches it is a loop that has stopped answering, so the doubles
+# below BLOCK the loop thread for longer than the caller waits, then park.
+# When the loop comes back, the cancellations the except branch scheduled
+# are delivered, which is the release these tests are about.
+_LOOP_BLOCKED_S = 2.0
+
+
+class _BlocksTheLoop:
+    def __init__(self, transport):
+        pass
+
+    async def __aenter__(self):
+        import time
+
+        time.sleep(_LOOP_BLOCKED_S)  # the whole loop, not this task
+        await asyncio.sleep(3600)
+
+    async def __aexit__(self, *exc):
+        return False
+
+
 def test_connect_timeout_cancels_the_manager_task(monkeypatch):
     """Before the fix a connect timeout abandoned the manager task: it
     stayed parked mid-connect holding every child process already
@@ -676,19 +700,12 @@ def test_connect_timeout_cancels_the_manager_task(monkeypatch):
     _done, which a stuck manager never sets. One hung server therefore
     orphaned every OTHER server's subprocess, inverting this module's
     'one unreachable server must never take down the others' invariant.
+
+    ROADMAP_v3 §120: only a loop that stopped answering reaches this branch
+    now, so the double blocks the loop (`_BlocksTheLoop`).
     """
-    class _Hanging:
-        def __init__(self, transport):
-            pass
-
-        async def __aenter__(self):
-            await asyncio.sleep(3600)
-
-        async def __aexit__(self, *exc):
-            return False
-
     monkeypatch.setattr(MCPClient, "_transport_for", lambda self, cfg: object())
-    monkeypatch.setattr("mcp_client.client.Client", _Hanging)
+    monkeypatch.setattr("mcp_client.client.Client", _BlocksTheLoop)
 
     c = MCPClient({"wedged": _cfg("wedged")})
     with pytest.raises(Exception):
@@ -1125,13 +1142,17 @@ class TestAFailureThatNamesItsCause:
     def test_the_log_line_and_the_failures_map_are_one_string(self):
         """They were TWO, and the better of them never reached the place a
         user looks first: `failures` carried the exception type and the
-        WARNING did not."""
+        WARNING did not.
+
+        ROADMAP_v3 §120 MC1: a server's connect is its own task's now, so
+        the relation is read in `_serve`, where the one reason for a failed
+        connect is made."""
         import inspect
 
         from mcp_client import client as client_module
 
-        source = inspect.getsource(client_module.MCPClient._manager)
-        assert source.count("self._reason(") == 1
+        source = inspect.getsource(client_module.MCPClient._serve)
+        assert source.count("self._reason(e, SERVER_CONNECT_TIMEOUT_S") == 1
         assert 'self.failures[name] = why' in source
         assert "name, why)" in source, (
             "the log line is formatting the exception again instead of "
@@ -1617,19 +1638,11 @@ class TestTheExceptBranchReleasesBothTasks:
 
     @staticmethod
     def _wedged(monkeypatch):
-        class _Hanging:
-            def __init__(self, transport):
-                pass
-
-            async def __aenter__(self):
-                await asyncio.sleep(3600)
-
-            async def __aexit__(self, *exc):
-                return False
-
+        # A loop that stops answering, the one thing that reaches the
+        # except branch since ROADMAP_v3 §120 MC2.
         monkeypatch.setattr(MCPClient, "_transport_for",
                             lambda self, cfg: object())
-        monkeypatch.setattr("mcp_client.client.Client", _Hanging)
+        monkeypatch.setattr("mcp_client.client.Client", _BlocksTheLoop)
         return MCPClient({"wedged": _cfg("wedged")})
 
     def test_no_task_is_left_for_the_garbage_collector(self, monkeypatch,

@@ -15,6 +15,12 @@
 # An unknown release:* label, or two parts at once, fails the run and pushes
 # nothing.
 #
+# A RELEASE COVERS EVERY MERGE SINCE THE NEWEST RELEASE TAG (ROADMAP_v3 §122,
+# RC1). Runs share a release when merges land close together, so the planner
+# reads the labels of every pull request merged on main since that tag: this
+# one's from the event, the others' from the API, which is what
+# pull-requests: read is for. The largest part any of them asks for wins.
+#
 # WHY A DEPLOY KEY (A88). A push made with GITHUB_TOKEN starts no workflow.
 # The release commit would get no CI, so deploy-demo.yml's gate -- every check
 # on main's tip passed -- would wait on it forever, and the tag would never
@@ -43,7 +49,8 @@ permissions: {}
 # One release at a time. GitHub keeps one run pending per group and cancels
 # an older pending one, so merges in quick succession can share a release:
 # each run works from main's tip as it finds it, and a tip already tagged is
-# released by nobody twice.
+# released by nobody twice. A cancelled run's merge is still covered, with
+# its labels, by the run that releases it (§122, RC1).
 concurrency:
   group: release
   cancel-in-progress: false
@@ -56,6 +63,7 @@ jobs:
     environment: release
     permissions:
       contents: write   # the GitHub release; the pushes use the deploy key
+      pull-requests: read   # the labels of every merge a release covers
 
     steps:
       - name: Is the release armed?
@@ -90,6 +98,9 @@ jobs:
         id: plan
         env:
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: python scripts/release_after_merge.py plan
 
       - name: Commit and tag it

@@ -57,6 +57,12 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
+- **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
+- **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
+- **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
+- **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
+- **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§122. Two at once: compaction checkpoints, first launches and releases** - **(BUILT in batch 295)** (found by the same outside review: two compactions of one thread could move its checkpoint back, two first launches of the npm launcher could delete each other's runtime -- leaving it stamped as ready -- and a release run used its own pull request's labels for a tip that held later merges. The checkpoint's check now runs holding the write lock, a second launch waits for the first, and a release reads the labels of every merge it covers)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
 - **§92. A page read as its text, and a PDF read at all** - **(BUILT in batch 240)** (`fetch_url` returned raw HTML -- 80-96% markup on the first page of seven live sites, Wikipedia refused by its user agent and cut before its article, a PDF returned as binary -- and `web_search` spent 14% of a result on fields that were always null or false)
@@ -1958,7 +1964,9 @@ partial output kept -- but nothing here is shaped by it.
   `ValueError: generator already executing`. A flag is the only thing that can cross.
 - **Closing the stream early already releases the connection.** `core/client.py` yields from inside
   `with client.messages.stream(...) as stream:`, so breaking the `for` unwinds the context manager.
-  Nothing had to be written to avoid leaking a socket.
+  Nothing had to be written to avoid leaking a socket. **Amended by §118 (batch 291):** true
+  of the branch measured, the Anthropic one. The OpenAI-compatible branch had no context
+  manager, and a stop left its stream open until a garbage collection ran.
 - **The loop had to grow its own accumulator.** That same branch builds its text from
   `stream.get_final_message()`, which a stream broken off part way never produces. There was no
   partial answer anywhere to keep until `_run_steps` began keeping one, which is why CN4 is a change
@@ -3076,6 +3084,697 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §122. Two at once: compaction checkpoints, first launches and releases
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 295.** The review's last three findings are in three
+places with one shape: two of something at once, and nothing that made the second wait for the
+first or see what it had done. The places are the compaction checkpoint's guard (§21, AC1), the npm
+launcher's first-run build (batch 35, §93) and the release a merge gets (§91, A86-A90). All three
+were present, and the launcher's reached further than reported.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 294)
+
+Measured on the branch:
+
+| case | measured |
+|---|---|
+| two writers saving a checkpoint for one thread on a real database, the one proposing the earlier row held just after its `advances()` check | the earlier watermark became the live checkpoint 5 times in 5, so the thread un-compacted back to it |
+| two first launches of the npm launcher, the second started once the first's venv had a python, both installing with pip | both finished, sharing the folder |
+| the same, with the second launch's install failing (a pip constraint it cannot meet) | 3 of 3: the second's cleanup removed the folder under the first, whose harness then could not import its package. The folder was left stamped as ready with no packages and no `pyvenv.cfg`, so every later launch would have started a broken runtime |
+| two pull requests merged before the first one's release run checks `main` out, the second labelled `release:major` | the first's run released the tip, the second merge included, as the patch 0.3.9; the second's run found the tip tagged and skipped |
+
+Each check read a state that a second actor could change before the write it guarded:
+- `save_checkpoint` read the watermark in sessions of its own, with no lock held, and inserted in
+  another. A writer that had passed the check could insert after a later watermark landed, and
+  `latest_checkpoint` resolves by timestamp, so its older row became the live one.
+- The launcher checked the stamp, asked for consent and built the runtime in the one folder keyed by
+  version and requirements, with nothing between two launches. A failed install removes that folder
+  so the next launch starts clean, and it removed the other launch's work with it.
+- `release.yml` lets merges in quick succession share a release, and each run works from `main`'s tip
+  as it finds it. The planner read only its own pull request's labels, and a tip already tagged is
+  skipped whatever the labels. GitHub also cancels a pending run when a newer one queues behind it,
+  so that merge's labels were never read by any run.
+
+### Decisions (CK1, FL1, RC1)
+
+| # | Decision |
+|---|---|
+| **CK1** | **The write lock is taken before the check** (owner: one transaction). `save_checkpoint` opens its session with `BEGIN IMMEDIATE`, so SQLite's write lock is held before the current watermark is read. The check and the insert are then one step for every process and thread sharing `app.db`. A second writer waits for the lock within the 5 s busy timeout `database.py` sets, and is checked against what the first one wrote: refused if it no longer advances, written if it does. The reads keep sessions of their own. That is safe while the lock is held, because no other writer can commit until the transaction ends. A refusal ends the transaction by closing the session, whose connection the pool rolls back. |
+| **FL1** | **A second launch waits for the first** (owner: wait for the first). Every build of a runtime folder, and every removal of one, holds `<folder>.lock`. That covers the install, its failure cleanup, the uv fallback's fresh venv and `--venastine-reinstall`. The lock is made by exclusive creation beside the folder, not in it, and holds the launch's pid and host name. A second launch says it is waiting and names the lock file. Once the lock is free it reads the stamp again: it uses the runtime the first one built, or asks its own consent if the first one gave up. A lock naming a process on this machine that is no longer running, or one nobody could read for ten seconds, is taken over. One written on another machine (a shared home) is only ever waited for. The lock goes with the launch however it ends, including through `fail()`, which exits the process. A launch never removes a lock that is no longer its own. |
+| **RC1** | **A release covers every merge since the newest release tag, and every one's labels count** (owner: every merge it covers). The planner lists `main`'s first-parent commits after the newest release tag `main` holds. The triggering pull request's labels are the event's, as it had them when it closed, and they count only while its merge commit is in that list. Every other commit there is looked up on GitHub's API (`commits/{sha}/pulls`, through `gh`), keeping only a pull request that merged that commit into `main`. The largest part any of them asks for is released, and the release is skipped only when every one asks to skip. An unknown label or two parts on any one of them refuses, naming that pull request, and so does a lookup that fails; either way nothing is pushed. `release.yml` hands the planner `PR_NUMBER`, `PR_MERGE_SHA` and `GH_TOKEN` through `env:`, and the job gains `pull-requests: read`. This amends A87: the part asked for is now the largest across the pull requests one release covers. It is also what makes A86's "a tip that already carries a release tag is not released again" right when a release covers several merges. |
+
+All three are the owner's choices (batch 295).
+
+### What §122 deliberately does not change
+
+- **What a checkpoint guards, and when compaction runs.** The check is the same check; only when it
+  reads has moved. `save_thread_summary` still has no guard, for the reason its docstring gives.
+- **Consent (D17, D31).** A launch still asks before it installs. A launch that waited asks only if
+  it then installs.
+- **A runtime in use.** The lock covers building and removing a runtime, not running one.
+  `--venastine-reinstall` still removes a runtime a running harness was started from, as it always
+  has. It now does so only once no other launch is building it.
+- **One release at a time, and runs sharing a release.** The concurrency group is unchanged.
+- **The deploy key, the arming and the prepublish check (A88, A89).** The new token reads pull
+  requests and writes nothing.
+
+### Built (batch 295)
+
+- **`storage.py`**: `save_checkpoint` runs its check and its insert in one session, opened with
+  `BEGIN IMMEDIATE`.
+- **`bin/venastine.mjs`**:
+  - `withRuntimeLock` and its helpers (`lockHolder`, `running`, `lockIsStale`, `releaseLock`);
+  - `ensureRuntime` takes the lock and reads the stamp again before `buildRuntime`;
+  - `--venastine-reinstall` removes the folder holding the lock.
+- **`scripts/release_after_merge.py`**:
+  - `decide` takes `covered`, every pull request the release would cover;
+  - `unreleased_commits`, `merged_as` and `covered_pull_requests` build it;
+  - `plan` reads `PR_NUMBER` and `PR_MERGE_SHA`, and without the merge commit it plans from
+    `PR_LABELS` alone, as before.
+- **`.github/workflows/release.yml`**: the plan step's three new variables and the job's
+  `pull-requests: read`. The owner pushes this file, because the token this work is pushed with
+  cannot push workflow files.
+
+Tests:
+- `tests/test_storage_e2e.py` (3), on real SQLite:
+  - a writer held just after its `advances()` check, a call the code before §122 makes too, cannot
+    undo a later watermark;
+  - a real second process that writes first and keeps its transaction open is waited for;
+  - a refusal lets go of the write lock.
+- `tests/test_installers.py` (10), with real launches building with pip from an offline wheel, so
+  they run on Windows too:
+  - a second first launch, started once the first's venv has a python and given an install that
+    would fail, waits and uses the runtime the first one built;
+  - a lock held by a running launch, by another machine or unreadable but new is waited for, by a
+    first launch and by a reinstall that removes nothing until it is free;
+  - a lock whose process has exited, or unreadable for a minute, is taken over;
+  - the lock is gone after a refusal and after a failed install;
+  - a lock that is no longer the launch's own is left alone.
+- `tests/test_release_after_merge.py` (15, and one existing assertion changed):
+  - the part across covered pull requests: the largest wins, a skip holds back only itself, all
+    skipping skips, an unclear label refuses naming its pull request, nothing covered skips, and a
+    clean version never released keeps its exception;
+  - through the command line in a real repository, with GitHub's API answered at the
+    `subprocess.run` the planner already calls:
+    - the first merge's run releases the part the second asked for;
+    - a cancelled run's merge is covered by the next;
+    - a merge an earlier release covered is not counted again;
+    - a release tag on another branch does not widen the merges covered;
+    - only the other merges since the newest tag are looked up;
+    - a pull request that did not merge that commit is not counted;
+    - a failed lookup refuses and releases nothing;
+    - a malformed repository name is refused;
+  - `release.yml` hands the plan the merge and the token, and the job reads pull requests.
+
+Against the code before §122, 22 of the 28 new tests fail: 16 on assertions, and 6 because `decide`
+there takes no `covered`. The changed assertion fails there too. The six that pass there are
+controls:
+- a refusal letting go of the write lock;
+- the lock gone after a refusal and after a failed install;
+- a lock that is no longer the launch's own left alone;
+- a pull request that did not merge that commit not counted;
+- a release tag on another branch not widening the merges covered.
+
+The mutation result is in `DEVLOG.md`.
+
+### Gap register (§122)
+
+- **Taking over an abandoned lock is two steps.** Two launches that find the same abandoned lock at
+  the same instant can both take it: a removal and a creation are separate calls. It needs a crashed
+  launch and two more starting together.
+- **A reused pid** makes an abandoned lock look held. The waiting line names the file to remove.
+- **A busy timeout spent.** A second checkpoint writer that waits more than 5 s for the lock, behind
+  another process's long write, fails with "database is locked", as any write here would.
+- **Labels read at run time.** A covered merge's labels are read when the release runs, so a label
+  edited after that merge counts as edited. The triggering pull request's are the event's.
+- **Without `PR_MERGE_SHA`** the planner plans from the triggering pull request alone, as before. The
+  workflow test pins that `release.yml` passes it.
+
+---
+
+## §121. The session sidebar shows the newest state, and a failed start is kept like any finished session
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 294.** Two of the review's findings were about the session
+manager's table and the sidebar it feeds (§49, SS14 as amended in batch 258). A finished session
+could stay on the sidebar as running, and a start whose backend raised left a row that was never
+pruned. Both were present, and the first reached further than reported: it hit background subagents
+far more often than shells.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 293)
+
+Measured on the branch:
+
+| case | measured |
+|---|---|
+| a shell start whose process had already exited, with the window after `Thread.start` widened by 50 ms | 5 of 20 starts left the sidebar's last set showing the session running while the manager had it exited. Unwidened, 0 of 500 |
+| a background subagent whose run returns at once | 200 of 200 left it running on the sidebar; one whose run raised at once, 2 of 200 |
+| a background subagent that reports its thread at once and then works | 300 of 300 left its posted row without the child's thread while it ran. A click on the row reads the manager again, so it still opened the child |
+| a message posted on Textual's own thread just after another thread posted one | handled first, 3 of 3 (Textual 8.2.8) |
+| thirty starts whose backend raised | thirty rows kept, and `shell_sessions` listed all thirty, until an ordinary finish pruned back to twenty |
+
+Every change to the session table takes its snapshot under the manager's lock and posts it after
+letting go, so two threads that change things one after the other can post in the other order.
+`start` took its "running" snapshot, started the supervisor thread and then posted. A new thread can
+run for up to a GIL quantum before the thread that started it resumes, so a session that ended in
+that time posted "exited" first, and the late "running" landed on top. `start_subagent` does the
+same with two threads, and a child that names its thread at once posts before the start does. The
+sidebar replaces itself with the last set it was handed, so the stale row stayed until something
+else moved, with the sidebar's spinner turning for it. Separately, `start`'s failure path set
+FAILED and never pruned: only `_finish` called `_prune_locked`.
+
+### Decisions (SN1, SN2)
+
+| # | Decision |
+|---|---|
+| **SN1** | **The newest state wins** (owner: newest state wins). Every snapshot the manager takes is numbered, under its lock and in the same hold as the change it reports, from one counter for every manager, so a number is never reused. `_post` hands the sets to the sink one at a time, under a lock of its own held across the call, and drops a set older than one already handed over, since the newer one shows everything it would have. `rows()` is numbered too. The sink is handed a `SessionRows`, a list with a `generation`, so a sink written for a list reads it unchanged. The TUI compares the numbers again where it draws (`refresh_session_panel`), because its own queue does not keep the order it was handed them in: a message posted on the UI thread is handled before one another thread posted first, and `note_user_input` posts from the UI thread. The panel's seed at mount is numbered, so a set taken before it and handled after it is not drawn over it. An older set changes nothing else either: not the session view, its poll or the bindings. A set with no number is drawn, as every set was before. |
+| **SN2** | **A failed start is kept like any finished session** (owner: like any finished session). `start`'s failure path prunes, as `_finish` does, so a failed start counts within the `_FINISHED_KEPT` (20) most recent finished sessions, the oldest going first whichever way each ended. Running sessions are never pruned. The sidebar still marks a failed start failed (SS14), and `shell_sessions` lists it while it is kept. |
+
+Both are the owner's choices (batch 294).
+
+### What §121 deliberately does not change
+
+- **How many finished sessions are kept.** Still `_FINISHED_KEPT`, 20, a constant, with the sidebar
+  showing five of them (SS14 as amended).
+- **What is posted, and when.** The same changes post the same rows at the same moments. A set is
+  only ever dropped, never held back or merged with another.
+- **`wake_ready`.** It is not ordered. It says a thread has results waiting, and the TUI's does
+  nothing with it.
+- **The sink's other terms.** It is still called outside the manager's lock, and a raise inside it
+  is still contained.
+- **The click on a row.** It already read the manager at the moment of the click.
+
+### Built (batch 294)
+
+- **`core/shell_sessions.py`**:
+  - `SessionRows`, a list with a `generation`, and `_GENERATIONS`, the one counter;
+  - `_snapshot_locked` replaces `_rows_locked` and is the only way rows are built, so nothing can
+    post a set without a number;
+  - `rows()` is numbered;
+  - `_post` hands sets over one at a time under `_post_lock`, which is reentrant, and drops an older
+    one;
+  - `start`'s failure path prunes;
+  - the `SessionActivity` docstring says what a sink must now do: not block, and compare the numbers
+    again if it queues the rows.
+- **`tui/app.py`**:
+  - `SessionRowsChanged` keeps the number;
+  - `refresh_session_panel` draws only a newer numbered set and says whether it drew;
+  - `on_session_rows_changed` stops there for an older one;
+  - `_session_rows_drawn` holds the newest number drawn.
+
+Tests:
+- `tests/test_session_rows_in_order.py` (17):
+  - SN1, in the manager, holding `Thread.start` (a call the code before §121 makes too) until the
+    session's own thread has posted:
+    - a shell that ends before its start posts;
+    - a subagent that ends at once;
+    - a running subagent's thread kept on its row;
+  - SN1, in the manager, with nothing racing:
+    - an older set dropped, not delivered;
+    - the sink entered by one poster at a time;
+    - `rows()` numbered after every posted set, and the numbers growing across managers;
+    - controls: a raising sink still gets the next set, and a sink that posts from inside `changed`
+      does not deadlock;
+  - SN1, where the sidebar draws:
+    - in a real app, a start and a finish posted from their own threads and then a newer set posted
+      on the UI thread, handled out of order, with nothing older drawn after the newer;
+    - the mount seed not drawn over by an older set;
+    - an older set leaving the bindings alone;
+    - a control: a set with no number is drawn;
+  - SN2:
+    - thirty failed starts keeping the newest twenty;
+    - failed and finished sessions sharing the rows kept;
+    - running sessions never pruned;
+    - a control: a failed start still posted as failed.
+- `tests/test_session_display.py`: the bare app has `_session_rows_drawn`.
+
+Against the code before §121, 13 of the 17 new tests fail:
+- 10 on assertions;
+- 3 on names the old code does not have (`_snapshot_locked`, a set's `generation`).
+
+The four that pass there are the controls:
+- a raising sink;
+- a sink that posts from inside `changed`;
+- a set with no number;
+- a failed start posted as failed.
+
+The mutation result is in `DEVLOG.md`.
+
+### Gap register (§121)
+
+- **A slow sink now holds up every poster.** The TUI's sink only queues a message, but a sink that
+  blocked would stall the supervisors and the turn worker behind it. The docstring says so; nothing
+  enforces it.
+- **A sink that posts from inside `changed`** is handed the newer set inside the older one's call.
+  The lock is reentrant, so it cannot deadlock, but a sink that queues would queue the two in the
+  other order. The TUI's own comparison covers the TUI.
+- **A set with no number is drawn over anything.** Only a test builds one.
+
+---
+
+## §120. MCP servers connect at once, and teardown keeps to its budget
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 293.** Three of the review's findings were about how
+the MCP client starts and stops its servers (ROADMAP_v2 §17, §37). Startup connected them one at a
+time, so a few servers that never answered cost the others their connection. A server that connected
+and then failed to list its tools kept its connection open until quit. Teardown waited longer than
+its budget when the budget was small. All three were present; the third was smaller than reported.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 292)
+
+Measured on the branch, with real child processes where a process is the point:
+
+| case | measured |
+|---|---|
+| two working stdio servers with three that never answer the handshake between them, at the shipped bounds (20 s per server, 60 s for all) | `connect_all` raised after 62.3 s. The first working server, already connected, was torn down; the last one was never spawned. `main.setup_mcp` then prints "setup failed, continuing without MCP", so the session had no MCP at all |
+| a stdio server that answers the handshake and then fails `tools/list`, with an error or by never answering (3 s per-server bound) | its process ran on, 2 s and 7 s after `connect_all` returned, and ended only at `disconnect_all`. The never-answering case read `TimeoutError (no handshake within 3.0s)` of a server whose handshake had worked |
+| teardown with one server whose close hangs, by `teardown_budget_s` | 0.1 s took 1.01 s, or 2.01 s when the close also ignored the cancel; 1 s took 1.01 s (2.02 s); 2 s took 1.21 s (2.22 s); 3 s and more fitted. The default 10 s took 6.00 s (9.01 s) |
+
+The connect was a loop in one task, each server inside its own 20 s bound, the whole inside the
+caller's 60 s. Three silent servers spend 60 s between them, and the caller's timeout runs out on
+the third. That timeout's branch tears every server down, because it was written for a manager
+that had stopped answering, not for one that was still working through a list. A failed listing
+left the connection where `enter_async_context` had put it, on the stack, which unwinds only at
+shutdown. The teardown's three waits -- the polite close, the force-cancel and the join -- each had
+a floor (1 s, 1 s and 0.5 s), so a budget below about 3 s could not be kept.
+
+### Decisions (MC1, MC2, MC3, TB1)
+
+| # | Decision |
+|---|---|
+| **MC1** | **Every server connects at once** (owner: all at once). Each server has a long-lived task of its own (`_serve`). It enters the server's connection inside its own 20 s bound, lists its tools, parks until shutdown and closes the connection. The manager owns those tasks, and startup waits only until each one has connected or failed, so it waits for the slowest server rather than the sum of them. `clients` and `failures` are kept in mcp.json's order, whatever order the servers finish in. This amends §17's design note, in which one manager task entered every context, because one task cannot enter several at once. The rule that note protects still holds per server: a context unwinds in the task that entered it. A force-cancel that reaches the manager is passed on to every server's task. The closes at quit run at once too. |
+| **MC2** | **The servers that connected are kept when the limit for every server runs out** (owner: keep what connected). The manager has a limit of its own, `_connect_window(timeout)`: the caller's budget less 5 s, or half of it if that is less. That is 55 s of the shipped 60. A server still connecting then has ignored its own bound. It is cancelled and reported as `TimeoutError (still connecting when the 55.0s limit for every server ran out)`, and the servers that connected stay usable. `connect_all` raises, and setup goes on without MCP, only when the event loop stops answering. There the caller's own timeout is the backstop, and that branch still tears everything down (batch 150, A33). A server task still running at quit, stopped while connecting or still closing, is named with the stragglers. |
+| **MC3** | **A server whose tool listing fails is closed at once, and startup goes on** (owner: close it, startup goes on). The server's own task records the failure, tells startup, and then leaves its stack. That closes the connection and a stdio server's process with it, while the harness runs on, and startup does not wait for the close. A close still running at quit is waited for within the teardown budget. The reason names the step: `(connected, but no tool listing within 20.0s)` for a listing that never answered, and `(while listing its tools)` after any other listing error. A handshake failure reads exactly as before. |
+| **TB1** | **Teardown never waits longer than its budget** (owner: never exceed the budget). `disconnect_all`'s three waits split `teardown_budget_s` with no floors. The polite close gets 60% of it. The force-cancel gets what is left after the join's reserve, a tenth of the budget and at most 1 s, and the join gets the rest. At the default 10 s that is 6 s, 3 s and 1 s, as before. A budget too small for the force-cancel to be delivered can leave a server's process running past the session; that server is named in the warning, as any straggler is. |
+
+All four are the owner's choices (batch 293).
+
+### What §120 deliberately does not change
+
+- **The bounds themselves.** 20 s per server and 60 s for all are still constants in
+  `mcp_client/client.py`, with no config key.
+- **How many connect at once.** There is no cap: every configured server starts together.
+- **Registration.** `register_all` still registers in sorted server order; it never read the
+  connect order.
+- **The branch for a loop that stops answering.** It still cancels `_start`, cancels the manager
+  and stops the loop, in that order (A33).
+- **`teardown_budget_s` itself.** It is still any positive number. The shell-session teardown that
+  shares it already kept to it, and is unchanged.
+
+### Built (batch 293)
+
+- **`mcp_client/client.py`**:
+  - `_manager(window)` creates one `_serve` task per server, waits for each to settle within
+    `window`, cuts the ones that have not, and rebuilds `clients` and `failures` in mcp.json's
+    order;
+  - `_serve` owns one server's connection from connect to close and closes it at once after a
+    failed listing;
+  - `_wind_down` waits for every server's task and passes a force-cancel on to each;
+  - `_connect_window` is new;
+  - `_reason` takes the step;
+  - `disconnect_all` splits the budget with no floors and names unfinished server tasks;
+  - the module docstring records MC1's change to §17's note.
+
+Tests:
+- `tests/test_mcp_connect_at_once.py` (21), over the real SDK and an in-process server, with doubles
+  that delay, withhold or break one step of a real `Client`:
+  - MC1:
+    - three silent servers next to two good ones, at the shipped ratio of the bounds;
+    - four slow handshakes taking the time of one;
+    - the handshakes in flight together;
+    - mcp.json's order kept;
+    - two slow closes taking the time of one;
+    - a force-cancel reaching two servers that will not close;
+  - MC2:
+    - the limit sitting under the caller's;
+    - a server that swallows every cancel, cut while the good one stays usable;
+    - that server named at quit;
+    - a silent server whose own bound is above the caller's, cut and stopped;
+  - MC3:
+    - a failed listing closed at once;
+    - a listing that never answers, closed and reported as the listing;
+    - startup not waiting for a slow close;
+    - a close still running at quit, waited for;
+  - the reason for each step;
+  - TB1:
+    - a 0.5 s budget and a 0.1 s budget ending on time;
+    - the force-cancel's and the join's limits recorded inside a 1 s budget.
+- `tests/test_mcp_integration.py` (`integration`, real children), three new:
+  - three silent servers next to two good ones;
+  - a server stopped at the limit, whose child is gone before quit;
+  - a server that refuses its listing, whose child is gone while the harness runs on. It uses
+    a third fixture, `tests/stdio_server_fixture_nolist.py`.
+- Moved tests: the caller-side timeout's test now blocks the loop with a transport that sleeps on
+  the loop thread, next to a real server.
+- `tests/test_mcp_client.py`: the two tests of connect_all's except branch block the loop
+  (`_BlocksTheLoop`), the one thing that reaches that branch now. The reason's source relation
+  reads `_serve`.
+
+Against the code before §120, 18 of the 21 new tests fail:
+- 10 on assertions;
+- 4 because `connect_all` raised `TimeoutError`;
+- 4 on names the old code does not have.
+
+The three that pass there are the controls:
+- mcp.json's order, which one at a time kept by construction;
+- a close still running at quit, which the old code also waited for;
+- a handshake reason, which reads as it did.
+
+In `test_mcp_integration.py`, the three new tests fail there (two because `connect_all` raised) and
+the three existing ones pass. In `test_mcp_client.py`, the moved except-branch tests pass on both,
+because that branch's behaviour did not change; only the reason's source relation fails, since
+`_serve` is new.
+
+The mutation result is in `DEVLOG.md`.
+
+### Gap register (§120)
+
+- **A server that ignores cancellation is never killed.** It is cut at the limit, its task keeps
+  whatever it opened, and at quit it is named as a straggler; nothing ends its process.
+- **A cut server can rewrite its own reason.** If it fails after the cut, its own error replaces
+  "still connecting when the limit ... ran out" in `failures`.
+- **No cap on concurrent connects.** Every configured server spawns at the same moment.
+- **A very small `teardown_budget_s`** may not leave the force-cancel time to be delivered, so a
+  stdio server's process can outlive the session. TB1 accepts that, and the warning names it.
+
+---
+
+## §119. A merge that stopped part way, and a confirmation that waited
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 292.** Two of the review's findings were about writes to
+`config.yaml` that lost something the user had set. An update's merge (batch 86) that stopped part
+way was retried wrongly. `/config`'s confirmation for an authority key (batch 84) wrote the file as
+it was when the confirmation opened. Both were present. Measured, the merge was wider than the
+review said: it named one stopping point, and three lose the user's own value.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 291)
+
+The merge was measured on a scratch install. The old release shipped `max_tokens: 8000`, the user
+set `max_json_retries: 5`, and npm had just written 0.3.31's file, which ships `max_tokens: 16000`.
+Then one write of the merge failed, and the next launch retried. Then one more update ran:
+
+| where the merge stopped | what the retry did | what the update after did |
+|---|---|---|
+| copying `config.yaml` to the mirror, after `shipped.yaml` had advanced (the review's case) | diffed the old mirror against the new baseline, read the old `max_tokens: 8000` as the user's and wrote it back; recorded the merged file as the baseline | put `max_json_retries` back to 2: the user's 5 was in the baseline, so it was no longer a deviation |
+| writing `shipped.yaml`, after the live write | found the values already in `config.yaml` and restored nothing; recorded the merged file as the baseline | the same: the user's 5 was gone |
+| writing `version`, after `shipped.yaml` and the mirror | the same | the same |
+
+The baseline came from reading `config.yaml` at the start of each attempt. A stop after the live
+write had already put the merge there, and npm keeps no copy of the file it shipped. Batch 86's
+comment fixed this shape for a failed live write only, by recording nothing until that write had
+happened. The state files were also written over themselves, so a stop part way through one left
+it torn. A torn mirror fails every merge after it, because rule 1 keeps it from being refreshed
+while the version is stale.
+
+`/config shell_approval_mode never` opened its confirmation with a proposal: the whole document,
+read and validated when the command ran. Confirming wrote that document. A hand edit saved to
+`config.yaml` while the confirmation was open was replaced without a trace: the probe's
+`max_json_retries: 7` came back as 2. Keys that need no confirmation had the same gap, for as long
+as validation takes (it runs the loader on a candidate file). So did the hosted single-user unlock.
+
+### Decisions (MR1, UC1, UC2)
+
+| # | Decision |
+|---|---|
+| **MR1** | **The baseline is staged before `config.yaml` is touched** (owner: stage the baseline first). The merge first saves the bytes npm shipped as `incoming.yaml` in the install's state directory, tagged by `incoming.version`. The tag is removed before a copy is staged and written after it, so a copy torn part way is never trusted. A retry for the same version reads those bytes and never re-reads `config.yaml`. The writes then go in this order: `config.yaml`, the mirror, the baseline, and `version` last, which is the commit. With the mirror before the baseline, a retry always diffs a mirror against the baseline it was taken against. The staged copy is removed once `version` is written. Every state file -- the mirror, the baseline, the version, the staged copy, at the merge, at adoption, at the ordinary launch and at the end of a session -- is written to a per-process `.writing` file and renamed into place, so it is replaced whole or not at all. |
+| **UC1** | **A confirmed change is checked again on confirm** (owner: check again on confirm). `config_edit.commit(proposal)` reads the file again. Still the text the proposal was built from: it writes the proposal. Otherwise, if the key still holds what the proposal replaced, it builds the same change again on the file as it is now and validates the whole document again. It then writes it, keeping the other edit, and `/config` says so. If the key itself moved, it raises `KeyMoved` and nothing is written: the "now" the confirmation showed is no longer true. If the rebuilt change no longer validates, nothing is written and the loader's reason is shown. Every `/config` write goes through it, with or without a confirmation, and so does the hosted single-user unlock. |
+| **UC2** | **Every writer checks the file is unchanged just before the rename** (owner: every writer). `config_edit.write` takes the text the change was built from as `expected`, a required keyword with no default. Just before the rename it reads the file again and raises `ConfigChanged` if the file no longer holds that text with the same newline. `/config` then writes nothing and says the file changed as it was being written. The launcher's merge passes the text it read: a file saved meanwhile fails that launch, like any failed merge, and the next launch merges onto it, from the staged copy. |
+
+All three are the owner's choices (batch 292).
+
+### What §119 deliberately does not change
+
+- **No lock.** The check narrows the window to the read and the rename; two writers that both pass
+  it in that window can still race, and the later rename wins.
+- **Where a merge writes.** A retry still merges onto `config.yaml` as it is at that launch, so a
+  hand edit made between a failed launch and the retry is kept. The user's values still come from
+  the mirror. Only the baseline's source changed.
+- **Batch 86's rule.** Nothing is recorded until the write it describes has happened; MR1 extends
+  it to every write after that one.
+- **`/config` still never applies a change to a running process** (config_edit.py's rule 3), and a
+  key that needs no confirmation still opens none.
+
+### Built (batch 292)
+
+- **`config_update.py`**:
+  - `_stage` and `_unstage` handle the staged copy and its tag;
+  - `_save` and `_copy_whole` replace a state file whole;
+  - `_merge_into` stages first, writes in the order above, and passes `expected` to the live write;
+  - `merge` returns the text it was worked out on as a fifth value;
+  - the docstring gains rule 5.
+- **`config_edit.py`**:
+  - `ConfigChanged` and `KeyMoved` are new;
+  - `write` requires `expected`;
+  - `commit` is new;
+  - `Proposal` carries the `base` it was built from.
+- **`tui/app.py`**: `_config_write` writes through `config_edit.commit` and has a sentence for each
+  way it can refuse.
+- **`deploy/hosted/single_user.py`**: `unlock_config` writes through `config_edit.commit`.
+
+Tests: `tests/test_config_merge_and_confirm.py`:
+- a merge stopped by a full disk at each of five points: staging, `config.yaml`, the mirror, the
+  baseline, the version. The fault is injected through the calls every version of the merge makes,
+  so the same stop lands on the code before §119. For each point:
+  - the launch reports the failure;
+  - the file it was writing is left whole;
+  - the retry keeps the user's value and takes the new default;
+  - the retry records the shipped bytes as the baseline;
+  - the user's value survives the update after;
+  - nothing is left staged;
+- which staged copy a retry trusts. A copy for this version is the baseline whatever `config.yaml`
+  holds. A copy for another version, or one with no tag, is not. A hand edit made before the retry
+  is kept and is not recorded as the baseline. An update that did not stop leaves nothing staged;
+- the mirror saved at an ordinary launch and at the end of a session, and adoption's baseline, each
+  left whole by a full disk;
+- a merge that finds `config.yaml` saved meanwhile writes nothing over it, and the next launch
+  merges onto it;
+- through `/config` and the confirmation's own callback:
+  - a hand edit saved while it waited is kept;
+  - a moved key writes nothing and says what it holds now;
+  - a hand edit the change no longer fits is left alone;
+  - an unchanged file is written as proposed;
+- every writer:
+  - an ordinary key is written onto an edit saved while it was validated;
+  - the hosted unlock keeps one too;
+  - a save between the check and the rename writes nothing;
+  - `write` without `expected` is a `TypeError`;
+  - a file saved since, or with its newline changed, is not replaced.
+
+`tests/test_config_edit.py`'s nine direct writes pass `expected=proposal.base`.
+
+Against the code before §119, 29 of the 50 new tests fail: 26 on assertions, 2 on the missing
+`ConfigChanged`, and 1 because a write with no `expected` did not raise. Among the 29 are the
+measured loss itself: the baseline and the update after, at the mirror, the baseline and the
+version. The 21 that pass there are:
+- the two stops before anything is changed: staging, which the old code does not do, and the live
+  write, which batch 86 already handled;
+- nothing left staged and a staged copy not trusted, since the old code staged nothing;
+- a `/config` write onto an unchanged file;
+- the stops after the live write at the points the old code also got right: it too reported the
+  launch at the mirror and the baseline as failed, and its retry kept the user's value at the
+  mirror and the version, losing it only at the update after.
+
+The mutation result is in `DEVLOG.md`.
+
+### Gap register (§119)
+
+- **The window between the read and the rename.** No lock is taken.
+- **A failed launch after the live write says the wrong thing.** Its line says `config.yaml` was
+  left as the update shipped it, which is true only of a stop before the write. The retry then
+  finds nothing left to restore, so its report is quiet, and the user is told neither that the
+  values came back nor which.
+- **A stop between the mirror and the baseline, followed by something else before the next
+  launch.** This ordering keeps that gap the narrowest of the orders, and it is not closed. The
+  retry diffs the merged mirror against the old baseline, so every default this version moved
+  reads as the user's. That is harmless while `config.yaml` still holds those defaults, but not in
+  two cases:
+  - a hand edit of such a key before the next launch is overwritten by the default;
+  - a second update before the next launch pins the first update's defaults.
+- **No fsync.** A rename is atomic against a stop, not against a power cut on every filesystem.
+
+---
+
+## §118. A resend that answered nothing, and a stream a stop left open
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 291.** Two of the review's findings were about the model
+call itself: the reasoning-effort resend (batch 258) reported the wrong failure when it failed, and
+the OpenAI-compatible branch left its stream open after a stop. Both were present. The review said
+the Google branch had the second one's shape; measured, it did not leak, but only because nothing
+else held its generator, and it now closes like the others.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 290)
+
+Measured on the real openai 3.45.0 and google-genai 2.34.0 SDKs, over httpx2's `MockTransport` and
+against a local server that streamed one chunk every 50 ms for ten seconds:
+
+| what happened | what the turn saw |
+|---|---|
+| a model refused `reasoning_effort` with a 400, and the resend without it timed out | the 400, `BadRequestError`, which `provider_errors.is_transient` reads as final: the loop did not retry, and the turn failed on a refusal the resend never got to answer |
+| the same, the resend unable to connect or answered 503 or 429 | the same 400 |
+| the resend's stream opened and then dropped | `APIConnectionError`, which is retried; the model was already recorded as taking no effort, where the docstring said "only if the resend succeeds" |
+| a stop after the first token, OpenAI-compatible | the response left open: the SDK's `Stream` refers to itself through its iterator, so dropping the branch's generator did not release it. The server went on writing all 200 chunks, ten seconds after the stop, unless `gc.collect()` ran first, which closed it in 0.1 s |
+| a stop after the first token, Google | released in 0.1 s. google-genai never closes the response, but nothing else referred to its generator, so the connection went when the branch's frame did |
+
+`core/loop.py` said, after the stream loop, that "every branch yields from inside its own context
+manager". The Anthropic branch does (`with client.messages.stream(...)`) and the ChatGPT branch
+closes its stream in a `finally`; the OpenAI-compatible and Google branches had neither. §61's
+measurement of 2026-10-04 said the same thing about the Anthropic branch alone, and was read as true
+of all of them.
+
+### Decisions (ER1, ER2, SC1)
+
+| # | Decision |
+|---|---|
+| **ER1** | **A resend that fails the way a retry is for raises its own error** (owner: the resend's error). When `provider_errors.is_transient` reads the resend's failure as one a retry is for -- a timeout, a dropped connection, a 5xx, a 429 -- `_resend_without_effort` raises it, chained from the refusal (`raise failure from refusal`), and the loop retries the call as for any such failure. The retry sends the effort again, because `effort_for` settles the level once a turn, before the first call; it is refused again, and resent. A resend that fails for any other reason still raises the first refusal, batch 258's rule. Nothing is recorded either way: the resend answered nothing about the effort. |
+| **ER2** | **The model is recorded as taking no effort when the resend is accepted** (owner: when the resend is accepted). The code is unchanged: the server took the same request without the effort right after refusing it with one, and a stream that drops later is the network's, not the model's. The docstring and AGENTS.md said "succeeds"; they now say "accepted". The record is read from the next turn on. |
+| **SC1** | **Every branch closes what it opened, however its loop ends** (owner: every branch closes its own). The OpenAI-compatible branch closes its stream in a `finally`, the resend's included, as the ChatGPT branch does; the Google branch keeps the SDK's generator and closes it in a `finally` rather than leaving it to be dropped; the Anthropic branch's `with` was already right. A stop, an error part way and the end of the stream all close it. `core/loop.py`'s comment says which branch does it how. |
+
+All three are the owner's choices (batch 291).
+
+### What §118 deliberately does not change
+
+- **Who retries.** `core/loop.py` is still the only retry; `_resend_without_effort` makes one
+  different request, never the same one again (AGENTS.md's ownership table).
+- **The rest of batch 258's resend**: a request that carried no effort is never resent, and a
+  resend refused too raises the first refusal.
+- **A retry within the turn sends the effort again.** The level is settled once a turn; the record
+  changes what the next turn sends.
+- **A stop still cannot reach a read already blocked in the SDK** (`core/cancel.py`, §102): it
+  lands when the read gives up. SC1 is about what is released once the branch is closed.
+- **google-genai's response.** Nothing public closes it; closing its generator unwinds the frames
+  that hold it, which is what released the connection in the measurement.
+
+### Built (batch 291)
+
+- **`core/client.py`**: `_resend_without_effort` raises a transient failure as itself, chained from
+  the refusal, and its docstring says "accepted"; the OpenAI-compatible branch closes its stream in
+  a `finally`; the Google branch closes the SDK's generator in one.
+- **`core/loop.py`**: the comment after the stream loop.
+
+Tests: `tests/test_resend_and_stream_release.py`:
+- on the real openai SDK: a resend that times out, cannot connect, or is answered 503 or 429 raises
+  its own transient error with the refusal as its cause and records nothing; a resend answered 401
+  or 404 still raises the refusal; a resend whose stream opens and drops records the model;
+- through the loop on the real SDK: a timed-out resend is retried and the turn answers, four
+  requests with the effort sent twice; after an accepted resend dropped, the turn retries and the
+  next turn sends no effort;
+- on the real SDK with garbage collection off: a stop after the first token closes the response,
+  the resend's included, and so does a stop in the loop; a stream read to the end is closed (a
+  control);
+- every branch, through stand-ins that hold what they hand out as the openai SDK's stream holds
+  itself: closed on a stop, on an error part way, and at the end.
+
+Against the code before §118, 18 of the 34 new tests fail: 17 on assertions and 1 on the defect
+itself, the 400 raised out of the loop. The 16 that pass there are the controls: ER2, which keeps
+the code; a resend refused too; nothing recorded after a transient failure; a stream read to the
+end; and the Anthropic and ChatGPT branches, which already closed. The mutation result is in
+`DEVLOG.md`.
+
+### Gap register (§118)
+
+- **Within a turn, the record is not read.** A retry after an accepted resend dropped sends the
+  effort once more and is refused once more before it is resent.
+- **The Google response is released by unwinding, not by a call.** A google-genai that held its
+  generator somewhere else would leave the response open until collected; the stand-in tests pin
+  the branch's half, and nothing pins the SDK's.
+- **No real socket in the suite.** The ten seconds a stop left the server writing are from a probe;
+  the tests read the response's close on the real SDK over `MockTransport`.
+
+---
+
+## §117. A number with no finite value, and a URL the normalizer could not parse
+
+**Found by an outside review of the code (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 290.** Two of the review's findings were about research
+correctness: a malformed citation URL could fail a whole run, and a number with no finite value
+could earn a source full credit. Both were present. The second was wider than the review said: the
+critic's severity had the same hole, and it tiered a claim HIGH.
+
+### What the code did (main `04089d8`, 0.3.31)
+
+Driven through `score_source`, `score_grounding_sources`, `validate` and `score_claim` with values
+from the pipeline's own parser, `parse_json_response`, which is `json.loads` and so reads `NaN`,
+`Infinity` and `1e400` as floats with no finite value and a long run of digits as an integer:
+
+| what the model sent | where | what happened |
+|---|---|---|
+| `"url": "http://example.com:abc/x"` or `:99999` | Pass 3a's scoring | `normalize_url` raised `ValueError: Port could not be cast to integer value as 'abc'` (or `Port out of range 0-65535`); nothing between Pass 3a's payload check and the scorer reads a URL, so the run failed on one citation |
+| `"url": "http://[2001:db8::1]/a"` | the corpus key | `http://2001:db8::1/a`, which raised when normalized again, its last group read as a port; `[::1]:8080` became `http://::1:8080/a` |
+| `"similarity_score": NaN` | a source | 1.0, full credit, through `max(0.0, min(1.0, nan))` |
+| `"authority_adjustment": NaN`, with a reason | a source | kept as NaN (`nan or 0.0` is NaN, `abs(nan) > cap` is False): `authority_score` 1.0 on a 0.45 base, and `NaN` written into `03_grounding.json`, which is not JSON |
+| `1e400` or `Infinity` | a similarity / an adjustment | 1.0 / the full `+cap` |
+| a 400-digit integer | either | `OverflowError: int too large to convert to float` out of Pass 3a |
+| `"severity": NaN` | Pass 3b or Pass 6b | passed the payload check, which tests `isinstance(value, (int, float))`; Pass 5 tiered the claim HIGH, `raw_score` 1.0, where 0.9 tiered it LOW at 0.535 |
+| `"severity": 1e400` / a 400-digit integer | the same | UNVERIFIED at 0.0 / `OverflowError` out of Pass 5, which makes no model call and has nothing to retry |
+
+`confidence_scoring.source_quality` read a NaN as 0.0, by argument order: `max(0.0, nan)` keeps its
+first argument, where `_clamp`'s `min` first made the same NaN 1.0.
+
+### Decisions (NF1, NF2, NF3)
+
+| # | Decision |
+|---|---|
+| **NF1** | **A number is one the pipeline can do arithmetic with, by one definition, read where the number is read** (owner: not a number, where read). `payload_validation.finite_number(value)` returns a float, or None for a boolean, a non-number, a float with no finite value and an integer too long for a float. The payload boundary's `_of_type` refuses a value it rejects whatever type was declared, so a typed field is asked again as a string `severity` already was, with the message saying why (`which is not a finite number; expected number`, `which is too large a number`); the source scorer's `_as_number` is it, so a similarity reads as unusable (0.0, `gave no usable similarity_score`) and an adjustment is dropped with a new trace line, `adjusted authority by something that is not a number, so it was dropped`, said only when something was sent; and `source_quality` reads it, so a source with one is skipped like a string. The parser is unchanged: no reply is re-asked whole for one number. |
+| **NF2** | **A cited URL the normalizer cannot parse is kept as it was sent, and matches nothing** (owner: kept, matching nothing). `.port` is read inside `normalize_url`'s guard, so a port that is not a number from 0 to 65535 returns the stripped URL, as the function's docstring already promised for an unparseable one; the source keeps its host's domain authority and its quote has nothing to be checked against, like any URL the run never fetched. A key is its own normalization: an IPv6 host keeps the brackets `hostname` takes off. |
+| **NF3** | **Every number a model sends** (owner: yes, every model number). The critic's `severity` in Pass 3b and Pass 6b is refused by NF1 at the boundary, and Pass 2's `asserted_by_candidates` members with it, since `_of_type` checks members too. |
+
+All three are the owner's choices (batch 290).
+
+### What §117 deliberately does not change
+
+- **The parser.** `NaN` and `Infinity` still parse, so a reply is never re-asked whole for a number
+  in a field nothing does arithmetic with.
+- **The clamp for a finite number out of range.** A similarity of 1.5 is still 1.0, traced as
+  `outside 0-1`; an adjustment past the cap is still clamped to it.
+- **The artifact writer.** Nothing a model sends reaches it non-finite through the scorer, and a
+  writer that refused a NaN would lose a finished run's artifacts over it.
+- **A URL the run did fetch.** Every URL the normalizer could parse keys as before.
+
+### Built (batch 290)
+
+- **`core/reasoning/payload_validation.py`**: `finite_number`; `_of_type` refuses what it rejects;
+  `_type_name` names why.
+- **`core/reasoning/source_scoring.py`**: `_as_number` is `finite_number`; the dropped adjustment's
+  trace line.
+- **`core/reasoning/confidence_scoring.py`**: `source_quality` reads `finite_number`.
+- **`core/reasoning/source_corpus.py`**: `normalize_url` reads the port inside its guard and keeps
+  an IPv6 host's brackets.
+
+Tests: `tests/test_finite_numbers.py`, with `tests/test_payload_validation.py`'s pin of the shared
+rule rewritten for one function:
+- the definition, from the parser's own output, and the three readers holding the same function;
+- the boundary refusing each value in Pass 3b, Pass 6b and Pass 2's members, the message saying
+  why, and a finite severity still passing; the consequence it prevents, at `score_claim`;
+- the scorer reading each as unusable, the adjustment's line said only when something was sent, the
+  clamp unchanged for 1.5, and what it writes being JSON; Pass 5 skipping each, its two
+  numbers checked apart;
+- `normalize_url` keeping a URL it cannot parse, every key its own normalization, the corpus and the
+  scorer keeping the source;
+- the pipeline from reply text: a grounding answer carrying all of them completing, every artifact
+  the shells' writer writes being JSON, and a NaN or overlong severity asked again rather than
+  scored HIGH or raised.
+
+Against 0.3.31's code, 59 of the new tests fail: 50 on assertions and 9 on the defect itself
+raising (the port's `ValueError` out of `normalize_url`, `OverflowError` out of the scorer and
+Pass 5); the 12 that pass there are the controls. The mutation result is in `DEVLOG.md`.
+
+### Gap register (§117)
+
+- **Pass 3c's `coverage_score` is untyped.** Only traced and written to `03_completeness.json`, so
+  a NaN there is written as `NaN`, which is not JSON. Typing it would re-ask a pass over a field
+  nothing does arithmetic with.
+- **Any other field the boundary does not type** keeps what the parser read, NaN included.
+- **Computed scores are not checked**: SQ2's embedding similarity and the scholarly authority are
+  arithmetic on what the harness measured, not on what a model sent, and `_clamp` still reads a
+  NaN as its upper bound.
+- **No model has been seen sending one.** The cases are offline, from the review and from reading.
+
 ---
 
 ## §113. Asking for the paper instead of plowing on

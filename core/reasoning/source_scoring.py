@@ -43,6 +43,7 @@ import math
 import re
 
 import config
+from core.reasoning.payload_validation import finite_number
 
 logger = logging.getLogger(__name__)
 
@@ -160,11 +161,16 @@ def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
 
 
 def _as_number(value):
-    """`value` as a float, or None. Rejects bools, which are ints in
-    Python and would otherwise read `True` as a similarity of 1.0."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
+    """`value` as a float, or None: `payload_validation.finite_number`,
+    the one definition of a usable number (ROADMAP_v3 §117, NF1).
+
+    Rejects bools, which are ints in Python and would otherwise read
+    `True` as a similarity of 1.0. And since §117 NaN, the infinities and
+    an integer too long for a float, which reach here from a reply that
+    parsed: `_clamp` read NaN as 1.0, full credit, and wrote `NaN` into
+    03_grounding.json, and `float()` of the integer raised out of Pass 3a
+    and failed the run. Each is now the unusable value a string is."""
+    return finite_number(value)
 
 
 class _Coercions:
@@ -289,7 +295,17 @@ def _score_authority(source: dict, scored: dict, claim,
 
     cap = (config.AUTHORITY_ADJUSTMENT_CAP if adjustment_cap is None
            else adjustment_cap)
-    adjustment = _as_number(source.get("authority_adjustment")) or 0.0
+    sent = source.get("authority_adjustment")
+    adjustment = _as_number(sent)
+    if adjustment is None:
+        # §117 (NF1). Said when something was SENT: an absent adjustment
+        # is the ordinary case, and a NaN one used to be kept -- `nan or
+        # 0.0` is NaN, and `abs(nan) > cap` is False -- which scored the
+        # source's authority 1.0.
+        if sent is not None:
+            coercions.note("adjusted authority by something that is not a "
+                           "number, so it was dropped", claim.id)
+        adjustment = 0.0
     reason = source.get("authority_reason")
     reason = reason.strip() if isinstance(reason, str) else ""
 

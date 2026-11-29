@@ -2232,10 +2232,15 @@ class RunAgentLoop:
                         break
 
             # §61 CN2/CN4. Leaving the `for` above closed the
-            # provider stream: every branch yields from inside its own
-            # context manager, so the connection is already released by
-            # the time this runs. What is left to decide is the
-            # half-answer, and CN4 keeps it.
+            # provider stream: dropping `call_model_stream`'s generator
+            # closes it at its yield, and every branch closes what it
+            # opened on the way out -- Anthropic's `with`, a `finally` in
+            # the other three (ROADMAP_v3 §118, SC1) -- so the connection
+            # is already released by the time this runs. Until §118 this
+            # said "every branch yields from inside its own context
+            # manager", and the OpenAI-compatible one did not: its stream
+            # stayed open until a garbage collection. What is left to
+            # decide is the half-answer, and CN4 keeps it.
             if cut_short:
                 yield from _finish_cancelled(
                     memory, None, partial_text="".join(partial), unrun=(),
