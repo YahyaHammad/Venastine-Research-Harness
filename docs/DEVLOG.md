@@ -34472,3 +34472,97 @@ scheduled run).
 **Not done.**
 - Nothing guards a NEW cycle from being dismissed by the same reasoning: each weekly scan re-raises
   old shapes under new numbers whenever the code moves, so this triage will recur.
+
+## Batch 297 -- The launch folder is the workspace, with its .git read-only (ROADMAP_v3 §123, WD1-WD5) (2026-11-29)
+
+**Asked.** "change the default workspace_dir to . instead of ./workspace because a lot of the time
+existing projects are not structured around the same project structure this harness builds by
+default". During the batch the owner added two things. The first launch should say that `.` is the
+default and that a subfolder is recommended, because it gives the agent less room for harm. And a
+config key should let `.git` be made writable on purpose, while it stays read-only by default.
+
+**Settled with the owner.**
+- An install that never changed `./workspace` moves to `.` at its next update.
+- A home folder, a folder containing it and a drive root are refused as a workspace.
+- `.git`: the owner first chose read-only hooks and config. The measurement below showed that was
+  not enough, and asked again, they chose a read-only `.git`.
+
+**Checked first.**
+- `.git` under bind mounts shaped like the sandbox's, in WSL inside `unshare -Urm`, on a real
+  repository:
+  - read-only `.git/hooks` and `.git/config` refused a write into either, and a rename of either;
+  - but `.git` itself, their parent, could be renamed away;
+  - with `.git` as a mount point of its own the rename was refused, and a commit and a new branch
+    still worked;
+  - a `.git/commondir` the command wrote, naming a directory of its own, made git run that
+    directory's pre-commit hook at the next commit.
+- The update merge re-applies only deviations from what was shipped, so an unchanged
+  `workspace_dir` takes the new default with no code here.
+- What `.` brings into reach: the project's `.git`, the whole home folder when launched from it, and
+  a project's `.venastine/` and hub `AGENTS.md`. The read-only bind of `.venastine/` is now live in
+  the default layout.
+
+**Built.**
+- `config.yaml`: `workspace_dir: .` and `allow_git_writes: false`. `config_schema.py` and
+  `config_edit.py` give the key its field and its confirmation sentence.
+- `security/protected_paths.py`: `too_broad` in `check_workspace`, refusals that name the launch
+  folder as the default, and `write_protected_segment` and `git_readonly_mounts`.
+- `security/posture.py`: `allow_git_writes` and its `git writable` badge entry.
+- `security/sandbox.py`: `_docker_argv` adds the `.git` mount.
+- `tools/builtin/file_ops.py`: `write` and `edit` refuse a `.git` segment, before approval and in
+  the handlers.
+- `tools/builtin/shell.py`: a command naming `.git` asks.
+- `core/launch_notices.py` (new), whose line `main()` puts on `startup_notices`, the channel the
+  `mcp.json` line uses. A first draft wrote it from the TUI and printed it in `main()` separately;
+  the existing channel replaced both before the commit.
+- `bin/venastine.mjs`: the doctor names the launch folder.
+
+**Changed in the tests.**
+- `tests/test_workspace_default.py` (62, new). Among them are three links that need a junction on
+  Windows, where symlinks need a privilege this machine lacks. They cover a `.git` whose real path
+  leaves the workspace, and a link and a cancelled traversal that each only one of the shell
+  check's two branches can answer.
+- `tests/test_cli.py` (3 new). The notice reaches the TUI and the CLI once. The `startup` fixture
+  and one other test now take a home beside the launch folder, since a home inside it is now
+  refused.
+- `tests/conftest.py`: `isolate_launch_notices` starts every test as a returning user.
+- Tests that relied on the old default now name a workspace of their own. Under pytest the launch
+  folder is the harness tree, which the shell refuses as a workspace: `test_shell_threads_the_backend`,
+  and the two config-file tests through `workspace_elsewhere`. The sensitive-path test uses a
+  project now.
+- The `Posture` constructors gained the field. The counts moved to 22 authority keys and 177
+  settable scalars.
+- `tests/BREAKING_CHANGES.md` has a row for each.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in the pinned venv, on `09f91fa`:
+  11066 passed, 90 skipped (11156), 0 failed, in 2:57. The one new skip is the symlink test, which
+  the junction tests cover here. A first full run on the uncommitted work found 5 failures
+  (the docs gate twice, the scalar count twice, and the WSL test above), each fixed before the
+  commit.
+- Mutation: 31 mutants, one per line that carries WD1-WD5, each against its own tests and counted
+  only by failed tests. 29 were killed on the first pass.
+  - The `.git` case fold survived, because every case test had a `.git` on disk, whose case Windows'
+    realpath fixes. A write of `.GIT/config` with no `.git` yet kills it, and is the case that
+    matters on a case-insensitive filesystem.
+  - The `HOME=/` guard survived because it could never fire: `_relation` compares against the root
+    plus a separator, so a root contains nothing. It was removed, and its test stays.
+  - 30 of 30 remaining are killed.
+- Against the code before it (`d38556d`), 46 of the new and changed tests fail and 32 pass. The 32
+  controls are the notice module's own unit tests (present but unwired there), the merge's
+  deviation rule, a project inside the home folder, the read and neighbouring-name controls, and
+  the tests that only moved to a workspace of their own.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks with CI's config finds
+  nothing in an export of the tracked files. pip-audit is clean on all three requirements files. No
+  workflow or requirements file is in the diff.
+
+**Not done** (§123's gap register):
+- A repository nested below the workspace's top `.git` is protected from the file tools, not in the
+  container.
+- A `.git` a sandboxed `git init` makes is the agent's.
+- A project's other host-run files (`Makefile`, package scripts, `.envrc`) are writable.
+- The hub `AGENTS.md` is in the default workspace. A rewrite is caught by the next trust check,
+  not stopped.
+- WSL and SSH mount nothing.
+- The notice is once per user, not once per folder.
