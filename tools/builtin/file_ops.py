@@ -89,7 +89,11 @@ from pydantic import BaseModel, Field
 
 import config
 from json_store import write_text_atomic
-from security.protected_paths import hardlinked_segment, protected_segment
+from security.protected_paths import (
+    hardlinked_segment,
+    protected_segment,
+    write_protected_segment,
+)
 from security.sandbox import CONTAINER_WORKSPACE
 from tools.base import invalid_params
 
@@ -216,7 +220,8 @@ def _file_approval_check(tool_name: str, params: dict) -> bool:
 # ---- Protected segments (.venastine/) -------------------------------------
 # ===========================================================================
 
-def _protected_path_error(user_path: str) -> Optional[str]:
+def _protected_path_error(user_path: str, *,
+                          writing: bool = False) -> Optional[str]:
     """Why *user_path* must be refused outright, or None.
 
     Shared by the refusal_check and all three handlers so the decision
@@ -246,12 +251,35 @@ def _protected_path_error(user_path: str) -> Optional[str]:
         segment = hardlinked_segment(resolved, _protected_roots())
         via = "the path is a hard link to a file in"
     if segment is None:
-        return None
+        return _git_write_error(resolved) if writing else None
     return (
         f"Refused: {via} '{segment}/', which holds this "
         "harness's own configuration and trust-gated content (settings.json, "
         "mcp.json, skills, agents). It is denied however the file tools are "
         "called."
+    )
+
+
+def _git_write_error(resolved: str) -> Optional[str]:
+    """Why a WRITE to *resolved* is refused for being under `.git`, or
+    None (ROADMAP_v3 §123, WD3).
+
+    Writes only: `read` serves history, which is what `.git` is for.
+    Lifted by `allow_git_writes`, read through the frozen posture.
+    """
+    from security import posture
+
+    if posture.current().allow_git_writes:
+        return None
+    segment = write_protected_segment(resolved)
+    if segment is None:
+        return None
+    return (
+        f"Refused: the path is inside '{segment}/'. Git runs hooks from it "
+        f"and reads the commands its configuration names, on this machine "
+        f"and outside any sandbox, so a file written there can run at the "
+        f"next git command. The file tools read it but do not write it; "
+        f"allow_git_writes in config.yaml lifts this."
     )
 
 
@@ -299,7 +327,8 @@ def _refusal_for(tool_name: str):
     def refusal(params: dict, _context=None) -> Optional[str]:
         model = _PARAM_MODELS[tool_name]
         if isinstance(params, dict) and isinstance(params.get("path"), str):
-            refused = _protected_path_error(params["path"])
+            refused = _protected_path_error(
+                params["path"], writing=tool_name in ("write", "edit"))
             if refused is not None:
                 return refused
         return invalid_params(tool_name, model, params)
@@ -520,7 +549,7 @@ def write_run(params: dict) -> dict:
     # refused. The makedirs moved into `write_text_atomic` in batch 146 and
     # the ordering it needs did not move with it, which is why this says
     # what it protects rather than naming a line below.
-    refused = _protected_path_error(parsed.path)
+    refused = _protected_path_error(parsed.path, writing=True)
     if refused is not None:
         return {"error": refused}
 
@@ -576,7 +605,7 @@ EDIT_TOOL_SCHEMA = {
 
 def edit_run(params: dict) -> dict:
     parsed = EditFileParams(**params)
-    refused = _protected_path_error(parsed.path)
+    refused = _protected_path_error(parsed.path, writing=True)
     if refused is not None:
         return {"error": refused}
     resolved = resolve_path(parsed.path)

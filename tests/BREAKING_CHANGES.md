@@ -15,6 +15,22 @@ other name.
 
 ---
 
+## The launch folder is the workspace (batch 297, ROADMAP_v3 §123)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The shipped workspace is the launch folder** (`workspace_dir: .`) | `test_the_shipped_workspace_is_the_launch_folder`, `test_shell_threads_the_backend`, `test_writing_config_py_still_needs_a_human` | WD1. Under pytest the launch folder is the harness tree, which `check_workspace` refuses and which holds the harness's own files. A test that leaned on the old `./workspace` names a workspace of its own: `config.WORKSPACE_DIR` set to `tmp_path`, or `test_posture.py`'s `workspace_elsewhere` fixture |
+| **`check_workspace` refuses a home folder, a folder containing it and a filesystem root** | `test_the_home_folder_is_refused`, `test_a_sensitive_path_never_refuses_a_workspace`, `test_effort_reaches_the_tui_pinned` | WD2. A launch test whose HOME sits inside its launch folder is refused before anything it counts; `test_cli.py`'s `startup` fixture and `test_main_resolves_and_passes_effort_to_run_chat` take a home from `tmp_path_factory`, a sibling. The sensitive-path test now uses a project, since a `$HOME` workspace is refused for a reason of its own |
+| **`write` and `edit` refuse a path with a `.git` segment** | `test_a_write_under_it_is_refused`, `test_allow_git_writes_lifts_it` | WD3. A test that writes under `.git` through the file tools sets `allow_git_writes` with `set_posture`. `_protected_path_error` takes `writing=`; `read` and `view_image` pass nothing and are unchanged |
+| **`_docker_argv` binds the workspace's `.git` read-only** when there is one | `test_the_container_command_carries_it`, `test_allow_git_writes_leaves_it_out` | WD3. A test comparing a whole argv against a workspace with a `.git` sees one more `-v` pair |
+| **The shell asks for a command naming `.git`** | `test_an_inert_command_naming_it_asks`, `test_it_asks_even_with_git_writes_allowed` | WD3. `ls .git` and `cat .git/config` are no longer auto-approved INERT reads under `tiered`; `git` itself names no `.git` token and is unaffected |
+| **`Posture` has an `allow_git_writes` field**, with no default | `test_the_shipped_posture_says_nothing`, `test_classified_says_who_decides` | WD5. A constructor that names every field names this one too (`test_posture.py`'s `_shipped` does, and the two in `test_decision_classifier.py`) |
+| **22 authority keys** | `test_the_config_command_gates_every_posture_key` | WD5: `allow_git_writes`, with its `AUTHORITY_EFFECT` sentence |
+| **177 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 297 (ROADMAP_v3 §123, WD5): `allow_git_writes` |
+| **Every test starts with the launch notices already shown** | `test_the_first_launch_says_it`, `test_the_tui_carries_it` | WD4. The root conftest's `isolate_launch_notices` points `launch_notices.store_path` at one shared file that has shown them, so no launch a test drives carries the workspace sentence. A test of a notice points `store_path` at a file of its own |
+
+---
+
 ## Eleven code scanning alerts fixed in code (batch 296)
 
 | Change | Test | Fix |

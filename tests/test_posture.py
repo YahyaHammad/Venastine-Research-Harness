@@ -37,6 +37,28 @@ def _restore_posture():
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+
+@pytest.fixture
+def workspace_elsewhere(monkeypatch, tmp_path):
+    """A workspace that is not the harness, as every running harness has.
+
+    "Outside the workspace" used to be true of the harness's own files in
+    this process by default: the workspace was `./workspace`. Since
+    ROADMAP_v3 §123 it is the launch folder, which under pytest is the
+    harness tree -- a workspace the launch refuses (asserted here, so the
+    premise is checked rather than assumed). So the tests that use this
+    name a project of their own, which is what a real launch would have.
+    """
+    from security import protected_paths
+    from tools.builtin import file_ops
+
+    assert protected_paths.check_workspace(ROOT) is not None
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(file_ops, "WORKSPACE_ROOT",
+                        os.path.realpath(str(project)))
+    return project
+
 # Every directory whose code runs in a live session. `tests/` is excluded
 # on purpose -- the test seams are FOR tests -- and so is `scripts/`, which
 # is node.
@@ -368,7 +390,8 @@ class TestNothingReachableChangesIt:
         keys = config_schema.HARNESS_AUTHORITY_KEYS
         # 21 since batch 248: ROADMAP_v3 §56's ten `shell_classifier_*`
         # keys (JV8), which the posture holds as one ClassifierSettings.
-        assert len(keys) == 21
+        # 22 since batch 297: `allow_git_writes` (ROADMAP_v3 §123, WD5).
+        assert len(keys) == 22
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "
@@ -384,7 +407,7 @@ class TestNothingReachableChangesIt:
             "tool_approvals.read") == "tool_approvals"
         assert config_edit.authority_key("max_tokens") is None
 
-    def test_writing_config_py_still_needs_a_human(self):
+    def test_writing_config_py_still_needs_a_human(self, workspace_elsewhere):
         """config.py is where a human writes the posture, so the route a
         rogue agent would take is to write it. It is outside the
         workspace, and `_file_approval_check` hard-returns True there."""
@@ -393,7 +416,7 @@ class TestNothingReachableChangesIt:
         assert _file_approval_check("write", {"path": target}) is True
         assert _file_approval_check("edit", {"path": target}) is True
 
-    def test_writing_config_yaml_still_needs_a_human(self):
+    def test_writing_config_yaml_still_needs_a_human(self, workspace_elsewhere):
         """The sibling of the test above, and the reason it exists.
 
         The posture VALUES live in config.yaml now; config.py reads them.
@@ -638,6 +661,7 @@ def _shipped(**overrides) -> Posture:
                       "auto_approve_fallback": False,
                       "allow_wsl_backend": False,
                       "allow_ssh_backend": False,
+                      "allow_git_writes": False,
                       "redact_tool_outputs": True,
                       "redact_off_env": False,
                       **overrides})

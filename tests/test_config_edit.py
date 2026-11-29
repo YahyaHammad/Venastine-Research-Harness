@@ -328,7 +328,7 @@ class TestTheRoundTripIsLossless:
         # read_source's row in each tool table. 175 since batch 287:
         # `wanted_sources_retry_parallel` (§113, WT9). 176 since batch
         # 288: `scholar_retry_base_delay_s` (ROADMAP_v3 §107, OA3).
-        assert touched == 176, f"{touched} settable scalars, expected 176"
+        assert touched == 177, f"{touched} settable scalars, expected 177"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

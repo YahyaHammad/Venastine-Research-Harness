@@ -552,12 +552,20 @@ db_path: app.db
 # ======================================================================
 
 # The file tools' read-write root, and a PERMISSION BOUNDARY: file_ops
-# auto-approves writes inside it. AGENT_WORKSPACE overrides, and naming it
-# also makes the resolved workspace the project path -- so pointing it at a
-# home directory would auto-approve writes there for every project. Writing
-# the path HERE moves the workspace alone; the key below moves the project
-# with it.
-workspace_dir: ./workspace
+# auto-approves writes inside it, and the sandbox mounts it read-write.
+# AGENT_WORKSPACE overrides, and naming it also makes the resolved
+# workspace the project path. Writing the path HERE moves the workspace
+# alone; the key below moves the project with it.
+#
+# `.` -- the folder you launch from -- since ROADMAP_v3 §123, because an
+# existing project is rarely laid out around a ./workspace subfolder. A
+# subfolder made for the agent (./workspace, say) is still the narrower
+# choice: whatever the agent can change without asking is what lies under
+# this path. Your home folder, a folder that contains it and a drive root
+# are refused as a workspace, whichever way they are named, and the
+# project's .git is read-only to the agent unless allow_git_writes says
+# otherwise.
+workspace_dir: .
 
 # Whether that workspace is also the PROJECT: what workspace trust asks about,
 # which .venastine/ supplies settings and agents, where /init scaffolds, and
@@ -726,6 +734,18 @@ wsl_distro: ''
 # process cannot resolve, so it is not asked. Shown on the startup
 # banner and the TUI badge whenever it is on.
 allow_ssh_backend: false
+
+# AUTHORITY -- part of the frozen security posture (ROADMAP_v3 §123, WD5).
+# Whether the agent may write the workspace's .git. Off, the sandbox
+# mounts .git read-only and `write` and `edit` refuse anything under it:
+# git RUNS what is in there -- a hook, or a command .git/config names --
+# on this machine, outside every sandbox, at your next git command.
+# Measured, a read-only hooks folder alone does not hold: a command could
+# rename .git away, or point git elsewhere with .git/commondir. On, git
+# commands that write (commit, branch, checkout) work inside the sandbox,
+# and the agent can plant a hook that runs on your machine. Shown on the
+# startup banner and the TUI badge whenever it is on.
+allow_git_writes: false
 
 # The one remote host the SSH backend reaches. The agent asks for
 # `backend: "ssh"` and gets THIS host; it never names a host itself,

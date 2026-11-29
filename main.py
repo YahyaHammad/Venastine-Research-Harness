@@ -3926,6 +3926,15 @@ def main(argv=None) -> int:
             f'[mcp] created {created} -- your own MCP servers go in this '
             f'file, under "mcpServers". Project servers stay in '
             f'.venastine/mcp.json, where the trust prompt covers them.')
+    # ROADMAP_v3 §123 (WD4). Once per user: the first launch whose
+    # workspace is the launch folder says so, and that a subfolder made for
+    # the agent is the narrower choice. On this channel for the mcp line's
+    # reason -- a print here is erased by the TUI -- and recorded as shown
+    # when it is put here, since both shells write every line they carry.
+    from core import launch_notices
+    workspace_notice = launch_notices.workspace_notice()
+    if workspace_notice:
+        startup_notices.append(f"[workspace] {workspace_notice}")
 
     mcp = setup_mcp(project_path)
     # Batch 84. Set only by a `/config` write the user chose to apply. The

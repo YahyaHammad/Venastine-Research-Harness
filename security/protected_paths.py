@@ -78,8 +78,10 @@ logger = logging.getLogger(__name__)
 # an ALLOWLIST and that direction is load-bearing: a module added in a
 # later batch is protected the day it lands, whereas a denylist of source
 # directories would leave it mounted read-write until somebody remembered
-# to extend the list. `./workspace` is also the shipped default, so this
-# is the branch that keeps the ordinary layout working.
+# to extend the list. `./workspace` was also the shipped default until
+# ROADMAP_v3 §123 made that the launch folder, and it is still the answer
+# for someone working on the harness itself, so this is the branch that
+# keeps that layout working.
 WRITABLE_INSIDE_HARNESS = ("workspace", "output")
 
 
@@ -218,9 +220,21 @@ def check_workspace(workspace_dir: str) -> str | None:
             "empty path resolves to the directory this was launched from, "
             "which would make it the auto-approved workspace and the "
             "project. Unset AGENT_WORKSPACE, or name a directory; the "
-            "default is ./workspace."
+            "default is the folder you launch from."
         )
     workspace_real = os.path.realpath(workspace_dir)
+
+    broad = too_broad(workspace_real)
+    if broad:
+        return (
+            f"The workspace ({workspace_real}) is {broad}. The sandbox "
+            f"mounts the workspace read-write and the file tools write "
+            f"inside it without asking, so that would put everything under "
+            f"it in the agent's reach -- SSH keys, shell start-up files and "
+            f"every other project among them. Launch from the folder you "
+            f"want to work in, or set workspace_dir in config.yaml (or "
+            f"AGENT_WORKSPACE) to it."
+        )
 
     for protected, label in critical_paths():
         relation = _relation(workspace_real, protected)
@@ -232,13 +246,51 @@ def check_workspace(workspace_dir: str) -> str | None:
         where = (label if relation == "equal"
                  else f"inside {label} ({protected})")
         return (
-            f"AGENT_WORKSPACE ({workspace_real}) is {where}. The sandbox "
+            f"The workspace ({workspace_real}) is {where}. The sandbox "
             f"mounts the workspace read-write and non-inert commands are "
             f"auto-approved inside it, so this would let a shell command "
             f"rewrite the harness's own code, or the state that decides "
-            f"what it trusts and what it spawns. Point AGENT_WORKSPACE at "
-            f"a directory outside it -- the default is ./workspace."
+            f"what it trusts and what it spawns. The workspace is the "
+            f"folder you launch from unless workspace_dir or "
+            f"AGENT_WORKSPACE names another: launch from the folder you "
+            f"want to work in, or, to work on the harness itself, set "
+            f"AGENT_WORKSPACE=./workspace."
         )
+    return None
+
+
+def too_broad(workspace_real: str) -> str | None:
+    """Why *workspace_real* is too wide to be a workspace, or None
+    (ROADMAP_v3 §123, WD2).
+
+    THE DEFAULT MADE THIS A QUESTION. Until §123 the workspace was
+    `./workspace`, a folder made for the agent wherever the harness was
+    launched; since then it is the launch folder itself, so launching from
+    a home folder would have made all of it the auto-approved, read-write
+    mount -- `~/.ssh`, the shell's start-up files, every other project. A
+    filesystem or drive root is the same answer one level up, and a folder
+    CONTAINING the home folder (`/home`, `C:\\Users`) holds it.
+
+    REFUSED WHICHEVER WAY IT IS NAMED -- the default, `workspace_dir` or
+    AGENT_WORKSPACE -- because the reach is the same however it was asked
+    for. A folder INSIDE the home folder is where projects live, and is
+    fine.
+
+    A home folder that is itself a root (`HOME=/`, as some containers run)
+    answers nothing through the home rule, with no branch of its own:
+    `_relation` compares against the root plus a separator, so a root
+    contains nothing by it, and the root check refuses the one workspace
+    that IS it. A guard for it was written here and the mutation pass
+    showed it could never fire (batch 297).
+    """
+    if os.path.dirname(workspace_real) == workspace_real:
+        return "a filesystem root"
+    home = os.path.realpath(os.path.expanduser("~"))
+    relation = _relation(home, workspace_real)
+    if relation == "equal":
+        return "your home folder"
+    if relation == "inside":
+        return f"a folder that contains your home folder ({home})"
     return None
 
 
@@ -462,6 +514,82 @@ def folded_segments(names) -> frozenset:
 #: and a second `folded_segments(PROTECTED_SEGMENTS)` at that module's top
 #: would be one derived value computed twice.
 PROTECTED_SEGMENTS_FOLDED = folded_segments(PROTECTED_SEGMENTS)
+
+
+# ===========================================================================
+# ---- .git: read, never written (ROADMAP_v3 §123, WD3) ---------------------
+# ===========================================================================
+
+# Since §123 the workspace is the launch folder by default, and a project's
+# launch folder holds its `.git`. Git RUNS what is in there: a hook in
+# `.git/hooks`, or a command `core.hooksPath` or `core.fsmonitor` in
+# `.git/config` names, runs on this machine -- outside every sandbox -- at
+# the user's next git command.
+#
+# THE WHOLE DIRECTORY, AND THE MEASUREMENT IS WHY (batch 297). Under bind
+# mounts shaped like the sandbox's, on a real repository: read-only
+# `.git/hooks` and `.git/config` refused a write into either, and a rename
+# of either -- and a command renamed `.git` itself away and could build a
+# new one, and a `.git/commondir` it wrote sent git to a directory of its
+# own, whose pre-commit hook RAN at the next commit. Mounting `.git` as a
+# mountpoint of its own stopped the rename; nothing a mount can do stops
+# the commondir without also stopping every commit. So `.git` is read-only
+# whole (owner, batch 297), and `allow_git_writes` (WD5) is the switch for
+# someone who wants git to write from inside the sandbox.
+#
+# A WRITE RULE, unlike PROTECTED_SEGMENTS above. Reading history is what
+# `.git` is for, and nothing in it is trust-gated content the way
+# `.venastine/` is. The file tools refuse `write` and `edit` under it; the
+# shell ASKS for a command naming it, whatever `allow_git_writes` says,
+# because on the host fallback `rm -rf .git` is history gone; the
+# container mounts the workspace's own `.git` read-only.
+WRITE_PROTECTED_SEGMENTS = frozenset({".git"})
+WRITE_PROTECTED_SEGMENTS_FOLDED = folded_segments(WRITE_PROTECTED_SEGMENTS)
+
+
+def write_protected_segment(resolved_path: str) -> str | None:
+    """The write-protected segment *resolved_path* carries, or None.
+
+    `protected_segment`'s comparison, case-folded on every platform for
+    its reason: a `.GIT/hooks` that does not exist yet resolves to itself.
+    `.gitignore`, `.github` and `.gitattributes` are names of their own
+    and are not `.git`.
+    """
+    for part in re.split(r"[\\/]", resolved_path):
+        if part.casefold() in WRITE_PROTECTED_SEGMENTS_FOLDED:
+            return part
+    return None
+
+
+def git_readonly_mounts(workspace_real: str) -> list[str]:
+    """A Docker `-v` argument binding the workspace's own `.git`
+    read-only, or nothing.
+
+    A DIRECTORY or a FILE. A worktree's or a submodule's `.git` is a file
+    naming the real git directory (`gitdir: ...`), and rewriting that one
+    line sends git anywhere, so the file is mounted read-only too. As a
+    mount point of its own neither can be renamed or replaced, which is
+    the half of the measurement a nested read-only bind alone lost.
+
+    NOTHING for a symlink, or for a `.git` whose real path leaves the
+    workspace: the container cannot follow either out of its mount, and a
+    bind over a link would be Docker's guess at which side was meant.
+    NOTHING when there is no `.git` -- Docker would conjure the bind source
+    as a root-owned directory, which `_venastine_readonly_mount` records as
+    the reason that whole module mounts only what exists.
+
+    Only the workspace's TOP `.git`. A repository nested deeper (a vendored
+    checkout with a `.git` directory of its own) is not looked for: finding
+    every one would walk the whole tree at every command. The file tools'
+    rule covers them all, since it is by segment.
+    """
+    git = os.path.join(workspace_real, ".git")
+    if os.path.islink(git) or not os.path.exists(git):
+        return []
+    real = os.path.realpath(git)
+    if _relation(real, workspace_real) != "inside":
+        return []
+    return ["-v", f"{real}:/workspace/.git:ro"]
 
 
 def protected_segment(resolved_path: str) -> str | None:

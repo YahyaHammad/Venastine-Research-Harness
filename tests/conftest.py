@@ -11,6 +11,7 @@ behavior.
 
 import ipaddress
 import itertools
+import json
 import os
 import shutil
 import socket
@@ -1320,6 +1321,32 @@ def isolate_pipeline_models(tmp_path_factory, monkeypatch):
 
     path = tmp_path_factory.getbasetemp() / f"pipeline-models-{next(_ui_prefs_counter)}.json"
     monkeypatch.setattr(pipeline_models, "store_path", lambda: str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
+def isolate_launch_notices(tmp_path_factory, monkeypatch):
+    """Point the once-only launch notices (ROADMAP_v3 §123, WD4) at a store
+    that has ALREADY SHOWN them.
+
+    The sibling stores above start each test empty; this one starts each
+    test as a returning user, and the difference is the point. The shipped
+    workspace is the launch folder, so an empty store would put the
+    workspace sentence into every launch a test drives -- every TUI mount
+    and every CLI run -- and a test reading its transcript would be reading
+    a sentence it never asked about. One shared file, written once and never
+    written again: `_record` writes only for a notice not yet shown. A test
+    of the notice itself points `store_path` at a file of its own.
+    """
+    from core import launch_notices
+
+    path = tmp_path_factory.getbasetemp() / "launch-notices-shown.json"
+    if not path.exists():
+        path.write_text(json.dumps({"version": launch_notices.STORE_VERSION,
+                                    "shown": {launch_notices.WORKSPACE_IS_LAUNCH_FOLDER:
+                                              "2026-11-29T00:00:00+00:00"}}),
+                        encoding="utf-8")
+    monkeypatch.setattr(launch_notices, "store_path", lambda: str(path))
     return path
 
 

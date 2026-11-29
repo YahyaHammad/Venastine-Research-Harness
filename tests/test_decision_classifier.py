@@ -683,8 +683,8 @@ class TestTheBadge:
         reasons = dict(posture.Posture(
             shell_approval_mode="classified", allow_insecure_fallback=False,
             auto_approve_fallback=False, allow_wsl_backend=False,
-            allow_ssh_backend=False, redact_tool_outputs=True,
-            redact_off_env=False,
+            allow_ssh_backend=False, allow_git_writes=False,
+            redact_tool_outputs=True, redact_off_env=False,
             shell_classifier=settings(server.url)).unsafe_reasons())
         detail = reasons["shell: classified"]
         assert "jev-1.14.0 at " + server.url in detail
@@ -694,8 +694,8 @@ class TestTheBadge:
         reasons = dict(posture.Posture(
             shell_approval_mode="classified", allow_insecure_fallback=False,
             auto_approve_fallback=False, allow_wsl_backend=False,
-            allow_ssh_backend=False, redact_tool_outputs=True,
-            redact_off_env=False).unsafe_reasons())
+            allow_ssh_backend=False, allow_git_writes=False,
+            redact_tool_outputs=True, redact_off_env=False).unsafe_reasons())
         assert "none is configured" in reasons["shell: classified"]
 
 

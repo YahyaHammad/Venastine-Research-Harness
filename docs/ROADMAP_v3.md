@@ -62,6 +62,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§123. The launch folder is the workspace** - **(BUILT in batch 297)** (owner request: `workspace_dir` defaults to `.`, because existing projects are rarely laid out around a `./workspace` subfolder. A home folder, a folder containing it and a drive root are refused as a workspace; the project's `.git` is read-only to the agent unless `allow_git_writes` says otherwise, decided after a measurement showed read-only hooks alone could be got around; and the first launch on the default says once that a subfolder made for the agent is the narrower choice)
 - **§122. Two at once: compaction checkpoints, first launches and releases** - **(BUILT in batch 295)** (found by the same outside review: two compactions of one thread could move its checkpoint back, two first launches of the npm launcher could delete each other's runtime -- leaving it stamped as ready -- and a release run used its own pull request's labels for a tip that held later merges. The checkpoint's check now runs holding the write lock, a second launch waits for the first, and a release reads the labels of every merge it covers)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
@@ -3084,6 +3085,102 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §123. The launch folder is the workspace
+
+**Asked by the owner (2026-11-29) and built in batch 297.** The owner asked for `workspace_dir` to
+default to `.` instead of `./workspace`, "because a lot of the time existing projects are not
+structured around the same project structure this harness builds by default". During the batch they
+asked for a first-launch line saying `.` is the default and a subfolder is recommended, because it
+gives the agent less room to do harm. They also asked for a config key that makes `.git` writable on
+purpose, read-only by default.
+
+### What changes with the default (main `ad3af6b`, 0.3.32)
+
+The workspace is two boundaries at once. The file tools auto-approve a write inside it, and the
+sandbox mounts it read-write, where a contained command with no network runs without asking. Under
+`./workspace` that was a folder made for the agent wherever the harness was launched. Under `.` it
+is the launch folder itself, and three things that were out of reach come into it:
+
+| launched from | the workspace was | now |
+|---|---|---|
+| a project | `<project>/workspace`, empty until the agent wrote there | the project, its `.git` included |
+| the home folder | `~/workspace` | the whole home folder: `~/.ssh`, the shell's start-up files, every other project |
+| the harness's own clone | `<harness>/workspace`, exempt | the install tree, which `check_workspace` refuses |
+
+**The `.git` design was measured before it was decided** (batch 297). This ran in WSL, inside
+`unshare -Urm`, on a real repository, with bind mounts shaped like the sandbox's:
+
+| arrangement | measured |
+|---|---|
+| `.git/hooks` and `.git/config` mounted read-only | a write into either was refused, and so was a rename of either. But **`.git` itself, their parent, could be renamed away**, and a new one built in its place |
+| `.git` made a mount point of its own, hooks and config read-only inside it | the rename was refused. A commit and a new branch still worked, and `git config` could not write |
+| the same, with a `.git/commondir` written by the command, naming a directory of its own | **git ran that directory's `pre-commit` hook** on the next commit |
+
+A name that does not exist cannot be mounted over without changing what git does when it finds it.
+So while `.git` stays writable, nothing a mount can do stops the commondir redirect. The owner had
+first chosen read-only hooks and config. After the measurement they chose a read-only `.git` instead.
+
+### Decisions (WD1-WD5)
+
+| # | Decision |
+|---|---|
+| **WD1** | **`workspace_dir` ships as `.`**, the launch folder (owner). An install whose `config.yaml` still has the shipped `./workspace` moves with the default at its next update (owner: move as well), because the update merge re-applies deviations from what was shipped, and an unchanged key is not one. The project path is unchanged: with nothing naming the workspace as the project it was already the launch folder, so the two now coincide. `./output` lands inside the workspace instead of beside it. |
+| **WD2** | **A workspace that is the home folder, contains it, or is a filesystem or drive root is refused** (owner: refuse home and drive roots), however it was named: the default, `workspace_dir` or `AGENT_WORKSPACE`. `protected_paths.too_broad` answers it inside `check_workspace`, before the install-tree check, so launch stops with exit 2 before anything is created. A folder inside the home folder is where projects live, and is fine. A home folder that is itself a root (`HOME=/`, as some containers run) answers nothing: by `_relation`'s comparison a root contains nothing, and the root check refuses the one workspace that is it. This amends `protected_paths`' two-class note, which kept a `$HOME` workspace usable so that a log file in `$HOME` could not refuse it: the log file still refuses nothing, and the home folder is now refused for a reason of its own. |
+| **WD3** | **The workspace's `.git` is read but never written** (owner, after the measurement above). The file tools refuse `write` and `edit` for any path with a `.git` segment, case-folded, before approval and again in the handlers. `read` is unaffected. The shell asks for any command whose tokens name `.git`, whatever WD5 says, because the shell cannot tell a read from a write in a command's text, and on the host fallback `rm -rf .git` is the whole history. The container mounts the workspace's own `.git` read-only, as a mount point of its own: a directory, or the file a worktree or submodule has there. A symlinked `.git`, one whose real path leaves the workspace, and a missing one are not mounted. `.gitignore`, `.github` and `.gitattributes` are names of their own. |
+| **WD4** | **The first launch on the launch-folder default says so, once per user** (owner). It says the folder the workspace is, that the agent can change files anywhere in it without asking once the file tools or the shell are on, and that a subfolder made for the agent, such as `./workspace`, is recommended because it keeps that reach smaller. It goes on `startup_notices`, the channel the user-tier `mcp.json` line already uses, so the TUI writes it into the transcript and the CLI prints it. It is recorded in `~/.config/venastine/notices.json` when shown. A workspace named by `AGENT_WORKSPACE`, or a `workspace_dir` that is not the launch folder, says nothing. |
+| **WD5** | **`allow_git_writes: false` turns WD3 off on purpose** (owner). It is part of the frozen posture beside `allow_wsl_backend` and `allow_ssh_backend`, an authority key that `/config` confirms with the effect stated, and a `git writable` entry on the startup banner and the TUI badge while it is on. On, the container mounts `.git` read-write and the file tools may write it. |
+
+### What §123 deliberately does not change
+
+- **The project.** `WORKSPACE_DIR_EXPLICIT` still reads the PRESENCE of `AGENT_WORKSPACE` or
+  `workspace_is_project`, never the value. That rule is now argued from anyone's choice of a
+  subfolder rather than from the shipped one.
+- **`.venastine/`.** It is still the hard deny for all three file tools, and WD5 does not lift it.
+  The read-only bind `_venastine_readonly_mount` makes is now live in the default layout, where it
+  was dormant: a project's `.venastine/` sits inside the workspace by default.
+- **Working on the harness itself** is still `AGENT_WORKSPACE=./workspace`, the one exempt folder.
+  The refusal says so.
+- **The WSL and SSH backends.** They mount nothing, so WD3's mount does not reach them. The file
+  tools' refusal and the shell's ask do.
+
+### Built (batch 297)
+
+- **`config.yaml`**: `workspace_dir: .` and `allow_git_writes: false`, each with the reason beside it.
+  `config_schema.py` gains the field, and it joins `HARNESS_AUTHORITY_KEYS`. `config_edit.py` gives
+  its confirmation a sentence.
+- **`security/protected_paths.py`**: `too_broad` in `check_workspace`. Every refusal names the default
+  as the folder you launch from. `WRITE_PROTECTED_SEGMENTS`, `write_protected_segment` and
+  `git_readonly_mounts` are new.
+- **`security/posture.py`**: `allow_git_writes`, read once at bind, and its `unsafe_reasons` entry.
+- **`security/sandbox.py`**: `_docker_argv` adds the `.git` mount unless the posture allows writes.
+- **`tools/builtin/file_ops.py`**: `_protected_path_error(..., writing=)`, set by `write` and `edit`.
+  `_git_write_error` reads the posture.
+- **`tools/builtin/shell.py`**: the token check asks for `.git` as it does for `.venastine`.
+- **`core/launch_notices.py`** (new), and `main.py` puts its line on `startup_notices`.
+- **`bin/venastine.mjs`**: `--venastine-doctor` names the launch folder as the workspace.
+
+### Gap register (§123)
+
+- **Only the workspace's top `.git` is mounted.** A repository nested deeper, such as a vendored
+  checkout with its own `.git` directory, is protected from the file tools, whose rule is by segment,
+  but not in the container. Finding every one would walk the whole tree at each command.
+- **A `.git` that does not exist at launch is not protected in the container.** A sandboxed
+  `git init` makes one the agent can write, hooks included. It only matters if someone later uses
+  that repository on the host.
+- **Other things a project runs on the host are still writable**: `Makefile`, `package.json` scripts,
+  `.envrc`, an editor's task file. Git is singled out because it runs hooks with no command naming
+  them. The rest run when the user runs them, which is what the recommended subfolder is for.
+- **The hub `AGENTS.md` is now inside the default workspace.** §44 put it in D17's trust hash but
+  outside the `.venastine/` bind, so a sandboxed command can rewrite it. The next launch's trust
+  check then sees the change and asks again. `_venastine_readonly_mount`'s docstring recorded this
+  as dormant, and the default makes it live.
+- **WSL and SSH mount nothing**, so a command there can write `.git` once approved. Neither backend is
+  a sandbox, and both are opt-in and on the badge.
+- **The notice is once per user, not once per folder.** A second project launched later gets no
+  line, because the sentence is about the default, not about the folder.
+
 ---
 
 ## §122. Two at once: compaction checkpoints, first launches and releases

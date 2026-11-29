@@ -674,7 +674,12 @@ class TestTheApprovalNotice:
 
 class TestTheToolPlumbing:
 
-    def test_shell_threads_the_backend(self, wsl_on, popen):
+    def test_shell_threads_the_backend(self, wsl_on, popen, monkeypatch,
+                                       tmp_path):
+        # A workspace of its own since ROADMAP_v3 §123: the shipped one is
+        # the launch folder, which under pytest is the harness tree, and
+        # the shell refuses that as a workspace before any backend is asked.
+        monkeypatch.setattr(config, "WORKSPACE_DIR", str(tmp_path))
         result = shell.run({"command": "uname -a", "rationale": "r",
                             "backend": "wsl"})
         assert result["ran_on"] == "wsl"

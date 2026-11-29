@@ -617,7 +617,7 @@ function doctor(python, rt) {
     `  app.db        : ${env.APP_DB_PATH || path.join(cwd, 'app.db')}`,
     `  log file      : ${env.AGENT_LOG_FILE || path.join(cwd, 'logs', 'app.log')}`,
     `  output dir    : ${env.AGENT_OUTPUT_DIR || path.join(cwd, 'output')}`,
-    `  workspace     : ${env.AGENT_WORKSPACE || path.join(cwd, 'workspace')}`,
+    `  workspace     : ${env.AGENT_WORKSPACE || cwd} (unless config.yaml's workspace_dir names another)`,
     `  config.yaml   : ${CONFIG_FILE}`,
     `  config state  : ${configStateSummary()}`,
   ];
