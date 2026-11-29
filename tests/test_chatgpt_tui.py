@@ -340,14 +340,14 @@ class TestUsingThePlan:
             self, providers_file):
         """The entry an earlier sign-in left is not a sign-in: a sentence,
         rather than a turn that fails a long way from the cause."""
-        from tui.app import _CHATGPT_SIGNED_OUT, _cmd_model
+        from tui.app import _cmd_model
 
         connect.store_chatgpt_entry()
         app = _app()
         async with app.run_test():
             _cmd_model(app, "CHATGPT gpt-6.1-sol")
             assert app.provider_name == "ANTHROPIC"
-            assert _CHATGPT_SIGNED_OUT in _text(app)
+            assert connect.CHATGPT_SIGNED_OUT in _text(app)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("signed_in", [False, True],

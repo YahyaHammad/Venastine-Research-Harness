@@ -11,11 +11,11 @@ from uuid import UUID, uuid4
 import config
 import credentials
 from core import provider_errors
-from credentials import (
-    load_provider_data,
-    no_providers_message,
-    unknown_provider_message,
-)
+
+# A name of this module's own, not a from-import of the function: the suite
+# replaces `core.client.load_provider_data` to hand a call a provider table,
+# and one module imported both ways reads as an accident to a checker.
+load_provider_data = credentials.load_provider_data
 
 # ROADMAP_v2 §33 W7 (#135). The three provider SDKs are NOT imported here.
 #
@@ -135,9 +135,10 @@ def api_initialization(provider_name: str):
     # would not be seen here.
     if not provider_data and not os.path.exists(
             credentials.LLM_PROVIDERS_FILE):
-        raise ValueError(no_providers_message())
+        raise ValueError(credentials.no_providers_message())
     if provider_name not in provider_data:
-        raise ValueError(unknown_provider_message(provider_name, provider_data))
+        raise ValueError(credentials.unknown_provider_message(
+            provider_name, provider_data))
 
     entry = provider_data[provider_name]
 

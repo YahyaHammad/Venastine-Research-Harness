@@ -15,6 +15,15 @@ other name.
 
 ---
 
+## Eleven code scanning alerts fixed in code (batch 296)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`tui.app._CHATGPT_SIGNED_OUT` is gone** | `test_model_chatgpt_while_signed_out_says_how_to_sign_in` | Code scanning #94: nothing in the app read it. Read `core.connect.CHATGPT_SIGNED_OUT`, the sentence both shells' /model say |
+| **`core.client.load_provider_data` is bound from `credentials`, not from-imported** | `test_stream_anthropic_d21_raises_on_zero_usage_when_flag_true` | Code scanning #157. Patching `core.client.load_provider_data` still reaches every call in `core/client.py`; `core.client.no_providers_message` and `unknown_provider_message` no longer exist, and `credentials`' own are called |
+
+---
+
 ## Two at once: compaction checkpoints, first launches and releases (batch 295, ROADMAP_v3 §122)
 
 | Change | Test | Fix |

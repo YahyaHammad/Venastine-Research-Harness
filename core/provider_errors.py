@@ -72,6 +72,7 @@ Their retried statuses were already this module's set.
 """
 
 import json
+import math
 from random import random
 from time import sleep
 from typing import Optional
@@ -282,8 +283,8 @@ def retry_after_s(exc: BaseException) -> Optional[float]:
         except (TypeError, ValueError):
             continue
         # A NaN compares false with everything, so it would pass `< 0`
-        # and reach the wait; `!=` is how it is caught without `math`.
-        if seconds != seconds or seconds < 0:
+        # and reach the wait. An infinity is kept: the cap below bounds it.
+        if math.isnan(seconds) or seconds < 0:
             continue
         return min(seconds, RETRY_AFTER_CAP_S)
     return None

@@ -1156,7 +1156,7 @@ def _flush_console_input(handle) -> None:
     console ever reaches this.
     """
     import ctypes
-    from ctypes import wintypes
+    import ctypes.wintypes as wintypes
 
     class _Char(ctypes.Union):
         _fields_ = [("UnicodeChar", wintypes.WCHAR),
@@ -1629,7 +1629,7 @@ def _echo_off():
     if os.name == "nt":
         try:
             import ctypes
-            from ctypes import wintypes
+            import ctypes.wintypes as wintypes
         except ImportError:                          # pragma: no cover
             return None
         try:

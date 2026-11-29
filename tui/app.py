@@ -8767,8 +8767,6 @@ def _sign_in_huggingface(app: "VenastineApp", preset) -> None:
 
 # ---- ROADMAP_v3 §83: the ChatGPT plan ---------------------------------------
 
-# core/connect.py's since §89, so the CLI's /model says the same.
-_CHATGPT_SIGNED_OUT = model_connect.CHATGPT_SIGNED_OUT
 # OpenAI's words for the indicator and its link (CG8), and the one action the
 # header's link runs (CG19). Constants: nothing else reaches that markup.
 _USING_PLAN = "Using ChatGPT plan"
