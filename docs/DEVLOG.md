@@ -34121,3 +34121,111 @@ mutants found no case where either changed anything:
   user's.
 - No fsync.
 - Findings 5, 6 and 10 to 15 wait for their own batches.
+
+## Batch 293 -- MCP servers connect at once, and teardown keeps to its budget (ROADMAP_v3 §120, MC1, MC2, MC3, TB1) (2026-11-29)
+
+**Asked.** "lets take another batch of findings to be fixed": the next set of the outside
+review's findings, after batches 290 to 292. The owner chose the three about the MCP client's
+connect and teardown (findings 13, 14 and 15), stacked on the same branch, so one pull request
+carries all four batches.
+
+**Checked first.** Re-driven on the branch, whose MCP client was still 0.3.31's.
+
+- **Finding 13, present.** With real child processes and the shipped bounds (20 s per server, 60 s
+  for all), two working servers with three that never answer between them: `connect_all` raised
+  after 62.3 s. The first working server, already connected, was torn down; the last was never
+  spawned. `setup_mcp` then went on without MCP. Scaled to the same ratio in process, the same
+  thing happened in 1.5 s.
+- **Finding 14, present.** A stdio server that answers the handshake and then fails `tools/list`,
+  either with an error or by never answering, kept its process running 2 s and 7 s after
+  `connect_all` returned, until `disconnect_all`. The never-answering case also read
+  `no handshake within 3.0s`, of a server whose handshake had worked.
+- **Finding 15, present but smaller than reported.** One server whose close hangs: a 0.1 s budget
+  took 1.0 s, or 2.0 s when the close also ignored the cancel. 1 s and 2 s ran over too; 3 s and
+  more fitted. The review's 2.5 s assumed the join always waited its 0.5 s floor, and a stopped
+  loop's join returns at once.
+- The first real-child run of finding 13 overlapped a second probe, whose cleanup killed the first
+  run's children, and read as a pass. It was run again alone.
+
+**Settled with the owner.** One round, the recommended option each time:
+- MC1: all at once. Each server connects in its own task, still inside its own 20 s, and results
+  keep mcp.json's order.
+- MC2: keep what connected. A server still connecting when the limit for every server runs out is
+  stopped and reported, and only a loop that stops answering fails setup.
+- MC3: close it, startup goes on. A failed listing is closed at once, startup does not wait for the
+  close, and the reason names the listing.
+- TB1: never exceed the budget. No floors under the three teardown waits.
+
+**Built.**
+- `mcp_client/client.py`:
+  - `_manager(window)` creates one `_serve` task per server, waits for each to settle within
+    `window`, cancels and reports the ones that have not, and rebuilds `clients` and `failures` in
+    mcp.json's order;
+  - `_serve` enters one server's connection, parks, and closes it, and closes it at once after a
+    failed listing, after telling startup;
+  - `_wind_down` waits for every server's task, and passes a cancel that reaches the manager on to
+    each, which is how the force-cancel still reaps them all;
+  - `_connect_window(timeout)` is the caller's budget less 5 s, at most half;
+  - `_reason` takes the step;
+  - `disconnect_all` splits the budget 60% / the rest less the join's reserve / the remainder,
+    with no floors, and names a server task still running with the stragglers;
+  - the module docstring records how MC1 changes §17's note: the rule still holds per server.
+
+**Changed in the tests.**
+- `tests/test_mcp_connect_at_once.py` (21), over the real SDK and an in-process server. Its
+  doubles delay, withhold or break one step of a real `Client`, and every test that leaves the loop
+  stopped with work on it finishes that work first, so no task is ever collected pending inside
+  another test.
+- `tests/test_mcp_integration.py`:
+  - three new tests with real children: three silent servers beside two good ones, a server
+    stopped at the limit, and a server that refuses its listing, with a third fixture,
+    `tests/stdio_server_fixture_nolist.py`;
+  - the caller-side timeout's test blocks the loop with a transport that sleeps on the loop thread.
+- `tests/test_mcp_client.py`: the two except-branch tests block the loop (`_BlocksTheLoop`), the
+  one thing that reaches that branch now, and the reason's source relation reads `_serve`.
+- `pytest.ini` counts eleven integration tests.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `e75f2df`: 10952 passed, 89 skipped (11041), 0 failed, in 5:46 with six
+  workers. Its one warning is the deliberately duplicated name in a hostile test archive.
+- Two runs before it at the default sixteen workers failed one test and then two, all in
+  `tests/test_tool_budgets.py`: a compute tool's isolated process ran past its 20 s limit. That
+  file passes on its own (32 passed, 3 skipped), and nothing in it touches MCP. The machine was
+  paging: 5.6 GB of 32 free and about 1,550 pages a second, with a browser holding 25 GB. The first
+  run also overlapped this batch's own scans, which it should not have.
+- The real-child tests, on Windows: `pytest -m integration tests/test_mcp_integration.py`, 6
+  passed.
+- 20 deliberate breaks, all killed on the first pass by failing tests, none by an error. 18 carry
+  one of §120's decisions:
+  - MC1: one at a time; clients or failures out of mcp.json's order; a force-cancel not passed on;
+    a manager stopped while connecting not cancelling its servers;
+  - MC2: nothing cut; a cut server not stopped; the limit equal to the caller's; the cut reported
+    as the server's own bound; a task still running at quit not named;
+  - MC3: a failed listing left open; startup waiting for its close; the listing step not recorded;
+    a listing error not said to be the listing's;
+  - TB1: each of the three floors put back, and the join's reserve dropped.
+
+  The other two check that the moved except-branch tests still hold their pins: `started.cancel()`
+  deleted (A33), and `self._cancel_manager()` deleted from that branch (review f7). The control was
+  113 tests in the two files.
+- One assertion was added before the pass, when working out the mutants showed that a server
+  reported as stopped at the limit and left connecting would have passed: the silent server's task
+  must be done after the cut.
+- Against the client before it (`3f196d7`), 18 of the 21 new tests fail: 10 on assertions, 4
+  because `connect_all` raised `TimeoutError`, and 4 on names the old code lacks. The 3 that pass
+  there are the controls §120 lists. The three new integration tests fail there too (two because
+  `connect_all` raised); the three existing ones pass. The moved except-branch tests pass on both,
+  and the reason's source relation fails there, since `_serve` is new.
+- ruff is clean. bandit 1.9.4 finds nothing outside the baseline (47 findings against 127
+  entries), and `scripts/bandit-count-check.py` reports that no count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 440 tracked files. pip-audit is clean on all three
+  requirements files. No workflow or requirements file is in the diff.
+
+**Not done** (§120's gap register):
+- A server that ignores cancellation is cut and named at quit, and nothing ends its process.
+- A cut server that fails later rewrites its own reason.
+- There is no cap on how many servers connect at once.
+- A very small `teardown_budget_s` may not leave the force-cancel time to be delivered.
+- Findings 5, 6 and 10 to 12 wait for their own batches.
