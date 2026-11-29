@@ -34566,3 +34566,96 @@ config key should let `.git` be made writable on purpose, while it stays read-on
   not stopped.
 - WSL and SSH mount nothing.
 - The notice is once per user, not once per folder.
+
+## Batch 298 -- Provider keys move to an encrypted store, one per user (ROADMAP_v3 §124, KS1-KS7) (2026-11-29)
+
+**Asked.** "migrating api key storage from providers.json to an encrypted database (there should
+already be an open roadmap item on this)". The items were §49's gap register ("migrating the EXISTING
+plaintext credential stores") and the researcher-feedback proposal LC4. The editor asked for in the
+same message is batch 299.
+
+**Settled with the owner.** All four were the recommended options:
+- OS keystore, with a passphrase fallback;
+- one store per user at `~/.config/venastine/providers.db`;
+- import, then delete, an old `providers.json`;
+- a new `/providers`, with `/connect` and `/disconnect` kept.
+
+An explicitly set `AGENT_PROVIDERS_FILE` stays a plaintext file, which was said in the question.
+
+**Checked first.**
+- `keyring` 25.7.0 picks Credential Manager here, at priority 5.
+- On this project's WSL Ubuntu it picks the Secret Service at priority 5, because GNOME Keyring is
+  activatable on the session bus. Then `get_password` and opening the default collection were both
+  still blocked when killed at 20 s. So every keystore call got a deadline.
+- No installer creates `providers.json`. Both launchers set `AGENT_PROVIDERS_FILE` to the shared one
+  when it existed, which would now mean plaintext forever, so that stops.
+- `chatgpt_auth.json` lives beside the entries, so the import has to move it or sign the plan out.
+
+**Built.**
+- `provider_store.py` (new):
+  - SQLite with one row per provider. Each key is AES-GCM sealed, with the store id and the row's
+    name as associated data.
+  - The rest of the row is plain JSON.
+  - The data key is held in the keystore, or wrapped under scrypt where none answers.
+  - Every keystore call runs on a daemon thread with a 5 s deadline.
+- `credentials.py`:
+  - the store route, and the messages that name it;
+  - `prepare_store`: opens or makes the store at launch, up to 3 passphrase tries, and a new one asked
+    twice;
+  - `legacy_files` and `migrate_legacy`: a conflict keeps the file, a failed read-back keeps it, and
+    the sign-in moves.
+- `main.py`: the store opens before either shell, and its lines go on `startup_notices`.
+- The callers that took `LLM_PROVIDERS_FILE` for a path ask `credentials` instead.
+- Both launchers stop naming the shared file. The npm doctor names the store.
+- `keyring==25.7.0` is in the requirements and the third-party notices. `package.json` ships the
+  module.
+
+**Changed in the tests.**
+- `tests/test_provider_store.py` (67, new).
+- `tests/test_cli.py` (3 new): a launch imports and both shells say so, and a data command neither
+  opens nor imports.
+- `tests/test_installers.py` (3 new, one changed): the launchers and the npm doctor.
+- `tests/test_credentials.py`: the default is the store, and an empty variable is too.
+- `tests/conftest.py`: `isolate_provider_store`, whose comment says why each of its three seams
+  exists.
+- `tests/test_process_memos.py`: its two memos.
+- `tests/test_docs_consistency.py`: the README table's new heading.
+- `tests/BREAKING_CHANGES.md`: a row for each.
+- One fake key was moved to a named marker after gitleaks read it as a key.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in the pinned venv, on `b029b13`:
+  11139 passed, 91 skipped (11230), 0 failed, in 2:38. The same figures came from `c1e7e9a`,
+  before one test's fake key became a named marker.
+  - The first run found 2 failures. One was the process-memo guard, which was right and is fixed. The
+    other was `test_a_crlf_checkout_stays_crlf`, from batch 297's revert check restoring
+    `config.yaml` with `git checkout`, which wrote CRLF in this checkout. The file was renormalized.
+- Mutation: 43 mutants, one per line that carries KS1-KS7, counted only by failed tests. 40 were
+  killed on the first pass.
+  - The KDF parameters bound into the wrap could never decide an outcome: an edited parameter already
+    derives another key. So could the store id that replaced them, since another store's wrap opens
+    to a key this store's check blob refuses. The wrap now carries no associated data, and a test
+    pins the cross-store case.
+  - The passphrase confirmation survived a test whose answers never made the mismatch matter. It now
+    requires that the first try's typo is not the passphrase.
+  - The 0600 file mode has a POSIX-only test. Run in WSL against this worktree, it passes as written
+    and fails with 0644.
+  - Every remaining mutant is killed.
+- Against the code before it (`00a4f62`), 37 of the new and changed tests fail and 38 pass. The 38
+  controls are the store module's own tests (present, and called by nothing there) and the
+  data-command test. The old `credentials.py` was given the three names the new conftest patches,
+  inert there, because the fixture that keeps the suite off the real keystore and the checkout's own
+  `providers.json` must run.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks with CI's config finds
+  nothing in an export of the tracked files, once the marker change was made. pip-audit is clean on
+  all three requirements files, `keyring` included.
+
+**Not done** (§124's gap register):
+- The keystore decrypts for any process running as the user.
+- A store keyed in the keystore cannot open where it is unreachable.
+- There is no variable for the passphrase.
+- The data key is not zeroed.
+- The macOS Keychain is unmeasured.
+- A clone's `providers.json` is imported and deleted at its first unnamed launch.
+- On a machine with no keystore there are two passphrases.
