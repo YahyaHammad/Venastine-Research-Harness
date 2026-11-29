@@ -32,6 +32,15 @@ the one thing AC8 is about: stdio servers are processes THIS harness
 spawned, the MCP thread is a daemon that dies at interpreter exit without
 unwinding, and the failure mode is orphaned subprocesses accumulating
 across sessions. That is invisible to every other test here.
+
+SIX SINCE BATCH 293 (ROADMAP_v3 §120). Servers connect at once now, each
+in a task of its own, so three are new: three silent servers next to two
+good ones (MC1); a server stopped at the manager's own limit (MC2); and a
+server that connects and then fails to list its tools, whose child used to
+live until quit (MC3, with a third fixture, `stdio_server_fixture_nolist.py`).
+The caller-side timeout's case moved with them: only a loop that stops
+answering reaches connect_all's except branch now, so that test blocks the
+loop rather than waiting on a silent server.
 """
 
 import os
@@ -51,6 +60,8 @@ pytestmark = pytest.mark.integration
 _FIXTURE = os.path.join(os.path.dirname(__file__), "stdio_server_fixture.py")
 _HANG = os.path.join(os.path.dirname(__file__),
                      "stdio_server_fixture_hang.py")
+_NOLIST = os.path.join(os.path.dirname(__file__),
+                       "stdio_server_fixture_nolist.py")
 
 
 def _child_pids(needle: str = "stdio_server_fixture") -> set:
@@ -255,12 +266,16 @@ def test_a_hung_handshake_does_not_strand_its_own_child_or_the_others(
 def test_a_caller_side_timeout_leaves_no_child_behind(monkeypatch):
     """The one connect_all's comment is about.
 
-    The per-server bound is set ABOVE the caller's here, deliberately, so
-    the exception comes out of `connect_all` itself and its `except`
-    branch is what runs -- the branch that calls `_cancel_manager()`
-    because "a timeout here used to abandon the manager permanently... it
-    would still be parked mid-connect holding every child process already
-    spawned, and NOTHING could close it".
+    ROADMAP_v3 §120 MC2: only a loop that stops answering reaches the
+    caller's timeout now -- a server that merely never answers is stopped
+    at the manager's own limit, which the next test but one measures. So
+    one server's transport is built by a call that BLOCKS the loop thread
+    for longer than the caller waits, next to a real server that has
+    already spawned its child. The exception comes out of `connect_all`
+    itself, and its `except` branch is what runs -- the branch that calls
+    `_cancel_manager()` because "a timeout here used to abandon the manager
+    permanently... it would still be parked mid-connect holding every child
+    process already spawned, and NOTHING could close it".
 
     test_mcp_client.py::test_connect_timeout_cancels_the_manager_task
     asserts that `_done` gets set, which is the right proxy and is all an
@@ -268,10 +283,18 @@ def test_a_caller_side_timeout_leaves_no_child_behind(monkeypatch):
     for.
     """
     before = _child_pids()
-    monkeypatch.setattr("mcp_client.client.SERVER_CONNECT_TIMEOUT_S", 120.0)
+    real = MCPClient._transport_for
 
-    client = MCPClient({"wedged": _stdio("wedged", _HANG),
-                        "good": _stdio("good", _FIXTURE)})
+    def transport(self, cfg):
+        if cfg.name == "blocker":
+            time.sleep(8.0)  # the loop thread, not one task
+            raise ValueError("blocked the loop")
+        return real(self, cfg)
+
+    monkeypatch.setattr(MCPClient, "_transport_for", transport)
+
+    client = MCPClient({"good": _stdio("good", _FIXTURE),
+                        "blocker": _stdio("blocker", _FIXTURE)})
     with pytest.raises(Exception):
         client.connect_all(timeout=5.0)
 
@@ -286,3 +309,87 @@ def test_a_caller_side_timeout_leaves_no_child_behind(monkeypatch):
     assert not leaked, (
         f"orphaned MCP server subprocess(es) after a caller-side "
         f"timeout: {leaked}")
+
+
+# ---------------------------------------------------------------------------
+# ---- ROADMAP_v3 §120: servers connect at once -----------------------------
+# ---------------------------------------------------------------------------
+
+def test_three_silent_servers_cost_the_good_ones_nothing(monkeypatch):
+    """MC1 with real children: the probe that measured the finding, at a
+    shorter per-server bound. One at a time, three silent servers spent
+    the caller's whole budget, the good server that had connected was torn
+    down, and the one after them was never spawned."""
+    before = _child_pids()
+    monkeypatch.setattr("mcp_client.client.SERVER_CONNECT_TIMEOUT_S", 5.0)
+
+    client = MCPClient({"good1": _stdio("good1", _FIXTURE),
+                        "w1": _stdio("w1", _HANG),
+                        "w2": _stdio("w2", _HANG),
+                        "w3": _stdio("w3", _HANG),
+                        "good2": _stdio("good2", _FIXTURE)})
+    started = time.monotonic()
+    client.connect_all(timeout=15.0)
+    took = time.monotonic() - started
+    try:
+        assert list(client.clients) == ["good1", "good2"], client.failures
+        assert list(client.failures) == ["w1", "w2", "w3"]
+        assert took < 12.0, f"connecting took {took:.1f}s: one at a time"
+        reg = ToolRegistry()
+        registration.register_all(client, reg)
+        out = reg.dispatch("mcp__good2__ping", {},
+                           approval_callback=lambda n, p: True)
+        assert out.get("content") == "pong" or out.get("result") == {
+            "result": "pong"}
+    finally:
+        client.disconnect_all()
+
+    leaked = _survivors(before)
+    _reap(leaked)
+    assert not leaked, f"orphaned MCP server subprocess(es): {leaked}"
+
+
+def test_a_server_stopped_at_the_limit_leaves_no_child_behind(monkeypatch):
+    """MC2 with a real child. Its own bound is set above the caller's, so
+    the manager's limit is what stops it; the good server is kept, and the
+    stopped one's child is gone before quit, not only after it."""
+    before = _child_pids()
+    monkeypatch.setattr("mcp_client.client.SERVER_CONNECT_TIMEOUT_S", 120.0)
+
+    client = MCPClient({"wedged": _stdio("wedged", _HANG),
+                        "good": _stdio("good", _FIXTURE)})
+    client.connect_all(timeout=5.0)
+    try:
+        assert list(client.clients) == ["good"], client.failures
+        assert "limit for every server" in client.failures["wedged"]
+        hung = _survivors(before, needle="stdio_server_fixture_hang")
+        assert not hung, f"the stopped server's child is still running: {hung}"
+    finally:
+        client.disconnect_all()
+
+    leaked = _survivors(before)
+    _reap(leaked)
+    assert not leaked, f"orphaned MCP server subprocess(es): {leaked}"
+
+
+def test_a_failed_listing_closes_its_child_at_once():
+    """MC3 with a real child: it answers the handshake, refuses the
+    listing, and its process ends while the harness runs on. Before §120
+    it lived until quit."""
+    before = _child_pids()
+
+    client = MCPClient({"nolist": _stdio("nolist", _NOLIST),
+                        "good": _stdio("good", _FIXTURE)})
+    client.connect_all(timeout=60.0)
+    try:
+        assert list(client.clients) == ["good"], client.failures
+        assert "while listing its tools" in client.failures["nolist"]
+        alive = _survivors(before, needle="stdio_server_fixture_nolist")
+        assert not alive, (
+            f"the failed server's child is still running: {alive}")
+    finally:
+        client.disconnect_all()
+
+    leaked = _survivors(before)
+    _reap(leaked)
+    assert not leaked, f"orphaned MCP server subprocess(es): {leaked}"

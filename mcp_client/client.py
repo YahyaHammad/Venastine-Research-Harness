@@ -35,7 +35,16 @@ connected client doesn't exit anyone's cancel scope.
 
 If you ever see that RuntimeError again, something moved an
 enter/exit across the task boundary. The fix is never "use a different
-loop"; it is "do it inside _manager".
+loop"; it is "do it inside the task that entered it".
+
+ROADMAP_v3 §120 (MC1) MOVED THE ENTERING, NOT THE RULE. Servers connect
+at once, and one task cannot enter several contexts at once, so each
+server has a long-lived task of its own (`_serve`): it enters that
+server's connection, parks until shutdown, and exits it. The manager owns
+those tasks instead of one stack. The rule above holds per server -- a
+context still unwinds in the task that entered it -- and the manager is
+still the one place a force-cancel lands: it passes the cancel on to
+every server's task and waits for them (`_wind_down`).
 """
 
 import asyncio
@@ -106,6 +115,39 @@ SERVER_CONNECT_TIMEOUT_S = 20.0
 # protocol one can't cover: a wedged loop, where no MCP-level response
 # (including the timeout) is coming at all.
 _TIMEOUT_MARGIN_S = 5.0
+
+# ROADMAP_v3 §120 MC2. How far below the caller's connect budget the
+# manager's own limit sits. Every server connects at once, each inside
+# SERVER_CONNECT_TIMEOUT_S, so this limit binds only on a server that
+# ignored its own bound: the manager stops it, reports it, and keeps the
+# servers that did connect. The caller's budget stays as the backstop for
+# the one case the manager cannot report on, a loop that has stopped
+# answering at all. Never more than half a short budget, so the manager
+# still reports before the caller gives up.
+_CONNECT_MARGIN_S = 5.0
+
+
+def _connect_window(timeout: float) -> float:
+    """The manager's own connect limit for a caller's `timeout` (MC2)."""
+    return timeout - min(_CONNECT_MARGIN_S, timeout / 2)
+
+
+# ROADMAP_v3 §120 TB1. Teardown never waits longer than its budget. The
+# polite close gets this share of it; the force-cancel gets what is left
+# after the join's reserve, and the join the rest. There used to be
+# floors under each wait (1 s, 1 s and 0.5 s), so a budget under about
+# 3 s still took up to 2 s (measured: 0.1 s took 2.0 s when a close
+# ignored the cancel too). A budget that small now ends on time, and a
+# server not closed by then is named with the stragglers, like any other.
+_POLITE_SHARE = 0.6
+_JOIN_RESERVE_S = 1.0      # at most; never more than a tenth of the budget
+
+# The step of a server's connect that a failure happened in, for
+# MCPClient._reason (ROADMAP_v3 §120 MC2, MC3).
+_HANDSHAKE = "handshake"
+_LISTING = "listing"
+_EVERY_SERVER = "every server"
+
 
 class _TrackClose:
     """Records that one server's session closed cleanly, so a teardown
@@ -414,6 +456,10 @@ class MCPClient:
         # and the window where a slow post-connect listing burned its
         # own 30s. A miss falls back to fetching.
         self._catalogs: dict = {}
+        # ROADMAP_v3 §120 MC1: server name -> the task that holds its
+        # connection, for this generation. A task still running at
+        # teardown is a connection still open, connected or not.
+        self._tasks: dict = {}
         self._ready: Optional[asyncio.Event] = None
         self._shutdown: Optional[asyncio.Event] = None
         self._done: Optional[asyncio.Event] = None
@@ -493,7 +539,8 @@ class MCPClient:
         raise ValueError(cfg.error or "unusable server configuration")
 
     @staticmethod
-    def _reason(e: BaseException, budget: Optional[float] = None) -> str:
+    def _reason(e: BaseException, budget: Optional[float] = None,
+                step: str = _HANDSHAKE) -> str:
         """Why a server is unusable, in one string for BOTH consumers.
 
         Batch 121, from the owner's log: `MCP server 'joplin' failed to
@@ -507,65 +554,175 @@ class MCPClient:
         place a user looks first. One copy now, and the timeout names its
         budget because "it timed out" without a duration leaves the
         reader unable to tell a dead server from a slow one.
+
+        ROADMAP_v3 §120: the STEP is named as well. A server that answered
+        the handshake and then failed to list its tools read "no handshake
+        within 3.0s" -- measured, on a server whose handshake had worked
+        (MC3). A server still connecting when the limit for every server
+        ran out says that limit, not its own (MC2).
         """
         text = str(e)
+        if step == _LISTING:
+            if isinstance(e, TimeoutError) and not text and budget is not None:
+                return (f"{type(e).__name__} (connected, but no tool listing "
+                        f"within {budget}s)")
+            head = f"{type(e).__name__}: {text}" if text else type(e).__name__
+            return f"{head} (while listing its tools)"
+        if step == _EVERY_SERVER:
+            return (f"{type(e).__name__} (still connecting when the {budget}s "
+                    "limit for every server ran out)")
         if text:
             return f"{type(e).__name__}: {text}"
         if isinstance(e, TimeoutError) and budget is not None:
             return f"{type(e).__name__} (no handshake within {budget}s)"
         return type(e).__name__
 
-    async def _manager(self):
-        """Owns the AsyncExitStack for the whole process lifetime, in ONE
-        task. See the module docstring -- this shape is required, not
-        stylistic."""
+    async def _manager(self, window: float):
+        """Owns every server's task for the whole process lifetime. See the
+        module docstring -- this shape is required, not stylistic.
+
+        ROADMAP_v3 §120 MC1: every server connects AT ONCE, each in a task
+        of its own (`_serve`), which enters its connection, parks until
+        shutdown and closes it. One at a time, three servers that never
+        answered spent the whole 60 s connect budget (measured: 62.3 s with
+        real children); the caller's timeout then tore down the server that
+        had connected, and the one after them was never tried. Startup now
+        waits for the slowest server, not the sum of them. The results are
+        kept in mcp.json's order, whatever order the servers finish in.
+
+        MC2: `window` is the manager's own limit, a little under the
+        caller's. A server still connecting when it runs out ignored its own
+        bound; it is stopped and reported, and the servers that connected
+        stay usable.
+        """
+        tasks: dict = {}
+        settled: dict = {}
+        connected: dict = {}
+        graceful = False
         try:
-            async with contextlib.AsyncExitStack() as stack:
-                for name, cfg in self.server_configs.items():
-                    if cfg.disabled:
-                        logger.info("MCP server %r is disabled; skipping.", name)
+            loop = asyncio.get_running_loop()
+            for name, cfg in self.server_configs.items():
+                if cfg.disabled:
+                    logger.info("MCP server %r is disabled; skipping.", name)
+                    continue
+                settled[name] = asyncio.Event()
+                tasks[name] = loop.create_task(
+                    self._serve(name, cfg, settled[name], connected),
+                    name=f"mcp-server-{name}")
+            self._tasks = tasks
+            try:
+                async with asyncio.timeout(window):
+                    for event in settled.values():
+                        await event.wait()
+            except TimeoutError:
+                for name, event in settled.items():
+                    if event.is_set():
                         continue
-                    try:
-                        # PER-SERVER bound, not just the caller's blanket
-                        # one. v2's list_tools() takes no
-                        # read_timeout_seconds, so a server that spawns and
-                        # then never answers the handshake would otherwise
-                        # consume the whole shared connect budget and starve
-                        # every server after it in this loop.
-                        async with asyncio.timeout(SERVER_CONNECT_TIMEOUT_S):
-                            client = await stack.enter_async_context(
-                                _TrackClose(
-                                    Client(self._transport_for(cfg)), name,
-                                    self._closed)
-                            )
-                            # Validation is by connection (§17 decision G):
-                            # a server that connects AND lists its tools is
-                            # usable. The listing IS registration's
-                            # catalogue (F8): cached below, served from,
-                            # never fetched a second time.
-                            tools = await client.list_tools()
-                        self.clients[name] = client
-                        self._catalogs[name] = list(tools.tools)
-                        logger.info("MCP server %r connected (%d tools).",
-                                    name, len(tools.tools))
-                    except Exception as e:
-                        # One unreachable server must never take down the
-                        # others, or a single stale entry makes the whole
-                        # harness unusable. §17's sketch had no try/except
-                        # here at all.
-                        why = self._reason(e, SERVER_CONNECT_TIMEOUT_S)
-                        self.failures[name] = why
-                        logger.warning("MCP server %r failed to connect: %s",
-                                       name, why)
-                self._ready.set()
-                await self._shutdown.wait()
+                    tasks[name].cancel()
+                    why = self._reason(TimeoutError(), window, _EVERY_SERVER)
+                    self.failures[name] = why
+                    logger.warning("MCP server %r failed to connect: %s",
+                                   name, why)
+            for name in settled:
+                if name in connected:
+                    client, tools = connected[name]
+                    self.clients[name] = client
+                    self._catalogs[name] = tools
+            ordered = {name: self.failures[name] for name in settled
+                       if name in self.failures}
+            ordered.update((name, why) for name, why in self.failures.items()
+                           if name not in ordered)
+            self.failures.clear()
+            self.failures.update(ordered)
+            self._ready.set()
+            await self._shutdown.wait()
+            graceful = True
         except Exception:
             logger.exception("MCP manager task failed")
             if self._ready is not None and not self._ready.is_set():
                 self._ready.set()
         finally:
+            await self._wind_down(tasks, cancel=not graceful)
             if self._done is not None:
                 self._done.set()
+
+    async def _serve(self, name: str, cfg, settled: asyncio.Event,
+                     connected: dict) -> None:
+        """One server's connection, from connect to close, in a task of its
+        own (ROADMAP_v3 §120 MC1).
+
+        The context is entered and exited HERE, so the module docstring's
+        cancel-scope rule holds per server. `settled` is set once the server
+        is usable or has failed, which is all startup waits for.
+        """
+        try:
+            async with contextlib.AsyncExitStack() as stack:
+                step = _HANDSHAKE
+                try:
+                    # PER-SERVER bound, not just the caller's blanket one.
+                    # v2's list_tools() takes no read_timeout_seconds, so a
+                    # server that spawns and then never answers the handshake
+                    # would otherwise consume the whole shared connect budget.
+                    async with asyncio.timeout(SERVER_CONNECT_TIMEOUT_S):
+                        client = await stack.enter_async_context(
+                            _TrackClose(
+                                Client(self._transport_for(cfg)), name,
+                                self._closed)
+                        )
+                        # Validation is by connection (§17 decision G): a
+                        # server that connects AND lists its tools is
+                        # usable. The listing IS registration's catalogue
+                        # (F8): cached, served from, never fetched twice.
+                        step = _LISTING
+                        tools = await client.list_tools()
+                except Exception as e:
+                    # One unreachable server must never take down the
+                    # others, or a single stale entry makes the whole
+                    # harness unusable. §17's sketch had no try/except here.
+                    why = self._reason(e, SERVER_CONNECT_TIMEOUT_S, step)
+                    self.failures[name] = why
+                    logger.warning("MCP server %r failed to connect: %s",
+                                   name, why)
+                    # MC3: startup is told now, and leaving the stack closes
+                    # a transport that DID connect -- a stdio server's
+                    # process with it -- here, in the task that opened it,
+                    # rather than at quit. Measured before: still running
+                    # 7 s after connect_all returned, and until disconnect.
+                    settled.set()
+                    return
+                connected[name] = (client, list(tools.tools))
+                logger.info("MCP server %r connected (%d tools).",
+                            name, len(tools.tools))
+                settled.set()
+                await self._shutdown.wait()
+        except Exception as e:
+            logger.warning("MCP server %r did not close cleanly: %s",
+                           name, self._reason(e))
+        finally:
+            settled.set()
+
+    @staticmethod
+    async def _wind_down(tasks: dict, cancel: bool) -> None:
+        """Wait for every server's task to end, each closing its own
+        connection. After a graceful shutdown each one is already closing;
+        otherwise -- the manager failed, or was cancelled while connecting
+        -- each is cancelled first. A cancel that reaches the manager WHILE
+        it waits is passed on to every server's task, which is how
+        disconnect_all's force-cancel still reaps them all (§37 M18)."""
+        pending = {task for task in tasks.values() if not task.done()}
+        if cancel:
+            for task in pending:
+                task.cancel()
+        while pending:
+            try:
+                _, pending = await asyncio.wait(pending)
+            except asyncio.CancelledError:
+                for task in pending:
+                    task.cancel()
+        for task in tasks.values():
+            if not task.cancelled():
+                # Retrieved, so asyncio never reports it at collection.
+                task.exception()
 
     def connect_all(self, timeout: float = CONNECT_TIMEOUT_S) -> None:
         """Connect every configured server. Synchronous, callable from
@@ -584,12 +741,13 @@ class MCPClient:
                 "connect_all() on an MCP client that is already connected; "
                 "call disconnect_all() first")
         loop = _ensure_loop()
+        window = _connect_window(timeout)
 
         async def _start():
             self._ready = asyncio.Event()
             self._shutdown = asyncio.Event()
             self._done = asyncio.Event()
-            self._task = loop.create_task(self._manager())
+            self._task = loop.create_task(self._manager(window))
             await self._ready.wait()
 
         started = asyncio.run_coroutine_threadsafe(_start(), loop)
@@ -603,6 +761,12 @@ class MCPClient:
             # server orphaned every other server's subprocess -- the exact
             # inversion of this file's "one unreachable server must never
             # take down the others" invariant.
+            #
+            # ROADMAP_v3 §120 MC2: only a LOOP THAT STOPPED ANSWERING gets
+            # here now. A server that merely never answers is stopped at the
+            # manager's own limit, a little under this one, and the servers
+            # that connected are kept; nothing the manager could report on
+            # reaches this branch.
             #
             # `started` IS RELEASED TOO (A33), and it is a different object
             # from the manager: _start() is still awaiting _ready when the
@@ -619,6 +783,7 @@ class MCPClient:
             self._cancel_manager()
             self.clients.clear()
             self._catalogs.clear()
+            self._tasks = {}
             self._task = None
             _shutdown_loop()
             raise
@@ -735,6 +900,10 @@ class MCPClient:
         wedged server hung a quitting harness ~45s and Ctrl+C paid all
         of it. Servers that never confirmed a clean close by expiry are
         named in a WARNING.
+
+        ROADMAP_v3 §120 TB1: the three waits add up to the budget and never
+        more -- there are no floors under them -- and a server task still
+        running at the end is named with the stragglers (MC2, MC3).
         """
         budget = TEARDOWN_BUDGET_S if timeout is None else timeout
         if self._task is None or _loop is None:
@@ -746,25 +915,32 @@ class MCPClient:
         def remaining() -> float:
             return max(0.0, budget - (time.monotonic() - started))
 
+        polite = budget * _POLITE_SHARE
+        reserve = min(_JOIN_RESERVE_S, budget * 0.1)
         graceful = False
         try:
             async def _stop():
                 self._shutdown.set()
                 await self._done.wait()
             asyncio.run_coroutine_threadsafe(_stop(), _loop).result(
-                timeout=max(1.0, budget * 0.6))
+                timeout=polite)
             graceful = True
         except Exception as e:
             logger.warning("MCP shutdown did not complete cleanly within "
                            "%.1fs of the %.1fs teardown budget: %s",
-                           max(1.0, budget * 0.6), budget, e)
+                           polite, budget, e)
         if not graceful:
             # The stack is still open and the children are still ours.
             # Asking politely didn't work, so cancel -- otherwise this
             # returns having reaped nothing while reporting only a warning.
-            self._cancel_manager(timeout=max(1.0, remaining() - 1.0))
+            self._cancel_manager(timeout=max(0.0, remaining() - reserve))
 
-        stragglers = sorted(set(self.clients) - self._closed)
+        # A server task still running is a connection still open, whether
+        # or not it ever connected: one stopped at the connect limit (MC2),
+        # or still closing after a failed listing (MC3).
+        unfinished = {name for name, task in self._tasks.items()
+                      if not task.done()}
+        stragglers = sorted((set(self.clients) - self._closed) | unfinished)
         if stragglers:
             logger.warning(
                 "MCP server(s) %s did not confirm a clean close within the "
@@ -776,5 +952,6 @@ class MCPClient:
         # #219. Keyed by server name, so a clean close kept from this
         # generation would answer for the next one's straggler check.
         self._closed.clear()
+        self._tasks = {}
         self._task = None
-        _shutdown_loop(join_timeout=max(0.5, remaining()))
+        _shutdown_loop(join_timeout=remaining())

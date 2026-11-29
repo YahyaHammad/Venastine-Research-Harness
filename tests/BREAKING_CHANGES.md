@@ -15,6 +15,19 @@ other name.
 
 ---
 
+## MCP servers connect at once, and teardown keeps to its budget (batch 293, ROADMAP_v3 §120)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Servers connect at once, each in its own task** | `TestEveryServerConnectsAtOnce` | MC1. `_manager(window)` creates one `_serve` task per server; a source relation that read a server's connect in `_manager` reads `_serve` (`test_the_log_line_and_the_failures_map_are_one_string`). A `Client` double sees its handshakes in flight together, and `clients` and `failures` are rebuilt in mcp.json's order once every server has settled |
+| **`connect_all` raises only when the loop stops answering** | `TestAServerThatOutlivesEveryBound`, `test_connect_timeout_cancels_the_manager_task`, `TestTheExceptBranchReleasesBothTasks`, `test_a_caller_side_timeout_leaves_no_child_behind` | MC2. A server that never answers is stopped at `_connect_window(timeout)` and reported, and the others stay. A test that wants the except branch must block the loop thread for longer than the caller waits (`_BlocksTheLoop`), not leave a server silent |
+| **A failed tool listing closes its connection at once** | `TestAListingThatFails`, `test_a_failed_listing_closes_its_child_at_once` | MC3. A test that expected a failed server's transport to stay open until `disconnect_all` sees it closed by its own task, after startup has returned |
+| **`_reason` takes the step** | `TestTheReasonNamesTheStep` | MC2, MC3. A listing failure reads `... (while listing its tools)` or `(connected, but no tool listing within Ns)`; one at the manager's limit, `(still connecting when the Ns limit for every server ran out)`. A handshake failure reads exactly as before |
+| **`disconnect_all` has no floors** | `TestTeardownKeepsToItsBudget` | TB1. A test that passes a tiny `timeout` gets a teardown that ends on time, and may leave work on the stopped loop; finish it (`_drained` in test_mcp_connect_at_once.py) so no task is collected pending |
+| **The straggler warning names unfinished server tasks** | `test_one_still_running_at_quit_is_named` | MC2, MC3. A server that never connected but whose task is still running at the end is named beside the connected ones |
+
+---
+
 ## A merge that stopped part way, and a confirmation that waited (batch 292, ROADMAP_v3 §119)
 
 | Change | Test | Fix |

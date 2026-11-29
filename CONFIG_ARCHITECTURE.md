@@ -993,6 +993,14 @@ WARNING; their child processes may outlive this session. The value
 lives with the other harness bounds and is re-exported by
 mcp_client/client.py beside its sibling timeouts.
 
+It is never exceeded (ROADMAP_v3 §120 TB1). The polite close gets 60% of
+it, the force-cancel what is left after the join's reserve (a tenth of
+the budget, at most 1 s), and the join the rest: 6 s, 3 s and 1 s at the
+default. The waits had floors of 1 s, 1 s and 0.5 s until batch 293, so
+a budget under about 3 s ran over it. A budget too small for the
+force-cancel to be delivered can leave a server's process running past
+the session; the warning names it.
+
 ## MCP results
 
 ### `mcp_max_event_bytes`

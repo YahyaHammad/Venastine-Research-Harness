@@ -60,6 +60,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
+- **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
 - **§92. A page read as its text, and a PDF read at all** - **(BUILT in batch 240)** (`fetch_url` returned raw HTML -- 80-96% markup on the first page of seven live sites, Wikipedia refused by its user agent and cut before its article, a PDF returned as binary -- and `web_search` spent 14% of a result on fields that were always null or false)
@@ -3081,6 +3082,134 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §120. MCP servers connect at once, and teardown keeps to its budget
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 293.** Three of the review's findings were about how
+the MCP client starts and stops its servers (ROADMAP_v2 §17, §37). Startup connected them one at a
+time, so a few servers that never answered cost the others their connection. A server that connected
+and then failed to list its tools kept its connection open until quit. Teardown waited longer than
+its budget when the budget was small. All three were present; the third was smaller than reported.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 292)
+
+Measured on the branch, with real child processes where a process is the point:
+
+| case | measured |
+|---|---|
+| two working stdio servers with three that never answer the handshake between them, at the shipped bounds (20 s per server, 60 s for all) | `connect_all` raised after 62.3 s. The first working server, already connected, was torn down; the last one was never spawned. `main.setup_mcp` then prints "setup failed, continuing without MCP", so the session had no MCP at all |
+| a stdio server that answers the handshake and then fails `tools/list`, with an error or by never answering (3 s per-server bound) | its process ran on, 2 s and 7 s after `connect_all` returned, and ended only at `disconnect_all`. The never-answering case read `TimeoutError (no handshake within 3.0s)` of a server whose handshake had worked |
+| teardown with one server whose close hangs, by `teardown_budget_s` | 0.1 s took 1.01 s, or 2.01 s when the close also ignored the cancel; 1 s took 1.01 s (2.02 s); 2 s took 1.21 s (2.22 s); 3 s and more fitted. The default 10 s took 6.00 s (9.01 s) |
+
+The connect was a loop in one task, each server inside its own 20 s bound, the whole inside the
+caller's 60 s. Three silent servers spend 60 s between them, and the caller's timeout runs out on
+the third. That timeout's branch tears every server down, because it was written for a manager
+that had stopped answering, not for one that was still working through a list. A failed listing
+left the connection where `enter_async_context` had put it, on the stack, which unwinds only at
+shutdown. The teardown's three waits -- the polite close, the force-cancel and the join -- each had
+a floor (1 s, 1 s and 0.5 s), so a budget below about 3 s could not be kept.
+
+### Decisions (MC1, MC2, MC3, TB1)
+
+| # | Decision |
+|---|---|
+| **MC1** | **Every server connects at once** (owner: all at once). Each server has a long-lived task of its own (`_serve`). It enters the server's connection inside its own 20 s bound, lists its tools, parks until shutdown and closes the connection. The manager owns those tasks, and startup waits only until each one has connected or failed, so it waits for the slowest server rather than the sum of them. `clients` and `failures` are kept in mcp.json's order, whatever order the servers finish in. This amends §17's design note, in which one manager task entered every context, because one task cannot enter several at once. The rule that note protects still holds per server: a context unwinds in the task that entered it. A force-cancel that reaches the manager is passed on to every server's task. The closes at quit run at once too. |
+| **MC2** | **The servers that connected are kept when the limit for every server runs out** (owner: keep what connected). The manager has a limit of its own, `_connect_window(timeout)`: the caller's budget less 5 s, or half of it if that is less. That is 55 s of the shipped 60. A server still connecting then has ignored its own bound. It is cancelled and reported as `TimeoutError (still connecting when the 55.0s limit for every server ran out)`, and the servers that connected stay usable. `connect_all` raises, and setup goes on without MCP, only when the event loop stops answering. There the caller's own timeout is the backstop, and that branch still tears everything down (batch 150, A33). A server task still running at quit, stopped while connecting or still closing, is named with the stragglers. |
+| **MC3** | **A server whose tool listing fails is closed at once, and startup goes on** (owner: close it, startup goes on). The server's own task records the failure, tells startup, and then leaves its stack. That closes the connection and a stdio server's process with it, while the harness runs on, and startup does not wait for the close. A close still running at quit is waited for within the teardown budget. The reason names the step: `(connected, but no tool listing within 20.0s)` for a listing that never answered, and `(while listing its tools)` after any other listing error. A handshake failure reads exactly as before. |
+| **TB1** | **Teardown never waits longer than its budget** (owner: never exceed the budget). `disconnect_all`'s three waits split `teardown_budget_s` with no floors. The polite close gets 60% of it. The force-cancel gets what is left after the join's reserve, a tenth of the budget and at most 1 s, and the join gets the rest. At the default 10 s that is 6 s, 3 s and 1 s, as before. A budget too small for the force-cancel to be delivered can leave a server's process running past the session; that server is named in the warning, as any straggler is. |
+
+All four are the owner's choices (batch 293).
+
+### What §120 deliberately does not change
+
+- **The bounds themselves.** 20 s per server and 60 s for all are still constants in
+  `mcp_client/client.py`, with no config key.
+- **How many connect at once.** There is no cap: every configured server starts together.
+- **Registration.** `register_all` still registers in sorted server order; it never read the
+  connect order.
+- **The branch for a loop that stops answering.** It still cancels `_start`, cancels the manager
+  and stops the loop, in that order (A33).
+- **`teardown_budget_s` itself.** It is still any positive number. The shell-session teardown that
+  shares it already kept to it, and is unchanged.
+
+### Built (batch 293)
+
+- **`mcp_client/client.py`**:
+  - `_manager(window)` creates one `_serve` task per server, waits for each to settle within
+    `window`, cuts the ones that have not, and rebuilds `clients` and `failures` in mcp.json's
+    order;
+  - `_serve` owns one server's connection from connect to close and closes it at once after a
+    failed listing;
+  - `_wind_down` waits for every server's task and passes a force-cancel on to each;
+  - `_connect_window` is new;
+  - `_reason` takes the step;
+  - `disconnect_all` splits the budget with no floors and names unfinished server tasks;
+  - the module docstring records MC1's change to §17's note.
+
+Tests:
+- `tests/test_mcp_connect_at_once.py` (21), over the real SDK and an in-process server, with doubles
+  that delay, withhold or break one step of a real `Client`:
+  - MC1:
+    - three silent servers next to two good ones, at the shipped ratio of the bounds;
+    - four slow handshakes taking the time of one;
+    - the handshakes in flight together;
+    - mcp.json's order kept;
+    - two slow closes taking the time of one;
+    - a force-cancel reaching two servers that will not close;
+  - MC2:
+    - the limit sitting under the caller's;
+    - a server that swallows every cancel, cut while the good one stays usable;
+    - that server named at quit;
+    - a silent server whose own bound is above the caller's, cut and stopped;
+  - MC3:
+    - a failed listing closed at once;
+    - a listing that never answers, closed and reported as the listing;
+    - startup not waiting for a slow close;
+    - a close still running at quit, waited for;
+  - the reason for each step;
+  - TB1:
+    - a 0.5 s budget and a 0.1 s budget ending on time;
+    - the force-cancel's and the join's limits recorded inside a 1 s budget.
+- `tests/test_mcp_integration.py` (`integration`, real children), three new:
+  - three silent servers next to two good ones;
+  - a server stopped at the limit, whose child is gone before quit;
+  - a server that refuses its listing, whose child is gone while the harness runs on. It uses
+    a third fixture, `tests/stdio_server_fixture_nolist.py`.
+- Moved tests: the caller-side timeout's test now blocks the loop with a transport that sleeps on
+  the loop thread, next to a real server.
+- `tests/test_mcp_client.py`: the two tests of connect_all's except branch block the loop
+  (`_BlocksTheLoop`), the one thing that reaches that branch now. The reason's source relation
+  reads `_serve`.
+
+Against the code before §120, 18 of the 21 new tests fail:
+- 10 on assertions;
+- 4 because `connect_all` raised `TimeoutError`;
+- 4 on names the old code does not have.
+
+The three that pass there are the controls:
+- mcp.json's order, which one at a time kept by construction;
+- a close still running at quit, which the old code also waited for;
+- a handshake reason, which reads as it did.
+
+In `test_mcp_integration.py`, the three new tests fail there (two because `connect_all` raised) and
+the three existing ones pass. In `test_mcp_client.py`, the moved except-branch tests pass on both,
+because that branch's behaviour did not change; only the reason's source relation fails, since
+`_serve` is new.
+
+The mutation result is in `DEVLOG.md`.
+
+### Gap register (§120)
+
+- **A server that ignores cancellation is never killed.** It is cut at the limit, its task keeps
+  whatever it opened, and at quit it is named as a straggler; nothing ends its process.
+- **A cut server can rewrite its own reason.** If it fails after the cut, its own error replaces
+  "still connecting when the limit ... ran out" in `failures`.
+- **No cap on concurrent connects.** Every configured server spawns at the same moment.
+- **A very small `teardown_budget_s`** may not leave the force-cancel time to be delivered, so a
+  stdio server's process can outlive the session. TB1 accepts that, and the warning names it.
+
 ---
 
 ## §119. A merge that stopped part way, and a confirmation that waited
