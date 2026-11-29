@@ -34229,3 +34229,81 @@ carries all four batches.
 - There is no cap on how many servers connect at once.
 - A very small `teardown_budget_s` may not leave the force-cancel time to be delivered.
 - Findings 5, 6 and 10 to 12 wait for their own batches.
+
+## Batch 294 -- The session sidebar shows the newest state, and a failed start is pruned (ROADMAP_v3 §121, SN1, SN2) (2026-11-29)
+
+**Asked.** "lets take the shell session findings": findings 5 and 6 of the outside review, after
+batches 290 to 293, stacked on the same branch, so one pull request carries all five batches.
+
+**Checked first.** Re-driven on the branch, whose session manager was still 0.3.31's.
+
+- **Finding 5, present, and wider than reported.** The review named `start()`: it took its
+  "running" snapshot, started the supervisor thread, then posted, so a session that ended in that
+  window posted "exited" first and the late "running" landed on top. A shell whose process had
+  already exited lost that race in 5 of 20 starts once the window after `Thread.start` was widened
+  by 50 ms, and in 0 of 500 without. `start_subagent` has the same shape with two threads: a
+  background subagent whose run returned at once was left running on the sidebar in 200 of 200
+  starts, one whose run raised at once in 2 of 200, and one that named its thread at once lost it
+  from its posted row in 300 of 300. That last one is invisible today, because a click on the row
+  reads the manager again.
+- **The sidebar's own queue reorders too.** Textual 8.2.8 handled a message posted on its own
+  thread before one another thread had posted first, 3 of 3, and `note_user_input` posts from the
+  UI thread. So ordering the manager's posts alone would not be enough.
+- **Finding 6, present.** Thirty starts whose backend raised held thirty rows, and
+  `shell_sessions` listed all thirty, until an ordinary finish pruned back to twenty: only
+  `_finish` called `_prune_locked`.
+
+**Settled with the owner.** One round, the recommended option each time:
+- SN1: the newest state wins, in the manager and where the sidebar draws, including the panel's
+  seed at mount.
+- SN2: a failed start is kept like any finished session, within the twenty kept.
+
+**Built.**
+- `core/shell_sessions.py`:
+  - `SessionRows`, a list with a `generation`, numbered from `_GENERATIONS`, one counter for every
+    manager;
+  - `_snapshot_locked` replaces `_rows_locked` and is the only way rows are built, and `rows()` is
+    numbered too;
+  - `_post` hands sets to the sink one at a time under `_post_lock`, a reentrant lock held across
+    the call, and drops a set older than one already handed over;
+  - `start`'s failure path prunes;
+  - the `SessionActivity` docstring says a sink must not block and must compare the numbers again if
+    it queues the rows.
+- `tui/app.py`: `SessionRowsChanged` keeps the number, `refresh_session_panel` draws only a newer
+  numbered set and says whether it drew, and `on_session_rows_changed` stops there for an older
+  one.
+
+**Changed in the tests.**
+- `tests/test_session_rows_in_order.py` (17). The three races are set up by holding `Thread.start`,
+  which the code before §121 also calls between its snapshot and its post, until the session's own
+  thread has posted, so they fail there by losing the race and not by missing a name. The sidebar's
+  reordering is driven in a real app: a start and a finish posted from their own threads while the
+  UI thread is held, then a newer set posted on the UI thread.
+- `tests/test_session_display.py`: the bare app has `_session_rows_drawn`.
+- `tests/BREAKING_CHANGES.md` has a row for each change.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on the
+  batch's first commit `7d749cc`: 10969 passed, 89 skipped (11058), 0 failed, in 2:46 at the
+  default worker count. Its one warning is the deliberately duplicated name in a hostile test
+  archive. The machine had 15 GB of 32 free and was not paging, and nothing ran beside it.
+- Mutation: 13 mutants, one per line that carries SN1 or SN2 plus one existing pin (pruning never
+  drops a running session), each counted as killed only by failed tests. 12 were killed on the first
+  pass. The survivor handed the sink the snapshot itself instead of a copy. That changes nothing,
+  because `_snapshot_locked` builds a fresh list for each post and nothing else holds it, and the
+  copy before §121 was of a fresh list too. So the copy was removed rather than kept as a line no
+  test can tell apart. Control: 288 passed.
+- Against the code before it (`5bb3605`), 13 of the 17 new tests fail: 10 on assertions and 3 on
+  names the old code lacks. The 4 that pass there are the controls §121 lists.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127,
+  none of them new, and the count check finds no (file, test) count grew. gitleaks 8.30.1 with
+  CI's config finds nothing in an export of the 441 tracked files. pip-audit is clean on all three
+  requirements files. No workflow or requirements file is in the diff.
+
+**Not done** (§121's gap register):
+- A slow sink now holds up every poster; the docstring says so and nothing enforces it.
+- A sink that posts from inside `changed` is handed the newer set inside the older one's call; the
+  TUI's own comparison covers the TUI.
+- A set with no number is drawn over anything; only a test builds one.
+- Findings 10, 11 and 12 wait for their own batch, and 12 edits a workflow file, so the owner pushes
+  it.
