@@ -34401,3 +34401,74 @@ batches 290 to 294, stacked on the same branch, so one pull request carries all 
 - Without `PR_MERGE_SHA` the planner plans as before; the workflow test pins that it is passed.
 - `.github/workflows/release.yml` is in this batch's diff, so the owner pushes it: the token this
   work is pushed with cannot push workflow files.
+
+## Batch 296 -- every open code scanning alert triaged again (2026-11-29)
+
+**Asked.** The third of three things for the next patch: "there are some new code scanning alerts
+that need to be checked". On a new branch, `provider-store-workspace-dot`, cut from `ad3af6b`
+(0.3.32, after PR #309 merged), which carries the other two as batches 297 onward.
+
+**Found.** 76 alerts open, all from the weekly quality scans of 2026-11-09, -16 and -23. None is a
+security rule. 65 are `py/cyclic-import`, 7 `py/import-and-import-from`, and one each of
+`py/uninitialized-local-variable`, `py/comparison-of-identical-expressions`,
+`py/implicit-string-concatenation-in-list` and `py/unused-global-variable`.
+
+**Settled with the owner.** Fix the 11 in code, and dismiss the 65 cycles as won't fix the way
+#82-#91 were, after checking each one.
+
+**Checked first.**
+- The SARIF names only a cycle's first edge, so the cycles were rebuilt from this tree: an AST
+  import graph with every edge marked module-level or inside a function. For each alert, the
+  flagged import was found in today's code, and the way back from its target was searched twice,
+  once over every edge and once over module-level edges alone. All 65 close only through an
+  import inside a function, so each cycle is one Python resolves at call time.
+- All 33 modules in them import first in a fresh interpreter, with HOME, the database and the
+  provider file redirected.
+- Each was then dismissed as won't fix, with a comment naming its own chain and the import that
+  closes it (65 of 65 accepted by the API).
+
+**Built.** Each fix leaves what the code does unchanged.
+- #168 `core/provider_errors.py`: Retry-After's NaN test is `math.isnan`, not `x != x`. An
+  infinity is still capped, as before.
+- #174 `core/reasoning/orchestrator.py`: `resume_module` is bound on both branches. The log lines
+  below read it whenever `point` is set, which only the resume branch does, so it was never
+  unbound in practice.
+- #169 `core/reasoning/annotated_draft.py`: the wrapped sentence is parenthesized.
+- #152-#155 and #173: `cli_commands.py` and `memories/tui_commands.py` reach `storage` one way.
+- #157 `core/client.py`: `load_provider_data` is a name of the module's own, bound from
+  `credentials`, because the suite replaces `core.client.load_provider_data`. The two messages are
+  called through `credentials`.
+- #156 `main.py`: `import ctypes.wintypes as wintypes` beside `import ctypes`.
+- #94 `tui/app.py`: the `_CHATGPT_SIGNED_OUT` alias is gone. Only a test read it, and that test
+  now reads `core.connect.CHATGPT_SIGNED_OUT`.
+
+The 11 close at the first Monday scan after this merges (quality alerts come only from the
+scheduled run).
+
+**Changed in the tests.**
+- `tests/test_provider_errors.py` (4). A NaN in either header is ignored; one in milliseconds falls
+  back to the seconds form; an infinity is capped. Nothing pinned the NaN case before.
+- `tests/test_annotated_draft.py` (1). The unplaced claims' sentence is one string. Added after
+  the mutation pass, which a dropped sentence survived.
+- `tests/test_chatgpt_tui.py` (one changed): the sentence is read from `core.connect`.
+- `tests/BREAKING_CHANGES.md` has a row for the alias and one for the client's binding.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a venv built from the pins, on `a705f46`:
+  11002 passed, 89 skipped (11091), 0 failed, in 3:10. The first run, before the version was set
+  through `scripts/version.py branch`, failed only the version-equivalence test.
+- Mutation: 11 mutants, one per edited site, counted only by failed tests. 10 were killed. Two of
+  them first survived for want of a test: the client mutant was run against files that patch the
+  binding, and `test_credentials.py` kills it; the dropped sentence needed the new test. The one
+  survivor is `wintypes` in the console echo switch. Only a real console reaches past its
+  `except AttributeError`, so the suite cannot tell the mutant apart.
+- Against the code before it (`ad3af6b`), all 6 new and changed tests pass. This batch changes no
+  behaviour, so they are controls that hold it in place.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks 8.30.1 with CI's config
+  finds nothing in an export of the tracked files. pip-audit 2.10.1 is clean on all three
+  requirements files. No workflow file is in the diff.
+
+**Not done.**
+- Nothing guards a NEW cycle from being dismissed by the same reasoning: each weekly scan re-raises
+  old shapes under new numbers whenever the code moves, so this triage will recur.
