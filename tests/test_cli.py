@@ -1206,6 +1206,57 @@ class TestTheWorkspaceNoticeReachesBothShells:
         assert "[workspace]" not in capsys.readouterr().out
 
 
+class TestTheLaunchImportsAnOldProvidersFile:
+    """ROADMAP_v3 §124 (KS4). Unnamed, a launch opens the encrypted store
+    and moves an old providers.json into it, and both shells say so on the
+    startup_notices channel. The data commands neither open nor prompt."""
+
+    @pytest.fixture
+    def old_file(self, startup, monkeypatch, tmp_path):
+        import json
+
+        import credentials
+
+        path = tmp_path / "providers.json"
+        path.write_text(json.dumps({"OPENAI": {
+            "API_URL": "https://api.openai.com/v1", "API_KEY": "sk-old",
+            "is_v1_compatible": True}}), encoding="utf-8")
+        monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE", None)
+        monkeypatch.setattr(credentials, "legacy_files",
+                            lambda: [str(path)] if path.exists() else [])
+        return path
+
+    def test_the_cli_says_it_moved_them(self, old_file, capsys):
+        import credentials
+        import main
+
+        main.main([])
+        out = capsys.readouterr().out
+        assert "[providers] moved 1 provider from" in out, out
+        assert not old_file.exists()
+        assert credentials.load_provider_data()["OPENAI"]["API_KEY"] == "sk-old"
+
+    def test_the_tui_carries_it(self, old_file, monkeypatch):
+        import main
+        import tui.app
+
+        seen = {}
+        monkeypatch.setattr(
+            tui.app, "run",
+            lambda *a, **k: seen.update(notices=list(
+                k.get("startup_notices") or ())))
+        main.main(["--tui"])
+        assert any(line.startswith("[providers] moved 1 provider")
+                   for line in seen["notices"]), seen
+
+    def test_a_data_command_neither_opens_nor_imports(self, old_file):
+        import main
+        import provider_store
+
+        main.main(["--memories"])
+        assert old_file.exists() and not provider_store.exists()
+
+
 class TestTheDeadlineBelongsToTheChannel:
     """N2. What decides whether a prompt may expire is whether there is a
     RUN waiting on the answer -- not what is being asked."""

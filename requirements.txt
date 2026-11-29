@@ -307,6 +307,19 @@ defusedxml==0.7.1
 # refused.
 pypdf==6.21.4
 
+# ROADMAP_v3 §124 (KS1), batch 298, the owner's choice: the encrypted provider
+# store keeps its data key in the OS keystore -- Windows Credential Manager,
+# the macOS Keychain, a Linux Secret Service -- so an unattended run starts
+# with no passphrase to type. keyring is the one library that reaches all
+# three. MIT, as are its jaraco.classes, jaraco.context, jaraco.functools and
+# more-itertools; pywin32-ctypes (BSD-3-Clause) comes with it on Windows, and
+# SecretStorage (BSD-3-Clause) and jeepney (MIT) on Linux. Imported only when
+# the store first asks for a keystore (provider_store.os_keystore), so the
+# hosted image and a run with AGENT_PROVIDERS_FILE named never load it.
+# Exact, for textual's reason: which backend counts as usable is its code's
+# decision, and a minor release can change it.
+keyring==25.7.0
+
 # Test dependencies live in requirements-test.txt, NOT here (S18-07,
 # batch 136). pyproject.toml reads THIS file for `[project].dependencies`
 # via `dynamic`, so anything below this line is a hard requirement of the

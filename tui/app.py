@@ -8398,18 +8398,22 @@ def _secret_twin(name: str):
 def _connect_policy(app: "VenastineApp") -> tuple:
     """`(persist, paste_allowed, where)` for `/connect` in this session.
 
-    `persist` writes the key to `providers.json`; otherwise it lives in this
-    process alone (HD5). `paste_allowed` is whether a typed key is accepted
-    at all. `where` is the sentence that tells the person which.
+    `persist` writes the key where provider entries are kept -- the
+    encrypted store, or the file AGENT_PROVIDERS_FILE names (ROADMAP_v3
+    §124); otherwise it lives in this process alone (HD5). `paste_allowed`
+    is whether a typed key is accepted at all. `where` is the sentence that
+    tells the person which.
     """
-    from credentials import LLM_PROVIDERS_FILE
+    import credentials
 
     if hosted.is_shared():
         return (False, False,
                 "This shared demo keeps a connected key in this session's "
                 "memory only: it is never written, and it is gone when you "
                 "close the tab.")
-    return True, True, f"Keys are saved to {LLM_PROVIDERS_FILE} (0600)."
+    if credentials.using_store():
+        return True, True, f"Keys are saved to {credentials.location()}."
+    return True, True, f"Keys are saved to {credentials.location()} (0600)."
 
 
 def _signs_in_here(preset) -> bool:
@@ -9083,15 +9087,17 @@ def _finish_connect(app: "VenastineApp", preset, key: str) -> None:
     unknown-provider check, the remembered pair and the effort revalidation
     all happen exactly as they do when the switch is typed.
     """
+    import provider_store
+
     persist, _paste_allowed, _where = _connect_policy(app)
     try:
         model_connect.store(preset, key, persist=persist)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, provider_store.StoreError) as exc:
         app._transcript.write_error(f"Could not save the key: {exc}")
         return
-    from credentials import LLM_PROVIDERS_FILE
+    import credentials
 
-    kept = (f"saved to {LLM_PROVIDERS_FILE}" if persist
+    kept = (f"saved to {credentials.location()}" if persist
             else "kept in this session only")
     app._transcript.write_system(
         f"Connected {preset.label} as {preset.provider} ({kept}).")
@@ -9168,8 +9174,8 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
     the result names where to revoke it; only the ChatGPT plan's is revoked
     from here, because only OpenAI offers that to an app.
     """
+    import credentials
     from core import chatgpt_auth
-    from credentials import LLM_PROVIDERS_FILE
 
     say = app._transcript.write_system
     err = app._transcript.write_error
@@ -9234,7 +9240,8 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
         label = preset.label if preset else provider
         title = f"Remove the {label} key?"
         where = _revoke_where(provider)
-        body = (f"This blanks {provider}'s API_KEY in {LLM_PROVIDERS_FILE}; "
+        body = (f"This blanks {provider}'s API_KEY in "
+                f"{credentials.location()}; "
                 f"its other settings stay for a later /connect. The key "
                 f"itself still works anywhere else it was copied"
                 + (f" until you revoke it at {where}." if where else "."))
@@ -9263,10 +9270,15 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
             app.run_worker(work, thread=True, exit_on_error=False,
                            name="disconnect")
             return
+        import provider_store
         from core.client import forget_client
         from credentials import forget_key
 
-        kept = forget_key(provider)
+        try:
+            kept = forget_key(provider)
+        except provider_store.StoreError as exc:
+            err(f"Could not remove {provider}'s key: {exc}")
+            return
         forget_client(provider)
         if kept is None:
             err(f"{provider} had no stored key to remove.")
@@ -9274,7 +9286,7 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
         where = _revoke_where(provider)
         say(f"Removed {provider}'s key"
             + (" from this session." if kept == "session"
-               else f" from {LLM_PROVIDERS_FILE}.")
+               else f" from {credentials.location()}.")
             + (f" Revoke the key itself at {where}." if where else ""))
         if in_use:
             err(f"{provider} is this session's provider: /model or /connect "

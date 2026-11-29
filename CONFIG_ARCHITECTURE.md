@@ -2142,7 +2142,8 @@ credentials.save_credentials stores the key value directly in
 providers.json. Anyone following it ended up with the literal string
 "MY_KEY_VAR" as their API key.
 
-Credentials flow through credentials.py (providers.json) and env_secrets.py
+Credentials flow through credentials.py (the encrypted provider store, or
+the providers.json AGENT_PROVIDERS_FILE names -- ROADMAP_v3 §124) and env_secrets.py
 (.env) -- the deliberate two-mechanism split D19 describes, which
 env_secrets.py documents at length on the other side. The provider roster
 lives in providers.json.example, beside the file it describes.

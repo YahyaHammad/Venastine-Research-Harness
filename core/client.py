@@ -3,7 +3,6 @@ import binascii
 import json
 import logging
 import math
-import os
 from dataclasses import dataclass, field
 from typing import Optional
 from uuid import UUID, uuid4
@@ -132,9 +131,9 @@ def api_initialization(provider_name: str):
     # the type, not the text. The constant is read THROUGH the module,
     # not imported: a from-import would freeze the value at this module's
     # import time and a test's monkeypatch of credentials.LLM_PROVIDERS_FILE
-    # would not be seen here.
-    if not provider_data and not os.path.exists(
-            credentials.LLM_PROVIDERS_FILE):
+    # would not be seen here. `source_exists` asks the file or, since
+    # ROADMAP_v3 §124, the encrypted store, whichever holds the entries.
+    if not provider_data and not credentials.source_exists():
         raise ValueError(credentials.no_providers_message())
     if provider_name not in provider_data:
         raise ValueError(credentials.unknown_provider_message(

@@ -1677,6 +1677,22 @@ def _echo_off():
 _STDIN_READER: "_StdinReader | None" = None
 
 
+def _store_passphrase_ask():
+    """The masked prompt the provider store asks its passphrase on, or None
+    where nobody can type one (ROADMAP_v3 §124, KS5).
+
+    `readline_masked` already answers None for a stdin that is not a
+    terminal; None HERE instead says so before anything is asked, so the
+    store's refusal names the missing terminal rather than a missing answer.
+    """
+    try:
+        if not sys.stdin.isatty():
+            return None
+    except (AttributeError, ValueError):
+        return None
+    return lambda prompt: _stdin_reader().readline_masked(prompt)
+
+
 def _stdin_reader() -> _StdinReader:
     """ONE reader per process (review §19-20 f3). Two _StdinReader pumps
     racing for one stdin is exactly the shape the class docstring
@@ -3798,6 +3814,16 @@ def main(argv=None) -> int:
     # named the restored one. The app computes its own against the pair it
     # will actually call. Fixed at the producer: the check was right and
     # its input was wrong.
+    #
+    # ROADMAP_v3 §124 (KS4, KS5). The provider store opens FIRST, so the
+    # warnings below read keys it holds -- and before either shell, because
+    # a passphrase is asked on the terminal, which the TUI is about to take.
+    # Not for the data commands, which call no model and must not prompt.
+    # What it has to say rides on startup_notices with the mcp line.
+    store_lines = []
+    if not (args.memories or args.forget or args.secrets):
+        import credentials
+        store_lines = credentials.prepare_store(ask=_store_passphrase_ask())
     if not (args.memories or args.forget or args.secrets or args.tui):
         from credentials import provider_startup_issues
         for warning in provider_startup_issues(provider):
@@ -3909,8 +3935,9 @@ def main(argv=None) -> int:
     # Batch 121. Pre-mount facts a user has to be told, carried rather
     # than printed: on the TUI path a print here is erased by Textual the
     # moment it renders (#138), and the non-TUI branch below prints them
-    # to a stdout nothing erases.
-    startup_notices = []
+    # to a stdout nothing erases. The provider store's lines first: they
+    # were made first, and one may say a key is not available.
+    startup_notices = list(store_lines)
 
     # The user tier has TWO plausible homes -- the harness root and
     # ~/.config/venastine -- and nothing in a running session says which

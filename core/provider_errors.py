@@ -424,7 +424,7 @@ def explain_route_miss(exc: BaseException) -> BaseException:
     text = (f"{exc} -- {ROUTE_MISS_MARK} {url}. That is the server's "
             f"page-not-found, sent before any model was asked, so the "
             f"address is wrong rather than the model: API_URL in "
-            f"{credentials.LLM_PROVIDERS_FILE} is not where this server's "
+            f"{credentials.location()} is not where this server's "
             f"API is. An OpenAI-compatible server's API_URL usually ends in "
             f"/v1, as a local Ollama's does (http://localhost:11434/v1).")
     exc.args = (text,)

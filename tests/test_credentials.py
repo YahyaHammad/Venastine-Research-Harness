@@ -244,19 +244,26 @@ def _project_root() -> str:
     return os.path.dirname(os.path.abspath(credentials.__file__))
 
 
-def test_the_default_stays_cwd_relative():
-    """Deliberate (#24): per-checkout state is what a repo-local tool
-    wants, and repo-relative would share one key file across clones. The
-    default equals the bare name, resolved against wherever python
-    runs."""
+@pytest.mark.parametrize("value", [None, ""])
+def test_unnamed_the_entries_are_in_the_store(value):
+    """ROADMAP_v3 §124 (KS3). Until batch 298 the unnamed default was the
+    cwd-relative `providers.json` (#24's per-checkout choice); now it is the
+    encrypted store, one per user, and the old file is imported into it at
+    launch (KS4). An EMPTY variable is unnamed too: an empty path would
+    otherwise be a plaintext file called nothing, in the launch folder."""
     import subprocess
     import sys
 
+    env = dict(os.environ)
+    env.pop("AGENT_PROVIDERS_FILE", None)
+    if value is not None:
+        env["AGENT_PROVIDERS_FILE"] = value
     code = ("import credentials; "
-            "assert credentials.LLM_PROVIDERS_FILE == 'providers.json', "
-            "credentials.LLM_PROVIDERS_FILE")
+            "assert credentials.LLM_PROVIDERS_FILE is None, "
+            "credentials.LLM_PROVIDERS_FILE; "
+            "assert credentials.using_store()")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True,
-                       text=True, cwd=_project_root())
+                       text=True, cwd=_project_root(), env=env)
     assert r.returncode == 0, r.stderr
 
 

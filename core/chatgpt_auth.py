@@ -123,13 +123,15 @@ class Transient(ChatGPTAuthError):
 # ---------------------------------------------------------------------------
 
 def auth_path() -> str:
-    """`chatgpt_auth.json` beside `providers.json`, wherever that is.
+    """`chatgpt_auth.json` beside the provider entries, wherever they are:
+    the named `providers.json`, or since ROADMAP_v3 §124 the encrypted store
+    in `~/.config/venastine` -- where an import moves an old one (KS4).
 
     Read through the module at call time, as `credentials` itself is, so a
     test's monkeypatch of `credentials.LLM_PROVIDERS_FILE` and a user's
     AGENT_PROVIDERS_FILE both move this file with it (#24).
     """
-    return os.path.join(os.path.dirname(credentials.LLM_PROVIDERS_FILE),
+    return os.path.join(os.path.dirname(credentials.storage_path()),
                         AUTH_FILE)
 
 

@@ -205,7 +205,9 @@ def test_launcher_defaults_match_npm_and_local_files_win(tmp_path):
     project.mkdir()
     (shared / "providers.json").write_text("{}", encoding="utf-8")
     env = launcher.child_env(project, home, {})
-    assert env == {"AGENT_PROVIDERS_FILE": str(shared / "providers.json"), "APP_DB_PATH": str(shared / "app.db"), "AGENT_LOG_FILE": str(shared / "logs/app.log")}
+    # ROADMAP_v3 §124 (KS3): a shared providers.json is IMPORTED by the
+    # harness now, never named -- naming it would keep the keys in plaintext.
+    assert env == {"APP_DB_PATH": str(shared / "app.db"), "AGENT_LOG_FILE": str(shared / "logs/app.log")}
     (project / "providers.json").touch()
     (project / "app.db").touch()
     assert launcher.child_env(project, home, {}) == {}
@@ -933,6 +935,46 @@ class TestALockWhoseLaunchIsGoneIsTakenOver:
         assert status == 1 and _REFUSED in output, output
         assert "Waiting for it." not in output
         assert not lock.exists()
+
+
+class TestTheNpmLauncherNamesNoProvidersFile:
+    """ROADMAP_v3 §124 (KS7). The npm launcher no longer points
+    AGENT_PROVIDERS_FILE at a shared providers.json -- that would keep the
+    keys in plaintext -- and its doctor says where they are instead. Runs on
+    Windows too: the doctor builds nothing."""
+
+    def _doctor(self, tmp_path, **env):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        shared = tmp_path / "home" / ".config" / "venastine"
+        shared.mkdir(parents=True, exist_ok=True)
+        (shared / "providers.json").write_text("{}", encoding="utf-8")
+        status, output = _finish(_launch(tmp_path, package,
+                                         "--venastine-doctor", **env))
+        assert status == 0, output
+        (line,) = [row for row in output.splitlines()
+                   if row.startswith("  providers     : ")]
+        return line, shared
+
+    def test_unnamed_it_names_the_store(self, tmp_path):
+        if "AGENT_PROVIDERS_FILE" in os.environ:
+            pytest.skip("AGENT_PROVIDERS_FILE is set in this environment")
+        line, shared = self._doctor(tmp_path)
+        assert line == (f"  providers     : "
+                        f"{shared / 'providers.db'} (encrypted)")
+
+    def test_a_local_file_is_said_to_be_imported(self, tmp_path):
+        if "AGENT_PROVIDERS_FILE" in os.environ:
+            pytest.skip("AGENT_PROVIDERS_FILE is set in this environment")
+        (tmp_path / "providers.json").write_text("{}", encoding="utf-8")
+        line, _ = self._doctor(tmp_path)
+        assert line.endswith(f"; {tmp_path / 'providers.json'} is imported "
+                             f"at the next launch")
+
+    def test_a_named_file_is_said_to_be_plaintext(self, tmp_path):
+        named = str(tmp_path / "keys.json")
+        line, _ = self._doctor(tmp_path, AGENT_PROVIDERS_FILE=named)
+        assert line == (f"  providers     : {named} (plaintext, named by "
+                        f"AGENT_PROVIDERS_FILE)")
 
 
 class TestEveryWayOutLetsGoOfTheLock:

@@ -62,6 +62,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
 - **§123. The launch folder is the workspace** - **(BUILT in batch 297)** (owner request: `workspace_dir` defaults to `.`, because existing projects are rarely laid out around a `./workspace` subfolder. A home folder, a folder containing it and a drive root are refused as a workspace; the project's `.git` is read-only to the agent unless `allow_git_writes` says otherwise, decided after a measurement showed read-only hooks alone could be got around; and the first launch on the default says once that a subfolder made for the agent is the narrower choice)
 - **§122. Two at once: compaction checkpoints, first launches and releases** - **(BUILT in batch 295)** (found by the same outside review: two compactions of one thread could move its checkpoint back, two first launches of the npm launcher could delete each other's runtime -- leaving it stamped as ready -- and a release run used its own pull request's labels for a tip that held later merges. The checkpoint's check now runs holding the write lock, a second launch waits for the first, and a release reads the labels of every merge it covers)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
@@ -626,6 +627,8 @@ Then background subagents as their own section (SS10). Built as §100 in batch 2
   too** (SS63) rather than waiting for sudo, because stacked `publickey,password` auth is a real
   configuration and the two are one security class. **Still open, and recorded rather than decided:**
   migrating the EXISTING plaintext credential stores (`providers.json`, `.env`) behind the same
+  [`providers.json`'s half BUILT differently in §124, batch 298: an encrypted store unlocked by
+  the OS keystore, or a passphrase where none answers; `.env` is still open]
   passphrase, which is a different decision with a different cost -- it would put an API key behind
   a prompt on every launch; and an idle re-lock timer, declined by the owner in favour of the
   explicit lock plus SS60's triggers.
@@ -3085,6 +3088,92 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §124. Provider keys in an encrypted store
+
+**Asked by the owner (2026-11-29) and built in batch 298.** The request was to migrate API key
+storage from `providers.json` to an encrypted database, which was the open item §49's gap register
+recorded and the researcher-feedback proposal LC4 described. The in-harness editor that came with
+the same request (`/providers`) is §125, built on this store.
+
+### What it replaces (main `ad3af6b`, 0.3.32)
+
+Every provider key sat in the clear in `providers.json`. That file was cwd-relative by default, and
+the launchers pointed `AGENT_PROVIDERS_FILE` at `~/.config/venastine/providers.json` when the launch
+folder had none. It was written 0600 on POSIX; on Windows the mode bits do nothing and the profile
+folder's ACL was the protection. Since §123 the launch folder is also the workspace, which puts a
+`providers.json` there inside it: `read` could serve the keys once it was turned on, and only the
+container's read-only mount stood in the way of a sandboxed command.
+
+**Measured before it was built** (batch 298):
+
+| machine | measured |
+|---|---|
+| this Windows 11 box | `keyring` 25.7.0 picks `WinVaultKeyring` (Credential Manager) at priority 5. The chainer and `fail` backends are the only others it has |
+| this project's WSL Ubuntu | `keyring` picks the Secret Service at priority 5, because GNOME Keyring is activatable on the session bus. **`get_password` was still blocked when killed at 20 s**, and so was opening the default collection. Nothing on the screen asks to unlock it |
+
+### Decisions (KS1-KS7)
+
+| # | Decision |
+|---|---|
+| **KS1** | **The data key is kept in the OS keystore, else wrapped under a passphrase** (owner: OS keystore, passphrase fallback). Through the `keyring` package, a store keeps its random 256-bit data key in Windows Credential Manager, the macOS Keychain or a Linux Secret Service. Nothing asks, and an unattended run starts. A backend from `keyrings.alt`, keyring's `fail` and `null` backends, an empty chainer and a priority of zero or less all count as no keystore. With none, the data key is wrapped with AES-256-GCM under a key that scrypt derives from a passphrase, with §49's measured parameters and floor. An edited parameter derives another key and fails the wrap's tag, and a wrap copied from another store is refused by this store's check blob, so the wrap carries no associated data. (A first version bound both into it, and the mutation pass showed neither binding could ever decide an outcome.) Which way a store unlocks is decided when it is made and recorded in it. This is the trade §49 rejected for `/secrets` in batch 103: any process running as the user can ask the keystore to decrypt. The owner took it the other way here, for the unattended run. |
+| **KS2** | **One SQLite file per user, `~/.config/venastine/providers.db`; only the key is sealed** (owner: one per user). Each provider is a row. Its key is sealed with AES-256-GCM, with the store's id and the provider's NAME as associated data, so a key moved onto another row fails its tag. The URL and the flags are plain JSON on the same row. They are no secret, and keeping them readable lets a launch list providers and say which have no key without unlocking anything. A check blob confirms a data key before any row is read. The file is created 0600 before SQLite writes to it. |
+| **KS3** | **Unnamed, entries live in the store; `AGENT_PROVIDERS_FILE` names a plaintext file, as before.** `credentials.LLM_PROVIDERS_FILE` is None unless the variable names a file (an empty value is unnamed). Every reader asks `using_store()`. A named file is read and written exactly as it was, which is the route for the hosted supervisor's per-session file, for CI, and for a run that must start where no keystore answers and nobody can type. |
+| **KS4** | **A launch imports an old `providers.json`, reads it back, and deletes it** (owner: import, then delete). The files are the launch folder's and the shared one in `~/.config/venastine`, each once. An entry the store lacks is added, and one where the file only lacks the store's key is passed over. A key the store lacks is taken. An entry whose key or fields differ from what the store already holds keeps the whole file, named on the launch line, so no key is deleted unread. The file goes only when every entry reads back as the file had it. A `chatgpt_auth.json` beside it moves beside the store, since `core/chatgpt_auth.auth_path` follows the entries. |
+| **KS5** | **A store that cannot open leaves the launch going, and says why.** `credentials.prepare_store` runs in `main()` before either shell, because a passphrase is asked on the terminal the TUI is about to take. It asks up to three times. A new passphrase is asked twice and must be at least 8 characters. Locked, the providers are still listed. A provider whose key is in the store is said to be locked rather than missing, and the line names `AGENT_PROVIDERS_FILE` as the way to run without the store. The data commands (`--memories`, `--forget`, `--secrets`) neither open it nor prompt. |
+| **KS6** | **Every keystore call has a 5 s deadline** (from the WSL measurement). It runs on a daemon thread and is abandoned when the deadline passes. A store not yet made then falls back to the passphrase; one already keyed in the keystore says it cannot be opened this session. |
+| **KS7** | **The launchers no longer name the shared file.** `bin/venastine.mjs` and `bin/venastine.py` used to set `AGENT_PROVIDERS_FILE` to the shared `providers.json`, which would now mean "keep the keys in plaintext". The harness imports that file itself (KS4). `--venastine-doctor` names the store, or the file the variable names. |
+
+All of KS1-KS4 are the owner's choices (batch 298). KS5-KS7 follow from them and from the
+measurements.
+
+### What §124 deliberately does not change
+
+- **The entry's shape.** The same fields, read by the same names. `/connect` and `/disconnect` write
+  through `save_credentials` and `forget_key` as before, and a replaced key keeps every other field.
+- **A shared hosted session's keys (HD5).** They are still in process memory only, laid over
+  whatever the store or file holds, and never written.
+- **`.env`.** Tool keys and the OpenAlex key are not provider keys and were not asked about.
+- **§49's `/secrets`.** It is a separate store with its own passphrase. The two are not merged.
+- **Hot reload.** Flags are read per call, and a write forgets the cached client, as before.
+
+### Built (batch 298)
+
+- **`provider_store.py`** (new root module): `create`, `open_store`, `entries`, `put` and `delete`.
+  It holds the keystore adapter with its deadline (`os_keystore`, `usable_backend`, `_with_deadline`)
+  and the KDF. `keystore_factory` is the seam the suite replaces.
+- **`credentials.py`**: `using_store`, `storage_path`, `location`, `source_exists`, `prepare_store`,
+  `legacy_files` and `migrate_legacy`, plus a store route in `save_credentials`, `forget_key` and
+  `_load_file_data`. The messages name the store.
+- **`main.py`**: `prepare_store` before either shell, its lines on `startup_notices`, and
+  `_store_passphrase_ask`.
+- **`core/client.py`, `core/chatgpt_auth.py`, `core/provider_errors.py`,
+  `security/protected_paths.py`, `tui/app.py`**: they ask `credentials` where the entries are
+  instead of taking `LLM_PROVIDERS_FILE` for a path.
+- **`bin/venastine.mjs`, `bin/venastine.py`**: KS7.
+- **`requirements.txt`**: `keyring==25.7.0`. `package.json` ships `provider_store.py`.
+- **`tests/conftest.py`**: `isolate_provider_store` gives every test a store path of its own and a
+  keystore in memory, with nothing to import.
+
+### Gap register (§124)
+
+- **The keystore decrypts for any process running as the user**, the agent's host-fallback shell
+  included (KS1's stated trade). The container cannot reach it.
+- **A store keyed in the keystore cannot be opened where that keystore cannot be reached**: an SSH
+  session into the same Linux box, a container, the WSL hang above. The launch says so. The way out
+  is to delete `providers.db` and connect again, or to name a plaintext file.
+- **There is no variable to pass the passphrase.** It would sit in an environment the agent's
+  host-fallback shell inherits. An unattended run on a machine with no keystore names a plaintext
+  file instead.
+- **The data key stays in process memory for the session**, as a plain `bytes`. It is not zeroed
+  the way §49's `Secret` is.
+- **The macOS Keychain is not measured here**: there is no Mac. It is keyring's own backend.
+- **A clone's `providers.json` is imported and deleted** at the first unnamed launch from it.
+  Someone who keeps keys there for scripts names it with `AGENT_PROVIDERS_FILE`.
+- **The store's passphrase and `/secrets`' passphrase are two passphrases** on a machine with no
+  keystore.
+
 ---
 
 ## §123. The launch folder is the workspace

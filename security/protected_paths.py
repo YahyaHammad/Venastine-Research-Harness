@@ -152,7 +152,7 @@ def critical_paths() -> list[tuple[str, str]]:
 def sensitive_paths() -> list[tuple[str, str]]:
     """(realpath, label) for the paths that are only ever ro-mounted."""
     return [
-        (os.path.realpath(credentials.LLM_PROVIDERS_FILE),
+        (os.path.realpath(credentials.storage_path()),
          "the provider credentials file"),
         (os.path.realpath(config.DB_PATH), "the conversation database"),
         (_log_dir(), "the log directory"),
