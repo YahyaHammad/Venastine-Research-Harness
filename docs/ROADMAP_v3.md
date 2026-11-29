@@ -61,6 +61,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
+- **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
 - **§95. A reply that was all reasoning** - **(BUILT in batch 256)** (a reply with readable reasoning and no text or tool call ended the turn as `complete` and said nothing: measured on one OpenAI-compatible provider, 33 of 316 turns came back that way, each with the model's tool call written inside its reasoning, which the server only turns into a call after the model's delimiter. The loop now asks once through a harness row that opens no turn, a second such reply ends the turn with a notice, and a replay showed echoing the reasoning back took the shape from 8 of 23 to 0 of 23)
 - **§93. uv where pip was slow: CI, and the installers when it is there** - **(BUILT in batch 241)** (every CI job that ran the suite spent 18-29 s on Ubuntu and 49-54 s on Windows in `pip install`, and a first install from GitHub took 37-41 s on Linux and 256 s on Windows. uv installs the same 76 distributions at the same versions; CI now uses it at the repo's one pin, and both installers and the npm launcher use it when it is on PATH -- copying, never linking, out of its cache -- with pip as the fallback)
 - **§92. A page read as its text, and a PDF read at all** - **(BUILT in batch 240)** (`fetch_url` returned raw HTML -- 80-96% markup on the first page of seven live sites, Wikipedia refused by its user agent and cut before its article, a PDF returned as binary -- and `web_search` spent 14% of a result on fields that were always null or false)
@@ -3082,6 +3083,126 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §121. The session sidebar shows the newest state, and a failed start is kept like any finished session
+
+**Found by the same outside review (2026-11-27), checked against main by the owner's request,
+decided with the owner and built in batch 294.** Two of the review's findings were about the session
+manager's table and the sidebar it feeds (§49, SS14 as amended in batch 258). A finished session
+could stay on the sidebar as running, and a start whose backend raised left a row that was never
+pruned. Both were present, and the first reached further than reported: it hit background subagents
+far more often than shells.
+
+### What the code did (main `04089d8`, 0.3.31; unchanged through batch 293)
+
+Measured on the branch:
+
+| case | measured |
+|---|---|
+| a shell start whose process had already exited, with the window after `Thread.start` widened by 50 ms | 5 of 20 starts left the sidebar's last set showing the session running while the manager had it exited. Unwidened, 0 of 500 |
+| a background subagent whose run returns at once | 200 of 200 left it running on the sidebar; one whose run raised at once, 2 of 200 |
+| a background subagent that reports its thread at once and then works | 300 of 300 left its posted row without the child's thread while it ran. A click on the row reads the manager again, so it still opened the child |
+| a message posted on Textual's own thread just after another thread posted one | handled first, 3 of 3 (Textual 8.2.8) |
+| thirty starts whose backend raised | thirty rows kept, and `shell_sessions` listed all thirty, until an ordinary finish pruned back to twenty |
+
+Every change to the session table takes its snapshot under the manager's lock and posts it after
+letting go, so two threads that change things one after the other can post in the other order.
+`start` took its "running" snapshot, started the supervisor thread and then posted. A new thread can
+run for up to a GIL quantum before the thread that started it resumes, so a session that ended in
+that time posted "exited" first, and the late "running" landed on top. `start_subagent` does the
+same with two threads, and a child that names its thread at once posts before the start does. The
+sidebar replaces itself with the last set it was handed, so the stale row stayed until something
+else moved, with the sidebar's spinner turning for it. Separately, `start`'s failure path set
+FAILED and never pruned: only `_finish` called `_prune_locked`.
+
+### Decisions (SN1, SN2)
+
+| # | Decision |
+|---|---|
+| **SN1** | **The newest state wins** (owner: newest state wins). Every snapshot the manager takes is numbered, under its lock and in the same hold as the change it reports, from one counter for every manager, so a number is never reused. `_post` hands the sets to the sink one at a time, under a lock of its own held across the call, and drops a set older than one already handed over, since the newer one shows everything it would have. `rows()` is numbered too. The sink is handed a `SessionRows`, a list with a `generation`, so a sink written for a list reads it unchanged. The TUI compares the numbers again where it draws (`refresh_session_panel`), because its own queue does not keep the order it was handed them in: a message posted on the UI thread is handled before one another thread posted first, and `note_user_input` posts from the UI thread. The panel's seed at mount is numbered, so a set taken before it and handled after it is not drawn over it. An older set changes nothing else either: not the session view, its poll or the bindings. A set with no number is drawn, as every set was before. |
+| **SN2** | **A failed start is kept like any finished session** (owner: like any finished session). `start`'s failure path prunes, as `_finish` does, so a failed start counts within the `_FINISHED_KEPT` (20) most recent finished sessions, the oldest going first whichever way each ended. Running sessions are never pruned. The sidebar still marks a failed start failed (SS14), and `shell_sessions` lists it while it is kept. |
+
+Both are the owner's choices (batch 294).
+
+### What §121 deliberately does not change
+
+- **How many finished sessions are kept.** Still `_FINISHED_KEPT`, 20, a constant, with the sidebar
+  showing five of them (SS14 as amended).
+- **What is posted, and when.** The same changes post the same rows at the same moments. A set is
+  only ever dropped, never held back or merged with another.
+- **`wake_ready`.** It is not ordered. It says a thread has results waiting, and the TUI's does
+  nothing with it.
+- **The sink's other terms.** It is still called outside the manager's lock, and a raise inside it
+  is still contained.
+- **The click on a row.** It already read the manager at the moment of the click.
+
+### Built (batch 294)
+
+- **`core/shell_sessions.py`**:
+  - `SessionRows`, a list with a `generation`, and `_GENERATIONS`, the one counter;
+  - `_snapshot_locked` replaces `_rows_locked` and is the only way rows are built, so nothing can
+    post a set without a number;
+  - `rows()` is numbered;
+  - `_post` hands sets over one at a time under `_post_lock`, which is reentrant, and drops an older
+    one;
+  - `start`'s failure path prunes;
+  - the `SessionActivity` docstring says what a sink must now do: not block, and compare the numbers
+    again if it queues the rows.
+- **`tui/app.py`**:
+  - `SessionRowsChanged` keeps the number;
+  - `refresh_session_panel` draws only a newer numbered set and says whether it drew;
+  - `on_session_rows_changed` stops there for an older one;
+  - `_session_rows_drawn` holds the newest number drawn.
+
+Tests:
+- `tests/test_session_rows_in_order.py` (17):
+  - SN1, in the manager, holding `Thread.start` (a call the code before §121 makes too) until the
+    session's own thread has posted:
+    - a shell that ends before its start posts;
+    - a subagent that ends at once;
+    - a running subagent's thread kept on its row;
+  - SN1, in the manager, with nothing racing:
+    - an older set dropped, not delivered;
+    - the sink entered by one poster at a time;
+    - `rows()` numbered after every posted set, and the numbers growing across managers;
+    - controls: a raising sink still gets the next set, and a sink that posts from inside `changed`
+      does not deadlock;
+  - SN1, where the sidebar draws:
+    - in a real app, a start and a finish posted from their own threads and then a newer set posted
+      on the UI thread, handled out of order, with nothing older drawn after the newer;
+    - the mount seed not drawn over by an older set;
+    - an older set leaving the bindings alone;
+    - a control: a set with no number is drawn;
+  - SN2:
+    - thirty failed starts keeping the newest twenty;
+    - failed and finished sessions sharing the rows kept;
+    - running sessions never pruned;
+    - a control: a failed start still posted as failed.
+- `tests/test_session_display.py`: the bare app has `_session_rows_drawn`.
+
+Against the code before §121, 13 of the 17 new tests fail:
+- 10 on assertions;
+- 3 on names the old code does not have (`_snapshot_locked`, a set's `generation`).
+
+The four that pass there are the controls:
+- a raising sink;
+- a sink that posts from inside `changed`;
+- a set with no number;
+- a failed start posted as failed.
+
+The mutation result is in `DEVLOG.md`.
+
+### Gap register (§121)
+
+- **A slow sink now holds up every poster.** The TUI's sink only queues a message, but a sink that
+  blocked would stall the supervisors and the turn worker behind it. The docstring says so; nothing
+  enforces it.
+- **A sink that posts from inside `changed`** is handed the newer set inside the older one's call.
+  The lock is reentrant, so it cannot deadlock, but a sink that queues would queue the two in the
+  other order. The TUI's own comparison covers the TUI.
+- **A set with no number is drawn over anything.** Only a test builds one.
+
 ---
 
 ## §120. MCP servers connect at once, and teardown keeps to its budget

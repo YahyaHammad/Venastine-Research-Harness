@@ -128,6 +128,8 @@ def _bare_app(thread_id=THREAD):
     app._viewed_entries = 0
     app._view_timer = None
     app._agent_stack = []
+    # ROADMAP_v3 §121 (SN1): the newest snapshot the panel has drawn.
+    app._session_rows_drawn = 0
     app._memory = SimpleNamespace(thread_id=thread_id)
     app._session_calls = {}
     app._spawn_threads = {}

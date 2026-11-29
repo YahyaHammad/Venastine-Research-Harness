@@ -15,6 +15,18 @@ other name.
 
 ---
 
+## The session sidebar shows the newest state, and a failed start is kept like any finished session (batch 294, ROADMAP_v3 §121)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A sink is handed a numbered `SessionRows`, one at a time** | `TestTheNewestSnapshotWins` | SN1. A list with a `generation`, so a sink that reads a list is unchanged. A test sink that blocks inside `changed` now holds up every thread that posts, and one that waits there for another poster's set waits out its own bound instead |
+| **An older set is dropped, not delivered** | `test_an_older_set_is_dropped_not_delivered` | SN1. A test that counted one `changed` call per change can see fewer when two changes race; assert the newest state the sink holds, not the number of calls |
+| **`_rows_locked` is gone** | `test_rows_is_numbered_after_every_set_already_posted` | SN1. `_snapshot_locked()` is the only builder and returns a numbered set, and `rows()` returns one too |
+| **The session panel draws only a newer numbered set** | `TestTheSidebarDrawsTheNewest` | SN1. `refresh_session_panel` returns whether it drew, and `on_session_rows_changed` stops there for an older set. An app built without `__init__` (`_bare_app`) needs `_session_rows_drawn`; a set built by hand has no number and is always drawn |
+| **A failed start is pruned** | `TestAFailedStartIsKeptLikeAnyFinish` | SN2. A test that fails more than `_FINISHED_KEPT` starts and expects every row sees the newest `_FINISHED_KEPT` |
+
+---
+
 ## MCP servers connect at once, and teardown keeps to its budget (batch 293, ROADMAP_v3 §120)
 
 | Change | Test | Fix |

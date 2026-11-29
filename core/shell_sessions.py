@@ -527,6 +527,39 @@ class SessionRow:
     child_thread: str = ""
 
 
+# ROADMAP_v3 §121 (SN1). ONE COUNTER FOR EVERY MANAGER, not one each, so
+# a number is never reused: a shell that drew a snapshot from one manager
+# and is then handed rows by another (a test swaps the module singleton)
+# still sees the second one's rows as the later ones. `next` is taken
+# under the manager's own lock, which is what orders one manager's
+# snapshots; across managers the numbers only have to grow.
+_GENERATIONS = itertools.count(1)
+
+
+class SessionRows(list):
+    """Every session's row at one moment, numbered (ROADMAP_v3 §121, SN1).
+
+    A LIST, so a sink written before §121 reads it exactly as it read
+    `changed`'s argument before. `generation` is the order: a set with a
+    higher number was taken later, under the manager's lock, and so shows
+    everything a lower one shows and anything that moved since. `None` is
+    a set nobody numbered -- built by hand, in a test -- which a reader
+    draws and does not compare.
+
+    WHY IT IS NUMBERED. Every change takes its snapshot under the lock
+    and posts it after letting go, so two threads that change things
+    one after the other can post in the other order. Measured before
+    §121: a background subagent that ended at once had its "running"
+    snapshot land after its "exited" one in 200 of 200 starts, and the
+    sidebar, which replaces itself with whatever it was handed last,
+    showed it running until something else moved.
+    """
+
+    def __init__(self, rows=(), generation: Optional[int] = None) -> None:
+        super().__init__(rows)
+        self.generation = generation
+
+
 @dataclass
 class _Session:
     id: str
@@ -598,7 +631,21 @@ class SessionActivity:
     `changed` receives every session row after anything moved; `wake_ready`
     says a thread has results waiting. Both are called OUTSIDE the manager's
     lock, and a raise inside either is contained: display machinery must not
-    fail the session it describes (core/agent_activity.py's rule)."""
+    fail the session it describes (core/agent_activity.py's rule).
+
+    IN ORDER, ONE AT A TIME, since ROADMAP_v3 §121 (SN1). `changed` is
+    handed a `SessionRows`, and never one older than the last it was
+    handed: a set that lost the race to a newer one is dropped, not
+    delivered late, since the newer one already shows everything it
+    would have. Two consequences for a sink:
+
+    - it must not block, because every thread that posts waits behind
+      the call in progress -- the TUI's only queues a message;
+    - a sink that queues the rows must compare `generation` again where
+      it draws them, because its own queue can reorder them. Measured:
+      Textual handles a message posted on its own thread before one
+      another thread posted first, and `note_user_input` posts from the
+      UI thread."""
 
     def changed(self, rows: list[SessionRow]) -> None:
         pass
@@ -712,6 +759,14 @@ class SessionManager:
         self._agent_ids = itertools.count(1)
         self._closing = False
         self._sink: SessionActivity = NULL_SINK
+        # ROADMAP_v3 §121 (SN1). The newest snapshot the sink has been
+        # handed, and the lock that hands them over one at a time. Its
+        # own lock, never held with `_lock` the other way round: `_post`
+        # is only ever called after `_lock` is let go, and a sink may read
+        # back into the manager. Reentrant for the same reason, so a sink
+        # that does something which posts cannot deadlock its own thread.
+        self._delivered = 0
+        self._post_lock = threading.RLock()
 
     # -- configuration ---------------------------------------------------------
 
@@ -847,7 +902,15 @@ class SessionManager:
             with self._lock:
                 session.state = FAILED
                 session.finished_mono = self._clock()
-                rows = self._rows_locked()
+                # ROADMAP_v3 §121 (SN2). A FAILED START IS A FINISHED
+                # SESSION, and is kept like one: inside the
+                # `_FINISHED_KEPT` most recent, which `_finish` prunes to
+                # and this path never did. Measured before: thirty starts
+                # that raised (no container runtime) held thirty rows,
+                # and `shell_sessions` listed every one, until an ordinary
+                # finish pruned them. The sidebar still marks it failed.
+                self._prune_locked()
+                rows = self._snapshot_locked()
             self._post(rows)
             raise
         with self._lock:
@@ -857,7 +920,10 @@ class SessionManager:
                 profile, "tier", "")
             session.state = RUNNING
             killed_early = bool(session.kill_reason)
-            rows = self._rows_locked()
+            # ROADMAP_v3 §121 (SN1). Numbered HERE, before the supervisor
+            # exists, so if it finishes the session before the post below,
+            # its later number wins and this "running" set is dropped.
+            rows = self._snapshot_locked()
         threading.Thread(target=self._supervise, args=(session,),
                          name=f"shell-session-{session.id}",
                          daemon=True).start()
@@ -1003,7 +1069,9 @@ class SessionManager:
             session.process = _SubagentRun(
                 cancel, lambda: self._stop_reason(session))
             self._sessions[session.id] = session
-            rows = self._rows_locked()
+            # §121 (SN1), as in `start`: the child and its supervisor
+            # both post later numbers than this, and win.
+            rows = self._snapshot_locked()
         context = contextvars.copy_context()
         threading.Thread(target=context.run,
                          args=(self._run_subagent, session, run),
@@ -1075,7 +1143,7 @@ class SessionManager:
         def on_thread(thread_id) -> None:
             with self._lock:
                 session.child_thread = str(thread_id)
-                rows = self._rows_locked()
+                rows = self._snapshot_locked()
             process.settled.set()
             self._post(rows)
 
@@ -1233,7 +1301,7 @@ class SessionManager:
                 event.lines.append(line)
             wake = not inbox.suspended
             self._changed.notify_all()
-            rows = self._rows_locked()
+            rows = self._snapshot_locked()
         self._post(rows, session.owner_thread if wake else None)
 
     def _finish(self, session: _Session, code: Optional[int]) -> None:
@@ -1304,7 +1372,7 @@ class SessionManager:
                 (inbox.held if hold else inbox.events).append(event)
             self._prune_locked()
             self._changed.notify_all()
-            rows = self._rows_locked()
+            rows = self._snapshot_locked()
         self._post(rows, None if (hold or claimed) else session.owner_thread)
 
     def _event_locked(self, session: _Session, shape: str) -> WakeEvent:
@@ -1411,7 +1479,7 @@ class SessionManager:
         waking (SS2), in which case the results move to `held`."""
         with self._lock:
             batch, suspended_now = self._take_locked(owner_thread)
-            rows = self._rows_locked() if suspended_now else None
+            rows = self._snapshot_locked() if suspended_now else None
         if rows is not None:
             self._post(rows)
         return batch
@@ -1443,7 +1511,7 @@ class SessionManager:
                 if batch is not None:
                     return batch
                 if suspended_now:
-                    rows = self._rows_locked()
+                    rows = self._snapshot_locked()
                     break
                 inbox = self._inboxes.get(str(owner_thread))
                 # BLOCKING_KINDS for SS25's reason, and here it is load
@@ -1495,7 +1563,7 @@ class SessionManager:
             inbox = self._inboxes.setdefault(str(owner_thread), _Inbox())
             inbox.consecutive_wakes = 0
             inbox.suspended = False
-            rows = self._rows_locked()
+            rows = self._snapshot_locked()
         self._post(rows)
 
     def take_held(self, owner_thread) -> list[WakeEvent]:
@@ -1835,12 +1903,22 @@ class SessionManager:
 
     # -- snapshots and shutdown ----------------------------------------------------
 
-    def _rows_locked(self) -> list[SessionRow]:
-        return [s.row() for s in self._sessions.values()]
+    def _snapshot_locked(self) -> SessionRows:
+        """Every row now, numbered (ROADMAP_v3 §121, SN1). Taken under
+        `_lock`, in the same hold as the change it reports, so the
+        numbers are the order the changes were made in.
 
-    def rows(self) -> list[SessionRow]:
+        THE ONLY WAY ROWS ARE BUILT, so nothing can post a set without a
+        number: `_post` reads `generation` off what it is handed."""
+        return SessionRows([s.row() for s in self._sessions.values()],
+                           next(_GENERATIONS))
+
+    def rows(self) -> SessionRows:
+        """Every row now, numbered like a posted set (§121, SN1), so a
+        shell that seeds its panel from this can tell a posted set that
+        was taken before it from one taken after."""
         with self._lock:
-            return self._rows_locked()
+            return self._snapshot_locked()
 
     def live_rows(self) -> list[SessionRow]:
         with self._lock:
@@ -1889,7 +1967,7 @@ class SessionManager:
             for session in live:
                 closed.setdefault(session.owner_thread, []).append(
                     session.row())
-            rows = self._rows_locked()
+            rows = self._snapshot_locked()
         self._post(rows)
         return closed
 
@@ -1897,14 +1975,30 @@ class SessionManager:
     def closing(self) -> bool:
         return self._closing
 
-    def _post(self, rows: Optional[list[SessionRow]],
+    def _post(self, rows: Optional[SessionRows],
               wake_thread: Optional[str] = None) -> None:
-        sink = self._sink
+        """Hand the sink a snapshot, and say a thread has results.
+
+        THE NEWEST SNAPSHOT WINS (ROADMAP_v3 §121, SN1). One at a time,
+        under `_post_lock`, and only if it is newer than the last one
+        handed over: a set taken before that one shows nothing it does
+        not, so dropping it loses nothing, and delivering it would put
+        the sink back to an older moment. Held across the call, because
+        a check made under the lock and a call made after it could still
+        reach the sink in the other order.
+        """
         if rows is not None:
-            try:
-                sink.changed(list(rows))
-            except Exception:                   # noqa: BLE001 -- contained
-                logger.exception("session sink raised on changed")
+            with self._post_lock:
+                if rows.generation > self._delivered:
+                    self._delivered = rows.generation
+                    # Handed over as it is: `_snapshot_locked` built it for
+                    # this one post and nothing else holds it, so a copy
+                    # would protect nothing.
+                    try:
+                        self._sink.changed(rows)
+                    except Exception:           # noqa: BLE001 -- contained
+                        logger.exception("session sink raised on changed")
+        sink = self._sink
         if wake_thread is not None:
             try:
                 sink.wake_ready(wake_thread)
