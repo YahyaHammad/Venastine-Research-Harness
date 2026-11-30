@@ -17,6 +17,8 @@ and the partial picture assembled from PipelineEvents mid-run.
 
 from __future__ import annotations
 
+from core.reasoning import claim_graph
+
 # Tier order for the claims view: worst first. A reader opening this is
 # looking for what NOT to trust, and burying the unverified claims under
 # the confident ones makes them the hardest thing to find.
@@ -73,6 +75,10 @@ def render_claims(claims: list) -> str:
         tier = claim.get("confidence_tier")
         return TIER_ORDER.index(tier) if tier in TIER_ORDER else len(TIER_ORDER)
 
+    # ROADMAP_v3 §111 (DG2, DG6): what each claim rests on and the floor
+    # beneath it, derived here from the tiers the run ended with. A run
+    # stored before Pass 2 recorded links has none, and shows none.
+    graph = claim_graph.derive(claims)
     out = []
     for claim in sorted(claims, key=_rank):
         tier = claim.get("confidence_tier") or "—"
@@ -110,6 +116,10 @@ def render_claims(claims: list) -> str:
             if claim.get(field):
                 out.append(f"  {label}: "
                            + "; ".join(as_display_list(claim[field])))
+        claim_id = claim.get("id")
+        for label, value in claim_graph.describe(
+                graph.get(claim_id) if isinstance(claim_id, str) else None):
+            out.append(f"  {label}: {value}")
         if claim.get("score_breakdown"):
             out.append("  score: " + ", ".join(
                 f"{k}={v}" for k, v in claim["score_breakdown"].items()))

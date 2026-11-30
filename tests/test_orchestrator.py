@@ -1990,6 +1990,7 @@ class TestClaimFromJsonFiltersUnknownFields:
             "id": "C9", "text": "t", "type": "speculative",
             "entities": ["e"], "source_span": "1:2",
             "asserted_by_candidates": [1, 3],
+            "depends_on": ["C1"],
         })
         assert claim.id == "C9"
         assert claim.text == "t"
@@ -1997,9 +1998,11 @@ class TestClaimFromJsonFiltersUnknownFields:
         assert claim.entities == ["e"]
         assert claim.source_span == "1:2"
         assert claim.asserted_by_candidates == [1, 3]
+        # ROADMAP_v3 §111 (DG1): the premises Pass 2 records.
+        assert claim.depends_on == ["C1"]
         assert _CLAIM_INPUT_FIELDS == {
             "id", "text", "type", "entities", "source_span",
-            "asserted_by_candidates",
+            "asserted_by_candidates", "depends_on",
         }, ("The allowlist changed. Update this test AND the worked examples "
             "in tests/BREAKING_CHANGES.md and this file's banner -- the last "
             "time it grew, both documents kept naming a field that had just "

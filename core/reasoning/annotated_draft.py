@@ -36,7 +36,7 @@ import logging
 import re
 
 import config
-from core.reasoning import thin_evidence
+from core.reasoning import claim_graph, claim_graph_page, thin_evidence
 from core.reasoning.confidence_scoring import FLAGGED_TIERS
 from core.reasoning.source_corpus import normalize_url
 
@@ -48,9 +48,12 @@ DRAFT_FIRST = "draft-first"
 
 TIERS = ("HIGH", "MEDIUM", "LOW", "UNVERIFIED")
 
-#: The line `report.md` opens with when the synthesis is the report (AD2).
+#: The line `report.md` opens with when the synthesis is the report (AD2),
+#: and the claim graph beside it (ROADMAP_v3 §111, DG8).
 LINK_LINE = ("*The draft these claims were taken from, with each claim's "
-             f"tier marked where it was made: [{FILENAME}]({FILENAME}).*")
+             f"tier marked where it was made: [{FILENAME}]({FILENAME}). "
+             "What each claim rests on, drawn with the sources beneath it: "
+             f"[{claim_graph_page.FILENAME}]({claim_graph_page.FILENAME}).*")
 
 # Set aside when matching a span to the draft. Pass 2 quotes in its own
 # typography: it drops the draft's Markdown emphasis, swaps quote styles
@@ -295,7 +298,7 @@ def _source_line(source: dict, titles: dict, unread=None) -> str:
 
 
 def _entry(claim, weights, titles: dict, candidates: bool,
-           placed: bool, unread=None) -> list[str]:
+           placed: bool, unread=None, node=None) -> list[str]:
     """One claim's entry in the list after the draft."""
     tier = claim.confidence_tier or "untiered"
     breakdown = claim.score_breakdown or {}
@@ -334,6 +337,10 @@ def _entry(claim, weights, titles: dict, candidates: bool,
     if claim.assumption_flags:
         item("rests on", "; ".join(f'"{_one_line(a)}"'
                                    for a in claim.assumption_flags))
+    # ROADMAP_v3 §111 (DG2): the claims it rests on and the floor beneath
+    # it, in the words the claims view uses (claim_graph.describe).
+    for label, value in claim_graph.describe(node):
+        item(label, value)
     if candidates and claim.asserted_by_candidates:
         item("asserted by candidates",
              ", ".join(str(n) for n in claim.asserted_by_candidates))
@@ -419,7 +426,9 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
         "The draft Pass 1 wrote, with each claim Pass 2 took from it marked "
         "where it was made. A mark such as `c012 LOW` is the claim's id and "
         "its tier; each claim's score, what held it back and its sources "
-        f"are listed after the draft. {where}",
+        f"are listed after the draft. {where} What each claim rests on is "
+        "drawn, with the sources beneath it, in "
+        f"[{claim_graph_page.FILENAME}]({claim_graph_page.FILENAME}).",
         "",
         _counts(claims, len(unplaced)),
         "",
@@ -432,11 +441,13 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
         body = _annotate(text, marks[index]).strip("\n")
         out += [body or "*Pass 1 wrote no draft.*", ""]
     if claims:
+        # ROADMAP_v3 §111 (DG6): derived from the tiers the run ended with.
+        graph = claim_graph.derive(claims)
         out += ["---", "", "## The claims, in the order they were made", ""]
         ordered = sorted(first_seen, key=lambda order: first_seen[order])
         for order in ordered:
             out += _entry(claims[order], weights, titles, ensemble, True,
-                          unread)
+                          unread, graph.get(claims[order].id))
         if unplaced:
             out += ["", f"## Claims not found in the draft ({len(unplaced)})",
                     "", ("Pass 2 recorded where each of these came from, "
@@ -444,7 +455,7 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
                          "recorded."), ""]
             for claim in unplaced:
                 out += _entry(claim, weights, titles, ensemble, False,
-                              unread)
+                              unread, graph.get(claim.id))
     return "\n".join(out).rstrip("\n") + "\n"
 
 
