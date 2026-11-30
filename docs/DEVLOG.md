@@ -35068,3 +35068,47 @@ a call measured it.
 - The estimate is a character count.
 - A fold followed by failed calls keeps the estimate, marked, until a call succeeds.
 - The CLI shows `ctx` only on a stopped turn, as before.
+
+## Batch 304 -- What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing (ROADMAP_v3 §129, AW1-AW4) (2026-11-30)
+
+**Found.** Two outside reviews (PR #312's F2 and F6, and the in-harness-agent review's R6) said:
+- the harness writes run artifacts with `open(path, "w")`, which follows a link;
+- report.pdf renders the model's raw HTML with WeasyPrint's default fetcher.
+
+The owner chose this group to fix.
+
+**Verified.**
+- Every artifact, the sources, the chart and the PDF were written through their names.
+  `output/` is in the workspace, which is the launch folder since §123.
+- The run's folders were made with `exist_ok` and never checked.
+- On the read side, found while checking the write side: `load_supplied` checked each file but not
+  `supplied/` or the run folder, so a folder link had another folder's files read for the model.
+- The PDF read was established from WeasyPrint's documented API. WeasyPrint is not installed here.
+
+**Built.**
+- `output_writer._write_text`: `json_store.write_text_atomic` with `newline=None`, so each file keeps
+  the bytes it had.
+- `json_store.write_bytes_atomic`, for the PDF.
+- `output_writer.run_folder` refuses a run folder, `sources/` or `code/` that is not where its name
+  says. The test is `protected_paths.named_in_place`, which both a symbolic link and a junction fail.
+- `load_supplied` reads nothing through such a folder.
+- report.pdf is rendered with `url_fetcher=_fetch_nothing`.
+
+**Changed in the tests.**
+- `tests/test_artifact_links.py` (28, new).
+- `test_output_writer.py`'s PDF stand-in takes `url_fetcher`. It had started passing on a
+  TypeError.
+
+**Verified.**
+- Mutation: 15 mutants, one per claim, all killed.
+  - `islink` in `named_in_place` was removed before the pass. The realpath comparison already
+    catches what it caught, so a mutant would have survived it.
+- Against the commit before this batch, 20 of the 28 tests fail, and 7 controls pass.
+  - The PDF replacing test passed there at first, because the stand-in ignored a target. It honours
+    one now, as WeasyPrint does.
+- On Windows a symbolic link cannot be made without the privilege, so one test skips there and a
+  junction stands in for the link in every other test. In WSL all 28 pass with real links.
+
+**Not done** (§129's gap register):
+- WeasyPrint was not run.
+- A folder swapped in the instant between the check and the write.

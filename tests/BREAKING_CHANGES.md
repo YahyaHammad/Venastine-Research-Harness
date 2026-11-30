@@ -62,6 +62,14 @@ other name.
 | **The sidebar reads `memory.input_tokens_estimated`** | `test_the_denominator_is_the_window_and_the_trigger_is_named`, `test_a_session_trigger_is_marked_on_the_fold_figure`, `test_hidden_at_mount_then_follows_thread_state_and_resets`, `test_the_usage_line_writes_millions_in_m`, `test_a_coerced_zero_reaches_the_ledger_as_unreported`, `test_a_ctrl_click_opens_the_pane_and_disables_the_prompt`, `test_loop_events_land_while_a_modal_is_open` | CX4. A `SimpleNamespace` memory the usage line reads carries `input_tokens_estimated=False` beside `billed_tokens` and `last_input_tokens` |
 | **A fold's line carries the thread's new size** | none changed | CX2. `"N earlier messages compacted into a summary"` is followed by `; the thread is now about M tokens, estimated until the next call measures it`. Match the start, as the existing tests do |
 
+
+## Artifacts written by replacing their names (batch 304, ROADMAP_v3 §129)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`weasyprint.HTML` is called with `url_fetcher=`, and `write_pdf()` with no target** | `test_a_pdf_render_failure_degrades_with_a_warning` | AW3. A stand-in `HTML(string)` raised TypeError on the new keyword, which the render guard swallowed, so the test passed for that reason and not for the disk-full it names. The stand-in takes `url_fetcher=None`; a stand-in `write_pdf` returns bytes with no target |
+| **`write_run_artifacts` raises OSError for a run folder that is a link** | none changed | AW2. Both shells catch it as before. A test that points `OUTPUT_DIR` at a link is fine; one that makes `<run>` itself a link expects the refusal |
+
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
 | Change | Test | Fix |

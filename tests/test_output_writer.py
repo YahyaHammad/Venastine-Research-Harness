@@ -393,7 +393,9 @@ class TestSupplementaryDegradation:
         fake_markdown = types.SimpleNamespace(
             markdown=lambda text: f"<p>{text}</p>")
         fake_weasyprint = types.SimpleNamespace(
-            HTML=lambda string: types.SimpleNamespace(
+            # url_fetcher since batch 304's §129 (AW3): a stand-in without it
+            # failed on a TypeError here and passed for that reason.
+            HTML=lambda string, url_fetcher=None: types.SimpleNamespace(
                 write_pdf=mock.Mock(side_effect=OSError("disk full"))))
         mocker.patch.dict(sys.modules, {"markdown": fake_markdown,
                                         "weasyprint": fake_weasyprint})

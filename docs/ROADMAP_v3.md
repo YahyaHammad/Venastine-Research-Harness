@@ -63,6 +63,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing** - **(BUILT in batch 304)** (found by an outside review and verified: every artifact was written with `open(path, "w")`, which writes through a link planted at its name, and `output/` is in the workspace the agent writes; the run's folders were never checked, so one that was a link had every artifact written wherever it led, and `supplied/` was listed wherever it led and its files read for the model; report.pdf rendered the model's raw HTML with WeasyPrint's default fetcher, which reads `file:` URLs. Every artifact now replaces its name, a linked folder is refused or not read, and the PDF fetches nothing; AW1-AW4)
 - **§128. The context figure after a fold, and after a call that reported no usage** - **(BUILT in batch 303)** (owner report: after a compaction the sidebar's `ctx` kept the size from before it until a later exchange, with no error, so whether it went through could not be told. Verified: the figure is the last call's input count and only a call wrote it, `/compact` did not redraw the line, the trigger read the same stale number, and a provider that reports no usage froze an earlier provider's figure for good. A fold now sets an estimate at once -- the measurement less the view that went plus the summary -- and says it; a call with no input count gives way to an estimate; both shells mark an estimate as one; CX1-CX4)
 - **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
 - **§126. A stream request that brought back no reply** - **(BUILT in batch 301)** (a filter in front of an OpenAI-compatible provider dropped every request holding an XML external entity and answered HTTP 200 with a JSON body; the openai SDK reads a stream request's body as events whatever its type, so it gave no chunk, the turn ended `complete` with nothing said, and every later turn sent the content again. A stream request that brings back no reply is now `NoReply` in all four branches, never retried, naming its status, type and a redacted excerpt: an answer that is not an event stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content; nothing that streams today is refused. A bare empty reply is asked about once, sharing §95's ask, and both shells and replay draw it; NR1-NR6)
@@ -3093,6 +3094,84 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing
+
+**Found by an outside review of PR #312 (F2, F6) and by the review of an in-harness agent turned
+against it (R6), verified against the code, and built in batch 304** (2026-11-30). The owner chose
+the group to fix; the read side (AW4) was found while verifying the write side.
+
+### What was verified (2026-11-30)
+
+- **Every artifact was written through its name.** `write_run_artifacts`' `write` was `open(path,
+  "w")`, and so were `sources/`, the chart and the PDF (`write_pdf(path)`). A symbolic link at
+  `output/<run>/report.md` has the harness -- outside every sandbox -- write the report into the file
+  it points at, and a hard link is the file itself, which `realpath` cannot see: the shape that put
+  `{"mcpServers": ...}` into a protected `settings.json` in batch 146, which `write` and `edit` have
+  been immune to since. `output/` is `<workspace>/output` by default, and since §123 the workspace is
+  the launch folder, which the agent writes once its file or shell tools are on; a resumed run writes
+  into a folder the agent may have had a whole run to prepare.
+- **The folders were made with `exist_ok`** and never checked, so a run folder or its `sources/`
+  that was a link -- a symbolic link, or a Windows junction, which `islink` does not report -- had
+  every artifact written wherever it led.
+- **`supplied/` was listed wherever it led.** Each FILE is read without following a link (§113,
+  WT3), but the folder, and the run folder above it, were not checked: a `supplied/` that was a link
+  had another folder's regular files read and handed to the model.
+- **report.pdf fetched what the report named.** `_try_write_pdf` renders `report.md` -- the model's
+  text -- through `markdown.markdown`, which passes raw HTML through, into `weasyprint.HTML(string=)`
+  with WeasyPrint's default fetcher, which reads `file:` URLs and fetches `http(s):` ones. With the
+  optional `pdf` extra installed, `<link rel="attachment" href="file:///...">` embeds that file in the
+  PDF, and an address like `http://169.254.169.254/` is fetched at render time, outside every tool
+  gate. Read from the pinned WeasyPrint's documented API; WeasyPrint is not installed here, so this
+  was not measured live.
+
+### Decisions (AW1-AW4)
+
+| # | Decision |
+|---|---|
+| **AW1** | **Every artifact replaces its name rather than writing through it.** `_write_text` is `json_store.write_text_atomic` with `newline=None`, which is what `open(path, "w")` wrote, so every artifact keeps its bytes (CRLF on Windows); the sources, the index and the chart go through it too. `report.pdf` is rendered to bytes and written by the new `json_store.write_bytes_atomic`, the same mechanics |
+| **AW2** | **A run folder, or its `sources/` or `code/`, that is not the folder its name says is refused**, raising OSError naming it, which both shells already report as "could not write artifacts" while the run is kept. `protected_paths.named_in_place` is the one test: the folder's real path is its real parent's plus its own name, case-folded, which a symbolic link and a junction both fail. `OUTPUT_DIR` itself may be a link: it is the user's to set |
+| **AW3** | **report.pdf fetches nothing.** WeasyPrint is handed `url_fetcher=_fetch_nothing`, which refuses every URL -- `file:`, `http(s):`, `data:` -- and WeasyPrint skips a refused resource with a warning and renders the page. The report links nothing it needs to fetch |
+| **AW4** | **A `supplied/` folder, or the run folder above it, that is a link is not read**: `load_supplied` checks both with `named_in_place`, reads nothing, and records why in its skipped list |
+
+The four follow the reviews' recommended fixes; the owner chose the group. That the folder is
+refused rather than written around, and that the PDF fetches nothing at all rather than a list of
+allowed schemes, are this batch's.
+
+### What §129 deliberately does not change
+
+- **What is written, and where.** The layout, the names and the bytes are as before.
+- **`supplied/`'s file rules** (WT3): each file is still read without following a link, bounded
+  and redacted.
+- **The markdown in the PDF.** Raw HTML still renders as layout; only fetching is refused.
+
+### Built (batch 304)
+
+- **`json_store.py`**: `write_bytes_atomic`, on `_replace_through_temp`'s one copy of the mechanics.
+- **`security/protected_paths.py`**: `named_in_place`.
+- **`core/reasoning/output_writer.py`**: `_write_text`, `run_folder`, `_fetch_nothing`, and every
+  write through them. **`core/reasoning/wanted_sources.py`**: AW4 in `load_supplied`.
+- **`tests/test_artifact_links.py`** (new, 28 tests), and the PDF stand-in in `test_output_writer.py`,
+  which takes `url_fetcher` now.
+
+A mutation pass made 15 mutations, one per claim, against a green control, and all 15 are killed.
+Against the commit before this batch, with the two new names behaving as the old code did, 20 of
+the 28 tests fail; the 7 that pass are controls -- the bytes, an output folder that is a link, a
+real folder read, and the helper's own answers -- and one skips where a symbolic link cannot be
+made, a Windows without the privilege, where a junction stands in for it in every other test. The
+run in WSL makes real symbolic links, and all 28 pass. The PDF stand-in honours a target as
+WeasyPrint does: until it did, the replacing test passed against the old code too.
+
+### Gap register (§129)
+
+- **WeasyPrint itself was not run.** The fetcher is WeasyPrint's documented hook; the tests hold
+  what it is handed and what it answers.
+- **A file the agent replaces BETWEEN the harness's check and its write** is a race the replace
+  closes for names and not for a folder swapped in that instant.
+- **Other files under the workspace that the harness writes** -- the project's own documents through
+  `write_project_doc` -- already replace their names (batch 146); this section covers `output/`.
+
 ---
 
 ## §128. The context figure after a fold, and after a call that reported no usage

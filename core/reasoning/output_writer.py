@@ -31,12 +31,14 @@ import os
 from typing import TYPE_CHECKING
 
 import config
+import json_store
 from core.reasoning import (
     annotated_draft,
     claim_graph,
     claim_graph_page,
     wanted_sources,
 )
+from security import protected_paths
 
 if TYPE_CHECKING:
     from core.reasoning.base import PipelineRun
@@ -128,14 +130,10 @@ def write_run_artifacts(run: PipelineRun) -> str:
             "sets run_id via create_pipeline_run)."
         )
 
-    output_dir = os.path.join(config.OUTPUT_DIR, str(run.run_id))
-    os.makedirs(output_dir, exist_ok=True)
-    os.makedirs(os.path.join(output_dir, "sources"), exist_ok=True)
-    os.makedirs(os.path.join(output_dir, "code"), exist_ok=True)
+    output_dir = run_folder(run.run_id)
 
     def write(filename, content):
-        with open(os.path.join(output_dir, filename), "w", encoding="utf-8") as f:
-            f.write(content)
+        _write_text(os.path.join(output_dir, filename), content)
 
     write("00_plan.md", json.dumps(run.plan, indent=2))
     # E13/#77. Two or more survivors: every candidate is an equal -- none
@@ -232,6 +230,50 @@ def write_run_artifacts(run: PipelineRun) -> str:
     _write_confidence_chart(run, output_dir)
     _try_write_pdf(report, output_dir)
 
+    return output_dir
+
+
+def _write_text(path: str, content: str) -> None:
+    """One artifact, written by REPLACING its name (ROADMAP_v3 §129, AW1).
+
+    `open(path, "w")` writes through whatever the name is: a symbolic link
+    planted at `output/<run>/report.md` had the harness -- outside every
+    sandbox -- write the report into the file it points at, and a hard link
+    is the file itself, which `realpath` cannot see. `output/` sits inside
+    the workspace, which the agent writes once its file or shell tools are
+    on. `json_store.write_text_atomic` writes a temp file and `os.replace`s
+    it onto the name, so a link there is replaced and its target keeps its
+    bytes -- the measured fix `write` and `edit` have had since batch 146.
+
+    `newline=None`: what `open(path, "w")` wrote, CRLF on Windows, so every
+    artifact keeps the bytes it had.
+    """
+    json_store.write_text_atomic(path, content, newline=None)
+
+
+def run_folder(run_id) -> str:
+    """`OUTPUT_DIR/<run_id>/` and its two folders, made and CHECKED
+    (ROADMAP_v3 §129, AW2).
+
+    Replacing each file's name is not enough if a FOLDER is a link: a run
+    folder, or its `sources/`, pointed somewhere else would have every
+    artifact written there, under names this module chooses. A run that is
+    resumed writes into a folder the agent may have had the whole first run
+    to replace. So each must be the folder its name says
+    (`protected_paths.named_in_place`); one that is not raises OSError
+    naming it, which both shells already report as "could not write
+    artifacts" while keeping the run. `OUTPUT_DIR` itself may be a link --
+    it is the user's to set.
+    """
+    output_dir = os.path.join(config.OUTPUT_DIR, str(run_id))
+    for folder in (output_dir, os.path.join(output_dir, "sources"),
+                   os.path.join(output_dir, "code")):
+        os.makedirs(folder, exist_ok=True)
+        if not protected_paths.named_in_place(folder):
+            raise OSError(
+                f"{folder} is a link to somewhere else, so no artifact was "
+                f"written there. Remove it; the run is kept, and resuming it "
+                f"writes them.")
     return output_dir
 
 
@@ -341,13 +383,12 @@ def _write_sources(run: PipelineRun, output_dir: str) -> None:
             entry = {k: v for k, v in document.items() if k != "text"}
             index.append(entry)
             if keep_text:
-                with open(os.path.join(sources_dir, f"{document['sha256']}.txt"),
-                          "w", encoding="utf-8") as f:
-                    f.write(document.get("text", ""))
+                _write_text(os.path.join(sources_dir,
+                                         f"{document['sha256']}.txt"),
+                            document.get("text", ""))
         index_payload = {"persisted_text": bool(keep_text), "sources": index}
-        with open(os.path.join(sources_dir, "index.json"), "w",
-                  encoding="utf-8") as f:
-            json.dump(index_payload, f, indent=2)
+        _write_text(os.path.join(sources_dir, "index.json"),
+                    json.dumps(index_payload, indent=2))
     except Exception as e:
         logger.warning("Source texts skipped (write failed): %s", e)
 
@@ -441,9 +482,7 @@ def _write_confidence_chart(run: PipelineRun, output_dir: str) -> None:
     try:
         tiers, counts = _tier_counts(run)
         svg = confidence_svg(tiers, counts)
-        with open(os.path.join(output_dir, "confidence_chart.svg"), "w",
-                  encoding="utf-8") as f:
-            f.write(svg)
+        _write_text(os.path.join(output_dir, "confidence_chart.svg"), svg)
     except Exception as e:
         logger.warning("Confidence chart skipped (render failed): %s", e)
 
@@ -461,6 +500,22 @@ def _try_write_pdf(report_markdown: str, output_dir: str) -> None:
         return
     try:
         html = markdown.markdown(report_markdown)
-        weasyprint.HTML(string=html).write_pdf(os.path.join(output_dir, "report.pdf"))
+        # ROADMAP_v3 §129 (AW3). The report is the model's text, and
+        # Markdown passes raw HTML through, so `<img src="file:///...">`,
+        # `<link rel="attachment" href="file:///...">` -- which EMBEDS that
+        # file in the PDF -- or `http://169.254.169.254/` would have the
+        # harness read or fetch them while it renders, outside every tool
+        # gate. The report links nothing it needs, so nothing is fetched.
+        pdf = weasyprint.HTML(string=html,
+                              url_fetcher=_fetch_nothing).write_pdf()
+        json_store.write_bytes_atomic(
+            os.path.join(output_dir, "report.pdf"), pdf)
     except Exception as e:
         logger.warning("PDF report skipped (render failed): %s", e)
+
+
+def _fetch_nothing(url, *args, **kwargs):
+    """WeasyPrint's `url_fetcher`, refusing every resource (§129, AW3).
+    A refusal is a resource WeasyPrint skips with a warning; the page still
+    renders."""
+    raise ValueError(f"report.pdf fetches nothing; not loaded: {url[:80]}")

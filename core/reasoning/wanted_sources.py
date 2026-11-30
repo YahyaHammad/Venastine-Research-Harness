@@ -625,6 +625,18 @@ def load_supplied(path: str | None, known: dict) -> tuple[list, list]:
     new, skipped = [], []
     if not path:
         return new, skipped
+    # ROADMAP_v3 §129 (AW4). Each FILE is read without following a link,
+    # but the folder was listed wherever it led: a `supplied/` -- or a run
+    # folder -- that is a link to another folder had that folder's files
+    # read for the model. Both must be where they are named.
+    from security import protected_paths
+
+    if not (protected_paths.named_in_place(path)
+            and protected_paths.named_in_place(os.path.dirname(path))):
+        skipped.append({"name": SUPPLIED_DIR, "why": (
+            "the folder is a link to somewhere else, so nothing in it was "
+            "read")})
+        return new, skipped
     try:
         names = sorted(entry.name for entry in os.scandir(path))
     except OSError:

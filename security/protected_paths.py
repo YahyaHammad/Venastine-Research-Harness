@@ -592,6 +592,27 @@ def git_readonly_mounts(workspace_real: str) -> list[str]:
     return ["-v", f"{real}:/workspace/.git:ro"]
 
 
+def named_in_place(path: str) -> bool:
+    """Whether *path* is the file or folder its name says, and not a link
+    to one somewhere else (ROADMAP_v3 §129, AW2 and AW4).
+
+    For the folders the HARNESS writes and reads under `output/<run>/`,
+    which sit in the workspace the agent can write: a symbolic link, or a
+    Windows junction, which `islink` does not report and `realpath` does
+    follow, put there would have the harness, outside every sandbox, write
+    its artifacts into the folder it points at, or read that folder's files
+    for the model. Only the LAST step is asked about: its parent is the
+    caller's, and checked the same way where it is one of these.
+    Case-folded, for the reason `protected_segment` gives. One comparison
+    catches a symbolic link and a junction alike: either resolves away from
+    the name.
+    """
+    parent = os.path.realpath(os.path.dirname(os.path.abspath(path)))
+    expected = os.path.join(parent, os.path.basename(os.path.abspath(path)))
+    return (os.path.normcase(os.path.realpath(path))
+            == os.path.normcase(expected))
+
+
 def protected_segment(resolved_path: str) -> str | None:
     """The protected segment *resolved_path* carries, or None.
 
