@@ -80,6 +80,8 @@ from core.file_mentions import FileIndex, active_mention
 from core.loop import (
     DEFAULT_PROVIDER,
     DEFAULT_SYSTEM_PROMPT,
+    EMPTY_REPLY_END,
+    HARNESS_EMPTY_REPLY,
     HARNESS_REASONING_ONLY,
     RunAgentLoop,
     advertisement_facts,
@@ -95,7 +97,7 @@ from core.memory import ConversationMemory
 # instances would look identical and behave differently.
 from core.provider_errors import describe
 from core.reasoning.authorization import GRANT_PICKER, NOTHING_TO_GRANT
-from core.replay import replay_entries
+from core.replay import EMPTY_REPLY_LINE, replay_entries
 from core.session_view import live_entries, stored_entries
 from memories.tui_commands import attach_launch_refs, register_memory_commands
 from project_init.tui_commands import register_init_commands
@@ -4036,6 +4038,15 @@ class VenastineApp(App):
             # replay draws the row, and a resumed thread shows the line
             # the live turn showed, in the same role.
             transcript.write_role("wake", notice["text"])
+        elif notice["kind"] in (HARNESS_EMPTY_REPLY, EMPTY_REPLY_END):
+            # ROADMAP_v3 §126 (NR6). The empty step streamed nothing, so
+            # its line is drawn here, first, as replay draws the stored
+            # row; then the ask in RO5's role, or the end notice.
+            transcript.write_role("system", EMPTY_REPLY_LINE)
+            if notice["kind"] == HARNESS_EMPTY_REPLY:
+                transcript.write_role("wake", notice["text"])
+            else:
+                transcript.write_system(f"— {notice['text']} —")
         else:
             transcript.write_system(f"— {notice['text']} —")
 

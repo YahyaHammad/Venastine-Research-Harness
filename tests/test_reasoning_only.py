@@ -240,17 +240,24 @@ class TestTheLoopAsksOnce:
         {"provider": "TESTV1", "model": "m",
          "blocks": [{"type": "reasoning_content", "text": "   "}]},
     ], ids=["no-record", "redacted", "signature-only", "blank-text"])
-    def test_a_step_with_nothing_readable_completes_as_it_did(
+    def test_a_step_with_nothing_readable_is_not_reasoning_only(
             self, loop, thinking):
-        """RO1. Nothing readable went missing, so there is nothing to ask
-        about: the step completes silently, exactly as before §95."""
+        """RO1. Nothing readable went missing, so this is not §95's ask.
+        RO1 completed such a step in silence; since ROADMAP_v3 §126 (NR5,
+        the owner's choice) it is a BARE empty reply and gets that ask
+        instead, once, in its own words."""
+        from core.loop import EMPTY_REPLY_HEADER, HARNESS_EMPTY_REPLY
+
         reply = make_model_response(text="")
         reply.thinking = thinking
         fake = loop(reply, _answer())
         memory = FakeMemory()
         events = _run(memory)
-        assert fake.calls == 1
-        assert memory.harness_messages == [] and _notices(events) == []
+        assert fake.calls == 2
+        assert [h["kind"] for _, h in memory.harness_messages] == [
+            HARNESS_EMPTY_REPLY]
+        assert _notices(events) == [{"kind": HARNESS_EMPTY_REPLY,
+                                     "text": EMPTY_REPLY_HEADER}]
         assert events[-1].stop_reason == "complete"
 
 

@@ -63,6 +63,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§126. A stream request that brought back no reply** - **(BUILT in batch 301)** (a filter in front of an OpenAI-compatible provider dropped every request holding an XML external entity and answered HTTP 200 with a JSON body; the openai SDK reads a stream request's body as events whatever its type, so it gave no chunk, the turn ended `complete` with nothing said, and every later turn sent the content again. A stream request that brings back no reply is now `NoReply` in all four branches, never retried, naming its status, type and a redacted excerpt: an answer that is not an event stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content; nothing that streams today is refused. A bare empty reply is asked about once, sharing §95's ask, and both shells and replay draw it; NR1-NR6)
 - **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
 - **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
 - **§123. The launch folder is the workspace** - **(BUILT in batch 297)** (owner request: `workspace_dir` defaults to `.`, because existing projects are rarely laid out around a `./workspace` subfolder. A home folder, a folder containing it and a drive root are refused as a workspace; the project's `.git` is read-only to the agent unless `allow_git_writes` says otherwise, decided after a measurement showed read-only hooks alone could be got around; and the first launch on the default says once that a subfolder made for the agent is the narrower choice)
@@ -3092,6 +3093,113 @@ leaked PID.
   `AGENTS.md` names by name.
 ---
 
+## §126. A stream request that brought back no reply
+
+**Asked for and built in batch 301, from the owner's report** (2026-11-30). On a WSL install, a chat
+thread on an OpenAI-compatible provider stopped answering in the middle of a review, and stayed silent
+through nudges and a restart. The owner asked for the cause first, and for a fix kept apart from the
+unmerged pull request the review was about. Another session diagnosed it with live probes the owner
+approved. The answers below were given before anything was built, except the error's wording
+and the rule that the fix refuse nothing that was not refused before, which the owner gave once the
+gateway's body had been measured.
+
+### What was measured (2026-11-30)
+
+- **The refusal, live** (the owner's install, 0.3.21; `main` at 0.3.33 has the same code). The
+  provider's front gateway answered the streaming request with HTTP 200, `content-type:
+  application/json`, gzipped, and the body `{"code":"-1","respCode":"Connection prematurely closed
+  BEFORE response"}` -- no `error` key, so the SDK's in-stream error check could not have fired
+  either. The request never reached the provider's model router. The trigger was a stored tool
+  result, a test file's XML external-entity payloads, and bisected with tiny probes the owner
+  approved it is two lines together: an XML declaration and a `DOCTYPE` declaring an external
+  `ENTITY ... SYSTEM`. Each on its own, and every other line, streamed; the two together were dropped
+  in about a second, five tries of five. So it is a signature filter on the request body in front of
+  the provider, and deterministic. Because the content stays in the thread, every later turn sent it
+  again and was answered the same way, after a restart too.
+- **What the harness did with it.** The openai SDK parses a `stream=True` body as server-sent events
+  without looking at the content type, so the JSON gave zero chunks, raised nothing, and was discarded
+  unread. The OpenAI-compatible branch returned `ModelResponse(text="")`. D21 catches a stream with
+  no usage, but only under `supports_stream_usage`, which this entry has off, as do 12 of the 15
+  example entries. D20 stored `{"text": "", "tool_calls": []}`, the turn ended `complete`, and the
+  person saw the elapsed time and nothing else. §95's ask covers only a reply with readable reasoning,
+  and `_is_empty_assistant_turn` drops the stored turn from later requests, so the thread looked whole.
+- **The same answer on every pinned SDK**, over a mock transport: the Responses API (the ChatGPT plan's
+  branch) gives zero events and no error; google-genai gives one chunk with no candidate and keeps none
+  of the body; anthropic raises a bare `AssertionError` with no message out of `get_final_message`. An
+  empty event stream and a `[DONE]`-only one behave as the JSON does.
+- **The owner's database.** About 113 empty replies since 11-13. 107 had readable reasoning, the
+  model's own, which §95 asks about. Six were bare. Three of those are this refusal, and the other
+  three have no XML in their inputs and are unexplained, so a bare empty reply is not treated as a
+  refusal.
+- **No branch read a provider's in-band refusal either**: OpenAI-compatible `finish_reason:
+  content_filter`, anthropic's `stop_reason: refusal`, Google's content finish reasons and a blocked
+  prompt's `block_reason`, the Responses API's `content_filter`. A refused reply with nothing in it
+  was a silent empty turn too.
+
+### Decisions (NR1-NR6)
+
+| # | Decision |
+|---|---|
+| **NR1** | **An answer that says it is not an event stream, and delivers nothing, is refused quoting what it said; one that streams under another type still streams** (owner: refuse nothing that was not refused before, on any provider). Where the SDK exposes the response before its first read -- the openai Chat Completions and Responses streams and anthropic's message stream -- a content type other than `text/event-stream` (parameters and case aside) makes `_keep_what_is_read` copy the first 64 KiB of the DECODED body as the SDK reads it, through `response.iter_bytes`, which both SDKs read the body by; the measured body was gzipped. If no chunk or event came of it, `NoReply` names the status and the type and quotes up to 300 characters of the copy, redacted whole by `redact_diagnostic_text` and only then cut, on one line. A missing header copies nothing. The effort resend records nothing on such an answer, because it is not yet a stream that opened (§118, ER2): a server that streams under another type is sent the effort again next turn. The owner first chose to refuse on the header alone, before the SDK read anything; that would have stopped a server that streams real chunks under the wrong type, which the owner's later rule forbids, and buffering such a body whole had no bound |
+| **NR2** | **A stream that delivered nothing is refused, in every branch** (owner: all four). No chunk (OpenAI-compatible), no event (ChatGPT, anthropic, in place of the bare `AssertionError`), and on Google no chunk carrying a candidate. Google's rule reads no header: google-genai hands headers over only on a parsed chunk, and the real API's stream header was not measured, so a rule that read it would be a guess every Google call depended on. The header words the message when it says the answer was not a stream, and the message says the SDK kept none of the body. Above D21, so an empty stream is named as empty and not as missing usage |
+| **NR3** | **A reply the provider withheld for its content, with no text and no tool call, is the same error, naming the provider's word** (owner: an error, not a nudge). `content_filter` on the OpenAI-compatible wire and in the Responses API's `incomplete_details`, anthropic's `refusal`, Google's content finish reasons (`SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII` and their image forms) and any prompt `block_reason` but the unspecified one, with its message quoted under NR1's rules. Whitespace is no text. A reply with text or a call in it is kept: what a filter cut short is the person's to read. Each spelling is asked of the pinned SDKs |
+| **NR4** | **None of these is retried** (owner; measured deterministic since). `NoReply` is a RuntimeError with no `status_code` and no SDK class in its MRO, so `provider_errors.is_transient` reads it as permanent. The turn fails as any provider error does: both shells print the message, and the failure row (`MessageLog.error`, through `describe`'s 500 characters) keeps it for a reopened thread. That row is a column no request reads, so carrying the thread on with another provider sends it nothing new. The message says what came back and then, in the owner's words, "Something in front of the model sent this, not the model. If what this thread holds caused it, every later turn sends it again and gets the same answer." -- the first sentence only where the answer was not an event stream, and no cause the harness cannot see: the measured body says the gateway's upstream closed the connection, which a filter and a crash both look like |
+| **NR5** | **A BARE empty reply is asked about once, sharing §95's one ask per run** (owner). Bare: the stream delivered something, and it held no text, no readable reasoning and no tool call, by `core.replay.is_empty_reply`. The harness row (`empty_reply`, `mid_turn`) and the two end notices are the owner's words; a second empty reply of either kind, or one on the last step, ends the turn `complete`. Below D20, the budget stop and §104's ceiling stop, exactly as §95's is. **RO1 amended:** a step whose record holds only `redacted_thinking` or a signature completed in silence under RO1, and is a bare empty reply now, asked about in these words rather than §95's |
+| **NR6** | **Stored as D20 stores it, with no marker, and drawn from its shape** (owner). Replay draws a bare empty assistant row as the system line `[empty reply: no text, no reasoning and no tool call]`, so the rows stored before this batch are drawn too. Both shells draw the same line live, before the ask or the end notice, in the order replay draws the rows (RO5); the CLI prints no `Agent:` line for a reply of whitespace. The research retry's account of an empty reply names this kind |
+
+NR1-NR6 are the owner's answers to six questions put before anything was built, each with the
+recommended option chosen, and to a seventh, on the error's wording, put once the gateway's body was
+measured: the recommended wording, with the rule that the fix must not cause a refusal on a provider
+where none would have happened. That rule is what NR1 now is, and it is why a test carries a thread
+from a failed provider to each of the others. The wording in NR4, NR5 and NR6 is the owner's. The 300
+characters and 64 KiB were stated in the question and accepted.
+
+### What §126 deliberately does not change
+
+- **D20 and D21.** Every reply that arrives is still stored before any branch, and D21 still raises
+  for a stream that delivered something without its usage.
+- **§95's ask, its words and RO7's hint.** A reasoning-only reply is asked about as before; the two
+  kinds share the one ask rather than each having one.
+- **`_is_empty_assistant_turn`.** A stored empty turn is still dropped from what is sent.
+- **The owner's stuck thread.** The refused tool result is still in it, so its next turn is refused
+  again, now with the gateway's words on screen. Unsticking it is out of scope.
+
+### Built (batch 301)
+
+- **`core/client.py`**: `NoReply`, `_keep_what_is_read`, `_no_reply`, `_nothing_streamed`,
+  `_withheld` and their helpers, called in all four branches, and `_says_not_a_stream` in
+  `_resend_without_effort`.
+- **`core/loop.py`**: `_empty_reply`, `_empty_reply_reply` and the constants, beside §95's at the
+  no-tool-calls branch. **`core/replay.py`**: `is_empty_reply`, `EMPTY_REPLY_LINE`, and the replay of
+  a bare row.
+- **`main.py`**: `_LiveTurn._notice` draws the line and the ask. **`tui/app.py`**: `_render_notice`
+  does the same. **`core/reasoning/json_retry.py`**: `_why_empty` names the bare kind.
+- **`tests/test_empty_reply_refusal.py`** (new, 88 tests), four pins in `tests/test_sdk_conformance.py`,
+  and the doubles in five older files that relied on an empty stream or an empty final reply.
+
+### Gap register (§126)
+
+- **The harness cannot tell a filter from a crash.** The measured body says the gateway's upstream
+  closed the connection; that it was a filter is known from the bisection, not from anything the
+  answer says. The message quotes it and names no cause.
+- **A server that streams under another content type pays a refusal each turn** if its model refuses
+  the reasoning effort: NR1's resend records nothing on such an answer, so the effort is sent again.
+- **The other three bare replies in the owner's database are unexplained.** NR5 asks about the next
+  one; whether the ask recovers it is not measured.
+- **Google's real stream header was not measured**, which is why NR2 reads candidates there. A Google
+  answer that is not a stream is caught only when it carries no candidate.
+- **A body the SDK already read cannot be quoted.** An event stream that ended before its first chunk
+  is named, with its status and type, and nothing of what it held.
+- **The usage a refused call reported is not counted**, as a failed call's never was. An in-band
+  refusal can bill its prompt.
+- **A reply withheld after text or a call is not flagged.** It is kept as it arrived, with no word
+  that a filter cut it.
+- **The provider names nothing here**, and none is configured: a gateway that refuses by another
+  shape -- an HTML page, a 200 event stream carrying a sentence -- is caught by NR1 or NR2 and quoted
+  as far as its SDK allows.
+
+---
+
 ## §125. Providers edited in the TUI
 
 **Asked by the owner (2026-11-29) and built in batch 299,** in the same message as §124: users
@@ -5854,7 +5962,7 @@ install's `app.db` and `app.log`, and fixed in a pull request if it was the harn
 
 | # | Decision |
 |---|---|
-| **RO1** | **A reasoning-only reply** is readable reasoning, through replay's own reader, with no text (whitespace counts as none) and no tool call. A step whose record holds only `redacted_thinking` or a signature lost nothing anyone could read, and completes exactly as before |
+| **RO1** | **A reasoning-only reply** is readable reasoning, through replay's own reader, with no text (whitespace counts as none) and no tool call. A step whose record holds only `redacted_thinking` or a signature lost nothing anyone could read, and completes exactly as before **Amended in batch 301 (2026-11-30), by §126's NR5, the owner's choice:** such a step is still not reasoning-only, and it no longer completes in silence. It is a bare empty reply -- no text, no readable reasoning, no tool call -- and is asked about once in NR5's words, sharing this section's one ask per run |
 | **RO2** | **The loop asks once per run** (owner: a notice and one nudge). A harness row says nothing ran and that a call written inside reasoning is not run, and the next step runs. A second reasoning-only reply, or one on the last step `max_steps` allows, ends the turn as `complete` with a notice. The ask is a billed step and counts against `max_steps`; the budget stop stays above it, so an exhausted turn is not asked **Amended in batch 261 (2026-11-15), the owner's choice:** the row's first line says "nothing in that reply ran. Results returned before it are real." instead of "nothing ran". The owner had seen the ask follow a reply that was only thinking, with no call written in it, and was concerned that a bare "nothing ran" could leave the model unsure whether the calls earlier in the turn had gone through. Scoped to the reply, the line keeps the correction it was chosen for, and says the turn's earlier results stand |
 | **RO3** | **The ask is a user row that opens no turn.** Its harness record carries `mid_turn: true`, and `storage.starts_turn` is the one rule for which user rows open a turn. Six readers had spelled it `role == "user"`, and each now calls it: the turn list behind `completed_turns`, `compactable_span`'s fold boundaries, the pin cap, the request a cut turn reopens with, and the row a failure is recorded on, in storage and in memory. Read as a turn start, the ask moves the current-turn floor past the turn's own earlier steps while the turn runs -- the floor the mid-turn compaction valve calls safe by construction -- and a cut turn would reopen with the ask instead of the request |
 | **RO4** | **Nothing is parsed out of reasoning.** Call markup there is not run, and `</thinking>` is not split at. The markup is each model's own, and a call the harness lifted from text would be one the model never made through the interface. The provider's own parser, which knows the markup, is the place to recover such a call. This decision first also said reasoning is not a commitment, and the later snapshot showed that was wrong here: the lost calls were complete and ended their generations, so they were calls, not drafts. Measured, the split would not have run the call anyway |

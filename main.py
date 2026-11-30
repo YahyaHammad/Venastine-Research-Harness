@@ -64,6 +64,8 @@ from core import (
 from core.cancel import CancelToken
 from core.loop import (
     DEFAULT_PROVIDER,
+    EMPTY_REPLY_END,
+    HARNESS_EMPTY_REPLY,
     HARNESS_REASONING_ONLY,
     REASONING_ONLY_END,
     RunAgentLoop,
@@ -72,7 +74,12 @@ from core.loop import (
     stop_note,
 )
 from core.reasoning.authorization import GRANT_PICKER
-from core.replay import reasoning_text, replay_entries, step_entries
+from core.replay import (
+    EMPTY_REPLY_LINE,
+    reasoning_text,
+    replay_entries,
+    step_entries,
+)
 from database import create_db_and_tables, engine
 from logging_setup import configure_logging
 from security import posture, protected_paths
@@ -313,9 +320,17 @@ class _LiveTurn:
             if reasoning or held_text:
                 self._step(reasoning, held_text, [])
                 self._final_printed = kind == REASONING_ONLY_END
+        elif kind in (HARNESS_EMPTY_REPLY, EMPTY_REPLY_END):
+            # ROADMAP_v3 §126 (NR6). The empty step drew nothing as it
+            # streamed, so its line goes first, as a replay draws the row,
+            # and `finish` has nothing of it left to print.
+            self._reasoning.clear()
+            self._text.clear()
+            _print_entry("system", EMPTY_REPLY_LINE)
+            self._final_printed = kind == EMPTY_REPLY_END
         if not text:
             return
-        if kind == HARNESS_REASONING_ONLY:
+        if kind in (HARNESS_REASONING_ONLY, HARNESS_EMPTY_REPLY):
             # The first line of the row the harness wrote, which a replay
             # prints in this role.
             _print_entry("wake", text)

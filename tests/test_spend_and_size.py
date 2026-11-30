@@ -55,8 +55,11 @@ from tests.conftest import (
 
 
 def _resp(inp, out, *, tool=False):
+    # A final reply has TEXT: one with neither text nor a tool call is a
+    # bare empty reply since ROADMAP_v3 §126 (NR5), and the loop asks about
+    # it, which would add a call these figures do not expect.
     return make_model_response(
-        text="",
+        text="" if tool else "done",
         tool_calls=[{"id": f"t{inp}-{out}", "name": "web_search",
                      "input": {"query": "x"}}] if tool else None,
         usage={"input_tokens": inp, "output_tokens": out})

@@ -380,11 +380,15 @@ def _why_empty(response) -> str:
     """Batch 267. The loop's own account of an empty reply, read from the
     notice RO2 ends a reasoning-only turn with, rather than re-derived from
     the response: that notice is the loop saying why it stopped."""
-    from core.loop import REASONING_ONLY_END
+    from core.loop import EMPTY_REPLY_END, REASONING_ONLY_END
 
-    if any(isinstance(n, dict) and n.get("kind") == REASONING_ONLY_END
-           for n in getattr(response, "notices", None) or ()):
+    kinds = {n.get("kind") for n in getattr(response, "notices", None) or ()
+             if isinstance(n, dict)}
+    if REASONING_ONLY_END in kinds:
         return "reasoning only, with no answer and no tool call"
+    if EMPTY_REPLY_END in kinds:
+        # ROADMAP_v3 §126 (NR5): the loop's account of a bare empty reply.
+        return "empty: no text, no reasoning and no tool call"
     return "empty"
 
 
