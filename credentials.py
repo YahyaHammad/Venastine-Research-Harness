@@ -163,7 +163,8 @@ def _load_file_data() -> dict:
             return provider_store.entries(with_keys=False)
     if not os.path.exists(LLM_PROVIDERS_FILE):
         return {}
-    with open(LLM_PROVIDERS_FILE, encoding="utf-8") as file:
+    # utf-8-sig: a file a Windows editor saved with a BOM (§130, PL5).
+    with open(LLM_PROVIDERS_FILE, encoding="utf-8-sig") as file:
         return json.load(file)
 
 
@@ -371,6 +372,11 @@ def missing_credential_message(provider_name: str,
                 "/connect chatgpt signs in.")
     if entry.get("API_KEY"):
         return None
+    if entry.get(provider_store.KEY_UNREADABLE):
+        # ROADMAP_v3 §130 (PL1). The store is open; this row is not.
+        return (f"{provider_name}'s key in {location()} does not decrypt -- "
+                f"its row was changed or moved -- so it is not used. Enter "
+                f"the key again with /providers.")
     if entry.get("has_key"):
         # KS5: the key is there, in a store this session could not open.
         return (f"{provider_name}'s key is in {location()}, which is not open "
@@ -427,7 +433,8 @@ def _require_store() -> None:
 
 
 def _plain_fields(entry: dict) -> dict:
-    return {k: v for k, v in entry.items() if k not in ("API_KEY", "has_key")}
+    return {k: v for k, v in entry.items()
+            if k not in provider_store.NOT_FIELDS}
 
 
 def _store_save(provider_name: str, api_key: str, api_url: str,
@@ -494,66 +501,113 @@ def migrate_legacy(files=None) -> list:
     provider entries (`core/chatgpt_auth.auth_path`), so one left beside the
     imported file is moved beside the store when none is there yet -- else
     the import would sign the plan out.
+
+    ONLY A FILE THIS HARNESS WROTE (ROADMAP_v3 §130, PL5). `providers.json`
+    in the launch folder may be another program's, and the import ends by
+    deleting it: every entry must look like a provider's
+    (`_provider_shaped`), and an empty file is left alone.
+
+    NEVER RAISES (PL4). Each file is imported on its own, and one that fails
+    part way -- a full disk, a read-only store, a sign-in that will not move
+    -- is named and KEPT, so the next launch tries again; it used to escape
+    `prepare_store` and end the launch with a traceback.
     """
     files = legacy_files() if files is None else files
     lines = []
     for path in files:
         try:
-            with open(path, encoding="utf-8") as handle:
-                data = json.load(handle)
-        except (OSError, ValueError) as exc:
-            lines.append(f"[providers] could not read {path} to import it "
-                         f"({exc}); it is left where it is.")
-            continue
-        if not isinstance(data, dict):
-            lines.append(f"[providers] {path} is not a providers file; it is "
-                         f"left where it is.")
-            continue
-        stored = provider_store.entries()
-        kept, imported = [], []
-        for name, entry in data.items():
-            if not isinstance(entry, dict):
-                kept.append(name)
-                continue
-            have = stored.get(name)
-            key = entry.get("API_KEY") or ""
-            if have is None:
-                provider_store.put(name, _plain_fields(entry), key=key)
-                imported.append((name, entry))
-            elif _same(entry, have):
-                continue
-            elif (_plain_fields(entry) == _plain_fields(have) and not key):
-                continue
-            elif (_plain_fields(entry) == _plain_fields(have)
-                  and not have.get("API_KEY")):
-                provider_store.put(name, _plain_fields(entry), key=key)
-                imported.append((name, entry))
-            else:
-                kept.append(name)
-        after = provider_store.entries()
-        lost = [name for name, entry in imported
-                if not _same(entry, after.get(name, {}))]
-        if lost:
-            lines.append(f"[providers] {', '.join(lost)} did not read back "
-                         f"from the store as {path} has it; the file is left "
-                         f"where it is.")
-            continue
-        if kept:
-            lines.append(
-                f"[providers] imported {len(imported)} of {len(data)} from "
-                f"{path}. {', '.join(sorted(kept))} differ from what the store "
-                f"already holds, so the file is kept: compare them with "
-                f"/providers, then delete it.")
-            continue
-        _move_chatgpt_sign_in(path)
-        os.remove(path)
-        lines.append(
-            f"[providers] moved {len(imported)} provider"
-            f"{'' if len(imported) == 1 else 's'} from {path} into "
-            f"{location()}, unlocked by "
-            f"{provider_store.keystore_name()}; the plaintext file is "
-            f"deleted.")
+            lines.extend(_migrate_one(path))
+        except Exception as exc:  # noqa: BLE001 -- PL4, above
+            lines.append(f"[providers] could not import {path} "
+                         f"({type(exc).__name__}: {exc}); it is left where "
+                         f"it is, and the next launch tries again.")
     return lines
+
+
+#: The keys an entry of a providers file carries, one at least (PL5): an
+#: entry with none of them is another program's.
+_PROVIDER_KEYS = frozenset({"API_KEY", "API_URL", "is_v1_compatible",
+                            "supports_stream_usage"})
+
+
+def _provider_shaped(data) -> bool:
+    """Whether *data* is a providers file: a JSON object whose every entry
+    is an object naming a key, a URL or a flag (ROADMAP_v3 §130, PL5). One
+    that parsed as an object of objects -- another tool's settings -- was
+    imported as rows and deleted."""
+    return (isinstance(data, dict)
+            and all(isinstance(entry, dict)
+                    and not _PROVIDER_KEYS.isdisjoint(entry)
+                    for entry in data.values()))
+
+
+def _migrate_one(path: str) -> list:
+    """`migrate_legacy` for one file; may raise, which the caller names."""
+    try:
+        # utf-8-sig: a file a Windows editor saved with a BOM never
+        # imported, and the store was made empty beside it (PL5).
+        with open(path, encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        return [f"[providers] could not read {path} to import it "
+                f"({exc}); it is left where it is."]
+    if data == {}:
+        return []
+    if not _provider_shaped(data):
+        return [f"[providers] {path} is not a providers file this harness "
+                f"wrote -- not every entry names an API_KEY, an API_URL or "
+                f"a flag -- so nothing in it is imported and it is left "
+                f"where it is."]
+    stored = provider_store.entries()
+    # PL1, the owner's rule: a row whose key does not decrypt is not
+    # written over from the file, and the file is KEPT and named while one
+    # is in the store -- deleting plaintext keys while the store is damaged
+    # is the one way this import could lose one. The rest is imported.
+    unreadable = sorted(name for name, entry in stored.items()
+                        if entry.get(provider_store.KEY_UNREADABLE))
+    kept, imported = [], []
+    for name, entry in data.items():
+        have = stored.get(name)
+        key = entry.get("API_KEY") or ""
+        if have is None:
+            provider_store.put(name, _plain_fields(entry), key=key)
+            imported.append((name, entry))
+        elif have.get(provider_store.KEY_UNREADABLE):
+            continue
+        elif _same(entry, have):
+            continue
+        elif (_plain_fields(entry) == _plain_fields(have) and not key):
+            continue
+        elif (_plain_fields(entry) == _plain_fields(have)
+              and not have.get("API_KEY")):
+            provider_store.put(name, _plain_fields(entry), key=key)
+            imported.append((name, entry))
+        else:
+            kept.append(name)
+    after = provider_store.entries()
+    lost = [name for name, entry in imported
+            if not _same(entry, after.get(name, {}))]
+    if lost:
+        return [f"[providers] {', '.join(lost)} did not read back from the "
+                f"store as {path} has it; the file is left where it is."]
+    if unreadable:
+        differ = (f"{', '.join(sorted(kept))} differ from what the store "
+                  f"already holds, and " if kept else "")
+        return [f"[providers] imported {len(imported)} of {len(data)} from "
+                f"{path}. {differ}the stored key of {', '.join(unreadable)} "
+                f"does not decrypt, so the file is kept: enter that key "
+                f"again with /providers, then delete it."]
+    if kept:
+        return [f"[providers] imported {len(imported)} of {len(data)} from "
+                f"{path}. {', '.join(sorted(kept))} differ from what the "
+                f"store already holds, so the file is kept: compare them "
+                f"with /providers, then delete it."]
+    _move_chatgpt_sign_in(path)
+    os.remove(path)
+    return [f"[providers] moved {len(imported)} provider"
+            f"{'' if len(imported) == 1 else 's'} from {path} into "
+            f"{location()}, unlocked by {provider_store.keystore_name()}; "
+            f"the plaintext file is deleted."]
 
 
 def _move_chatgpt_sign_in(legacy_path: str) -> None:
@@ -587,13 +641,23 @@ def prepare_store(ask=None) -> list:
         return []
     legacy = legacy_files()
     try:
+        if provider_store.exists() and provider_store.is_partial():
+            # ROADMAP_v3 §130 (PL3): a store an interrupted create left
+            # before this batch -- nothing in it -- is made again.
+            provider_store.discard_partial()
         if provider_store.exists():
             _open_existing(ask)
         else:
             _make_new(ask)
-    except provider_store.StoreError as exc:
+    except Exception as exc:  # noqa: BLE001 -- KS5: never fail a launch
+        # PL4. A StoreError says what is wrong in its own words. Anything
+        # else -- a keystore entry that is not base64, a database that will
+        # not open -- escaped the launch with a traceback.
+        said = (str(exc) if isinstance(exc, provider_store.StoreError)
+                else f"The provider store could not be opened "
+                     f"({type(exc).__name__}: {exc}).")
         _store_problem = (
-            f"{exc} Provider keys are not available this session; name a "
+            f"{said} Provider keys are not available this session; name a "
             f"plaintext file with AGENT_PROVIDERS_FILE to run without the "
             f"store.")
         lines = [f"[providers] {_store_problem}"]
@@ -630,6 +694,10 @@ def _make_new(ask) -> None:
     try:
         provider_store.create()
         return
+    except provider_store.StoreExists:
+        # ROADMAP_v3 §130 (PL2): another launch made it in the same instant.
+        _open_existing(ask)
+        return
     except provider_store.StoreLocked:
         if ask is None:
             raise provider_store.StoreLocked(
@@ -647,7 +715,12 @@ def _make_new(ask) -> None:
             continue
         if ask("Type it again: ") != first:
             continue
-        provider_store.create(first)
+        try:
+            # PL6: the keystore just failed to answer, and asking it again
+            # cost a second deadline before the store was made.
+            provider_store.create(first, use_keystore=False)
+        except provider_store.StoreExists:
+            _open_existing(ask)
         return
     raise provider_store.StoreLocked(
         "No passphrase was chosen for the provider store.")

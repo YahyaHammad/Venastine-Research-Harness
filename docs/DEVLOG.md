@@ -35112,3 +35112,50 @@ The owner chose this group to fix.
 **Not done** (§129's gap register):
 - WeasyPrint was not run.
 - A folder swapped in the instant between the check and the write.
+
+## Batch 305 -- The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json (ROADMAP_v3 §130, PL1-PL7) (2026-11-30)
+
+**Found.** An outside review of the `providers.json` migration (M1-M7). The owner chose the group
+to fix, and answered two forks: import a file only when every entry is a provider's, and let a bad
+row lose only its own key.
+
+**Verified.**
+- One row whose key did not decrypt raised out of `entries()`. That hid every provider, and with an
+  old file beside the store the import raised out of every launch.
+- `prepare_store` caught StoreError alone. A lost create race (FileExistsError, after a keystore
+  entry was saved), a keystore entry that was not base64, a full disk and a sign-in that would not
+  move all escaped it.
+- Any `providers.json` in the launch folder that parsed as an object of objects was imported and
+  deleted, and so was `{}`.
+- A create killed between making the file and writing its rows left a store nothing could open or
+  replace.
+- A file with a BOM never imported.
+- The passphrase store was made after a second keystore deadline.
+
+**Built.**
+- `entries()` row by row: a bad key comes back empty and marked, settings that do not parse come
+  back empty. `NOT_FIELDS` is the one list callers strip.
+- `create` fills a temporary file and publishes it with `os.link`. The loser of a race gets
+  `StoreExists`, its keystore entry is removed, and it opens the winner's.
+- A partial store from before is discarded and made again at launch.
+- `prepare_store` and `migrate_legacy` catch everything and name it; each file imports on its own.
+- `_provider_shaped` decides what is imported; old files and the named file are read as
+  `utf-8-sig`.
+- `create(..., use_keystore=False)` for the passphrase store.
+- `_connect` closes the connection a failed schema leaves. The mutation pass found it: a mutant
+  survived on Windows because the file stayed open.
+- Launch and /providers name a row whose key does not decrypt.
+
+**Changed in the tests.**
+- `tests/test_provider_store_launch.py` (36, new).
+- `test_provider_store.py`'s moved-key test expects the marker, not a raise.
+- The conftest's `MemoryKeystore` has `delete`.
+
+**Verified.**
+- A mutation pass made 33 mutations, one per claim, against a green control, and all 33 are killed; the first pass's one survivor was a real defect, the file a failed open held (PL4).
+- Against the commit before this batch, with the new names answering as the old code would, 30 of the 36 new tests fail and the moved-key test with them; the 6 that pass are controls -- the four provider keys an old file was already imported on, a filesystem with no hard links, and a made store.
+
+**Not done** (§130's gap register):
+- A filesystem with no hard links was exercised only with `os.link` made to fail.
+- The real keyring backends' `delete_password` was not called.
+- M6 is recorded in PRIVACY.md rather than engineered.

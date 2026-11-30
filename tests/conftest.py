@@ -1412,6 +1412,9 @@ class MemoryKeystore:
     def set(self, account, value):
         self.entries[account] = value
 
+    def delete(self, account):
+        self.entries.pop(account, None)
+
 
 @pytest.fixture(autouse=True)
 def isolate_provider_store(tmp_path_factory, monkeypatch):

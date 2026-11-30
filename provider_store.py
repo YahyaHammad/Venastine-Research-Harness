@@ -89,6 +89,13 @@ _CHECK = b"venastine provider store"
 UNLOCK_KEYSTORE = "keystore"
 UNLOCK_PASSPHRASE = "passphrase"
 
+#: ROADMAP_v3 §130 (PL1). Set on an entry whose key does not decrypt -- the
+#: row was changed or moved -- in place of failing every other provider's.
+KEY_UNREADABLE = "key_unreadable"
+#: The keys an entry carries that are not its fields: what a caller strips
+#: before it writes the fields back.
+NOT_FIELDS = ("API_KEY", "has_key", KEY_UNREADABLE)
+
 _SECRET_FILE_MODE = 0o600
 
 
@@ -106,6 +113,11 @@ class WrongPassphrase(StoreError):
 
 class StoreUnreadable(StoreError):
     """The store, or the keystore entry behind it, cannot be used."""
+
+
+class StoreExists(StoreError):
+    """There is a store at the path already -- made by another launch in
+    the same instant, when `create` says so (ROADMAP_v3 §130, PL2)."""
 
 
 class KeystoreUnavailable(StoreError):
@@ -128,8 +140,9 @@ def exists(path: Optional[str] = None) -> bool:
 
 class Keystore:
     """The two calls this module makes of a keystore, and its name for the
-    sentences that mention it. A test supplies its own through
-    `keystore_factory`."""
+    sentences that mention it, plus an optional third, `delete`, for an
+    entry a store that was never published leaves (§130, PL2). A test
+    supplies its own through `keystore_factory`."""
 
     name = "the OS keystore"
 
@@ -138,6 +151,10 @@ class Keystore:
 
     def set(self, account: str, value: str) -> None:  # pragma: no cover
         raise NotImplementedError
+
+    def delete(self, account: str) -> None:
+        """Remove an entry this module made and will not use (§130, PL2).
+        Optional: a keystore with none keeps the entry, which is unused."""
 
 
 def _with_deadline(call: Callable, what: str):
@@ -185,6 +202,11 @@ class _OsKeystore(Keystore):
             lambda: self._backend.set_password(KEYSTORE_SERVICE, account,
                                                value),
             "saving the provider store's key")
+
+    def delete(self, account: str) -> None:
+        _with_deadline(
+            lambda: self._backend.delete_password(KEYSTORE_SERVICE, account),
+            "removing an unused provider store key")
 
 
 def _backend_name(backend) -> str:
@@ -269,8 +291,16 @@ def _create_file(path: str) -> None:
 
 def _connect(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=5.0, isolation_level=None)
-    for statement in _SCHEMA:
-        conn.execute(statement)
+    try:
+        for statement in _SCHEMA:
+            conn.execute(statement)
+    except BaseException:
+        # ROADMAP_v3 §130 (PL4). A file that is not a database fails here,
+        # and the connection left open held it for the rest of the session
+        # -- on Windows, a store the user could not delete or replace until
+        # the harness quit (measured: WinError 32).
+        conn.close()
+        raise
     return conn
 
 
@@ -351,20 +381,31 @@ def close_all() -> None:
 
 
 def create(passphrase: Optional[str] = None, *,
-           path: Optional[str] = None) -> str:
+           path: Optional[str] = None, use_keystore: bool = True) -> str:
     """Make an empty store and open it; return how it is unlocked.
 
     The keystore when there is one that answers (KS1); otherwise
     *passphrase*, and StoreLocked when there is none to use.
+    *use_keystore* False skips the keystore: the launch has just watched it
+    fail to answer, and asking again cost a second deadline (§130, PL6).
+
+    MADE WHOLE OR NOT AT ALL (ROADMAP_v3 §130, PL3). The file is built and
+    filled under a temporary name and published with a hard link, which
+    refuses a name that exists: a launch killed part way leaves no store
+    behind -- it used to leave one with no `unlock` row, which this
+    refused to replace and `open_store` called damaged, for good -- and two
+    first launches in the same instant cannot both publish. The loser gets
+    StoreExists and opens the winner's, and its own keystore entry is
+    removed.
     """
     path = path or store_path()
     if exists(path):
-        raise StoreError(f"{path} already exists.")
+        raise StoreExists(f"{path} already exists.")
     data_key = AESGCM.generate_key(bit_length=KEY_BYTES * 8)
     store_id = _random.token_hex(16)
     meta = {"version": str(SCHEMA_VERSION), "store_id": store_id}
 
-    keystore = keystore_factory()
+    keystore = keystore_factory() if use_keystore else None
     method = None
     if keystore is not None:
         try:
@@ -395,15 +436,89 @@ def create(passphrase: Optional[str] = None, *,
     meta["check"] = _b64(AESGCM(data_key).encrypt(
         check_nonce, _CHECK, store_id.encode("utf-8")))
 
-    _create_file(path)
-    with closing(_connect(path)) as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        conn.executemany("INSERT INTO meta (name, value) VALUES (?, ?)",
-                         sorted(meta.items()))
-        conn.execute("COMMIT")
+    temporary = f"{path}.{_random.token_hex(4)}.tmp"
+    try:
+        _create_file(temporary)
+        with closing(_connect(temporary)) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.executemany("INSERT INTO meta (name, value) VALUES (?, ?)",
+                             sorted(meta.items()))
+            conn.execute("COMMIT")
+        _publish(temporary, path)
+    except BaseException as exc:
+        _remove_quietly(temporary)
+        if method == UNLOCK_KEYSTORE:
+            _forget_key(keystore, store_id)
+        if isinstance(exc, FileExistsError):
+            raise StoreExists(
+                f"{path} was made by another launch at the same time.") \
+                from None
+        raise
     with _lock:
         _open_keys[path] = data_key
     return method
+
+
+def _publish(temporary: str, path: str) -> None:
+    """Give the finished file its name, refusing one that exists (PL3).
+
+    A hard link and then the temporary name's removal: atomic, and it fails
+    with FileExistsError on a name that exists, on POSIX and on NTFS alike.
+    `os.replace` would overwrite another launch's store. A filesystem with
+    no hard links gets a rename after a last look, which on Windows refuses
+    an existing name itself.
+    """
+    try:
+        os.link(temporary, path)
+    except FileExistsError:
+        raise
+    except OSError:
+        if exists(path):
+            raise FileExistsError(path) from None
+        os.rename(temporary, path)
+        return
+    os.unlink(temporary)
+
+
+def _remove_quietly(path: str) -> None:
+    for name in (path, path + "-journal"):
+        try:
+            os.remove(name)
+        except OSError:
+            pass  # absent is the goal; the failure being raised is the caller's
+
+
+def _forget_key(keystore, store_id: str) -> None:
+    """The keystore entry of a store that was never published (PL2, PL3).
+    Best effort: an entry left behind is unused, never wrong."""
+    try:
+        keystore.delete(store_id)
+    except Exception as exc:  # noqa: BLE001 -- see above
+        logger.info("Could not remove an unused provider store key: %s", exc)
+
+
+def is_partial(path: Optional[str] = None) -> bool:
+    """Whether the store at *path* is one an interrupted `create` left
+    before §130: a file with no settings and no providers in it (PL3).
+    Nothing in it can be lost, so it is safe to make the store again."""
+    path = path or store_path()
+    if not exists(path):
+        return False
+    try:
+        with closing(_connect(path)) as conn:
+            meta = conn.execute("SELECT COUNT(*) FROM meta").fetchone()[0]
+            rows = conn.execute("SELECT COUNT(*) FROM providers").fetchone()[0]
+    except sqlite3.Error:
+        return False
+    return meta == 0 and rows == 0
+
+
+def discard_partial(path: Optional[str] = None) -> None:
+    """Remove a partial store so it can be made again (PL3)."""
+    path = path or store_path()
+    if not is_partial(path):
+        raise StoreError(f"{path} holds settings or providers; it is kept.")
+    _remove_quietly(path)
 
 
 def open_store(passphrase: Optional[str] = None, *,
@@ -434,7 +549,13 @@ def open_store(passphrase: Optional[str] = None, *,
             raise StoreUnreadable(
                 f"{keystore.name} no longer holds the key of the provider "
                 f"store at {path}.")
-        data_key = _unb64(encoded)
+        try:
+            data_key = _unb64(encoded)
+        except ValueError:
+            # PL4: binascii.Error escaped every catch and ended the launch.
+            raise StoreUnreadable(
+                f"What {keystore.name} holds for the provider store at "
+                f"{path} is not a key.") from None
     elif method == UNLOCK_PASSPHRASE:
         if not passphrase:
             raise StoreLocked("The provider store needs its passphrase.")
@@ -499,7 +620,13 @@ def entries(*, path: Optional[str] = None,
         data_key, store_id = _require_open(path)
     result = {}
     for name, fields, nonce, ct in rows:
-        entry = json.loads(fields)
+        try:
+            entry = json.loads(fields)
+        except ValueError:
+            # PL1, for the same reason as a key that does not decrypt.
+            logger.warning("%s's settings in the provider store do not "
+                           "parse, so they are left out.", name)
+            entry = {}
         if not isinstance(entry, dict):
             entry = {}
         if ct and data_key is not None:
@@ -507,9 +634,14 @@ def entries(*, path: Optional[str] = None,
                 entry["API_KEY"] = AESGCM(data_key).decrypt(
                     nonce, ct, _row_aad(store_id, name)).decode("utf-8")
             except InvalidTag:
-                raise StoreUnreadable(
-                    f"{name}'s key in the provider store does not decrypt -- "
-                    f"the row was changed or moved.") from None
+                # ROADMAP_v3 §130 (PL1). This row's key is lost, not every
+                # provider's: it used to raise, which hid all of them, and
+                # with an old file left to import it failed every launch.
+                logger.warning(
+                    "%s's key in the provider store does not decrypt -- the "
+                    "row was changed or moved -- so it is left out.", name)
+                entry["API_KEY"] = ""
+                entry[KEY_UNREADABLE] = True
         else:
             entry["API_KEY"] = ""
         entry_has_key = bool(ct)
@@ -529,7 +661,7 @@ def put(name: str, fields: dict, *, key: Optional[str] = None,
     """
     path = path or store_path()
     data_key, store_id = _require_open(path)
-    plain = {k: v for k, v in fields.items() if k not in ("API_KEY", "has_key")}
+    plain = {k: v for k, v in fields.items() if k not in NOT_FIELDS}
     text = json.dumps(plain, sort_keys=True)
     with closing(_connect(path)) as conn:
         conn.execute("BEGIN IMMEDIATE")

@@ -350,7 +350,8 @@ class TestOnlyTheKeyIsSealed:
 
     def test_a_key_moved_to_another_row_does_not_decrypt(self, keystore):
         """The row's NAME is associated data, so a key swapped onto another
-        provider fails its tag instead of answering for it."""
+        provider fails its tag instead of answering for it -- and since
+        §130 (PL1) loses that row's key alone, marked, not every row's."""
         provider_store.create()
         provider_store.put("A", {}, key="key-of-a")
         provider_store.put("B", {}, key="key-of-b")
@@ -360,8 +361,10 @@ class TestOnlyTheKeyIsSealed:
                 "SELECT key_nonce, key_ct FROM providers WHERE name='A'").fetchone()
             conn.execute("UPDATE providers SET key_nonce=?, key_ct=? "
                          "WHERE name='B'", (nonce, ct))
-        with pytest.raises(provider_store.StoreUnreadable, match="B's key"):
-            provider_store.entries()
+        listed = provider_store.entries()
+        assert listed["B"] == {"API_KEY": "",
+                               provider_store.KEY_UNREADABLE: True}
+        assert listed["A"]["API_KEY"] == "key-of-a"
 
     def test_keep_key_changes_the_fields_alone(self, keystore):
         provider_store.create()

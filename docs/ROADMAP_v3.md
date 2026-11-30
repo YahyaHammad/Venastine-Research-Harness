@@ -63,6 +63,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
 - **§129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing** - **(BUILT in batch 304)** (found by an outside review and verified: every artifact was written with `open(path, "w")`, which writes through a link planted at its name, and `output/` is in the workspace the agent writes; the run's folders were never checked, so one that was a link had every artifact written wherever it led, and `supplied/` was listed wherever it led and its files read for the model; report.pdf rendered the model's raw HTML with WeasyPrint's default fetcher, which reads `file:` URLs. Every artifact now replaces its name, a linked folder is refused or not read, and the PDF fetches nothing; AW1-AW4)
 - **§128. The context figure after a fold, and after a call that reported no usage** - **(BUILT in batch 303)** (owner report: after a compaction the sidebar's `ctx` kept the size from before it until a later exchange, with no error, so whether it went through could not be told. Verified: the figure is the last call's input count and only a call wrote it, `/compact` did not redraw the line, the trigger read the same stale number, and a provider that reports no usage froze an earlier provider's figure for good. A fold now sets an estimate at once -- the measurement less the view that went plus the summary -- and says it; a call with no input count gives way to an estimate; both shells mark an estimate as one; CX1-CX4)
 - **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
@@ -3094,6 +3095,90 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json
+
+**Found by an outside review of the `providers.json` migration (M1-M7), verified against the code,
+and built in batch 305** (2026-11-30). The owner chose the group to fix and answered its two forks:
+a file is imported only when every entry is a provider's, and a row whose key does not decrypt
+loses that key alone.
+
+### What was verified (2026-11-30)
+
+- **One row whose key did not decrypt hid every provider (M1).** `entries()` raised StoreUnreadable
+  at the first row whose tag failed. `_load_file_data` fell back to listing without keys, so the
+  launch called every key "not open this session: it was not unlocked" (M7), and `migrate_legacy`,
+  which reads every key, raised out of `prepare_store`: with an old `providers.json` beside the
+  store, every launch ended in a traceback.
+- **`prepare_store` said it never raises, and it did (M2).** It caught StoreError alone. Of two first
+  launches at once, the loser's `_create_file` raised FileExistsError -- after its `keystore.set`
+  had saved a key for a store that would never exist. A keystore entry that was not base64 raised
+  `binascii.Error` out of `open_store`, and a full disk or a sign-in that would not move raised out
+  of the import.
+- **Any `providers.json` in the launch folder was imported and deleted (M3).** The launch folder is
+  usually a project, and a JSON object of objects -- another tool's settings -- became provider rows
+  and the file was removed. An empty `{}` was removed too.
+- **An interrupted first create left a store nothing could open or replace (M4).** The file was made
+  and then its rows written: a launch killed between the two left a file with no `unlock` row, which
+  `open_store` called damaged and `create` refused to replace.
+- **A file saved with a BOM never imported (M5).** `json` refuses a BOM, and the store was made empty
+  beside the file.
+- **The passphrase store was made after a second keystore deadline.** `_make_new` called
+  `create(passphrase)`, which asked the keystore again: on a Secret Service with no desktop, a second
+  wait of `KEYSTORE_TIMEOUT_S` (measured in batch 298).
+- **Deleting the plaintext file does not erase it (M6).** Its blocks, and any backup or sync copy,
+  keep the keys until they are overwritten.
+- **A store file that is not a database was held open (found by this batch's mutation pass).** A
+  mutant that should have failed survived on Windows: `_connect` raised on the schema and left its
+  connection open, so the file could not be removed (WinError 32, measured) for the rest of the
+  session.
+
+### Decisions (PL1-PL7)
+
+| # | Decision |
+|---|---|
+| **PL1** | **A row whose key does not decrypt loses that key, marked `key_unreadable`, and every other row is read.** `entries()` logs a warning and returns the row with `API_KEY` empty; a row whose settings do not parse loses them the same way. While a row does not decrypt, the import writes nothing over it and KEEPS the old file, naming the row, and imports the rest: the user enters that key again with /providers, and the next launch deletes the file. `NOT_FIELDS` -- `API_KEY`, `has_key` and the marker -- is the one list of what is not a field, which `put`, `_plain_fields` and /providers' form strip |
+| **PL2** | **The loser of two first launches opens the winner's store.** `create` raises `StoreExists` and removes the keystore entry it made (`Keystore.delete`, optional; `_OsKeystore.delete` calls `delete_password` under the deadline), and `_make_new` opens the winner's, asking for its passphrase where it has one |
+| **PL3** | **A store is made whole or not at all.** It is built and filled under a temporary name and published with a hard link, which refuses a name that exists; a filesystem with no hard links gets a rename after a last look. A failure removes the temporary file and the keystore entry, and raises. A store that an interrupted create left before §130 -- no settings and no providers (`is_partial`) -- is discarded and made again at launch; one holding a provider row never is |
+| **PL4** | **`prepare_store` never raises.** What is not a StoreError is named, "could not be opened (Type: message)"; a keystore entry that is not base64 is StoreUnreadable, "is not a key"; `migrate_legacy` imports each file on its own and names a failure, keeping the file for the next launch; and `_connect` closes the connection a failed schema leaves, which held a file that is not a database open for the rest of the session -- on Windows, a file the user could not delete until the harness quit |
+| **PL5** | **Only a providers file is imported and deleted**: a JSON object whose every entry is an object naming one at least of `API_KEY`, `API_URL`, `is_v1_compatible` and `supports_stream_usage`. Any other file is named and kept, and an empty one is kept and not mentioned. An old file, and the file `AGENT_PROVIDERS_FILE` names, are read as `utf-8-sig` |
+| **PL6** | **The passphrase store is made without asking the keystore again** (`create(..., use_keystore=False)`): the launch has just watched it fail |
+| **PL7** | **A row whose key does not decrypt is named as that**: launch says its key "does not decrypt -- its row was changed or moved" and to enter it again with /providers, and the /providers picker row says "key does not decrypt" |
+
+The decisions follow the review's recommended fixes, and the import rule and the bad-row rule are
+the owner's answers. Publishing with a hard link, rather than the review's `os.replace`, is this
+batch's: `os.replace` would put this launch's store over the winner's.
+
+### What §130 deliberately does not change
+
+- **Where the store lives, how it is keyed, and what is sealed** (§124).
+- **A `providers.json` that is a link** is still read where it leads and that file removed when it is
+  imported: with PL5, only a providers file ever is.
+- **M6 is recorded, not engineered.** Overwriting before deleting does not erase on an SSD or a
+  copy-on-write filesystem, and cannot reach a backup; `docs/PRIVACY.md` says so.
+
+### Built (batch 305)
+
+- **`provider_store.py`**: `KEY_UNREADABLE`, `NOT_FIELDS`, `StoreExists`, `Keystore.delete`,
+  `create`'s temporary file and `_publish`, `_remove_quietly`, `_forget_key`, `is_partial`,
+  `discard_partial`; `entries` row by row; `open_store`'s check of the keystore entry.
+- **`credentials.py`**: `migrate_legacy` file by file through `_migrate_one`, `_provider_shaped`,
+  `utf-8-sig`, `prepare_store`'s catch and its partial-store discard, `_make_new`'s `StoreExists` and
+  `use_keystore=False`, and `missing_credential_message`'s PL7 sentence.
+- **`tui/app.py`**: the picker row and the form's strip.
+- **`tests/test_provider_store_launch.py`** (new, 36 tests); `test_provider_store.py`'s moved-key
+  test expects the marker now; the conftest's `MemoryKeystore` has `delete`.
+
+A mutation pass made 33 mutations, one per claim, against a green control, and all 33 are killed; the first pass's one survivor was a real defect, the file a failed open held (PL4). Against the commit before this batch, with the new names answering as the old code would, 30 of the 36 new tests fail and the moved-key test with them; the 6 that pass are controls -- the four provider keys an old file was already imported on, a filesystem with no hard links, and a made store.
+
+### Gap register (§130)
+
+- **A filesystem with no hard links** is published by a rename after a last look, and on POSIX a
+  rename replaces a name made in between. Exercised only with `os.link` made to fail.
+- **The real keyring backends' `delete_password`** was not called; the test keystore stands in.
+- **The form's strip in /providers** decides nothing today: `update_provider` strips the same list.
+
 ---
 
 ## §129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing

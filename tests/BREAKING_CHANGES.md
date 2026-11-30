@@ -70,6 +70,16 @@ other name.
 | **`weasyprint.HTML` is called with `url_fetcher=`, and `write_pdf()` with no target** | `test_a_pdf_render_failure_degrades_with_a_warning` | AW3. A stand-in `HTML(string)` raised TypeError on the new keyword, which the render guard swallowed, so the test passed for that reason and not for the disk-full it names. The stand-in takes `url_fetcher=None`; a stand-in `write_pdf` returns bytes with no target |
 | **`write_run_artifacts` raises OSError for a run folder that is a link** | none changed | AW2. Both shells catch it as before. A test that points `OUTPUT_DIR` at a link is fine; one that makes `<run>` itself a link expects the refusal |
 
+
+## The provider store's first launch (batch 305, ROADMAP_v3 §130)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`provider_store.entries()` no longer raises StoreUnreadable for a row whose key does not decrypt** | `test_a_key_moved_to_another_row_does_not_decrypt` | PL1. The row comes back with `API_KEY` empty and `key_unreadable` True; the test asserts that and the other row's key |
+| **`provider_store.create` builds under `<path>.<hex>.tmp` and publishes it with `os.link`** | none changed | PL3. A test that patches `_create_file` or `_connect` sees the temporary path first, not the store's |
+| **`create` removes the keystore entry of a store it never published** | none changed | PL2. The conftest's `MemoryKeystore` has `delete`; a test keystore without one keeps the entry, which `_forget_key` logs |
+| **`migrate_legacy` keeps a file not every entry of which is a provider's, and an empty `{}`** | none changed | PL5. A test importing `{"X": {"some": 1}}` sees the file kept and named |
+
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
 | Change | Test | Fix |

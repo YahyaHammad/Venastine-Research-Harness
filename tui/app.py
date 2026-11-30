@@ -9369,10 +9369,15 @@ def _provider_row(name: str, entry: dict, session_only: bool) -> str:
     Never the key. `has_key` is what a store that is not open this session
     says instead of a key (§124, KS5).
     """
+    from provider_store import KEY_UNREADABLE
+
     if session_only:
         held = "this session only"
     elif entry.get("API_KEY") or entry.get("has_key"):
         held = "key held"
+    elif entry.get(KEY_UNREADABLE):
+        # ROADMAP_v3 §130 (PL1).
+        held = "key does not decrypt"
     elif name == "CHATGPT":
         held = "signs in, no key"
     else:
@@ -9510,7 +9515,7 @@ def _provider_answered(app: "VenastineApp", name, answer) -> None:
         fields = {"API_URL": answer["url"].strip(), "is_v1_compatible": True}
     else:
         fields = {k: v for k, v in existing.items()
-                  if k not in ("API_KEY", "has_key")}
+                  if k not in provider_store.NOT_FIELDS}
         if answer["url"] is not None:
             fields["API_URL"] = answer["url"].strip()
     fields.update(answer["flags"])
