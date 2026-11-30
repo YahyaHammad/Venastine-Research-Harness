@@ -103,6 +103,11 @@ def append_harness_row(thread_id: UUID, text: str, harness: dict) -> None:
     save_message(thread_id, role="user", content=text, harness=harness)
 
 
+#: ROADMAP_v3 §128 (CX1). The extra_data key that marks
+#: `last_input_tokens` as an estimate no call has measured yet.
+INPUT_ESTIMATED = "last_input_estimated"
+
+
 class ConversationMemory:
     def __init__(self, thread_id: Optional[UUID] = None,
                  kind: str = THREAD_KIND_CHAT, *,
@@ -242,9 +247,33 @@ class ConversationMemory:
         """Store the measurement from the call that just returned. Ignores
         a zero, which is what D21's raise exists to prevent reaching here
         and what a provider reporting no usage would otherwise write over
-        a real earlier number."""
+        a real earlier number. A measurement replaces an estimate, so the
+        figure stops saying it is one (ROADMAP_v3 §128, CX1)."""
         if tokens:
             self.set_extra("last_input_tokens", int(tokens))
+            if self._extra.get(INPUT_ESTIMATED):
+                self.set_extra(INPUT_ESTIMATED, None)
+
+    def record_input_estimate(self, tokens: int) -> None:
+        """Store an ESTIMATE of what the next call will be sent, marked as
+        one until a call measures it (ROADMAP_v3 §128, CX1-CX3).
+
+        Two moments have no measurement to give and a figure that would be
+        wrong without this: a fold, after which the last call's count is the
+        size of a conversation that no longer exists, and a call whose
+        provider reported no usage, after which the count is whatever an
+        earlier provider measured -- possibly days and a thread's worth ago.
+        Both the sidebar's `ctx` and §21's trigger read this, so both see
+        the estimate rather than the stale count.
+        """
+        self.set_extra("last_input_tokens", max(0, int(tokens)))
+        self.set_extra(INPUT_ESTIMATED, True)
+
+    @property
+    def input_tokens_estimated(self) -> bool:
+        """Whether `last_input_tokens` is an estimate no call has measured
+        yet (§128, CX1). Persisted beside it, for its reason."""
+        return bool(self._extra.get(INPUT_ESTIMATED))
 
     # -- session billing (#4) -------------------------------------------------
 

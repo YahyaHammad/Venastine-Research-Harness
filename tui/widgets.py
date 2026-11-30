@@ -560,7 +560,7 @@ class UsageLine(Static):
 
     def update_usage(self, billed: int, ctx: int,
                      ceiling: int = 0, overridden: bool = False,
-                     window: int = 0) -> None:
+                     window: int = 0, estimated: bool = False) -> None:
         """`ceiling` is the compaction trigger this thread is measured
         against and `window` is the model's actual context limit.
         `overridden` marks the trigger with a `*` when a session /trigger
@@ -581,8 +581,14 @@ class UsageLine(Static):
 
         All three are optional so a caller with no threshold to hand still
         gets the batch-27 two-instrument line unchanged.
+
+        `estimated` (ROADMAP_v3 §128, CX1) marks a `ctx` no call has
+        measured: right after a fold, or after a provider reported no
+        usage. `~` before it and `, estimated` after the scale, so a figure
+        that did not move after a compaction can no longer be read as one
+        that did not go through.
         """
-        key = (billed, ctx, ceiling, overridden, window)
+        key = (billed, ctx, ceiling, overridden, window, estimated)
         if key == self._last or not (billed or ctx):
             # Change-guard: on_loop_event fires per token delta during a
             # stream; both figures only move at step boundaries, so this
@@ -610,8 +616,9 @@ class UsageLine(Static):
         # commit of the widget existing).
         # ROADMAP_v3 §97 (UF3): every figure here through the one k/M/B
         # formatter, so `billed` past a million reads `1.2M`, not `1200k`.
+        approx, note = ("~", ", estimated") if estimated else ("", "")
         self.update(as_content(
-            Text(f"usage · ctx {short_count(ctx)}{scale} · "
+            Text(f"usage · ctx {approx}{short_count(ctx)}{scale}{note} · "
                  f"billed {short_count(billed)}",
                  style=self._styles().get("system", ""))))
 

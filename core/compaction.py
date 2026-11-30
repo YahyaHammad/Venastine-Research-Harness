@@ -1492,8 +1492,22 @@ def compact(memory, model: str, provider_name: str,
         summary = f"{summary}\n\n{truncation_notice}"
 
     strategy = "chain" if chaining else "rederive"
+    # ROADMAP_v3 §128 (CX1, CX2). What the next call will be sent, from what
+    # this fold took out: the last measurement less the estimated size of
+    # the view that went, plus the one that replaced it. The system prompt
+    # and the tool schemas are in the measurement and in neither estimate,
+    # so they are carried rather than lost, which is why this is not just
+    # `estimated_tokens` of what is left. Marked as an estimate until a call
+    # measures it; until this, the figure was the size of the conversation
+    # before the fold, on the sidebar and at the trigger.
+    measured = memory.last_input_tokens
+    before = estimated_tokens(memory.messages)
     save_checkpoint(memory.thread_id, summary, watermark, strategy)
     memory.apply_checkpoint()
+    after = estimated_tokens(memory.messages)
+    # An unmeasured thread (0) comes out as `after`, by the max.
+    now = max(after, measured - (before - after))
+    memory.record_input_estimate(now)
     folded = len(segment)
     logger.info("Compacted thread %s: %s messages -> %s chars (%s).",
                 memory.thread_id, folded, len(summary), strategy)
@@ -1501,7 +1515,9 @@ def compact(memory, model: str, provider_name: str,
         "status": "folded",
         "kind": "compaction",
         "text": f"{folded} earlier messages compacted into a summary"
-                + forced_chain_note,
+                + forced_chain_note
+                + f"; the thread is now about {now:,} tokens, estimated "
+                  f"until the next call measures it",
     }
 
 

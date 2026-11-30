@@ -1619,6 +1619,10 @@ class FakeMemory:
         # test is unaffected. A test that WANTS compaction sets this.
         self.last_input_tokens = 0
         self.recorded_tokens = []
+        # ROADMAP_v3 §128 (CX1): whether last_input_tokens is an estimate,
+        # and each estimate recorded, in order.
+        self.input_tokens_estimated = False
+        self.recorded_estimates = []
         # Batch 27 (#4): mirrors the real memory's session-scoped billing
         # accumulator -- same shape, same scope (per object, never
         # persisted), so growth tests can assert the thread total.
@@ -1655,6 +1659,12 @@ class FakeMemory:
         self.recorded_tokens.append(tokens)
         if tokens:
             self.last_input_tokens = tokens
+            self.input_tokens_estimated = False
+
+    def record_input_estimate(self, tokens):
+        self.recorded_estimates.append(tokens)
+        self.last_input_tokens = max(0, int(tokens))
+        self.input_tokens_estimated = True
 
     def record_billed(self, tokens):
         self.billed_tokens += int(tokens or 0)

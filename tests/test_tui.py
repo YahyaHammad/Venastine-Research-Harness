@@ -1627,7 +1627,8 @@ class TestEventsUnderAnOpenModal:
         async with app.run_test() as pilot:
             await pilot.pause()
             app._memory = SimpleNamespace(billed_tokens=118_000,
-                                          last_input_tokens=41_000)
+                                          last_input_tokens=41_000,
+                                          input_tokens_estimated=False)
             app.push_screen(PermissionScreen("shell", {"command": "ls"}))
             assert await settle(
                 pilot, lambda: isinstance(app.screen, PermissionScreen)), \

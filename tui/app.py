@@ -4117,7 +4117,8 @@ class VenastineApp(App):
         overridden = session.trigger_for(self.provider_name, self.model) is not None
         self._usage_line.update_usage(
             self._memory.billed_tokens, self._memory.last_input_tokens,
-            ceiling, overridden, window)
+            ceiling, overridden, window,
+            estimated=self._memory.input_tokens_estimated)
 
     def refresh_network_line(self, force: bool = False) -> None:
         """ROADMAP_v3 §53 (IO13): repaint the network meters' line.
@@ -7357,6 +7358,9 @@ def _cmd_compact(app: VenastineApp, args: str) -> None:
         # for five different reasons.
         app.call_from_thread(app._transcript.write_system,
                              f"— {outcome['text']} —")
+        # ROADMAP_v3 §128 (CX2). The fold changed the figure; nothing else
+        # redraws the line until the next turn's first event.
+        app.call_from_thread(app.refresh_usage_line)
 
     app.run_worker(_work, thread=True, exit_on_error=False, name="compact")
 

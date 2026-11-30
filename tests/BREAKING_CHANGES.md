@@ -53,6 +53,15 @@ other name.
 | **The `/config` panel offers 32000 for `max_tokens`** | `test_a_free_form_value_is_offered_only_into_an_empty_slot`, `test_one_argument_explains_that_key`, `test_an_untouched_copy_still_answers`, `test_an_ordinary_key_is_written_without_a_modal`, `test_a_value_that_is_already_set_writes_nothing` | OC9. The half-typed probe is `3` now, which `32000` starts with; `1` would pass without testing anything |
 | **`core.client._output_ceilings` is a process memo** | `test_every_memo_in_production_is_reset_or_exempt` | OC8. `clear_client_cache` resets it with the effort cache, and `RESET_ELSEWHERE` names it |
 
+
+## The context figure after a fold (batch 303, ROADMAP_v3 §128)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The loop calls `memory.record_input_estimate` when a call reported no input count** | every test that drives `_run` with `FakeMemory` and a response whose `usage_unreported` names `input_tokens` | CX3. `FakeMemory` has the method and records each estimate in `recorded_estimates`; a stand-in memory of your own needs it too |
+| **The sidebar reads `memory.input_tokens_estimated`** | `test_the_denominator_is_the_window_and_the_trigger_is_named`, `test_a_session_trigger_is_marked_on_the_fold_figure`, `test_hidden_at_mount_then_follows_thread_state_and_resets`, `test_the_usage_line_writes_millions_in_m`, `test_a_coerced_zero_reaches_the_ledger_as_unreported`, `test_a_ctrl_click_opens_the_pane_and_disables_the_prompt`, `test_loop_events_land_while_a_modal_is_open` | CX4. A `SimpleNamespace` memory the usage line reads carries `input_tokens_estimated=False` beside `billed_tokens` and `last_input_tokens` |
+| **A fold's line carries the thread's new size** | none changed | CX2. `"N earlier messages compacted into a summary"` is followed by `; the thread is now about M tokens, estimated until the next call measures it`. Match the start, as the existing tests do |
+
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
 | Change | Test | Fix |

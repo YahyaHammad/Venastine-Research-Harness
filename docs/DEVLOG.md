@@ -35021,3 +35021,50 @@ where PR #312 had merged.
 - A window fit is not remembered.
 - A refusal worded in no measured or documented way is not read.
 - Learned caps last the session.
+
+## Batch 303 -- The context figure after a fold, and after a call that reported no usage (ROADMAP_v3 §128, CX1-CX4) (2026-11-30)
+
+**Reported.** After a compaction the sidebar's `ctx` kept the size from before it, with no error,
+until a later exchange, so whether the compaction went through could not be told. The owner asked
+for it to be verified against the code first.
+
+**Verified.**
+- `last_input_tokens` is written only by `record_input_tokens` after a model call, and
+  `compaction.compact` never touched it.
+- After every fold, the sidebar and §21's trigger read the pre-fold size until the next call
+  returned.
+- The TUI's `/compact` did not redraw the line.
+- A provider that reports no usage writes a 0, which D21's guard ignores, so an earlier provider's
+  figure stayed for good.
+
+**Settled with the owner.** One question: an estimate, marked, rather than clearing the figure until
+a call measured it.
+
+**Built.**
+- `core/memory.py`: `record_input_estimate` marks its figure, persisted as `last_input_estimated`,
+  and a measurement clears the mark.
+- `core/compaction.py`: a fold records the measurement less the estimated view that went, plus the
+  one that replaced it, and its line says the new size.
+- `core/loop.py`: a call whose `usage_unreported` names `input_tokens` records an estimate of what
+  the thread holds.
+- `tui/widgets.py`: the sidebar reads `ctx ~41k/200k (fold 180k), estimated`, and the mark is part
+  of its change-guard.
+- `tui/app.py`: passes the mark, and `/compact` redraws the line.
+- `main.py`: the stopped-early figures say `(estimated)`.
+
+**Changed in the tests.**
+- `tests/test_context_after_compaction.py` (21, new).
+- `FakeMemory` has `record_input_estimate` and the mark.
+- The `SimpleNamespace` memories that the sidebar reads, eight of them in three files, carry it.
+
+**Verified.**
+- Mutation: 14 mutants, one per claim, all killed. A redundant branch in the fold's arithmetic was
+  removed rather than left to survive.
+- Against the commit before this batch, with names only, 14 of the 21 new tests fail. The 7 that
+  pass are the measured paths, which are unchanged.
+- The full suite ran over batches 302-307 together; see batch 307's entry.
+
+**Not done** (§128's gap register):
+- The estimate is a character count.
+- A fold followed by failed calls keeps the estimate, marked, until a call succeeds.
+- The CLI shows `ctx` only on a stopped turn, as before.

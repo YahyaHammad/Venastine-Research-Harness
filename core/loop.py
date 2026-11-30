@@ -2350,7 +2350,19 @@ class RunAgentLoop:
             # sent. Recorded here rather than at the trigger so a thread
             # resumed in a later process starts from a real measurement
             # instead of a character estimate.
-            memory.record_input_tokens(response.usage.get("input_tokens", 0))
+            #
+            # ROADMAP_v3 §128 (CX3). A provider that reported NO input count
+            # leaves nothing to record, and the count already there is some
+            # earlier provider's -- kept for good, on the sidebar and at the
+            # trigger, by the zero-guard below. It is replaced by an
+            # estimate of what this thread now holds, marked as one.
+            if "input_tokens" in getattr(response, "usage_unreported", ()):
+                from core import compaction
+                memory.record_input_estimate(
+                    compaction.estimated_tokens(memory.messages))
+            else:
+                memory.record_input_tokens(
+                    response.usage.get("input_tokens", 0))
 
             if max_total_tokens is not None and total_tokens_used >= max_total_tokens:
                 response.stop_reason = "token_budget_exceeded"

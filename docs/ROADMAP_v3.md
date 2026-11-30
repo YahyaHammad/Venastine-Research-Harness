@@ -63,6 +63,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§128. The context figure after a fold, and after a call that reported no usage** - **(BUILT in batch 303)** (owner report: after a compaction the sidebar's `ctx` kept the size from before it until a later exchange, with no error, so whether it went through could not be told. Verified: the figure is the last call's input count and only a call wrote it, `/compact` did not redraw the line, the trigger read the same stale number, and a provider that reports no usage froze an earlier provider's figure for good. A fold now sets an estimate at once -- the measurement less the view that went plus the summary -- and says it; a call with no input count gives way to an estimate; both shells mark an estimate as one; CX1-CX4)
 - **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
 - **§126. A stream request that brought back no reply** - **(BUILT in batch 301)** (a filter in front of an OpenAI-compatible provider dropped every request holding an XML external entity and answered HTTP 200 with a JSON body; the openai SDK reads a stream request's body as events whatever its type, so it gave no chunk, the turn ended `complete` with nothing said, and every later turn sent the content again. A stream request that brings back no reply is now `NoReply` in all four branches, never retried, naming its status, type and a redacted excerpt: an answer that is not an event stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content; nothing that streams today is refused. A bare empty reply is asked about once, sharing §95's ask, and both shells and replay draw it; NR1-NR6)
 - **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
@@ -3092,6 +3093,79 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §128. The context figure after a fold, and after a call that reported no usage
+
+**Reported by the owner and built in batch 303** (2026-11-30): "even after compaction the harness
+keeps tallying up on the old context window figure from before the compaction without stating that a
+compaction error happened nor updating", so whether a compaction went through could not be told; the
+figure moved after a later exchange, never when the compaction finished. The owner asked for it to
+be verified against the code before anything was assumed, and chose the fix from two before it was
+built.
+
+### What was verified (2026-11-30)
+
+- **The figure is the last call's, and nothing else writes it.** The sidebar's `ctx` is
+  `memory.last_input_tokens`, the provider's count of what the last call was sent, written only by
+  `record_input_tokens` after a model call (`core/loop.py`). `compaction.compact` folds the view and
+  never touches it, so after every fold -- at a turn's start, between steps, or by `/compact` -- the
+  sidebar kept the size of a conversation that no longer existed until the next call returned. The
+  TUI's `/compact` did not even redraw the line. The fold's own notice said how many messages it
+  folded and nothing about the size, so a figure that did not move read as a fold that did not happen.
+- **The trigger read the same stale number.** §21's trigger evaluates `memory.last_input_tokens or
+  estimated_tokens(...)`, so between a fold and the next call it saw the pre-fold size; a second
+  evaluation there re-entered `compact`, which found nothing new and said nothing (`no-progress`).
+- **A provider that reports no usage froze it.** On the OpenAI-compatible route with
+  `supports_stream_usage` off (12 of the 15 example entries), the input count is 0, which
+  `record_input_tokens` ignores by D21's guard. A thread measured by one provider and carried on with
+  such a provider kept the earlier figure for good, on the sidebar and at the trigger.
+
+### Decisions (CX1-CX4)
+
+| # | Decision |
+|---|---|
+| **CX1** | **A figure no call has measured is an ESTIMATE, marked as one** (owner: estimate, marked). `ConversationMemory.record_input_estimate` writes `last_input_tokens` and the extra_data key `last_input_estimated`, persisted beside it; `record_input_tokens` with a measurement clears the mark, and a zero clears nothing, D21's guard unchanged |
+| **CX2** | **A fold sets the figure at once: the last measurement, less the estimated view that went, plus the one that replaced it** (owner). Computed inside `compact`, so every caller has it: `max(after, measured - (before - after))`, both views through `estimated_tokens`, so the system prompt and the tool schemas, which are in the measurement and in neither estimate, are carried rather than lost; an unmeasured thread comes out as the view's own estimate. The fold's line says it: "...; the thread is now about N tokens, estimated until the next call measures it". The trigger reads it, so a fold closes the trigger at once. The TUI's `/compact` redraws the sidebar when it is done |
+| **CX3** | **A call that reported no input count replaces the figure with an estimate of what the thread now holds** (owner). `input_tokens` in `ModelResponse.usage_unreported` (§97's record of a coerced zero) routes to `record_input_estimate(estimated_tokens(memory.messages))`; an unreported OUTPUT count alone is still a measurement of the input |
+| **CX4** | **Both shells mark an estimate.** The sidebar reads `usage · ctx ~41k/200k (fold 180k), estimated · billed 118k`, and the mark is in the line's change-guard, so a measurement that lands on the estimate's number still clears it. The CLI's only `ctx` is its stopped-early figures, which read `ctx ~41,000 (estimated)` |
+
+CX1-CX4 are the owner's answer to one question, "Estimate, marked", over clearing the figure until
+a call measured it, which would have left the trigger on the character estimate alone -- low, since
+it leaves out the system prompt and the tool schemas.
+
+### What §128 deliberately does not change
+
+- **`estimated_tokens` itself**: characters over `CHARS_PER_TOKEN`, the estimate §21 already used
+  for a thread nothing had measured.
+- **What a measurement is.** The provider's own count still wins the moment one arrives.
+- **The billed figure.** It is a spend meter and moves only with calls.
+
+### Built (batch 303)
+
+- **`core/memory.py`**: `INPUT_ESTIMATED`, `record_input_estimate`, `input_tokens_estimated`, and
+  `record_input_tokens` clearing the mark.
+- **`core/compaction.py`**: the fold's estimate and its line. **`core/loop.py`**: CX3.
+- **`tui/widgets.py`**: `UsageLine.update_usage(..., estimated=)`. **`tui/app.py`**: the mark passed
+  to it, and `/compact`'s redraw. **`main.py`**: the CLI's `(estimated)`.
+- **`tests/test_context_after_compaction.py`** (new, 21 tests), and the memory doubles the sidebar
+  reads (`FakeMemory`, and the `SimpleNamespace` memories in three files).
+
+A mutation pass made 14 mutations, one per claim, against a green control, and all 14 are killed. Its
+first draft carried `if measured else after` beside a `max` that already gave `after` for an
+unmeasured thread; the redundant branch was removed rather than left for a mutation to survive.
+Against the commit before this batch, with the names added and no behaviour, 14 of the 21 new tests
+fail; the 7 that pass are the measured paths, which were right before and are unchanged.
+
+### Gap register (§128)
+
+- **The estimate is a character count.** It is right to within the estimator's ratio, and a figure
+  near the trigger may fold a step earlier or later than a measurement would.
+- **A fold the next call fails after leaves the estimate in place** until a call succeeds, marked
+  as an estimate the whole time.
+- **The CLI shows `ctx` only on a stopped turn**, as before; a fold there is told by the fold's own
+  line, which now carries the size.
+
 ---
 
 ## §127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower

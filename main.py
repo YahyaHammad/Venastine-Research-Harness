@@ -73,6 +73,7 @@ from core.loop import (
     agent_turn,
     stop_note,
 )
+from core.memory import INPUT_ESTIMATED
 from core.reasoning.authorization import GRANT_PICKER
 from core.replay import (
     EMPTY_REPLY_LINE,
@@ -1012,13 +1013,16 @@ def _chat_turn_steps(session: ChatSession, user_input: str, agent,
         # thread's real size (the provider's own last count). Rare
         # path, so a storage read for the ctx figure costs nothing.
         billed = getattr(response, "turn_billed_tokens", None)
-        ctx = 0
+        ctx, estimated = 0, False
         if session.thread_id:
             row = storage.get_thread(session.thread_id) or {}
-            ctx = int((row.get("extra_data") or {}).get(
-                "last_input_tokens") or 0)
-        figures = f" — billed {billed:,} this turn · ctx ~{ctx:,}" \
-            if billed is not None else ""
+            extra = row.get("extra_data") or {}
+            ctx = int(extra.get("last_input_tokens") or 0)
+            # ROADMAP_v3 §128 (CX1): a figure no call has measured says so.
+            estimated = bool(extra.get(INPUT_ESTIMATED))
+        figures = (f" — billed {billed:,} this turn · ctx ~{ctx:,}"
+                   f"{' (estimated)' if estimated else ''}"
+                   if billed is not None else "")
         # ROADMAP_v3 §61 (CN5). An empty usage dict means the loop
         # synthesised this response because the stream was cut, so
         # the step that was interrupted reported no usage at all and
