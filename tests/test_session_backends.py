@@ -80,6 +80,8 @@ class TestTheOneShotArgvIsUnchangedButForTheProcessLabel:
             "--memory", f"{config.SANDBOX_MEMORY_MB}m", "--cpus", "1",
             "--pids-limit", str(config.SANDBOX_MAX_PIDS),
             "--network", "none",
+            # ROADMAP_v3 §132 (CH1): the one container flag that ships on.
+            "--security-opt", "no-new-privileges",
             *protected_paths.readonly_mounts(real),
             "-e", "PATH=/usr/bin:/bin:/usr/local/bin",
             config.SANDBOX_DOCKER_IMAGE, "bash", "-c", "echo hi"]

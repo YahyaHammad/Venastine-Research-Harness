@@ -38,10 +38,11 @@ TWO CLASSES, and the split is the design rather than tidiness:
              and letting that refuse a $HOME workspace would turn a
              logging preference into a launch failure.
 
-This generalises security/sandbox._venastine_readonly_mount, which does
-the same job for a `.venastine/` nested in the workspace and whose
-docstring already named this gap: "does not cover ... the harness's own
-`agents/builtin` when the workspace is the harness repo."
+This generalises security/sandbox._venastine_hidden_mount, which does
+the same job for a `.venastine/` nested in the workspace (a read-only
+bind until ROADMAP_v3 §132 made it an empty one, which hides reads too)
+and whose docstring already named this gap: "does not cover ... the
+harness's own `agents/builtin` when the workspace is the harness repo."
 
 THE PROTECTED SEGMENT at the bottom of this file is the module's second
 job, added because everything above answered only half the question. The
@@ -378,7 +379,7 @@ def readonly_mounts(workspace_real: str) -> list[str]:
     *workspace_real* read-only, in the order docker expects them.
 
     Only what already EXISTS is mounted, copying the `isdir` half of
-    _venastine_readonly_mount and for the same reason: docker CREATES a
+    _venastine_hidden_mount and for the same reason: docker CREATES a
     missing bind source as a root-owned directory on the host, so an
     unconditional mount would conjure a `.config/venastine/` into the
     user's tree, or an `app.db` that is a DIRECTORY where the harness
@@ -592,7 +593,7 @@ def git_readonly_mounts(workspace_real: str) -> list[str]:
     workspace: the container cannot follow either out of its mount, and a
     bind over a link would be Docker's guess at which side was meant.
     NOTHING when there is no `.git` -- Docker would conjure the bind source
-    as a root-owned directory, which `_venastine_readonly_mount` records as
+    as a root-owned directory, which `_venastine_hidden_mount` records as
     the reason that whole module mounts only what exists.
 
     Only the workspace's TOP `.git`. A repository nested deeper (a vendored

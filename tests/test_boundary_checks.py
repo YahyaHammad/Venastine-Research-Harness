@@ -285,3 +285,6 @@ class TestTheRoutesSayAShellReadsIt:
                    if line.rstrip().endswith(f"({route})")]
         assert re.search(r"reads it", line)
         assert "Python adds no shell of its own" in line
+        # Batch 306 wrote the opening clause twice on all five lines;
+        # batch 307 (ROADMAP_v3 §132) found and fixed it.
+        assert line.count("carries the model's command by design") == 1

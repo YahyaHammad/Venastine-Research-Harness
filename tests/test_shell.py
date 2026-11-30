@@ -44,7 +44,7 @@ from security.sandbox import (
     _run_inert,
     _run_subprocess_fallback,
     _scrubbed_env,
-    _venastine_readonly_mount,
+    _venastine_hidden_mount,
     _within,
     classify_command,
     containment_for,
@@ -1467,29 +1467,32 @@ class TestTheVenastineMount:
         """The DEFAULT layout: `.venastine/` resolves from the project
         path while the sandbox mounts AGENT_WORKSPACE (`./workspace`), so
         the two are siblings and Docker cannot reach it at all."""
-        assert _venastine_readonly_mount(str(tmp_path)) == []
+        assert _venastine_hidden_mount(str(tmp_path)) == []
 
     def test_nothing_is_mounted_when_the_directory_does_not_exist(
             self, tmp_path):
-        """The isdir half. Docker CREATES a missing bind source, as a
-        root-owned directory on the host -- and is_trusted() returns True
-        while `.venastine/` is absent but False once it exists with no
-        store entry, so an unconditional mount would conjure a directory
-        and then make the harness prompt the user to trust it."""
+        """The isdir half. The runtime CREATES a missing mountpoint, and
+        inside the workspace bind that is a directory on the host -- and
+        is_trusted() returns True while `.venastine/` is absent but False
+        once it exists with no store entry, so an unconditional mount would
+        conjure a directory and then make the harness prompt the user to
+        trust it."""
         assert not (tmp_path / ".venastine").exists()
-        assert _venastine_readonly_mount(str(tmp_path)) == []
+        assert _venastine_hidden_mount(str(tmp_path)) == []
         assert not (tmp_path / ".venastine").exists()
 
-    def test_it_is_mounted_read_only_when_it_is_really_there(self, tmp_path):
+    def test_it_is_hidden_when_it_is_really_there(self, tmp_path):
+        """ROADMAP_v3 §132 (CH6): an empty read-only tmpfs, not a bind of
+        the real directory, so a command cannot read it either."""
         (tmp_path / ".venastine").mkdir()
-        args = _venastine_readonly_mount(str(tmp_path))
-        assert args[0] == "-v"
-        assert args[1].endswith(":/workspace/.venastine:ro")
+        assert _venastine_hidden_mount(str(tmp_path)) == [
+            "--tmpfs", "/workspace/.venastine:ro"]
 
-    def test_docker_gets_the_workspace_writable_and_the_subtree_read_only(
+    def test_docker_gets_the_workspace_writable_and_the_subtree_hidden(
             self, tmp_path):
         """/workspace stays writable so builds still work; only the
-        subtree is read-only, which Docker resolves by mount depth."""
+        subtree is covered, which the runtime resolves by mount depth --
+        and nothing binds the real `.venastine/` anywhere."""
         (tmp_path / ".venastine").mkdir()
         with patch("security.sandbox.subprocess.Popen") as popen:
             popen.return_value.communicate.return_value = ("", "")
@@ -1498,7 +1501,9 @@ class TestTheVenastineMount:
         argv = popen.call_args[0][0]
         mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
         assert any(m.endswith(":/workspace") for m in mounts)
-        assert any(m.endswith(":/workspace/.venastine:ro") for m in mounts)
+        assert not any(".venastine" in m for m in mounts)
+        tmpfs = [argv[i + 1] for i, a in enumerate(argv) if a == "--tmpfs"]
+        assert "/workspace/.venastine:ro" in tmpfs
 
     def test_a_symlinked_venastine_pointing_out_of_the_workspace_is_refused(
             self, tmp_path):
@@ -1507,11 +1512,13 @@ class TestTheVenastineMount:
         that guard changed nothing any other test could see -- until you
         remember realpath resolves symlinks.
 
-        A `.venastine` symlinked at /etc would otherwise be bind-mounted
-        into the container at /workspace/.venastine. Read-only, so it
-        could not be modified, but it would put a directory the workspace
-        does not contain in front of a model that reads files. This is
-        the same escape §14 already found in the trust hash."""
+        A `.venastine` symlinked at /etc was bind-mounted into the
+        container at /workspace/.venastine before ROADMAP_v3 §132.
+        Read-only, so it could not be modified, but it put a directory the
+        workspace does not contain in front of a model that reads files.
+        This is the same escape §14 already found in the trust hash. The
+        mount is an empty tmpfs now, and a link out of the workspace still
+        gets none: the runtime would follow it to pick the mountpoint."""
         workspace = tmp_path / "ws"
         outside = tmp_path / "elsewhere"
         workspace.mkdir()
@@ -1521,7 +1528,7 @@ class TestTheVenastineMount:
                 outside, target_is_directory=True)
         except (OSError, NotImplementedError):    # pragma: no cover
             pytest.skip("platform does not support directory symlinks")
-        assert _venastine_readonly_mount(str(workspace)) == []
+        assert _venastine_hidden_mount(str(workspace)) == []
 
 
 class TestTheWorkspaceIsCreated:
@@ -2055,7 +2062,7 @@ class TestTheHarnessTreesAreBoundReadOnly:
     """The other half: when a protected path is NESTED inside the
     workspace there is nothing to refuse, so it is bound read-only at its
     place in the container -- Docker resolves overlapping binds by mount
-    depth, which is what `_venastine_readonly_mount` already relies on."""
+    depth, which is what `_venastine_hidden_mount` already relies on."""
 
     @pytest.fixture
     def _ws(self, tmp_path, monkeypatch):
@@ -2082,7 +2089,7 @@ class TestTheHarnessTreesAreBoundReadOnly:
         directory on the HOST -- so an unconditional mount would conjure
         a `.config/venastine/` into the user's tree, or an `app.db` that
         is a DIRECTORY where the harness expects a SQLite file. Same trap
-        `_venastine_readonly_mount`'s isdir guard exists for."""
+        `_venastine_hidden_mount`'s isdir guard exists for."""
         ws = tmp_path / "ws"
         ws.mkdir()
         monkeypatch.setattr(protected_paths, "harness_root",

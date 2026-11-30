@@ -391,7 +391,10 @@ class TestNothingReachableChangesIt:
         # 21 since batch 248: ROADMAP_v3 §56's ten `shell_classifier_*`
         # keys (JV8), which the posture holds as one ClassifierSettings.
         # 22 since batch 297: `allow_git_writes` (ROADMAP_v3 §123, WD5).
-        assert len(keys) == 22
+        # 26 since batch 307: the four `sandbox_*` container flags
+        # (ROADMAP_v3 §132, CH5), which the posture holds as one
+        # ContainerHardening.
+        assert len(keys) == 26
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "

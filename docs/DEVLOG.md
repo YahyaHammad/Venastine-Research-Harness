@@ -35196,3 +35196,47 @@ refusal to metadata and link-local addresses.
 **Not done** (§131's gap register):
 - A metadata name the list does not hold, or a DNS name pointed at one, passes.
 - A host split across two arguments is not reassembled.
+
+## Batch 307 -- The container's own flags, and a `.venastine/` it cannot read (ROADMAP_v3 §132, CH1-CH6) (2026-11-30)
+
+**Found.** Outside reviews (R1, R3, S5). The owner asked for a `config.yaml` key per flag, on by
+default only where nothing breaks, with Podman's equivalents checked; chose to hide `.venastine/` in
+the container; and answered the Windows case of `sandbox_run_as_user`: `1000:1000`.
+
+**Verified.**
+- The container ran as root with Docker's default capabilities, and no flag stopped a setuid
+  program raising what ran it.
+- `.venastine/` was bound read-only, which stops a write and not a read; a line typed into an
+  interactive shell could read it with a glob or an interpreter past SS29's token check.
+- Found here: batch 306's five route comments opened with their first clause twice.
+
+**Measured** (Docker Desktop 29.7.2, twenty checks per flag): no-new-privileges broke nothing;
+`--cap-drop ALL` broke chown and, on an ext4 volume, root's writes to the user's files; `--user`
+broke a root-made file, HOME, `~/.cache` and site-packages; `--read-only` broke HOME, `~/.cache` and
+site-packages, and Docker's noexec /tmp stopped a venv there (`/tmp:exec` fixes that one); and
+`--tmpfs /workspace/.venastine:ro` left the directory empty, unreadable and unwritable. Then the
+harness's own argv, shipped and all four on: `NoNewPrivs: 1`, uid 1000, `CapEff` 0, the image
+read-only, and the workspace, both venvs and a file Windows made writable.
+
+**Built.**
+- `ContainerHardening` in the frozen posture, read from four authority keys; `new privs allowed` on
+  the badge while the first is off.
+- `_hardening_flags` in `_docker_argv`: `--security-opt no-new-privileges` (on), `--cap-drop ALL`,
+  `--user uid:gid` (Docker; `1000:1000` with no uid) or `--userns=keep-id` (Podman), and
+  `--read-only --tmpfs /tmp:exec` (off).
+- `_venastine_hidden_mount`: an empty read-only tmpfs over a nested `.venastine/`.
+- The five route comments say their first clause once.
+
+**Changed in the tests.**
+- `tests/test_container_hardening.py` (76, new).
+- The golden one-shot argv gains the flag; the `.venastine` tests look for the tmpfs; 26 authority
+  keys and 181 settable scalars; the route comment test counts the clause.
+
+**Verified.**
+- A mutation pass made 30 mutations, one per claim, against a green control. 29 were killed at once; the one that survived, a field read from another key, showed that the bind test flipped all four keys together, so it now flips one at a time, and the mutant is killed.
+- Against the commit before this batch, with a names-only `ContainerHardening` shim so the file imports, 67 of the 76 new tests fail; the 9 that pass are controls -- no environment variable and no settings file sets a key, and a workspace with no `.venastine/` gets no mount and none made.
+
+**Not done** (§132's gap register):
+- Podman is unmeasured here, and a `docker` that is Podman, or a rootless Docker, would get
+  `--user` and land files on a subordinate uid.
+- `sandbox_run_as_user` is unmeasured on macOS and Linux hosts.

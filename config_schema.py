@@ -500,6 +500,13 @@ class HarnessConfig(_Model):
     sandbox_memory_mb: PositiveInt
     sandbox_cpu_seconds: PositiveInt
     sandbox_max_pids: PositiveInt
+    # ROADMAP_v3 §132 (CH1-CH5). The container's own flags. AUTHORITY keys,
+    # unlike the limits above, and in the frozen posture: each decides what
+    # a command can do inside the container that `contained` answers trust.
+    sandbox_no_new_privileges: StrictBool
+    sandbox_drop_capabilities: StrictBool
+    sandbox_run_as_user: StrictBool
+    sandbox_read_only_root: StrictBool
     # ROADMAP_v3 §49 (SS12, SS13): background and monitor sessions. Resource
     # limits, like the four above -- NOT authority keys and not in the
     # frozen posture: none of them decides whether a command is asked about.
@@ -733,6 +740,11 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "allow_wsl_backend",
     "allow_ssh_backend",
     "allow_git_writes",
+    # ROADMAP_v3 §132 (CH5): the container's own flags.
+    "sandbox_no_new_privileges",
+    "sandbox_drop_capabilities",
+    "sandbox_run_as_user",
+    "sandbox_read_only_root",
     "redact_tool_outputs",
     "ensemble_models",
     "critic_model",

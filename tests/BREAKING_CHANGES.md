@@ -89,6 +89,17 @@ other name.
 | **`check_input_policy` refuses a metadata service or a link-local address in an `mcp__` tool's arguments** | none changed | SB3. A test that hands an MCP tool `169.254.x.x`, `fe80::` or a metadata name expects the refusal; built-in tools are as they were |
 | **The shell routes' `nosec B603` comments name their shell** | `test_only_the_argv_route_says_there_is_no_shell`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
 
+## The container's own flags (batch 307, ROADMAP_v3 §132)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_docker_argv` adds `--security-opt no-new-privileges`** to every container | `test_the_golden_one_shot_argv` | CH1. A test comparing a whole argv adds the two items after `--network none`, or sets `container_hardening` to a `ContainerHardening` with it off through `set_posture` |
+| **`_venastine_readonly_mount` is `_venastine_hidden_mount`, and returns `--tmpfs /workspace/.venastine:ro`** | `test_it_is_hidden_when_it_is_really_there`, `test_docker_gets_the_workspace_writable_and_the_subtree_hidden` (were ~~`test_it_is_mounted_read_only_when_it_is_really_there`~~ and ~~`test_docker_gets_the_workspace_writable_and_the_subtree_read_only`~~, renamed) | CH6. No `-v` names `.venastine` any more; look for the tmpfs |
+| **`Posture` has a `container_hardening` field**, defaulted to the shipped flags | none changed | CH5. A constructor that names every other field keeps working; a test that wants a flag passes `container_hardening=ContainerHardening(...)` to `set_posture` |
+| **26 authority keys** | `test_the_config_command_gates_every_posture_key` | CH5: the four `sandbox_*` flags, each with its `AUTHORITY_EFFECT` sentence |
+| **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
+| **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
+
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
 | Change | Test | Fix |

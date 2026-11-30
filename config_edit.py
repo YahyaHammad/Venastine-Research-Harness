@@ -160,6 +160,24 @@ AUTHORITY_EFFECT = {
         "container and through the file tools. Git runs hooks and the "
         "commands its configuration names on this machine, outside the "
         "sandbox, so a write there can run at your next git command."),
+    # ROADMAP_v3 §132 (CH5). Off is the weakening for the first; on is the
+    # tightening for the other three, and each says what it breaks.
+    "sandbox_no_new_privileges": (
+        "whether a setuid program in the container can raise the "
+        "privileges of the process that runs it. Off lets a command that "
+        "runs as a user become root inside the container."),
+    "sandbox_drop_capabilities": (
+        "whether root in the container keeps its capabilities. On drops "
+        "them all: chown fails, and on a Linux host root can no longer "
+        "change your files in the workspace."),
+    "sandbox_run_as_user": (
+        "whether commands in the container run as root or as you (uid 1000 "
+        "on Windows). As you, a file an earlier root command made, the "
+        "home folder and the image's site-packages are read-only."),
+    "sandbox_read_only_root": (
+        "whether a command may change the container's own files. On, only "
+        "the workspace and /tmp are writable: installs into the image and "
+        "the home folder fail."),
     "redact_tool_outputs": (
         "whether secrets are stripped from tool output before it reaches "
         "the model and the transcript."),

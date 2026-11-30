@@ -63,6 +63,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§132. The container's own flags, and a `.venastine/` the container cannot read** - **(BUILT in batch 307)** (found by outside reviews and verified: the container ran as root with the runtime's default capabilities and nothing stopped a setuid program raising what ran it; and `.venastine/` was bound read-only, which stopped a write and not a read, so a line typed into an interactive shell could read the project's MCP servers and agents past the shell's token check. The owner chose a `config.yaml` key per flag, on by default only where nothing breaks, and the directory hidden. CH1-CH6)
 - **§131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"** - **(BUILT in batch 306)** (found by outside reviews and verified: a command on two lines classified INERT, and every whitespace but space and tab read two ways by the two tokenisers; a workspace containing `~/.config/venastine` mounted it readable into the container; an MCP tool's arguments could name `169.254.169.254`; five routes that hand the command to a shell said none reads it. SB1-SB4)
 - **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
 - **§129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing** - **(BUILT in batch 304)** (found by an outside review and verified: every artifact was written with `open(path, "w")`, which writes through a link planted at its name, and `output/` is in the workspace the agent writes; the run's folders were never checked, so one that was a link had every artifact written wherever it led, and `supplied/` was listed wherever it led and its files read for the model; report.pdf rendered the model's raw HTML with WeasyPrint's default fetcher, which reads `file:` URLs. Every artifact now replaces its name, a linked folder is refused or not read, and the PDF fetches nothing; AW1-AW4)
@@ -3098,6 +3099,101 @@ leaked PID.
   `AGENTS.md` names by name.
 ---
 
+## §132. The container's own flags, and a `.venastine/` the container cannot read
+
+**Found by outside reviews (R1, R3, S5), verified against the code, measured against Docker, and
+built in batch 307** (2026-11-30). The owner's answers: a `config.yaml` key per flag --
+`--cap-drop ALL`, `no-new-privileges`, `--user` and a read-only root -- on by default only where it
+cannot break a setup and off wherever it has even a small chance of breaking a research or
+development workflow, with Podman's equivalents checked; `.venastine/` hidden in the container; and
+on a Windows host, which has no uid, `sandbox_run_as_user` runs commands as `1000:1000`.
+
+### What was verified (2026-11-30)
+
+- **The container ran as root with the runtime's default capabilities (R3, S5).** `_docker_argv`
+  set the limits, the network and the mounts, and no user, capability or privilege flag: a command
+  ran as uid 0 with `CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_SETUID` and the rest of Docker's default
+  set, and a setuid program could raise the privileges of what ran it.
+- **`.venastine/` was readable in the container (R1).** `_venastine_readonly_mount` bound the real
+  directory read-only, which stops a write and not a read. Since §123 the launch folder is the
+  workspace, so a project's `.venastine/` is nested in it by default and the bind is live. A line
+  typed into an interactive shell passes SS29's token check, which looks for the literal segment;
+  `cat .ven*/mcp.json`, or a `python -c` that opens the file, names none, and under `contained` and
+  `never` a contained command runs unasked.
+- **Found in this batch: batch 306's five route comments opened with their first clause twice**
+  ("carries the model's command by design" on each line, two times).
+
+### Measured (Docker Desktop 29.7.2, `python:3.13-slim`)
+
+Twenty checks of an ordinary workflow per flag: python; writing and making a directory in the
+workspace; rewriting and deleting a file a root command made; /tmp; HOME; a venv in the workspace,
+and one in /tmp running its pip; pip's cache; the image's site-packages; chmod; chown; `timeout`;
+the `script` pty; a port below 1024; apt; and `.venastine/`.
+
+| Flag | What broke |
+|---|---|
+| `--security-opt no-new-privileges` | nothing |
+| `--cap-drop ALL` | chown; and on an ext4 volume -- a Linux host's workspace -- root could no longer change or create files owned by uid 1000, which needs `CAP_DAC_OVERRIDE`. A port below 1024 still binds |
+| `--user 1000:1000` | rewriting a file a root command made; HOME (`/`); `~/.cache`; the image's site-packages |
+| `--read-only` with `--tmpfs /tmp` | HOME; `~/.cache`; site-packages; and Docker's tmpfs is noexec, so a venv in /tmp could not run its pip. `--tmpfs /tmp:exec` mounts it without noexec, and that venv runs |
+| `--tmpfs /workspace/.venastine:ro` | nothing: the directory is empty, unreadable and unwritable, and the workspace around it stays writable with every flag on |
+
+Then the harness's own argv, built by `_docker_argv` for a one-shot and a session. Shipped:
+`NoNewPrivs: 1` and `.venastine/` empty. All four on, in a fresh workspace: uid 1000, `CapEff` 0,
+the image read-only, and the workspace, a venv in it, a venv in /tmp and a file Windows made all
+writable. Under Docker Desktop a file Windows made shows as root's with mode 777, and a file uid
+1000 makes is the Windows user's.
+
+### Decisions (CH1-CH6)
+
+| # | Decision |
+|---|---|
+| **CH1** | **`sandbox_no_new_privileges` ships on**: `--security-opt no-new-privileges` on every container. Off is a weakening of the shipped container, so it is on the startup banner and the TUI badge as `new privs allowed` |
+| **CH2** | **`sandbox_drop_capabilities` ships off**: `--cap-drop ALL` when on. Its measurement broke a Linux host's workspace |
+| **CH3** | **`sandbox_run_as_user` ships off.** On, Docker gets `--user` with this process's uid and gid, or `1000:1000` on a host with none (Windows; the owner's answer). Podman gets `--userns=keep-id`: a rootless Podman container's root already is the user who started it, and `--user` would land a command's files on a subordinate uid |
+| **CH4** | **`sandbox_read_only_root` ships off.** On, `--read-only` and `--tmpfs /tmp:exec`. Exec, because Docker's default is noexec and the workspace is already a place a command can write a program and run it |
+| **CH5** | **The four are authority keys in the frozen posture**, held as one `ContainerHardening` whose defaults are the shipped values. `/config` confirms each with what it does, no settings file or environment variable sets one, and `_hardening_flags` reads the posture, never `config`. The one builder gives a one-shot, a session and an interactive shell the same flags |
+| **CH6** | **A `.venastine/` in the workspace is covered by `--tmpfs /workspace/.venastine:ro`**, an empty read-only directory, in place of the read-only bind of the real one (`_venastine_hidden_mount`, was `_venastine_readonly_mount`). The isdir and nesting guards stay: a mountpoint inside the workspace bind is made on the host, and a link out of the workspace is not followed |
+
+### What §132 deliberately does not change
+
+- **The three flags that broke a workflow stay off** (the owner's rule); each one's comment in
+  `config.yaml` says what it breaks.
+- **HOME is not moved for a user that is not root.** With `sandbox_run_as_user` on, HOME stays `/`
+  and is not writable.
+- **No seccomp or AppArmor profile beyond the runtime's own.**
+- **The subprocess fallback, WSL and SSH get none of this**: none of them is a container, and
+  `.venastine/` on the fallback is as it was.
+
+### Built (batch 307)
+
+- **`security/posture.py`**: `ContainerHardening`, `hardening_from_config`,
+  `Posture.container_hardening`, and the `new privs allowed` entry in `unsafe_reasons`.
+- **`security/sandbox.py`**: `_hardening_flags`, `_container_user`, `WINDOWS_CONTAINER_USER`,
+  `_venastine_hidden_mount`, `_docker_argv`'s call to the first, and the five route comments.
+- **`config.yaml`, `config_schema.py`, `config_edit.py`**: the four keys, marked `AUTHORITY`, in
+  `HARNESS_AUTHORITY_KEYS`, with their confirmation sentences.
+- **`tests/test_container_hardening.py`** (new, 76 tests), and the golden argv, the `.venastine`
+  tests and the key counts in `test_session_backends.py`, `test_shell.py`, `test_posture.py`,
+  `test_config_edit.py` and `test_boundary_checks.py`.
+
+A mutation pass made 30 mutations, one per claim, against a green control. 29 were killed at once; the one that survived, a field read from another key, showed that the bind test flipped all four keys together, so it now flips one at a time, and the mutant is killed. Against the commit before this batch, with a names-only `ContainerHardening` shim so the file imports, 67 of the 76 new tests fail; the 9 that pass are controls -- no environment variable and no settings file sets a key, and a workspace with no `.venastine/` gets no mount and none made.
+
+### Gap register (§132)
+
+- **Podman is unmeasured here.** `--userns=keep-id`, `--cap-drop`, `no-new-privileges`,
+  `--read-only` and `--tmpfs /tmp:exec` are Podman's documented flags, and SS22 measured the rest
+  of the argv under Podman 5.7; no Podman is installed on the measuring host.
+- **A `docker` that is Podman** (the podman-docker shim) is invoked as Docker, so
+  `sandbox_run_as_user` hands it `--user`, which under rootless Podman lands files on a
+  subordinate uid.
+- **Rootless Docker** maps the container's root to the user who started it, so `--user` there
+  would land files on a subordinate uid by the same reasoning (unmeasured).
+- **`sandbox_run_as_user` on macOS and Linux** passes the process's own uid and gid, unmeasured on
+  those hosts.
+
+---
+
 ## §131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"
 
 **Found by outside reviews of the whole harness (S1-S3) and of an in-harness agent turned against it
@@ -3157,7 +3253,7 @@ link-local. SB1's other whitespace and its ends are this batch's, found verifyin
   value and no key, on purpose: a key is a name the tool or server declared, and rewriting it changes
   the shape the consumer reads. A credential a server returns as a key reaches the model, and
   `docs/PRIVACY.md` and the README now say so.
-- **The container's own flags (S5)** are a batch of their own.
+- **The container's own flags (S5)** are a batch of their own (§132, batch 307).
 
 ### Built (batch 306)
 
