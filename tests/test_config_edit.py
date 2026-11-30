@@ -337,7 +337,7 @@ class TestTheRoundTripIsLossless:
         proposal = config_edit.propose("max_tokens", 18000)
         assert len(proposal.lines) == 1
         number, before, after = proposal.lines[0]
-        assert before == "max_tokens: 16000"
+        assert before == "max_tokens: 32000"
         assert after == "max_tokens: 18000"
 
     def test_the_comments_survive_a_write(self, tmp_path, monkeypatch):
@@ -431,10 +431,11 @@ class TestWhatChangedIsReportedHonestly:
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
         one = config_edit.propose("max_tokens", 18000)
-        # Line 51 since batch 289, whose two comment lines above the key
-        # say what a reply that reaches it does (ROADMAP_v3 §104).
+        # Line 55 since batch 302, whose four comment lines above the key
+        # say what a model that refuses it is sent (ROADMAP_v3 §127); 51
+        # from batch 289 (§104).
         assert [(n, a, b) for n, a, b in one.lines] == [
-            (51, "max_tokens: 16000", "max_tokens: 18000")]
+            (55, "max_tokens: 32000", "max_tokens: 18000")]
 
 
 class TestTheTablesCanBeAskedAbout:
@@ -520,7 +521,7 @@ class TestAChangeIsValidatedBeforeItIsWritten:
         target = _copy_config(tmp_path, monkeypatch)
         text = _read(target)
         open(target, "w", encoding="utf-8", newline="").write(
-            text.replace("max_iterations: 50", "max_iterations: 0"))
+            text.replace("max_iterations: 100", "max_iterations: 0"))
         with pytest.raises(ValueError, match="max_iterations"):
             config_edit.propose("max_tokens", 18000)
 
@@ -535,7 +536,7 @@ class TestAChangeIsValidatedBeforeItIsWritten:
     def test_setting_a_value_to_what_it_already_is_changes_no_lines(
             self, tmp_path, monkeypatch):
         _copy_config(tmp_path, monkeypatch)
-        assert config_edit.propose("max_tokens", 16000).lines == []
+        assert config_edit.propose("max_tokens", 32000).lines == []
 
 
 class TestTheGrammarReadsTypesNotPhrasing:
@@ -650,7 +651,7 @@ class TestTheFileAndTheSessionAreTwoThings:
 
         row = config_edit.find("max_tokens")
         assert row.in_file == 18000
-        assert row.in_session == 16000
+        assert row.in_session == 32000
         assert row.pending
         assert "now 18000" in row.summary
         assert "pending restart" in row.summary
@@ -662,7 +663,7 @@ class TestTheFileAndTheSessionAreTwoThings:
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
         first = config_edit.propose("max_tokens", 18000)
-        assert first.before == 16000
+        assert first.before == 32000
         config_edit.write(first.text, first.newline, expected=first.base)
 
         second = config_edit.propose("max_tokens", 20000)
@@ -683,8 +684,8 @@ class TestTheFileAndTheSessionAreTwoThings:
         pending = {row.name: (row.in_session, row.in_file)
                    for row in config_edit.pending_changes()}
         assert pending == {
-            "max_tokens": (16000, 18000),
-            "max_iterations": (50, 60),
+            "max_tokens": (32000, 18000),
+            "max_iterations": (100, 60),
             "tool_approvals.read": (False, True)}
         # And the document still validates as a whole, which is what makes
         # one restart at the end safe rather than hopeful.
@@ -776,12 +777,12 @@ class TestTheDocumentIsCached:
             f"builds; the panel builds one per keystroke")
 
     def test_a_write_invalidates_it(self, tmp_path, monkeypatch):
-        """Not left to the stamp: `max_tokens: 16000` and `18000` are the
+        """Not left to the stamp: `max_tokens: 32000` and `18000` are the
         same SIZE, so mtime would be carrying the whole comparison and two
         writes inside one filesystem tick would be invisible."""
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        assert config_edit.find("max_tokens").in_file == 16000
+        assert config_edit.find("max_tokens").in_file == 32000
         proposal = config_edit.propose("max_tokens", 18000)
         config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
         assert config_edit.find("max_tokens").in_file == 18000
@@ -793,9 +794,9 @@ class TestTheDocumentIsCached:
         explicitly so the assertion does not depend on clock resolution."""
         target = _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        assert config_edit.find("max_tokens").in_file == 16000
+        assert config_edit.find("max_tokens").in_file == 32000
 
-        text = _read(target).replace("max_tokens: 16000", "max_tokens: 12345")
+        text = _read(target).replace("max_tokens: 32000", "max_tokens: 12345")
         assert len(text) == len(_read(target))
         with open(target, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
@@ -1334,7 +1335,7 @@ class TestAFileEditedUnderTheSessionSaysSo:
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
 
-        assert config_edit.find("max_tokens").in_file == 16000
+        assert config_edit.find("max_tokens").in_file == 32000
         assert config_edit.file_value("tool_permissions.read") is not None
         assert len(config_edit.catalogue()) > 100
 

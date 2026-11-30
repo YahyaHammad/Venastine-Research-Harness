@@ -553,7 +553,8 @@ def _check_not_truncated(pass_id: str, response, trace: list[str] | None,
         if not text:
             raise ValueError(
                 f"{pass_id} ended on 'max_tokens' with no text: its reply "
-                f"reached {output_ceiling()}, which on some providers bounds "
+                f"reached {output_ceiling(getattr(response, 'ceiling', None))}, "
+                f"which on some providers bounds "
                 f"thinking and text together, so a reply that spent it "
                 f"reasoning has nothing to show and every later pass would "
                 f"be working from nothing. Raise max_tokens in config.yaml, "
@@ -561,7 +562,8 @@ def _check_not_truncated(pass_id: str, response, trace: list[str] | None,
         if json_answer:
             return
         message = (f"{pass_id}: TRUNCATED (max_tokens) -- its reply reached "
-                   f"{output_ceiling()} before it finished; continuing with "
+                   f"{output_ceiling(getattr(response, 'ceiling', None))} "
+                   f"before it finished; continuing with "
                    f"what it returned.")
         logger.warning("%s", message)
         if trace is not None:

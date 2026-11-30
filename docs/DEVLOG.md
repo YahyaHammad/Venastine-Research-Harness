@@ -34948,3 +34948,76 @@ have stopped working, so NR1 became a copy:
 - A server that streams under another content type pays one refusal more per turn if its model
   refuses the effort.
 - The owner's stuck thread still holds the content. Its next turn now shows the gateway's words.
+
+## Batch 302 -- The step and output ceilings raised, and a ceiling a model refuses sent lower (ROADMAP_v3 §127, OC8, OC9) (2026-11-30)
+
+**Asked.** The owner asked to "raise the default number of max steps a bit", and in answer to the
+question chose 100, adding "also make the per call output ceiling default 32000". This was in the
+same message as four outside security reports and a compaction bug. Those are batches 303-307, all
+on this branch. Before anything was built, the branch was rebased onto `main` at `747b2b2` (0.3.34),
+where PR #312 had merged.
+
+**Measured.**
+- `max_iterations` (50) bounds every chat turn and research pass, and any agent that names no
+  `max_steps`.
+- §52's RB6 derived the fetch cache's cap of 128 from it, as twice 50 plus room. At 100 steps a
+  pass reaches 200 keys, so the cap had to move.
+- `max_tokens` (16,000) is sent unclamped in all four branches.
+- At 32,000, two kinds of server refuse calls they take at 16,000: a model capped between the two,
+  and a server whose window must hold the prompt and the ceiling together. Batch 301's rule from
+  the owner is that no change may do that.
+
+**Settled with the owner.** Three questions:
+- 100 steps.
+- One key for chat turns and research passes.
+- A resend at a lower ceiling when the ceiling is refused, chosen over clamping before sending or
+  shipping it as-is.
+
+**Built.**
+- `core/provider_errors.py`: `lower_ceiling` reads a 400, 413 or 422 that names the ceiling, most
+  specific first:
+  - anthropic's `a + b > c` and vLLM's window with the prompt's size are fitted under the window
+    and not kept;
+  - a stated cap (`at most`, `<=`, `between 1 and N`, `N, which is the maximum`, a range's
+    exclusive top) is the smallest of at least 1,024, and is kept;
+  - a refusal that names the ceiling and no number is resent at 16,000, and that is kept too.
+- `core/client.py`:
+  - `_open_lowering` opens every branch's request and resends once, under the effort resend's
+    rules;
+  - `ceiling_for` and `_output_ceilings` keep a stated cap for the session;
+  - anthropic's stream manager is entered through an `ExitStack`, because it sends on enter;
+  - google-genai's generator is `_Primed`, because it sends nothing until it is iterated;
+  - `ModelResponse.ceiling` records what was sent, and `output_ceiling(sent)` names it.
+- `core/loop.py`, `main.py`, `tui/app.py`, `core/reasoning/json_retry.py` and
+  `core/reasoning/orchestrator.py` name the ceiling a cut reply was sent.
+- `config.yaml` ships 100 and 32,000, `MAX_ENTRIES` is 208, and `CONFIG_ARCHITECTURE.md` and the
+  README row say so.
+
+**Changed in the tests.**
+- `tests/test_output_ceiling_resend.py` (45, new). It uses the real openai, anthropic and
+  google-genai SDKs and the ChatGPT route over mock transports.
+- The config, `/config` and merge tests that copy the shipped `config.yaml` pin 32000, 100 and
+  line 55. The half-typed probe is `3` now, because `1` would pass without testing anything.
+- `clear_client_cache` resets the new memo, and the memo census names it.
+
+**Verified.**
+- The full suite ran once before the record was written. That run found 12 failures:
+  - three were the record's own gates;
+  - four were `/config` tests pinning 16000;
+  - one was the memo census;
+  - three were §118's close tests, because `_Primed` closed the SDK object's iterator rather than
+    the object. It closes the object now.
+- Mutation: 42 mutants, one per claim, all killed. P15 survived its first run, and the rule was
+  wrong: with two stated caps it took the larger, and with one resend the smaller is the one that
+  binds.
+- Against the commit before this batch, with names only:
+  - 34 of the 45 new tests fail;
+  - the 11 that pass are controls;
+  - the pinned config tests fail by design.
+- ruff, bandit and gitleaks results are in batch 307's entry, which ran them over the whole set.
+
+**Not done** (§127's gap register):
+- A `max_iterations` above 104 outgrows the cache cap.
+- A window fit is not remembered.
+- A refusal worded in no measured or documented way is not read.
+- Learned caps last the session.

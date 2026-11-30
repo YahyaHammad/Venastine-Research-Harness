@@ -689,14 +689,15 @@ def _already_said(notices, kind: str) -> bool:
 MAX_TOKENS_STOP = "max_tokens"
 
 
-def stop_note(stop_reason) -> str:
+def stop_note(stop_reason, ceiling=None) -> str:
     """What both shells' `[stopped early: ...]` line adds to a stop reason
     (ROADMAP_v3 §104, OC7). For `max_tokens`, the ceiling the reply reached
     and the key that sets it: the bare reason reads like the turn's spend
     cap, which is `token_budget_exceeded`, and the remedy is a different
-    setting. Nothing for any other reason."""
+    setting. Nothing for any other reason. *ceiling* is the response's
+    (§127, OC8): the figure the call was sent."""
     if stop_reason == MAX_TOKENS_STOP:
-        return f" — the reply reached {output_ceiling()}"
+        return f" — the reply reached {output_ceiling(ceiling)}"
     return ""
 
 # ROADMAP_v3 §95. A REASONING-ONLY reply: the step returned readable

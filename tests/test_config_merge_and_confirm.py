@@ -62,7 +62,7 @@ def _writing(directory) -> list:
 def box(tmp_path, monkeypatch):
     """An install that adopted 0.2.0, the user's `max_tokens: 31337` mirrored
     at the end of a session, and npm's 0.3.0 just written over it: a release
-    whose `max_iterations` default moved from 50 to 55.
+    whose `max_iterations` default moved from the shipped 100 to 55.
 
     test_config_update.py's `install` fixture with the update applied, and
     CONFIG_HOME moved for the reason that fixture gives.
@@ -88,8 +88,8 @@ def box(tmp_path, monkeypatch):
 
     bump("0.2.0")
     original = _read(live)
-    assert _value(live, "max_tokens") == 16000
-    assert _value(live, "max_iterations") == 50
+    assert _value(live, "max_tokens") == 32000
+    assert _value(live, "max_iterations") == 100
     config_update.reconcile(state=str(state), live=str(live), first_run=True)
     _set_scalar(str(live), "max_tokens", 31337)
     assert config_update.mirror(
@@ -375,7 +375,7 @@ class TestAMergeThatFindsTheFileChanged:
         report = box.run()
         assert report.action == "failed"
         assert _value(box.live, "max_json_retries") == 9
-        assert _value(box.live, "max_tokens") == 16000, (
+        assert _value(box.live, "max_tokens") == 32000, (
             "the merge wrote over a file saved after it read it")
         assert _read(box.state / config_update.VERSION_FILE) == "0.2.0"
 
@@ -530,7 +530,7 @@ class TestEveryWriterChecks:
         app = _bare_app()
         _cmd_config(app, "max_tokens 18000")
         assert _value(copy, "max_json_retries") == 7
-        assert _value(copy, "max_tokens") == 16000
+        assert _value(copy, "max_tokens") == 32000
         assert ("changed as this change was being written"
                 in " ".join(app._transcript.errors))
         assert _writing(copy.parent) == []

@@ -48,11 +48,15 @@ model_name: claude-sonnet-5
 # and response text together, so effort spends from the same budget.
 # A reply that reaches it ends on `max_tokens`, and a research pass whose
 # JSON answer it cut fails naming this key rather than being asked again.
-max_tokens: 16000
+# A model that refuses this figure -- one capped lower, or a server whose
+# window must hold the prompt and this together -- is sent what fits once,
+# and a cap the model states is kept for the session (16000 when it states
+# none, which is what this key shipped at before 32000).
+max_tokens: 32000
 
 # The default step ceiling: every chat turn, every research pass, and any
 # agent whose frontmatter names no max_steps or names an invalid one.
-max_iterations: 50
+max_iterations: 100
 
 # How many more times ONE model call is attempted when the provider fails in
 # a way that can pass: a dropped connection, a timeout, a 408/409/429/5xx, or

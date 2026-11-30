@@ -4636,7 +4636,7 @@ class VenastineApp(App):
                 # ROADMAP_v3 §104 (OC7), the CLI's wording.
                 transcript.write_system(
                     f"[stopped early: {event.stop_reason}"
-                    f"{stop_note(event.stop_reason)}]")
+                    f"{stop_note(event.stop_reason, getattr(event.final_response, 'ceiling', None))}]")
 
     def _snapshot(self, params) -> "str | None":
         """What the file holds right now, or None when there is nothing

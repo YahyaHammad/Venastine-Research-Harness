@@ -8611,12 +8611,13 @@ class TestTheConfigPanelIsTheCommandPanel:
     def test_a_free_form_value_is_offered_only_into_an_empty_slot(self):
         """A bug fix rather than a preference. `enter` completes while the
         panel is open, so a number offered against a half-typed number
-        would be taken INSTEAD of it: with 16000 on offer, typing
-        `/config max_tokens 1` and pressing enter to send would silently
-        write 16000, because `16000` starts with `1`."""
+        would be taken INSTEAD of it: with 32000 on offer, typing
+        `/config max_tokens 3` and pressing enter to send would silently
+        write 32000, because `32000` starts with `3`. (16000 and `1` until
+        batch 302 moved the shipped figure.)"""
         assert [row.name for row in commands.matching("/config max_tokens ")] \
-            == ["config max_tokens 16000"]
-        assert commands.matching("/config max_tokens 1") == []
+            == ["config max_tokens 32000"]
+        assert commands.matching("/config max_tokens 3") == []
         assert commands.matching("/config max_tokens 18000") == []
 
     def test_a_container_offers_no_values(self):
@@ -8678,7 +8679,7 @@ class TestTheConfigCommandReports:
         app = _bare_app()
         _cmd_config(app, "max_tokens")
         written = " ".join(app._transcript.systems)
-        assert "max_tokens: 16000" in written
+        assert "max_tokens: 32000" in written
         assert "whole number, above 0" in written
 
     def test_an_unknown_key_points_at_the_nearest(self):
@@ -8781,7 +8782,7 @@ class TestAConfigEditedUnderTheSessionIsSaidNotLogged:
 
         _cmd_config(app, "max_tokens")
 
-        assert "max_tokens: 16000" in " ".join(app._transcript.systems)
+        assert "max_tokens: 32000" in " ".join(app._transcript.systems)
         assert not app._transcript.errors
 
 
@@ -8892,7 +8893,7 @@ class TestWritingThroughTheCommand:
         assert "Restart now?" == app.push_screen.call_args[0][0]._title
         written = " ".join(app._transcript.systems)
         assert "max_tokens is now 18000" in written
-        assert "was 16000" in written
+        assert "was 32000" in written
 
     def test_an_authority_key_asks_first_and_says_what_it_permits(self,
                                                                   mocker):
@@ -8924,7 +8925,7 @@ class TestWritingThroughTheCommand:
     def test_a_value_that_is_already_set_writes_nothing(self, mocker):
         write = mocker.patch("config_edit.write")
         app = _bare_app()
-        _cmd_config(app, "max_tokens 16000")
+        _cmd_config(app, "max_tokens 32000")
         write.assert_not_called()
         assert any("already" in line for line in app._transcript.systems)
 

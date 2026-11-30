@@ -43,6 +43,16 @@ other name.
 
 ---
 
+
+## The step and output ceilings raised (batch 302, ROADMAP_v3 §127)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`max_tokens` ships at 32000, on line 55** | `test_a_one_line_change_is_one_line`, `test_a_write_is_visible_to_the_next_catalogue`, `test_the_second_edit_reports_the_first_as_its_before`, `test_changes_accumulate_across_keys`, `test_a_write_invalidates_it`, `test_an_edit_from_outside_is_picked_up`, `test_setting_a_value_to_what_it_already_is_changes_no_lines` and three more in `test_config_edit.py` | OC9. Tests that copy the shipped `config.yaml` pin its figures. Four comment lines above the key say what a model that refuses it is sent, so the key moved from line 51 to 55 |
+| **`max_iterations` ships at 100** | `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC9. The fixture asserts the shipped figures before it simulates a release that moves `max_iterations` to 55; those assertions read 32000 and 100 |
+| **The `/config` panel offers 32000 for `max_tokens`** | `test_a_free_form_value_is_offered_only_into_an_empty_slot`, `test_one_argument_explains_that_key`, `test_an_untouched_copy_still_answers`, `test_an_ordinary_key_is_written_without_a_modal`, `test_a_value_that_is_already_set_writes_nothing` | OC9. The half-typed probe is `3` now, which `32000` starts with; `1` would pass without testing anything |
+| **`core.client._output_ceilings` is a process memo** | `test_every_memo_in_production_is_reset_or_exempt` | OC8. `clear_client_cache` resets it with the effort cache, and `RESET_ELSEWHERE` names it |
+
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
 | Change | Test | Fix |

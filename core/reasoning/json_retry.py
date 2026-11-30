@@ -104,23 +104,26 @@ def _cut(response) -> bool:
     return getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
 
 
-def _cut_off(label: str, error: ValueError) -> CutOffAnswer:
+def _cut_off(label: str, error: ValueError, response=None) -> CutOffAnswer:
     from core.client import output_ceiling
 
     return CutOffAnswer(
-        f"{label}'s reply was cut off at {output_ceiling()} before it "
+        f"{label}'s reply was cut off at "
+        f"{output_ceiling(getattr(response, 'ceiling', None))} before it "
         f"finished, and what it returned is not usable "
         f"({str(error).splitlines()[0]}). It was not asked again: at the "
         f"same ceiling it would be cut in the same place. Raise max_tokens "
         f"in config.yaml first.")
 
 
-def _used_although_cut(label: str, trace: Optional[list]) -> None:
+def _used_although_cut(label: str, trace: Optional[list],
+                       response=None) -> None:
     from core.client import output_ceiling
 
     if trace is not None:
         trace.append(
-            f"{label}: its reply was cut off at {output_ceiling()}, and what "
+            f"{label}: its reply was cut off at "
+            f"{output_ceiling(getattr(response, 'ceiling', None))}, and what "
             f"it returned still parses and passes its check; using it.")
 
 
@@ -275,11 +278,11 @@ def stream_until_json(
         try:
             _check(raw_text, validate)
             if _cut(current):
-                _used_although_cut(label, trace)
+                _used_although_cut(label, trace, current)
             return raw_text
         except ValueError as e:
             if _cut(current):
-                raise _cut_off(label, e) from e
+                raise _cut_off(label, e, current) from e
             shape = isinstance(e, PayloadShapeError)
             if trace is not None:
                 # The parse wording is unchanged to the byte. A reader
@@ -310,10 +313,10 @@ def stream_until_json(
         _check(raw_text, validate)
     except ValueError as e:
         if _cut(current):
-            raise _cut_off(label, e) from e
+            raise _cut_off(label, e, current) from e
         raise
     if _cut(current):
-        _used_although_cut(label, trace)
+        _used_although_cut(label, trace, current)
     return raw_text
 
 

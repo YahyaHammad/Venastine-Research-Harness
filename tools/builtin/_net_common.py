@@ -60,12 +60,13 @@ logger = logging.getLogger(__name__)
 
 # ROADMAP_v3 §52 (RB6). How many entries any one of these may hold.
 #
-# Derived rather than picked: `config.MAX_ITERATIONS` is 50, so one pass can
-# make at most 50 tool calls, and a `fetch_url` whose URL redirects stores
-# TWO keys for one body (the requested spelling and the answering one). 100
-# keys is therefore the most a single pass can reach, and this sits above it
-# so that the cap bounds a PROCESS -- which runs many passes and many runs --
-# without ever biting inside one.
+# Derived rather than picked: `config.MAX_ITERATIONS` is 100 (50 until
+# batch 302, when this was 128), so one pass can make at most 100 tool calls,
+# and a `fetch_url` whose URL redirects stores TWO keys for one body (the
+# requested spelling and the answering one). 200 keys is therefore the most
+# a single pass can reach, and this sits above it so that the cap bounds a
+# PROCESS -- which runs many passes and many runs -- without ever biting
+# inside one. A `max_iterations` set above 104 can outgrow it.
 #
 # That "without ever biting" is the requirement, not a nicety. A `fetch_url`
 # page-2 request that misses degrades to a re-fetch, which is exactly the
@@ -78,7 +79,7 @@ logger = logging.getLogger(__name__)
 # two are interchangeable anyway: `fetch_url`'s MAX_CONTENT_BYTES holds each
 # body to ~64 KB whatever the encoding, so PG6's refusal to raise that cap is
 # what turns this count into a memory bound at all.
-MAX_ENTRIES = 128
+MAX_ENTRIES = 208
 
 
 # ROADMAP_v3 §73 (A58). How long a URL this harness is willing to SHOW the

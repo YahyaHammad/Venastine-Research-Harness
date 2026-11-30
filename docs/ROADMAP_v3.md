@@ -63,6 +63,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
 - **§126. A stream request that brought back no reply** - **(BUILT in batch 301)** (a filter in front of an OpenAI-compatible provider dropped every request holding an XML external entity and answered HTTP 200 with a JSON body; the openai SDK reads a stream request's body as events whatever its type, so it gave no chunk, the turn ended `complete` with nothing said, and every later turn sent the content again. A stream request that brings back no reply is now `NoReply` in all four branches, never retried, naming its status, type and a redacted excerpt: an answer that is not an event stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content; nothing that streams today is refused. A bare empty reply is asked about once, sharing §95's ask, and both shells and replay draw it; NR1-NR6)
 - **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
 - **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
@@ -949,7 +950,7 @@ one of them states the exact mechanism that defeats the redactor:
 | **RB3** | **Every offset the tool speaks is a position in the REDACTED body, and that is the only position space it exposes.** `offset`, `chars_available` and the message all count redacted characters. Self-consistent, because a caller only ever passes back an offset the tool named. Two consequences stated rather than left to be discovered: a document containing credentials reports a smaller `chars_available` than its source has, and the same URL reports different totals with `REDACT_TOOL_OUTPUTS` on and off |
 | **RB4** | **`source_corpus` gains nothing, and this DECLINES §51's own proposed fix.** The register proposed re-redacting the whole merged text on every append. RB1 removes the need -- a `fetch_url` page now arrives already clean, so the corpus's entry-side pass is the no-op its docstring always described -- and re-scanning up to 20,000 characters per page would buy no coverage while still leaving unfixed the model's own two tool results, which the producer-side fix does close. The entry-side pass STAYS, because `arxiv_search` and `web_search` do not redact at their producers and rely on it |
 | **RB5** | **`TTLCache` sweeps expired entries on write.** Its docstring said a sweep "would be machinery for a problem neither tool has"; that was true of two callers holding result lists and false of the third, which holds bodies. The claim is corrected in place rather than left standing next to code contradicting it. `get` keeps its expire-on-read unchanged -- that path is what makes a post-TTL query a real request again, and a cache that only swept would serve a stale entry until something else happened to write |
-| **RB6** | **`TTLCache` carries an entry cap, `MAX_ENTRIES = 128`, and evicts the OLDEST.** Derived rather than picked: `MAX_ITERATIONS` is 50 and a redirecting fetch stores two keys for one body, so 100 keys is the most one pass can reach and the cap sits above it. That headroom is the requirement, not a nicety -- a page-2 request that misses degrades to a re-fetch, which is precisely the spliced document PG5 exists to prevent, so an eviction firing in ordinary use would trade a bounded memory cost for an unbounded correctness one. Oldest-first uses `dict` insertion order, which is age order because every entry is stamped as it is written, so no second ordering has to be kept consistent; and a re-stored key is popped first so that refreshing an entry does not leave it next in line to be thrown away. In entries rather than bytes because a generic cache cannot measure what a caller hands it -- for the caller that made this necessary the two are interchangeable, since PG6's refusal to raise `MAX_CONTENT_BYTES` is what holds each body to ~64 KB |
+| **RB6** | **`TTLCache` carries an entry cap, `MAX_ENTRIES = 128`, and evicts the OLDEST.** Derived rather than picked: `MAX_ITERATIONS` is 50 and a redirecting fetch stores two keys for one body, so 100 keys is the most one pass can reach and the cap sits above it. That headroom is the requirement, not a nicety -- a page-2 request that misses degrades to a re-fetch, which is precisely the spliced document PG5 exists to prevent, so an eviction firing in ordinary use would trade a bounded memory cost for an unbounded correctness one. Oldest-first uses `dict` insertion order, which is age order because every entry is stamped as it is written, so no second ordering has to be kept consistent; and a re-stored key is popped first so that refreshing an entry does not leave it next in line to be thrown away. In entries rather than bytes because a generic cache cannot measure what a caller hands it -- for the caller that made this necessary the two are interchangeable, since PG6's refusal to raise `MAX_CONTENT_BYTES` is what holds each body to ~64 KB **Amended in batch 302 (2026-11-30), by §127's OC9:** `max_iterations` ships at 100, so one pass reaches 200 keys and the cap is 208; a test holds the relation, above twice the shipped step ceiling, rather than the number |
 | **RB7** | **§51's "neither half matches a pattern" is corrected, not repeated.** Measured true for every fixed-length vendor token, the PEM literal and both credential shapes; false for `sk-`, `sk-ant-` and `xox`, where a prefix of twenty or more characters still matches and what leaks is the token's tail beside a `[REDACTED]`. Recorded because the narrower claim is the one the tests pin, and because a register entry that overstates a gap is as hard to act on as one that understates it |
 
 ### Gap register
@@ -3093,6 +3094,82 @@ leaked PID.
   `AGENTS.md` names by name.
 ---
 
+## §127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower
+
+**Asked for and built in batch 302, the owner's request** (2026-11-30): "raise the default number of
+max steps a bit", answered with 100, and in the same answer "also make the per call output ceiling
+default 32000". Asked before anything was built: how a raised output ceiling should keep from
+causing refusals, given batch 301's rule that no change may make a provider refuse a call it took
+before.
+
+### What was measured (2026-11-30)
+
+- **The two keys.** `max_iterations` (50) is the step ceiling of every chat turn, every research
+  pass, and any agent whose file names no `max_steps`; `max_tokens` (16,000) is every call's output
+  ceiling, sent unclamped as `max_tokens`, `max_output_tokens` or `max_completion_tokens`.
+- **What 50 held up.** §52's RB6 derived the fetch cache's entry cap, 128, from it: one pass makes at
+  most `max_iterations` calls and a redirecting fetch keeps two keys, so 100 keys is one pass's
+  reach. At 100 steps that reach is 200, so 128 would evict inside a pass -- the spliced document
+  PG5 exists to prevent.
+- **What 32,000 would break.** Nothing clamps the ceiling to a model, so two kinds of server refuse
+  32,000 where they took 16,000: a model whose output is capped between the two (the Chat
+  Completions wording is "supports at most 16384 completion tokens"), and a server whose window must
+  hold the prompt and the ceiling together -- anthropic's `188240 + 32000 > 200000`, vLLM's "maximum
+  context length is 32768 tokens". A thread near §21's 90% trigger on a 200k window is in that zone
+  at 32,000 and was not at 16,000.
+
+### Decisions (OC8, OC9)
+
+| # | Decision |
+|---|---|
+| **OC8** | **A model that refuses the output ceiling is sent what fits, once** (owner: resend lower on refusal). A 400, 413 or 422 whose words name the ceiling -- its four parameter spellings, "output tokens", "completion tokens", the window phrasings -- is read by `provider_errors.lower_ceiling`, most specific first: `a + b > c` with b the ceiling sent is fitted under the window (c - a - 64), as is vLLM's window beside the prompt's size, and neither is kept, because it depends on that prompt; a stated cap (`at most N`, `<= N`, `between 1 and N`, `N, which is the maximum`, a range's `to N (exclusive)` as N - 1) is the model's and is kept for the session, so its next call is sent it first -- the SMALLEST stated cap of at least 1,024, because there is one resend and that is the one that binds, while a smaller number is some other count the sentence names; a refusal that names the ceiling and no number is resent at 16,000, the figure every call was made with before, and kept. A stated cap at or above what was sent, or a fit below 1,024 tokens, is no answer. `refuses_effort`'s safety argument, and `_resend_without_effort`'s rules: believed only if the resend is accepted; a resend refused too raises the FIRST refusal; one that fails the way a retry is for raises its own error, chained, and the loop retries the call (§118, ER1); a refusal about anything else is raised as before, after one request. All four branches: anthropic's stream manager is entered through an `ExitStack`, because it sends the request as it is entered, and google-genai's generator is primed (`_Primed`), because it sends nothing until it is iterated. The response carries the ceiling it was sent (`ModelResponse.ceiling`), and every message about a cut reply names it: "the 16,384-token output ceiling this model took in place of max_tokens (32,000) in config.yaml" |
+| **OC9** | **`max_iterations` ships at 100 and `max_tokens` at 32,000, one key each** (owner: one key for chat turns and research passes alike). RB6's cap rises to 208 and its derivation is pinned as a relation -- above twice the shipped step ceiling -- rather than as a number. An update's settings merge moves a value nobody edited (§119), so an install that kept 50 and 16,000 gets 100 and 32,000 |
+
+OC8 and OC9 are the owner's answers. The 64-token margin, the 1,024 floor and 208 are this batch's.
+
+### What §127 deliberately does not change
+
+- **An agent's own `max_steps`.** The built-in agents name theirs (build 30, explore 30, general 20
+  and so on) and keep them.
+- **Compaction's headroom.** The trigger still leaves room for the prompt's growth, not for the
+  reply; a reply that does not fit is OC8's to fit.
+- **`max_json_retries` and §104's rules.** A cut reply is still `max_tokens`, and a JSON answer it
+  cut still fails naming the ceiling.
+
+### Built (batch 302)
+
+- **`core/provider_errors.py`**: `lower_ceiling` and its constants.
+- **`core/client.py`**: `ceiling_for`, `_open_lowering`, `_Primed`, `ModelResponse.ceiling`, and
+  `output_ceiling(sent)`; all four branches send `ceiling_for` and open through `_open_lowering`.
+- **`core/loop.py`** (`stop_note`), **`main.py`**, **`tui/app.py`**,
+  **`core/reasoning/json_retry.py`** and **`core/reasoning/orchestrator.py`** name the ceiling the
+  response was sent.
+- **`config.yaml`** (100 and 32,000, and the resend in the key's comment), **`README.md`**'s row,
+  and **`tools/builtin/_net_common.py`** (`MAX_ENTRIES = 208`).
+- **`tests/test_output_ceiling_resend.py`** (new, 45 tests), and the config and `/config` tests that
+  pin the shipped figures.
+
+A mutation pass made 42 mutations, one per claim, against a green control of the new file and
+§118's close tests, and all 42 are killed. One survived its first run: which of two stated caps is
+taken, which no test stated two of. Taking the larger was the wrong rule -- with one resend the
+smaller is the one that binds -- so the code takes the smallest of at least 1,024, ranges are read,
+and four tests pin it. Against the commit before this batch, with the new names added and no
+behaviour, 34 of the 45 new tests fail; the 11 that pass are controls: the refusals that are not the
+ceiling's, the effort resend and a refusal about anything else reached as before, and the cache's
+relation, which held at 50 too.
+
+### Gap register (§127)
+
+- **A `max_iterations` set above 104 outgrows the fetch cache's cap.** It is a constant, sized to
+  the shipped ceiling, as it was before at 64.
+- **A window fit is not remembered.** A thread whose prompt keeps the ceiling over its window pays
+  one refusal per call until compaction folds it.
+- **A refusal worded in none of the measured or documented ways is not read.** It fails naming the
+  provider's words, as every refusal did before.
+- **The learned caps last the session.** A restart sends 32,000 again and learns them again.
+
+---
+
 ## §126. A stream request that brought back no reply
 
 **Asked for and built in batch 301, from the owner's report** (2026-11-30). On a WSL install, a chat
@@ -4979,7 +5056,7 @@ pass's treatment (OC1), and OC4-OC7 are the owner's choices (batch 289).
 - **Batching (OC2, OC3).** The JSON passes still take every claim in one call, so the researcher's
   63-claim Pass 3a now fails at once naming the ceiling instead of after three calls. Raising
   `max_tokens` is the remedy until §106 makes batching affordable.
-- **`max_tokens` itself**, at 16,000, and `max_json_retries`, at 2.
+- **`max_tokens` itself**, at 16,000, and `max_json_retries`, at 2. (`max_tokens` is 32,000 since batch 302, §127's OC9.)
 - **The corrective for an answer that finished.** A complete reply that does not parse is corrected
   as before.
 - **A cut reply with a tool call.** The turn takes its next step, the cut call answered with W4's

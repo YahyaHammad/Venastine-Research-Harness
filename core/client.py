@@ -1,5 +1,6 @@
 import base64
 import binascii
+import contextlib
 import json
 import logging
 import math
@@ -337,13 +338,119 @@ class ToolCallRequest:
 OUTPUT_CEILING = "length"
 
 
-def output_ceiling() -> str:
+def output_ceiling(sent: Optional[int] = None) -> str:
     """The ceiling a cut reply reached, as every message about one names it
     (ROADMAP_v3 §104, OC1 and OC7): the figure that was sent and the key
     that sets it. Read when the message is written, so it is the figure the
-    call was made with."""
+    call was made with.
+
+    *sent* is the response's `ceiling` (§127, OC8) where the caller has
+    one. Below `max_tokens` it is a figure the model asked for in place of
+    the key's, and the message says so: raising the key would not move it.
+    """
+    if sent and sent < config.MAX_TOKENS:
+        return (f"the {sent:,}-token output ceiling this model took in "
+                f"place of max_tokens ({config.MAX_TOKENS:,}) in config.yaml")
     return (f"the {config.MAX_TOKENS:,}-token output ceiling "
             f"(max_tokens in config.yaml)")
+
+
+# ---------------------------------------------------------------------------
+# ---- An output ceiling the model refused (ROADMAP_v3 §127, OC8) ------------
+# ---------------------------------------------------------------------------
+
+#: (provider, model) -> the ceiling that model refused `max_tokens` for and
+#: took in its place, for the life of the process. The effort cache's rule:
+#: written only when the lower resend was ACCEPTED, and only for a ceiling
+#: that is the model's (a stated cap), never one fitted to one prompt.
+_output_ceilings: dict = {}
+
+
+def ceiling_for(provider_name: str, model: str) -> int:
+    """The output ceiling a call to *model* is sent: `max_tokens`, or the
+    lower one this model took in its place this session (§127, OC8)."""
+    learned = _output_ceilings.get((provider_name, model))
+    return min(config.MAX_TOKENS, learned) if learned else config.MAX_TOKENS
+
+
+def _open_lowering(open_request, provider_name: str, model: str,
+                   ceiling: int):
+    """Make the request with *ceiling*; if the model refuses the CEILING,
+    make it once more with what fits, and return `(opened, ceiling sent)`
+    (ROADMAP_v3 §127, OC8, the owner's choice).
+
+    The third resend this file makes, and `_resend_without_effort`'s kind:
+    the request was wrong for this model, and the second attempt is a
+    different request, never the same one again. `provider_errors.
+    lower_ceiling` reads the refusal widely; what makes that safe is here.
+    A resend refused too means the ceiling was not the cause, so the FIRST
+    refusal is raised. A resend that fails the way a retry is for raises
+    ITS error, chained from the refusal, and the loop retries the call
+    (§118, ER1's rule). Only an accepted resend records anything, and only
+    a ceiling that is the model's own.
+
+    Why at all: `max_tokens` went from 16,000 to 32,000 in batch 302, and
+    the owner's rule is that no change may make a provider refuse a call it
+    took before. A model capped at 16,384 output tokens, or a server that
+    requires the prompt and the ceiling to fit its window, refuses 32,000
+    where it took 16,000.
+    """
+    try:
+        return open_request(ceiling), ceiling
+    except Exception as refusal:
+        lower = provider_errors.lower_ceiling(refusal, ceiling)
+        if lower is None:
+            raise
+        value, the_models = lower
+        try:
+            opened = open_request(value)
+        except Exception as failure:
+            if provider_errors.is_transient(failure):
+                raise failure from refusal
+            raise refusal from None
+        if the_models:
+            _output_ceilings[(provider_name, model)] = value
+        logger.warning(
+            "%s/%s refused the %s-token output ceiling (%s). Sent again with "
+            "%s, which it accepted%s. To make that permanent, lower max_tokens "
+            "in config.yaml.",
+            provider_name, model, f"{ceiling:,}",
+            provider_errors.describe(refusal), f"{value:,}",
+            ", so this model is sent that from now on this session"
+            if the_models else "; the next call is sent max_tokens again",
+        )
+        return opened, value
+
+
+_NOTHING = object()
+
+
+class _Primed:
+    """An SDK stream whose first item has already been drawn, so a lazy
+    SDK's request has been made and refused, if it was going to be, before
+    anything was yielded (§127, OC8). google-genai sends nothing until its
+    generator is iterated, which put a refusal of the ceiling inside the
+    loop that reads the reply, where nothing can be sent again. `close` is
+    the source's, for §118 (SC1)."""
+
+    def __init__(self, source):
+        self._origin = source
+        self._source = iter(source)
+        self._first = next(self._source, _NOTHING)
+
+    def __iter__(self):
+        if self._first is not _NOTHING:
+            first, self._first = self._first, _NOTHING
+            yield first
+        yield from self._source
+
+    def close(self):
+        # The object the SDK handed over, which is what holds the response;
+        # its iterator only where it has no `close` of its own.
+        close = (getattr(self._origin, "close", None)
+                 or getattr(self._source, "close", None))
+        if callable(close):
+            close()
 
 
 def _cut_arguments(tool_name: str) -> str:
@@ -428,6 +535,11 @@ class ModelResponse:
     # know which provider it is reading. The loop turns it into the
     # `max_tokens` stop on a reply that asked for no tool.
     finish_reason: Optional[str] = None
+    # ROADMAP_v3 §127 (OC8). The output ceiling this call was SENT, which is
+    # `max_tokens` unless the model refused that and took a lower one, so
+    # the message about a cut reply names the figure it reached. None from
+    # a stand-in that set none, which reads as `max_tokens`.
+    ceiling: Optional[int] = None
     # Batch 44 (§44). The turn's reasoning, as the PROVIDER'S OWN BLOCKS
     # rather than as the text §38 streams for display:
     #
@@ -2566,14 +2678,19 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
             "This ChatGPT sign-in did not share the plan: OpenAI did not "
             "grant chatgpt.tokens.use.direct, so nothing is sent on it (CG6). "
             "/connect chatgpt signs in again.")
+    ceiling = ceiling_for("CHATGPT", model)
     request = dict(model=model, instructions=system_prompt, input=items,
                    store=False, stream=True,
-                   max_output_tokens=config.MAX_TOKENS)
+                   max_output_tokens=ceiling)
     if tools:
         request["tools"] = tools
     request.update(reasoning)
 
-    stream = _chatgpt_open(client, request)
+    # §127 (OC8): a model that refuses the ceiling is sent a lower one.
+    stream, ceiling = _open_lowering(
+        lambda value: _chatgpt_open(
+            client, {**request, "max_output_tokens": value}),
+        "CHATGPT", model, ceiling)
     text_parts: list = []
     pending_calls: list = []
     reasoning_items: list = []
@@ -2678,6 +2795,7 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
         # ROADMAP_v3 §104 (OC1). Already mapped from `incomplete_details`
         # above, where it was read for the tool arguments alone.
         finish_reason=finish_reason,
+        ceiling=ceiling,
     ))
 
 
@@ -2816,9 +2934,10 @@ def call_model_stream(
         return
 
     if provider_name == "ANTHROPIC":
+        ceiling = ceiling_for(provider_name, model)
         stream_kwargs = dict(
             model=model,
-            max_tokens=config.MAX_TOKENS,
+            max_tokens=ceiling,
             system=system_prompt,
             messages=translated_messages,
             tools=_tools_for_provider(provider_name, tool_schemas),
@@ -2826,7 +2945,14 @@ def call_model_stream(
         stream_kwargs.update(sampling)
         stream_kwargs.update(thinking)
 
-        with client.messages.stream(**stream_kwargs) as stream:
+        # §127 (OC8). anthropic sends the request as its stream manager is
+        # ENTERED, so the manager is entered through a stack the lower resend
+        # can enter a second one on; the stack exits whichever was opened.
+        with contextlib.ExitStack() as opened:
+            stream, ceiling = _open_lowering(
+                lambda value: opened.enter_context(client.messages.stream(
+                    **{**stream_kwargs, "max_tokens": value})),
+                provider_name, model, ceiling)
             # §38 O3. Iterating the STREAM rather than stream.text_stream,
             # because text_stream yields text deltas only and there is no
             # way to have both: `text_stream` is an instance attribute
@@ -2952,15 +3078,17 @@ def call_model_stream(
             usage_unreported=unreported,
             thinking=_thinking_record(provider_name, model, thinking_blocks),
             finish_reason=OUTPUT_CEILING if cut else None,
+            ceiling=ceiling,
         ))
         return
 
     if provider_name == "GOOGLE":
         from google.genai import types as genai_types
+        ceiling = ceiling_for(provider_name, model)
         genai_config_kwargs = dict(
             system_instruction=system_prompt,
             tools=_tools_for_provider(provider_name, tool_schemas),
-            max_output_tokens=config.MAX_TOKENS,
+            max_output_tokens=ceiling,
         )
         genai_config_kwargs.update(sampling)
         genai_config_kwargs.update(thinking)
@@ -3000,11 +3128,17 @@ def call_model_stream(
         # never closes the response itself; closing its generator unwinds
         # the one holding it, which is what releases the connection
         # (measured: 0.1 s after a stop against a local server).
-        chunks = client.models.generate_content_stream(
-            model=model,
-            contents=translated_messages,
-            config=genai_types.GenerateContentConfig(**genai_config_kwargs),
-        )
+        #
+        # §127 (OC8). Primed, so the request is made, and a refused ceiling
+        # sent lower, before the loop below reads anything.
+        chunks, ceiling = _open_lowering(
+            lambda value: _Primed(client.models.generate_content_stream(
+                model=model,
+                contents=translated_messages,
+                config=genai_types.GenerateContentConfig(
+                    **{**genai_config_kwargs, "max_output_tokens": value}),
+            )),
+            provider_name, model, ceiling)
         try:
             for chunk in chunks:
                 if first_http is None:
@@ -3104,15 +3238,17 @@ def call_model_stream(
             thinking=_thinking_record(provider_name, model, signatures),
             finish_reason=(OUTPUT_CEILING if _google_cut(google_finish)
                            else None),
+            ceiling=ceiling,
         ))
         return
 
     # OpenAI-compatible path (supports_stream_usage already read above)
     full_messages = [{"role": "system", "content": system_prompt}] + translated_messages
+    ceiling = ceiling_for(provider_name, model)
     openai_kwargs = dict(
         model=model,
         messages=full_messages,
-        max_completion_tokens=config.MAX_TOKENS,
+        max_completion_tokens=ceiling,
         tools=_tools_for_provider(provider_name, tool_schemas),
         stream=True,
     )
@@ -3130,7 +3266,13 @@ def call_model_stream(
 
     finish_reason = None
     try:
-        stream = client.chat.completions.create(**openai_kwargs)
+        # §127 (OC8): a model that refuses the ceiling is sent a lower one,
+        # before the effort is asked about; the effort resend below sends
+        # the ceiling this call began with.
+        stream, ceiling = _open_lowering(
+            lambda value: client.chat.completions.create(
+                **{**openai_kwargs, "max_completion_tokens": value}),
+            provider_name, model, ceiling)
     except Exception as refusal:
         if not (thinking and provider_errors.refuses_effort(refusal)):
             # Batch 258: a page-not-found names the address, not a model.
@@ -3294,6 +3436,7 @@ def call_model_stream(
         thinking=_thinking_record(provider_name, model, reasoning_blocks),
         finish_reason=(OUTPUT_CEILING if finish_reason == OUTPUT_CEILING
                        else None),
+        ceiling=ceiling,
     ))
 
 
