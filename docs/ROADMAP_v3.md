@@ -3177,6 +3177,14 @@ characters and 64 KiB were stated in the question and accepted.
 - **`tests/test_empty_reply_refusal.py`** (new, 88 tests), four pins in `tests/test_sdk_conformance.py`,
   and the doubles in five older files that relied on an empty stream or an empty final reply.
 
+A mutation pass made 45 mutations, one per claim, against a green control, and all 45 are killed.
+One survived its first run: a 64 KiB bound on the copy, which 4096-byte test pieces filled exactly
+whether or not the last one was cut, so the test now reads 5000-byte pieces. The row that refuses on
+the header alone -- the owner's rule broken -- was run against the test written for it and killed
+there. Against `main`, with names alone added so the new file imports, 56 of its 88 tests fail; the 32
+that pass are controls, among them every stream that worked before and the request sent to another
+provider after a failure, which carried none of it on `main` either.
+
 ### Gap register (§126)
 
 - **The harness cannot tell a filter from a crash.** The measured body says the gateway's upstream

@@ -34838,3 +34838,113 @@ with dark the default.
 - A cycle member's floor ignores the rest of its cycle.
 - A link across candidates is marked, not judged.
 - The page's script is checked by hand in a browser, not by the suite, which reads its text.
+
+## Batch 301 -- A stream request that brought back no reply says so, and a bare empty reply is asked about (ROADMAP_v3 §126, NR1-NR6) (2026-11-30)
+
+**Reported.** On the owner's WSL install, a chat thread on an OpenAI-compatible provider stopped
+answering in the middle of a review. It stayed silent through nudges and a restart. The owner asked
+for the cause before any fix, and for the fix to be kept apart from the unmerged pull request the
+review was about. This branch is cut from `main` (`34c4c4f`, 0.3.33), not from that branch. Once that pull request merged, the
+branch was rebased onto `main` at `747b2b2` (0.3.34); the version keeps its 0.3.33 base and identity.
+
+**Measured** (another session, with live probes the owner approved).
+- The provider's front gateway answered the streaming request with HTTP 200 and `application/json`,
+  gzipped. The body was `{"code":"-1","respCode":"Connection prematurely closed BEFORE response"}`.
+  The request never reached the provider's model router.
+- Bisected, the trigger is two lines of a stored tool result, the repository's own XXE test strings:
+  an XML declaration, and a `DOCTYPE` that declares an external entity. Each line alone streamed.
+  The two together were dropped every time, five tries of five.
+- The openai SDK parses a `stream=True` body as events without looking at the content type. So that
+  answer gave zero chunks and no error, and the OpenAI-compatible branch returned an empty reply.
+  - D21 would have caught it only with `supports_stream_usage` on. That entry has it off, as do 12
+    of the 15 example entries.
+  - D20 stored the empty turn, the turn ended `complete`, and the person saw nothing.
+  - Every later turn sent the same content again.
+- Over a mock transport on the pins, the same answer behaves this way on the other branches:
+  - The Responses API gives zero events.
+  - google-genai gives one chunk with no candidate, and keeps none of the body.
+  - anthropic raises a bare `AssertionError` with no message.
+- No branch read a provider's in-band refusal either.
+- In the owner's database there were about 113 empty replies since 11-13. 107 had readable
+  reasoning. Six were bare: three are this refusal, and three are unexplained.
+
+**Settled with the owner.** Seven questions were asked, and each recommended answer was chosen:
+- all four branches;
+- never retried;
+- a bare reply nudged once, sharing §95's ask;
+- derived from the row, no marker;
+- in-band refusals as the same error;
+- the bare-reply wording;
+- the error's wording, asked once the body was known.
+
+With that last answer the owner added a rule: the fix must not cause a refusal on a provider where
+none would have happened. That rule overturned an earlier answer to refuse on the header alone,
+before the SDK read anything. A server that streams real events under the wrong content type would
+have stopped working, so NR1 became a copy:
+- `_keep_what_is_read` keeps the first 64 KiB of the decoded body as the SDK reads it.
+- The error is raised only if nothing came of it.
+
+**Built.**
+- `core/client.py`:
+  - `NoReply`, with `kind` and no `status_code`, so it is never retried.
+  - `_keep_what_is_read`, `_no_reply`, `_not_a_stream`, `_nothing_streamed` and `_withheld`.
+  - They are called in all four branches, above D21. `_says_not_a_stream` stops the effort resend
+    recording an answer that is not yet a stream.
+- `core/loop.py`: `_empty_reply` and `_empty_reply_reply`, beside §95's at the no-tool-calls
+  branch, sharing its `nudged` flag.
+- `core/replay.py`: `is_empty_reply` and `EMPTY_REPLY_LINE`. A bare assistant row is replayed as a
+  system line.
+- `main.py` and `tui/app.py` draw that line live, and then the ask or the end notice.
+- `core/reasoning/json_retry.py`: `_why_empty` names the bare kind.
+
+**Changed in the tests.**
+- `tests/test_empty_reply_refusal.py` (88, new). The real openai, anthropic and google-genai SDKs
+  run over mock transports, together with the real loop, both shells and replay.
+- `tests/test_sdk_conformance.py`: four pins for the refusal spellings and the fields read.
+- Five older files relied on an empty stream or an empty final reply, and say so now:
+  - `test_output_ceiling.py`: the Anthropic stand-in yields `message_start`.
+  - `test_spend_and_size.py`: a final reply has text.
+  - `test_image_input.py`: the request is asserted after `pytest.raises(NoReply)`.
+  - `test_client_translation.py`: Google's empty candidates raise.
+  - `test_reasoning_only.py`: RO1's "completes as it did" became NR5's ask.
+- `tests/BREAKING_CHANGES.md`: nine rows.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a pinned venv built for this batch: 11353
+  passed, 91 skipped (11444), 0 failed, in 3:01. It ran on this commit's tree; `45adac2` ran the same
+  before M8's test was changed, with the same counts.
+  - The first full run, before the docs, found 28 failures. Two were the record's own gates. The
+    other 26 were tests whose stand-ins answered with an empty stream or an empty final reply; each
+    says so now (above).
+- Against `main` (`34c4c4f`), in an export: `main`'s production files, this branch's tests, and the
+  new constants and the `NoReply` class appended with no behaviour, so the new file imports.
+  - 56 of the 88 new tests fail.
+  - The 32 that pass are controls. They cover: every stream that worked before, a mislabelled one
+    included, which is the owner's rule; text a filter cut short; the retry rule on the class; the
+    request sent to another provider after a failure, which held none of it on `main` either; and
+    the generic failure lines.
+  - Outside the new file, ten tests fail, each a deliberate change: three conformance pins of new
+    names, Google's empty candidates, RO1's four cases and the two image request tests.
+- Mutation: 45 mutants, one per claim, against a green control of the three files that hold
+  §126's tests. All 45 are killed.
+  - M8 survived its first run. Test pieces of 4096 bytes filled the 64 KiB copy exactly whether or
+    not the last one was cut. The test now reads 5000-byte pieces.
+  - The row that refuses on the header alone, which breaks the owner's rule, was killed first by a
+    sibling test. Re-run against the pin written for it (M43b), it is killed there too.
+- ruff is clean.
+- bandit, run as CI runs it over every tracked and new file, reports 47 findings, none new. The
+  count check finds no (file, test) count grew.
+- gitleaks with CI's config finds nothing in an export of the tracked and new files. The planted URL
+  credential in the new tests is not read as one.
+- pip-audit was not run: no requirements file changed, and the venv does not carry it.
+
+**Not done** (§126's gap register):
+- The harness cannot tell a filter from a crash. The message quotes the gateway and names no cause.
+- Whether NR5's ask recovers the three unexplained bare replies is not measured.
+- Google's real stream header was not measured, so NR2 reads candidates there.
+- The body of an event stream that ended empty cannot be quoted.
+- A refused call's usage is not counted.
+- A reply withheld after text is not flagged.
+- A server that streams under another content type pays one refusal more per turn if its model
+  refuses the effort.
+- The owner's stuck thread still holds the content. Its next turn now shows the gateway's words.

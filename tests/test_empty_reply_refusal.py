@@ -278,9 +278,11 @@ class TestAnAnswerThatIsNotAStream:
 
     def test_the_copy_is_bounded_and_passes_every_byte_on(self):
         """What the SDK reads goes through untouched, all of it; what is
-        kept for the error stops at 64 KiB."""
+        kept for the error stops at 64 KiB. 5000-byte pieces, so one
+        straddles the bound: a size that divides 64 KiB ends the copy at
+        the bound whether or not the last piece is cut (mutation M8)."""
         from core.client import _keep_what_is_read
-        piece = b"y" * 4096
+        piece = b"y" * 5000
         response = SimpleNamespace(
             headers={"content-type": "text/html"},
             iter_bytes=lambda: iter([piece] * 256))

@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.3.33-b.0.empty-reply-refusal.r91e8a9687c45",
+  "version": "0.3.33-b.1.empty-reply-refusal.r91e8a9687c45",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",
