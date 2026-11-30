@@ -24,6 +24,7 @@ other name.
 | **`LINK_LINE` and the annotated draft's introduction link `claim_graph.html`** | `test_report_md_and_the_annotated_draft_link_it` | DG8. Tests compare `report.md` against the constant, so its text can change; one that types the old sentence out fails |
 | **`02_claims.json` is `vars(c)` plus four derived keys** | `test_02_claims_json_carries_the_derived_floor` | DG6. `premise_floor`, `premise_path`, `rests_on_weaker` and `premise_cycle` are on every claim. A test that compares the file to `vars(c)` exactly must drop them first |
 | **The page's policy hashes `_STYLE` and `_SCRIPT`** | `test_the_policy_pins_the_page_s_own_style_and_script` | DG9. Both are computed from the constants, so an edit to either is safe. Splicing anything into the `<style>` or `<script>` block at render time breaks the hash and the browser refuses it; put data in the JSON block instead |
+| **Pass 2's prompt asks for `depends_on`** | `TestTheExtractionChangedNoPassPrompt::test_the_pass_prompt_is_byte_identical[Pass 2-4a3d040614c2f3ef]` | DG1. The pass prompts are pinned by digest, and Pass 2's moved on purpose. A later deliberate edit to `claim_extraction.md` updates `PASS_DIGESTS` with a comment saying why |
 | **`claim_extraction.md`'s example is a payload** | `test_the_prompt_s_example_passes_the_boundary_with_nothing_dropped` | DG1. The test parses the first ```json block after the shared preamble and validates it as Pass 2. An example that drifts from the spec, or links to an id it does not define, fails |
 
 ---

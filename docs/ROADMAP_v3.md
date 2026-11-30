@@ -4287,6 +4287,10 @@ request after seeing it.
   rests back on it shows only what lies outside the two.
 - **A link across ensemble candidates is marked, not judged.** Whether one candidate's conclusion may
   rest on another's premise is left to the reader.
+- **The page's script is checked by hand.** The suite reads the script's text, the policy that pins
+  it and the data it is handed; what it does in a browser -- the lighting, the panel, the switch and
+  its stored choice -- was checked in a browser on synthetic runs of 7 and 40 claims, and no test runs
+  it.
 
 ---
 

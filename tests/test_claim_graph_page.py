@@ -154,6 +154,15 @@ class TestTheDrawing:
         at = _places(render(_run([_c("c001"), _c("c002", on=["c001"])])))
         assert at["n0"][0] == 20
 
+    def test_a_column_is_ordered_to_keep_links_short(self):
+        """c004 rests on the third claim of the first column and c005 on the
+        first, so c005 is drawn above c004 though it comes after it."""
+        at = _places(render(_run([_c("c001"), _c("c002"), _c("c003"),
+                                  _c("c004", on=["c003"]),
+                                  _c("c005", on=["c001"])])))
+        assert at["n4"][0] == at["n3"][0]
+        assert at["n4"][1] < at["n3"][1]
+
     def test_a_source_cited_twice_is_drawn_once_with_both_links(self):
         """Once per normalized URL, the corpus's identity for a source."""
         page = render(_run([
@@ -318,9 +327,13 @@ class TestTheFiles:
                                                      monkeypatch):
         files = _write(tmp_path, monkeypatch, _run(
             [_c("c001", "LOW"), _c("c002", "HIGH", ["c001"]),
-             _c("c003", on=["c004"]), _c("c004", on=["c003"])],
+             _c("c003", on=["c004"]), _c("c004", on=["c003"]),
+             _c("c005", "LOW", ["c001"])],
             final_report="r"))
         claims = json.loads(files["02_claims.json"])
+        # A floor the claim is not above is a floor, and not "weaker".
+        assert (claims[4]["premise_floor"], claims[4]["rests_on_weaker"]) \
+            == ("LOW", False)
         assert claims[1]["depends_on"] == ["c001"]
         assert (claims[1]["premise_floor"], claims[1]["premise_path"],
                 claims[1]["rests_on_weaker"]) == ("LOW", ["c001"], True)

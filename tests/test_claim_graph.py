@@ -364,6 +364,18 @@ class TestTheField:
         del stored["depends_on"]
         assert resume._claims_from([stored])[0].depends_on == []
 
+    def test_the_prompt_asks_for_the_links_on_every_claim(self):
+        """DG1: what a link is, and the two it must not be, in Pass 2's own
+        words -- the example alone shows the shape, not the rule."""
+        from prompts.system_prompts import passes_prompts
+        text = " ".join(passes_prompts["Pass 2"].split("\n\n---\n\n", 1)[1]
+                        .split())
+        assert ("For each claim, also list in `depends_on` the ids of the "
+                "other claims in your list that it uses as premises") in text
+        assert "rests on no other claim in the list gets an empty list" in text
+        assert "never the claim's own id" in text
+        assert "merely because it is about the same subject" in text
+
     def test_the_prompt_s_example_passes_the_boundary_with_nothing_dropped(self):
         """claim_extraction.md's own example is a payload Pass 2 accepts and
         whose links all resolve: a prompt that drifted from the spec would
