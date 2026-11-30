@@ -34738,3 +34738,103 @@ what `/connect` and `/disconnect` already refuse.
 - A save on the file route can lose a hand edit made while the form was open.
 - A field the form does not show cannot be removed from it.
 - The typed key is not zeroed after the form closes.
+
+## Batch 300 -- Claims record what they rest on, drawn in claim_graph.html (ROADMAP_v3 §111, DG1, DG2, DG4-DG10) (2026-11-30)
+
+**Asked.** "Lets take another roadmap item." Of the four proposals open in
+`ROADMAP_v3_researcher_feedback.md` that could be built at once, the owner chose §111: Pass 2 records
+which claims each claim uses as premises (DG1), and a premise floor is computed in code and shown,
+never scored (DG2). While it was built the owner asked for the graph to be drawn too: what claims rest
+on what, and the sources beneath them, including the ones the run cited and could not read, "shown
+but labelled", made with HTML "generated automatically through code based on the annotated claims
+rather than made by the model everytime". After seeing the page, they asked for light and dark modes
+with dark the default.
+
+**Settled with the owner.** Eight questions, each answered with the recommended option except one:
+- A link naming no claim, or the claim itself, is dropped and traced (DG4).
+- **Later passes see the links** (DG5): the owner chose this over withholding them, so `depends_on`
+  rides in `vars(c)` into 3a, 3b, 4, 6b, final synthesis and the reviewer.
+- The floor is derived from the final tiers when a view is drawn (DG6), along the whole chain (DG7).
+- The page is built in this batch, as self-contained HTML and SVG, with a small inline script, and is
+  written and linked (DG8, DG9). `/graph` is deferred.
+- Dark by default, light one click away (DG10).
+
+**Checked first.**
+- `Claim` is flat, and every claim field is copied into six later passes' inputs by `vars(c)`; a
+  JSON-native field needs no `asdict` migration.
+- Pass 2's boundary checks a TOTAL id mismatch as an error and a partial one as not (B5); the
+  proposal's "ids must exist" at the boundary would have refused a whole Pass 2 for one bad link.
+- Tiers change after Pass 5 (6b rounds, gate D2, the §20 review's tier corrections), so the proposal's
+  "after Pass 5" would have stored a floor that goes stale.
+- Measured on the two stored runs with an output folder in the owner's checkout (counts only): 9
+  claims, all factual; 81 claims, 77 factual and 4 synthesis. Neither has links. The page draws them
+  from their artifacts in 1 ms and 5 ms; the larger is 158 KB.
+
+**Built.**
+- `core/reasoning/claim_graph.py` (new). `clean_edges` and its trace lines; Tarjan's components,
+  iterative, so a 3000-claim chain needs no recursion; `derive`, which gives each claim its premises,
+  dependents, cycle, depth and floor; and `describe`, the lines both text views show.
+- `core/reasoning/claim_graph_page.py` (new): `claim_graph.html`.
+  - The layout is computed in Python: sources first, each claim a column right of the deepest claim
+    it rests on, and the columns ordered by barycentre sweeps.
+  - Inline SVG, with a table under it.
+  - One script and one style block, pinned by SHA-256 in a policy that allows nothing else.
+  - The script's data is an escaped JSON block, and the panel is built with `textContent`.
+  - Dark by default; the switch is shown only once the script runs, and stores the choice inside a
+    `try`.
+- `Claim.depends_on`, the allowlist, Pass 2's types, and the prompt's field, example and ensemble
+  sentence.
+- Pass 2 logs its extraction line, then any dropped-link line and cycle lines, then checkpoints once,
+  so the resume point holds clean links.
+- `/claims`, the annotated draft's entries, and its introduction and `report.md`'s first line link the
+  page. `02_claims.json` carries four derived keys.
+- The page is written before the reports that link it. A page that cannot be drawn is replaced by one
+  saying so.
+
+**Changed in the tests.**
+- `tests/test_claim_graph.py` (74, new) and `tests/test_claim_graph_page.py` (34, new).
+- `test_orchestrator.py`'s allowlist pin names `depends_on`.
+- `test_untrusted_content.py`: Pass 2's prompt digest moved on purpose, with a comment saying why.
+- `tests/BREAKING_CHANGES.md`: seven rows.
+
+**Seen in a browser** (the pane, through a local server, on synthetic runs of 7 and 40 claims):
+- Escaping held against a `<script>` title.
+- The script ran under its policy with no console error.
+- Clicking a claim lit its chain and sources, and dimmed the rest.
+- The page did not widen the window, and the panel stayed in view.
+- With the system set to light the page opened dark; the switch changed it, and a reload kept it.
+- Two layout faults were found this way and fixed: the table widened the page, and the "rests on"
+  badge overlapped the node's heading. The badge now takes the node's last line and names the
+  weakest claim.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in the pinned venv, on `3b24a85`:
+  11369 passed, 91 skipped (11460), 0 failed, in 3:27.
+  - The first run, on `2f12f4f`, found 1 failure: the pass-prompt digest pin, which holds every pass
+    prompt byte-identical. Pass 2's moved on purpose (DG1); the digest was updated with a comment.
+- Mutation: 66 mutants, one per line that carries DG1, DG2 or DG4-DG10, counted only by failed tests.
+  - Two tests were written from the table before it ran: the prompt asks for the links and says what
+    a link must not be, and a column is ordered to keep links short.
+  - 65 were killed on the first pass. The survivor was real: `02_claims.json`'s test had no claim with
+    a floor it was not above, so `rests_on_weaker` written as "has a floor" passed. A claim at its
+    floor was added; all 66 are killed.
+  - What the page's script does in a browser is outside the pass: it was checked by hand (above).
+- Against the code before it (`34c4c4f`), in an export of the commit:
+  - A, every production file old and the two new modules gone: neither new test file imports, so
+    none of their 108 tests runs; the allowlist pin fails, and its two neighbours pass.
+  - B, only `claims_view.py`, `annotated_draft.py` and `output_writer.py` old: 6 fail (the two views'
+    lines, and the page, its links, `02_claims.json`'s keys and the failure page), and the other 102
+    pass, the graph logic and the page's own tests among them.
+- ruff is clean. bandit, run as CI runs it, reports 47 findings against the baseline's 127, none of
+  them new, and the count check finds no (file, test) count grew. gitleaks with CI's config finds
+  nothing in an export of the commit. pip-audit is clean on all three requirements files; none of
+  them changed.
+
+**Not done** (§111's gap register):
+- The links are unmeasured; DG3 waits on §115.
+- Pass 2's prompt is longer, so its extraction may differ.
+- `/graph` is deferred.
+- A large run draws a large page, with no filter.
+- A cycle member's floor ignores the rest of its cycle.
+- A link across candidates is marked, not judged.
+- The page's script is checked by hand in a browser, not by the suite, which reads its text.
