@@ -35235,6 +35235,20 @@ read-only, and the workspace, both venvs and a file Windows made writable.
 **Verified.**
 - A mutation pass made 30 mutations, one per claim, against a green control. 29 were killed at once; the one that survived, a field read from another key, showed that the bind test flipped all four keys together, so it now flips one at a time, and the mutant is killed.
 - Against the commit before this batch, with a names-only `ContainerHardening` shim so the file imports, 67 of the 76 new tests fail; the 9 that pass are controls -- no environment variable and no settings file sets a key, and a workspace with no `.venastine/` gets no mount and none made.
+- The full suite on `67f442d`, on Windows with `AGENT_WORKSPACE` unset, in the pinned venv: 11746
+  passed, 93 skipped and 4 failed (11843), in 16:50. The four run a subprocess under a clock --
+  three of `test_tool_budgets.py`'s compute isolator (20 s) and `test_page_text.py`'s real PDF
+  child -- on a box paging 2,400-5,400 pages a second; two earlier runs (17:33, and 33:01 at
+  `-n 6`) failed 5 and 3 of the same kind. All four pass alone on this commit (41 passed), and the
+  commit before this batch is as slow on those files (70 s against 65 s). Batch 306's commit ran
+  clean the same day: 11674 passed, 93 skipped, in 2:46.
+- Over the whole branch (batches 301-307): ruff is clean; bandit, as CI runs it, finds 47 against
+  the baseline and none new (four B108 on the container's `/tmp:exec` carry `nosec`); gitleaks
+  finds nothing in the branch's eight commits, and in an export of the commit only the public
+  `hf_oauth_client_id` in `config.yaml` that `main` carries too; no requirements file changed, so
+  pip-audit has nothing new to read.
+- Against `main` (`747b2b2`), the branch's seven new test files with every batch's names-only
+  shims: 280 of the 377 tests fail, 97 controls pass and 2 skip.
 
 **Not done** (§132's gap register):
 - Podman is unmeasured here, and a `docker` that is Podman, or a rootless Docker, would get
