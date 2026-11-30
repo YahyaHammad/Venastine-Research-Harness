@@ -33,7 +33,11 @@ from core.loop import DEFAULT_SYSTEM_PROMPT
 PASS_DIGESTS = {
     "Pass 0": "492adfcd9d4ac9a8",
     "Pass 1": "58e02a1cecd7d581",
-    "Pass 2": "fb56b62cf20c800f",
+    # Batch 300 (ROADMAP_v3 §111, DG1) reworded Pass 2 deliberately: each
+    # claim now lists the claims it uses as premises in `depends_on`, and
+    # the example shows one. The digest moving is the guard confirming the
+    # change was seen.
+    "Pass 2": "4a3d040614c2f3ef",
     # Batch 46 (§45, SQ2/SQ4) rewrote Pass 3a deliberately: a source now
     # carries the verbatim `quote` its similarity was scored from, and
     # `authority_score` is gone -- authority is computed from the domain

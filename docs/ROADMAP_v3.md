@@ -56,6 +56,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
+- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
@@ -4200,6 +4201,96 @@ tests whose contract changed are listed in `tests/BREAKING_CHANGES.md`.
   Linux.
 - **The wiki** (a separate repository) does not yet describe `wanted_sources.json`, the question,
   `supplied/`, `--unattended` or `--scout`.
+
+---
+
+## §111. Claims that know what they rest on
+
+**Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`. DG1 and DG2 accepted by the owner and
+built in batch 300 (2026-11-30), with the owner's DG4-DG7, which settle what the proposal left open,
+and DG8-DG10, the claim graph page the owner asked for while it was built. DG3 -- whether a premise
+floor routes a claim to 6a or caps its tier -- stays a proposal there, gated on §115.** The
+researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be
+computed from what it depends on and the graph's consistency tested mechanically. While it was built
+the owner asked for the graph to be drawn: what claims rest on what, and the sources beneath them,
+including the ones the run cited and could not read, shown and labelled, generated by code from the
+annotated claims rather than by a model each time. The proposal's §111 is this section; the feedback
+document now points here.
+
+### What the code did (main `34c4c4f`, 0.3.33)
+
+- **Claims were a flat list.** `Claim` held `id`, `text`, `type`, `entities` and `source_span`, then
+  the fields each pass fills, and nothing recorded which claims a claim used as premises. The thread's
+  "local and global claims" were a phrase in a DEVLOG ruling, not a structure.
+- **A conclusion's warrant was out of sight.** A `synthesis` or `speculative` claim is capped at 0.65
+  and never grounded, whatever the factual claims it combines scored; a reader who rejected one of
+  those had no way to find the conclusions that rested on it but to reread the draft.
+- **Measured on the two stored runs with an output folder in the owner's checkout** (counts only):
+  9 claims, all factual; and 81 claims, 77 factual and 4 synthesis. Neither records a premise, being
+  older than this section. The page below draws each from its artifacts, in 1 ms and 5 ms, the larger
+  as 158 KB.
+
+### Decisions (DG1, DG2, DG4-DG10)
+
+| # | Decision |
+|---|---|
+| **DG1** | **Pass 2 records `depends_on`: the ids of the claims each claim uses as premises.** `claim_extraction.md` asks for it on every claim, an empty list for a claim resting on no other, and its example shows one link; a claim may rest on a claim another ensemble candidate asserted. The payload boundary types it as `entities` is typed: a list, of strings, not required. `Claim` gains the field, JSON-native, so no `vars(c)` site moves; a resume point written before it reads as no links. |
+| **DG2** | **The premise floor and `rests_on_weaker` are computed in code and shown, never scored.** The floor is the lowest tier beneath a claim; a claim tiered above it says so, naming the weakest claim and the way down to it. `/claims` in both shells and each claim's entry in the annotated draft show it through one function, `claim_graph.describe`, so they cannot disagree. Nothing is subtracted and nothing is routed. |
+| **DG4** | **A link naming no claim of the run, or the claim itself, is dropped and traced, and the claims stand** (owner: drop and trace, over the proposal's refusal at the boundary). B5's rule: a model that gets most links right must not cost a run another Pass 2, and a link changes nothing but what a view shows. One trace line after Pass 2's names the first three and counts the rest. A repeated link is kept once without a word. A link of the wrong type is still refused at the boundary. |
+| **DG5** | **Every later pass is shown the links** (owner: they see it). `depends_on` rides in `vars(c)` into 3a, 3b, 4, 6b, final synthesis and the §20 reviewer like every other field. No pass's prompt mentions it. |
+| **DG6** | **The floor is derived when a view is drawn, from the tiers the run ended with, and is never a field of the claim** (owner, over the proposal's "after Pass 5"). 6b's rounds, gate D2 and the §20 review all change tiers after Pass 5, so a stored floor would need recomputing after each. `02_claims.json` carries four keys per claim derived as it is written: `premise_floor`, `premise_path`, `rests_on_weaker` and `premise_cycle`. |
+| **DG7** | **The floor follows the whole chain, and no floor is taken through a cycle** (owner: the whole chain, over direct premises only). A rests on B (HIGH), which rests on C (LOW): A's floor is LOW, at C, through B. The lower tier wins; between equal tiers the shorter path, then the premise listed first. Claims that rest on each other are one strongly connected component: the cycle is said in Pass 2's trace and in every view, no floor is taken along a link inside it, and links leaving it still count. A premise with no tier sets no floor and passes on the one beneath it. |
+| **DG8** | **`claim_graph.html` draws the claims, what each rests on and the sources beneath them** (owner's request; built in this batch, self-contained, written and linked, each the owner's choice). The layout is computed in code and drawn as inline SVG: sources in the first column, once each by normalized URL, and each claim one column right of the deepest claim it rests on, each column ordered by two barycentre sweeps with ties in claim order. A cited source the run did not read in full is drawn dashed with why; one it could not read that no claim cites is listed under the drawing. A table under it carries every claim's tier, text, premises, floor and sources, so the page says everything with its script off. Every run but a scout writes it beside its artifacts; `report.md`'s first line and the annotated draft's introduction link it. A page that cannot be drawn is replaced by one that says so, with a warning (#81). |
+| **DG9** | **The page runs one script of its own, and nothing else** (owner: a small inline script). Clicking a claim lights everything it rests on and its sources, and, fainter, what rests on it, and opens a panel with its text, premises, floor and sources; clicking a source lights the claims citing it. Every string a model or a page wrote is escaped, only an http or https URL becomes a link, the data the script reads is a JSON block with `<`, `>` and `&` escaped, and the script builds its panel with `textContent`. The Content-Security-Policy allows the page's own style and script by SHA-256 and nothing else, so nothing is fetched when the page opens. |
+| **DG10** | **The page is dark by default, and light is one click away** (owner, during the batch). The default ignores the system's preference. A switch in the heading, shown only once the script runs, changes it, and the browser remembers the choice where it lets a page store one; the page works the same where it does not. |
+
+DG1 and DG2 are the proposal's, accepted with what DG4, DG6 and DG7 settle. DG4-DG7 are the owner's
+answers to this batch's four questions, DG8 and DG9 to four more about the page, and DG10 the owner's
+request after seeing it.
+
+### What §111 deliberately does not change
+
+- **Any score, tier, route or count.** Pass 5, the gates, 6a, 6b and the review read what they read
+  before; the same claims with and without links end on the same tiers and breakdowns.
+- **The prompts after Pass 2.** They are shown the field and told nothing about it.
+- **The report.** Final synthesis is handed the links with the claims and asked nothing new; the
+  report gains only the link to the page in its first line.
+- **A stored run.** One written before this batch has no links, and every view reads it as before.
+
+### Built (batch 300)
+
+- **`core/reasoning/claim_graph.py`** (new): `clean_edges` and its trace lines (DG4), `cycles`,
+  `derive` (DG2, DG6, DG7) and `describe`.
+- **`core/reasoning/claim_graph_page.py`** (new): `render`, `POLICY`, `link_target` and
+  `failure_page` (DG8-DG10).
+- **`core/reasoning/base.py`**: `Claim.depends_on`. **`orchestrator.py`**: the allowlist, and Pass 2's
+  cleaning and trace lines before its resume point. **`payload_validation.py`**: the field's types.
+  **`prompts/claim_extraction.md`**: the field, its example and the ensemble sentence.
+- **`core/claims_view.py`** and **`annotated_draft.py`**: `describe`'s lines; the draft's introduction
+  and `LINK_LINE` link the page. **`output_writer.py`**: the page, before the reports, and
+  `02_claims.json`'s derived keys.
+- **`tests/test_claim_graph.py`** and **`tests/test_claim_graph_page.py`** (new), and
+  `test_orchestrator.py`'s allowlist pin.
+
+### Gap register (§111)
+
+- **The links are unmeasured.** No live run has extracted them: how often Pass 2 links and how often
+  a link is right is §115's to measure, and DG3 waits on it. A link to a claim about the same subject
+  that is not a premise passes every check here, as long as the id exists.
+- **Pass 2's prompt is longer**, so every run's extraction may differ a little from before; §115's
+  run-to-run variance (ME1) would say by how much.
+- **`/graph` is deferred** (owner). The page is reached through its file and the links to it; nothing
+  in either shell opens it.
+- **A large run draws a large page.** Nothing collapses, filters or searches it; the 81-claim run is
+  158 KB.
+- **A cycle member's floor ignores the rest of its cycle**, by DG7: a claim resting on a LOW claim that
+  rests back on it shows only what lies outside the two.
+- **A link across ensemble candidates is marked, not judged.** Whether one candidate's conclusion may
+  rest on another's premise is left to the reader.
+- **The page's script is checked by hand.** The suite reads the script's text, the policy that pins
+  it and the data it is handed; what it does in a browser -- the lighting, the panel, the switch and
+  its stored choice -- was checked in a browser on synthetic runs of 7 and 40 claims, and no test runs
+  it.
 
 ---
 

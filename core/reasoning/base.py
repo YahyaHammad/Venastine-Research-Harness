@@ -68,6 +68,13 @@ class Claim:
     type: ClaimType
     entities: list[str] = field(default_factory=list)
     source_span: str = ""
+    # Populated by Pass 2 (ROADMAP_v3 §111, DG1): the ids of the claims this
+    # one uses as premises. Only links to other claims of the run survive
+    # Pass 2 (claim_graph.clean_edges, DG4). Every later pass is shown them
+    # with the rest of the claim (DG5); what follows from them -- the
+    # premise floor -- is derived when a view is drawn and never stored
+    # here (DG6), because the tiers it is taken from change after Pass 5.
+    depends_on: list[str] = field(default_factory=list)
 
     # Populated by Pass 3a (factual claims only -- synthesis/speculative
     # claims skip grounding entirely per the pipeline's gate D0 routing, so

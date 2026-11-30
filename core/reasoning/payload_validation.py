@@ -259,13 +259,23 @@ SPECS = {
         # `len(set(asserted_by_candidates))`, so both the container and
         # its members are declared (batch 149).
         entry_types={"id": str, "text": str, "entities": list,
-                     "asserted_by_candidates": list},
+                     "asserted_by_candidates": list,
+                     # ROADMAP_v3 §111 (DG1, DG4). Typed and not required,
+                     # like `entities`: a claim that rests on no other is an
+                     # ordinary answer. What a link NAMES is not checked
+                     # here -- one naming no claim, or its own, is dropped
+                     # and traced by claim_graph.clean_edges rather than
+                     # costing the run another Pass 2 (B5) -- but its type
+                     # is, since a string here would be read as one link per
+                     # character.
+                     "depends_on": list},
         # str and int from base.py's own annotations -- `entities:
-        # list[str]` and `asserted_by_candidates: list[int]`. The
-        # annotations are not enforced (the comment at the top of base.py
-        # says so, and #75 is what that cost); this is where they become a
-        # check.
-        entry_member_types={"entities": str, "asserted_by_candidates": int},
+        # list[str]`, `depends_on: list[str]` and `asserted_by_candidates:
+        # list[int]`. The annotations are not enforced (the comment at the
+        # top of base.py says so, and #75 is what that cost); this is where
+        # they become a check.
+        entry_member_types={"entities": str, "depends_on": str,
+                            "asserted_by_candidates": int},
         enums={"type": CLAIM_TYPES},
         # B6. Two claims sharing an id split in half: _apply_grounding
         # builds {c.id: c} (last wins) while _apply_assumption_flags uses

@@ -31,7 +31,12 @@ import os
 from typing import TYPE_CHECKING
 
 import config
-from core.reasoning import annotated_draft, wanted_sources
+from core.reasoning import (
+    annotated_draft,
+    claim_graph,
+    claim_graph_page,
+    wanted_sources,
+)
 
 if TYPE_CHECKING:
     from core.reasoning.base import PipelineRun
@@ -71,7 +76,13 @@ def write_run_artifacts(run: PipelineRun) -> str:
                               with each claim's id and tier marked where
                               it was made, then one entry per claim;
                               pure code (core/reasoning/annotated_draft.py)
-      02_claims.json          Pass 2 extracted claims (full vars(c))
+      02_claims.json          Pass 2 extracted claims (full vars(c)), each
+                              with four keys derived as the file is written
+                              (ROADMAP_v3 §111, DG6): premise_floor,
+                              premise_path, rests_on_weaker, premise_cycle
+      claim_graph.html        §111 (DG8): what each claim rests on, drawn
+                              with the sources beneath it, unread ones
+                              labelled; pure code (claim_graph_page.py)
       03_grounding.json       Pass 3a grounding per claim
       03_critic.json          Pass 3b critic per claim
       03_completeness.json    Pass 3c completeness findings
@@ -144,7 +155,11 @@ def write_run_artifacts(run: PipelineRun) -> str:
     if getattr(run, "scouted", False):
         _write_scout(run, write)
         return output_dir
-    write("02_claims.json", json.dumps([vars(c) for c in run.claims], indent=2))
+    # ROADMAP_v3 §111 (DG6): the floor is derived here, from the tiers the
+    # run ended with, and is not a field of the claim.
+    graph = claim_graph.derive(run.claims)
+    write("02_claims.json", json.dumps(
+        [_with_floor(vars(c), graph.get(c.id)) for c in run.claims], indent=2))
     write("03_grounding.json", json.dumps(
         [{"claim_id": c.id, "sources": c.grounding_sources, "status": c.grounding_status}
          for c in run.claims],
@@ -209,6 +224,8 @@ def write_run_artifacts(run: PipelineRun) -> str:
     # Essential human-readable artifacts first -- a supplementary-file
     # failure (chart, PDF) must not prevent these from being written.
     write("trace.md", "\n".join(f"- {line}" for line in run.trace))
+    # Before the reports, which link to it (§111, DG8).
+    _write_claim_graph(run, write)
     report = _write_reports(run, write)
 
     # Supplementary artifacts -- failure here is non-fatal.
@@ -216,6 +233,31 @@ def write_run_artifacts(run: PipelineRun) -> str:
     _try_write_pdf(report, output_dir)
 
     return output_dir
+
+
+def _with_floor(claim: dict, node) -> dict:
+    """One claim of 02_claims.json: vars(c) and what the graph derives for
+    it (ROADMAP_v3 §111, DG6). The four keys are on every claim, so a
+    reader can tell "no floor" from "written before there were floors"."""
+    floor = node.floor if node is not None else None
+    return {**claim,
+            "premise_floor": floor.tier if floor else None,
+            "premise_path": list(floor.path) if floor else [],
+            "rests_on_weaker": bool(floor and floor.above),
+            "premise_cycle": list(node.cycle) if node is not None else []}
+
+
+def _write_claim_graph(run: PipelineRun, write) -> None:
+    """claim_graph.html (ROADMAP_v3 §111, DG8). A page that cannot be drawn
+    is replaced by one that says so, with a warning (#81): report.md and the
+    annotated draft link to it, and a finished run must not lose its other
+    artifacts over this one."""
+    try:
+        page = claim_graph_page.render(run)
+    except Exception as e:
+        logger.warning("Claim graph not drawn (render failed): %s", e)
+        page = claim_graph_page.failure_page(type(e).__name__)
+    write(claim_graph_page.FILENAME, page)
 
 
 def _write_scout(run: PipelineRun, write) -> None:

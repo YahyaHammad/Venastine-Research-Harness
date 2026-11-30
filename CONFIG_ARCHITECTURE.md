@@ -638,7 +638,8 @@ Which file a research run's `report.md` is, and so what the TUI's answer,
 `/copy report` and the CLI's printout show when the run ends.
 
 `synthesis`, the default, is the report final synthesis writes from the
-claims, as before §110, opening now with a link to `01_annotated_draft.md`.
+claims, as before §110, opening now with a link to `01_annotated_draft.md`,
+and since §111 to `claim_graph.html`.
 `draft-first` makes `report.md` the annotated draft itself -- the Pass 1
 draft with each claim's id and tier marked where it was made, and an entry
 per claim after it -- and keeps the synthesis as `report_synthesis.md`.

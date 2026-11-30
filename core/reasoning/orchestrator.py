@@ -84,7 +84,7 @@ from core import interaction, pipeline_models, usage_view
 from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
 from core.loop import MAX_TOKENS_STOP, RunAgentLoop
-from core.reasoning import thin_evidence, wanted_sources
+from core.reasoning import claim_graph, thin_evidence, wanted_sources
 from core.reasoning.base import Claim, PipelineRun, resolve_by_id
 from core.reasoning.confidence_scoring import (
     FLAGGED_TIERS,
@@ -117,7 +117,9 @@ MAX_RETRIES = config.MAX_PIPELINE_RETRIES
 # §20 extraction; a second constant here was a dead knob that invited
 # no-op patches (review §19-20 f9).
 
-_CLAIM_INPUT_FIELDS = {"id", "text", "type", "entities", "source_span", "asserted_by_candidates"}
+_CLAIM_INPUT_FIELDS = {"id", "text", "type", "entities", "source_span", "asserted_by_candidates",
+                       # ROADMAP_v3 §111 (DG1)
+                       "depends_on"}
 
 #: The clock a run's and a pass's wall time is read on (ROADMAP_v3 §108,
 #: PW5). Looked up at each read, so a test can move it.
@@ -2174,10 +2176,19 @@ def stream_deep_research_pipeline(
         if not done("Pass 2"):
             claims_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 2", _pass2_input(run, effective_n), model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, ensemble=effective_n >= 2, effort=effort, activity=activity, **via("Pass 2"))))
             run.claims = [_claim_from_json(c) for c in claims_json]
+            # ROADMAP_v3 §111 (DG4). A premise link naming no claim of this
+            # run, or the claim itself, is dropped and said, before the
+            # resume point below records the claims; a cycle is said too.
+            dropped = claim_graph.dropped_line(claim_graph.clean_edges(run.claims))
             for claim in run.claims:
                 yield PipelineEvent(kind="claim_extracted", claim_id=claim.id,
                                     text=claim.text)
-            yield from progress.checkpoint(f"Pass 2: extracted {len(run.claims)} claim(s).", done=mark("Pass 2"))
+            run.log(f"Pass 2: extracted {len(run.claims)} claim(s).")
+            if dropped:
+                run.log(dropped)
+            for line in claim_graph.cycle_lines(run.claims):
+                run.log(line)
+            yield from progress.checkpoint(done=mark("Pass 2"))
 
         # --- gate D0: route by claim type (pure code) ---
         factual_claims = [c for c in run.claims if c.type == "factual"]
