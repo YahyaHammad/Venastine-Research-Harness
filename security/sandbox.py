@@ -1605,7 +1605,8 @@ def _feed_sudo_password(proc, secret) -> None:
 #
 # What makes this the LAST character rather than the next in a series:
 # shlex in POSIX mode consumes exactly whitespace, `'`, `"` and `\`, and
-# nothing else. Whitespace splits both tokenisers identically. The other
+# nothing else. Space and tab split both tokenisers identically, and
+# every other whitespace character is refused (`_is_inert`, §131). The other
 # three are now all rejected. So for any command that reaches the inert
 # path, `command.split()` and `shlex.split(command)` are provably the
 # same list -- a closure, not a patch, and pinned as one by
@@ -1620,7 +1621,14 @@ def _feed_sudo_password(proc, secret) -> None:
 # written out here, because `test_docs_consistency.py` now fails on a
 # cited test name that resolves to nothing, and a correction note is not
 # a reason to make the guard start its life with an exception.
-_SHELL_METACHARACTERS = re.compile(r"""[;|&$`><(){}!#~'"\\]""")
+#
+# ROADMAP_v3 §131 (SB1). A line break separates commands to every shell, and
+# the class did not list one: `cat a` and `b` on two lines classified INERT,
+# safe only because every INERT route runs argv. The class now refuses the
+# two, so "no metacharacter, so it cannot chain" is true of this check and
+# not only of the executor. `_is_inert` refuses the rest of the whitespace
+# the two tokenisers read differently.
+_SHELL_METACHARACTERS = re.compile(r"""[;|&$`><(){}!#~'"\\\n\r]""")
 
 
 def single_command(command) -> bool:
@@ -1777,6 +1785,16 @@ def _is_inert(command: str) -> bool:
     if first_word not in config.INERT_COMMANDS:
         return False
     if _SHELL_METACHARACTERS.search(stripped):
+        return False
+    # ROADMAP_v3 §131 (SB1). `str.split()` and `str.strip()` treat a
+    # vertical tab, a form feed, the four ASCII separators and the Unicode
+    # spaces as whitespace, and shlex none of them, so the closure held only
+    # for space and tab: the classifier read two tokens where `_run_inert`
+    # ran one, or stripped a trailing one that `_run_inert` ran as a token
+    # of its own. Checked on the WHOLE command, which is what the executor
+    # tokenises; a line break at either end is whitespace to both (inside,
+    # the class above refuses it). A command never needs one.
+    if any(ch.isspace() and ch not in " \t\r\n" for ch in command):
         return False
     # Check for dangerous flags on specific commands
     dangerous = _DANGEROUS_FLAGS.get(first_word)
@@ -2768,7 +2786,7 @@ def _run_docker(
 
     proc = None
     try:
-        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the container one-shot)
+        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. carries the model's command by design, and `bash -c` in the container reads it unless it is INERT and runs as argv (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the container one-shot)
             docker_args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2860,7 +2878,7 @@ def _run_wsl_process(args: list, secret) -> dict:
     as_root = secret is not None
     proc = None
     try:
-        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the WSL one-shot)
+        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. carries the model's command by design, and `bash -c` in the distribution reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the WSL one-shot)
             args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2997,7 +3015,7 @@ def _run_ssh_process(args: list, env: dict, used_secrets: bool,
     three returns and two raises."""
     proc = None
     try:
-        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the SSH one-shot)
+        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. carries the model's command by design, and `bash -c` on the remote host reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the SSH one-shot)
             args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -3134,7 +3152,7 @@ def _run_subprocess_fallback(
             stdin=subprocess.DEVNULL,
             text=True,
             preexec_fn=preexec,
-            shell=False,  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the insecure host fallback)
+            shell=False,  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. carries the model's command by design, and the host shell's `-c` reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the insecure host fallback)
             **group_kwargs,
         )
     except FileNotFoundError as e:
@@ -3604,7 +3622,7 @@ def _popen_session(args: list[str], *, cwd: Optional[str] = None,
     preserve that. For an interactive session there is only one stream to
     merge anyway: a pty carries both.
     """
-    return subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (a shell session)
+    return subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. carries the model's command by design, and the session's shell reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (a shell session)
         args, cwd=cwd, env=env,
         stdin=stdin,
         stdout=subprocess.PIPE,

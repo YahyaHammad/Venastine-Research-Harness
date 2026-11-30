@@ -35159,3 +35159,40 @@ row lose only its own key.
 - A filesystem with no hard links was exercised only with `os.link` made to fail.
 - The real keyring backends' `delete_password` was not called.
 - M6 is recorded in PRIVACY.md rather than engineered.
+
+## Batch 306 -- Four boundary checks looser than they read (ROADMAP_v3 §131, SB1-SB4) (2026-11-30)
+
+**Found.** Outside reviews of the whole harness (S1-S3) and of an in-harness agent turned against it
+(a workspace containing the user config). The owner chose the group to fix and narrowed the MCP
+refusal to metadata and link-local addresses.
+
+**Verified.**
+- `\n` and `\r` were not in `_SHELL_METACHARACTERS`, so a command on two lines classified INERT.
+  Latent: every INERT route runs argv.
+- `str.split()` splits on every Unicode whitespace and shlex only on space, tab and the line
+  breaks, so the classifier and the executor read `cat a<VT>b` differently. The fuzz found the ends
+  too: `strip()` removed a trailing vertical tab that shlex ran as part of a token.
+- `~/.config`, or any folder between home and `~/.config/venastine`, was accepted as a workspace,
+  and the container then mounted the provider store and the ChatGPT sign-in readable.
+- An MCP tool's arguments could name `169.254.169.254`; only blocked domains were refused there.
+- Five routes that hand the command to `bash -c` or a host shell said no shell reads it.
+
+**Built.**
+- `\n` and `\r` in the class; `_is_inert` refuses any whitespace but space and tab in the command
+  as given, and a line break at either end stays INERT.
+- `check_workspace` refuses a workspace that contains the user config directory.
+- `_mcp_input_leaf` for `mcp__` tools: no metadata name or link-local address in a URL, a key or a
+  bare host, in any numeric or mapped spelling. `_numeric_address` is shared with
+  `is_url_permitted`.
+- The five route comments name the shell that reads the command.
+
+**Changed in the tests.**
+- `tests/test_boundary_checks.py` (85, new).
+
+**Verified.**
+- A mutation pass made 22 mutations, one per claim, against a green control, and all 22 are killed.
+- Against the commit before this batch, 53 of the 85 new tests fail; the 31 that pass are controls, and the linked config directory skips on Windows and passes in WSL.
+
+**Not done** (§131's gap register):
+- A metadata name the list does not hold, or a DNS name pointed at one, passes.
+- A host split across two arguments is not reassembled.

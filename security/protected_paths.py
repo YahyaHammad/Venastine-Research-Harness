@@ -256,6 +256,23 @@ def check_workspace(workspace_dir: str) -> str | None:
             f"want to work in, or, to work on the harness itself, set "
             f"AGENT_WORKSPACE=./workspace."
         )
+
+    # ROADMAP_v3 §131 (SB2). A workspace CONTAINING the user config
+    # directory -- `~/.config`, or wherever a link puts it -- was accepted,
+    # and `readonly_mounts` then bound the directory into the container
+    # read-only: READABLE, with the provider store, the ChatGPT sign-in
+    # and the trusted-projects list in it. A home folder was already
+    # refused by `too_broad`; this is the folder between.
+    config_dir = user_config_dir()
+    if _relation(workspace_real, config_dir) == "contains":
+        return (
+            f"The workspace ({workspace_real}) contains the user config "
+            f"directory ({config_dir}), which holds the provider store, the "
+            f"ChatGPT sign-in and the list of trusted projects. A command "
+            f"in the sandbox could read them. Launch from the folder you "
+            f"want to work in, or set workspace_dir in config.yaml (or "
+            f"AGENT_WORKSPACE) to it."
+        )
     return None
 
 

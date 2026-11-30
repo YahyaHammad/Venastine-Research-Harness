@@ -80,6 +80,15 @@ other name.
 | **`create` removes the keystore entry of a store it never published** | none changed | PL2. The conftest's `MemoryKeystore` has `delete`; a test keystore without one keeps the entry, which `_forget_key` logs |
 | **`migrate_legacy` keeps a file not every entry of which is a provider's, and an empty `{}`** | none changed | PL5. A test importing `{"X": {"some": 1}}` sees the file kept and named |
 
+## Four boundary checks (batch 306, ROADMAP_v3 §131)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_SHELL_METACHARACTERS` holds `\n` and `\r`, and `_is_inert` refuses every other whitespace but space and tab** | none changed | SB1. A command with a line break inside it, or a vertical tab, form feed or Unicode space anywhere, is not INERT. A line break at either end still is |
+| **`check_workspace` refuses a workspace that contains the user config directory** | none changed | SB2. A test whose workspace is a folder above its `~/.config/venastine` -- `HOME` redirected to a subfolder of the workspace's parent, say -- gets the refusal; point the workspace beside the directory |
+| **`check_input_policy` refuses a metadata service or a link-local address in an `mcp__` tool's arguments** | none changed | SB3. A test that hands an MCP tool `169.254.x.x`, `fe80::` or a metadata name expects the refusal; built-in tools are as they were |
+| **The shell routes' `nosec B603` comments name their shell** | `test_only_the_argv_route_says_there_is_no_shell`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
+
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
 | Change | Test | Fix |

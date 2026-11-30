@@ -2340,7 +2340,9 @@ class TestTheTwoTokenisersCannotDisagree:
     series, and the one that would have caught it a batch earlier.
 
     shlex in POSIX mode consumes exactly four things: whitespace, `'`, `"`
-    and `\\`. Whitespace splits both tokenisers identically. The other
+    and `\\`. Space and tab split both tokenisers identically, and
+    `_is_inert` refuses every other whitespace (ROADMAP_v3 §131, where
+    `test_boundary_checks.py` runs this over every kind). The other
     three are all rejected by `_SHELL_METACHARACTERS`. So for any command
     the classifier is willing to look at as raw tokens, the raw tokens ARE
     the tokens the executor will run -- no enumeration of spellings

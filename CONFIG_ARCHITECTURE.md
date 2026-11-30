@@ -848,7 +848,8 @@ tools write inside the workspace without asking and the sandbox mounts it
 read-write, so a subfolder made for the agent stays the narrower choice, and
 the first launch on this default says so once (WD4). Two guards came with
 it. A workspace that is the home folder, contains it, or is a drive root is
-refused however it is named (WD2, `protected_paths.too_broad`). And the
+refused however it is named (WD2, `protected_paths.too_broad`), and
+since §131 so is one that contains the user config directory (SB2). And the
 project's `.git` is read-only to the agent unless `allow_git_writes` is on
 (WD3, WD5). An update moves an install that never changed `./workspace`, as
 it moves any default nobody changed.

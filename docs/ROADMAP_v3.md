@@ -63,6 +63,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"** - **(BUILT in batch 306)** (found by outside reviews and verified: a command on two lines classified INERT, and every whitespace but space and tab read two ways by the two tokenisers; a workspace containing `~/.config/venastine` mounted it readable into the container; an MCP tool's arguments could name `169.254.169.254`; five routes that hand the command to a shell said none reads it. SB1-SB4)
 - **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
 - **§129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing** - **(BUILT in batch 304)** (found by an outside review and verified: every artifact was written with `open(path, "w")`, which writes through a link planted at its name, and `output/` is in the workspace the agent writes; the run's folders were never checked, so one that was a link had every artifact written wherever it led, and `supplied/` was listed wherever it led and its files read for the model; report.pdf rendered the model's raw HTML with WeasyPrint's default fetcher, which reads `file:` URLs. Every artifact now replaces its name, a linked folder is refused or not read, and the PDF fetches nothing; AW1-AW4)
 - **§128. The context figure after a fold, and after a call that reported no usage** - **(BUILT in batch 303)** (owner report: after a compaction the sidebar's `ctx` kept the size from before it until a later exchange, with no error, so whether it went through could not be told. Verified: the figure is the last call's input count and only a call wrote it, `/compact` did not redraw the line, the trigger read the same stale number, and a provider that reports no usage froze an earlier provider's figure for good. A fold now sets an estimate at once -- the measurement less the view that went plus the summary -- and says it; a call with no input count gives way to an estimate; both shells mark an estimate as one; CX1-CX4)
@@ -3095,6 +3096,89 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"
+
+**Found by outside reviews of the whole harness (S1-S3) and of an in-harness agent turned against it
+(its first "config footgun"), verified against the code, and built in batch 306** (2026-11-30). The
+owner chose the group to fix and answered its one fork: an MCP tool's arguments are refused the cloud
+metadata service and link-local addresses only, and loopback and private addresses stay allowed.
+
+### What was verified (2026-11-30)
+
+- **A line break was not a shell metacharacter (S2).** `_SHELL_METACHARACTERS` listed `;`, `|`, `&`
+  and the rest, and not `\n` or `\r`, so `cat a` and `rm -rf x` on two lines classified INERT.
+  Latent: every INERT route runs argv -- the host's `_run_inert`, the container's argv mode, a host
+  session -- so the second line was an argument to `cat`, never a command. The check's own claim, no
+  metacharacter and so no chaining, held only because of the executor.
+- **The two tokenisers read every whitespace but space and tab two ways (found verifying S2).** The
+  closure the class rests on -- `command.split()` and `shlex.split(command)` are one list for every
+  INERT command -- held for space and tab alone: `str.split()` splits on a vertical tab, a form
+  feed, the four ASCII separators and the Unicode spaces, and shlex on none of them, so `cat a<VT>b`
+  was classified as two tokens and run as one. This batch's fuzz then found the ends: `str.strip()`
+  removes a trailing vertical tab that shlex keeps, so `cat a<VT>` was classified as `cat a` and run
+  as `['cat', 'a<VT>']`. A joined token keeps the character inside one name, never a `..`, and no
+  escape from the workspace was found; the closure was still not one.
+- **A workspace that contains the user config directory was accepted (the agent review's footgun).**
+  `check_workspace` refused a workspace that is `~/.config/venastine` or inside it, and `too_broad` a
+  home folder or one containing it. `~/.config`, or any folder between the two, passed, and
+  `readonly_mounts` then bound `~/.config/venastine` into the container read-only: readable, with
+  the provider store, `chatgpt_auth.json` and `trusted_projects.json` in it.
+- **An MCP tool's arguments could name the cloud metadata service (S1).** `check_input_policy`
+  refused a blocked domain in any tool's arguments, and never an address. `fetch_url` refuses every
+  address that is not public before each hop, and an MCP server's fetch or browser tool is not
+  `fetch_url`: `http://169.254.169.254/...`, which answers on a cloud instance with its role's
+  credentials, passed. An MCP call asks first unless its server is `autoApprove`d.
+- **Five execution routes said no shell reads the command, and one does (S3).** Their `nosec B603`
+  comments read "List form and no shell, so there is nothing to inject into" -- copied from the
+  host's INERT route, which is argv -- over `[shell, "-c", command]` on the host fallback and
+  `bash -c` in the container, in WSL, over SSH and in a shell session.
+
+### Decisions (SB1-SB4)
+
+| # | Decision |
+|---|---|
+| **SB1** | **A line break is a metacharacter, and the inert tier refuses every whitespace but space and tab.** `\n` and `\r` join `_SHELL_METACHARACTERS`; `_is_inert` refuses any other whitespace character anywhere in the command as given, since `_run_inert` tokenises it unstripped. A line break at either end is whitespace to both tokenisers and stays INERT, since a model's command often ends in one. The two tokenisers' lists are one again for every INERT command, and the fuzz that pins it runs over every kind of whitespace |
+| **SB2** | **A workspace may not contain the user config directory.** `check_workspace` refuses it as it refuses one inside: "contains the user config directory ..., which holds the provider store, the ChatGPT sign-in and the list of trusted projects". Where the directory really is decides, so a link is followed |
+| **SB3** | **An `mcp__` tool's arguments may not name a cloud metadata service or a link-local address**: `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254` and `100.100.100.200`, in any spelling the resolver reads as a number or mapped into IPv6, and the names `metadata`, `metadata.google.internal`, `metadata.goog`, `instance-data`, `instance-data.ec2.internal` and `metadata.tencentyun.com`. Refused in a URL anywhere in an argument or a key, and as a whole argument that is a bare host -- `host`, `host:port`, `host/path`, a bare IPv6 address -- where a bare name needs a dot: `metadata` alone is a word. Loopback and private addresses stay allowed, since an MCP server on this machine or the LAN is often the point, and built-in tools are as they were: `fetch_url` guards itself, and a search may mention an address. `_numeric_address` is the one copy of the numeric parse, for `is_url_permitted` and this |
+| **SB4** | **The routes that hand the command to a shell say so.** Each comment names the shell that reads the command and says list form means only that Python adds no shell of its own. Only the host's INERT route, which is argv, says there is nothing to inject into |
+
+The decisions follow the reviews' recommendations, with SB3 narrowed by the owner to metadata and
+link-local. SB1's other whitespace and its ends are this batch's, found verifying S2 and by the fuzz.
+
+### What §131 deliberately does not change
+
+- **Loopback and private addresses in an MCP tool's arguments** (the owner's answer).
+- **A name that resolves to a metadata or link-local address is not looked up.** An argument is
+  read as text, as the blocked-domain check reads it; resolving would cost a lookup per argument, and
+  an MCP server's own redirects are the server's.
+- **Output redaction leaves a result's object keys alone (S4).** `check_output_policy` scans every
+  value and no key, on purpose: a key is a name the tool or server declared, and rewriting it changes
+  the shape the consumer reads. A credential a server returns as a key reaches the model, and
+  `docs/PRIVACY.md` and the README now say so.
+- **The container's own flags (S5)** are a batch of their own.
+
+### Built (batch 306)
+
+- **`security/sandbox.py`**: `\n` and `\r` in `_SHELL_METACHARACTERS`, `_is_inert`'s whitespace
+  check, and five route comments.
+- **`security/protected_paths.py`**: `check_workspace`'s refusal of a workspace that contains the
+  user config directory.
+- **`safety/policy_enforcement.py`**: `_numeric_address`, `METADATA_HOSTS`, `METADATA_NETWORKS`,
+  `_metadata_address`, `metadata_target`, `_bare_host`, `_mcp_input_leaf`, and
+  `check_input_policy`'s choice of leaf by tool name.
+- **`tests/test_boundary_checks.py`** (new, 85 tests).
+
+A mutation pass made 22 mutations, one per claim, against a green control, and all 22 are killed. Against the commit before this batch, 53 of the 85 new tests fail; the 31 that pass are controls -- space, tab and a line break at the ends, the decision model's own gate, a workspace beside the config directory, words that are not hosts, loopback, private and public addresses, and the built-in tools -- and the linked config directory skips on Windows, where no link can be made, and passes in WSL.
+
+### Gap register (§131)
+
+- **A metadata name the list does not hold** -- another platform's, or a DNS name made to point at
+  `169.254.169.254` -- passes an MCP tool's arguments.
+- **A host split across two arguments** is checked one argument at a time; nothing reassembles it.
+- **The linked config directory (SB2)** is exercised where a link can be made: WSL here.
+
 ---
 
 ## §130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json
