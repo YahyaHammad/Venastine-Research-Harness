@@ -108,7 +108,9 @@ class _AnthropicStream:
         self._final = final_message
 
     def __iter__(self):
-        return iter(())
+        # One inert event, as a real stream opens with `message_start`: a
+        # stream with no event at all is ROADMAP_v3 §126's NR2 refusal.
+        return iter((SimpleNamespace(type="message_start"),))
 
     def get_final_message(self):
         return self._final

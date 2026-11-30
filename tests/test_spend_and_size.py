@@ -55,8 +55,11 @@ from tests.conftest import (
 
 
 def _resp(inp, out, *, tool=False):
+    # A final reply has TEXT: one with neither text nor a tool call is a
+    # bare empty reply since ROADMAP_v3 §126 (NR5), and the loop asks about
+    # it, which would add a call these figures do not expect.
     return make_model_response(
-        text="",
+        text="" if tool else "done",
         tool_calls=[{"id": f"t{inp}-{out}", "name": "web_search",
                      "input": {"query": "x"}}] if tool else None,
         usage={"input_tokens": inp, "output_tokens": out})
@@ -372,7 +375,8 @@ class TestTheTuiUsageLine:
             assert not line.display, "mount showed an empty usage line"
 
             app._memory = SimpleNamespace(billed_tokens=118_000,
-                                          last_input_tokens=41_000)
+                                          last_input_tokens=41_000,
+                                          input_tokens_estimated=False)
             app.refresh_usage_line()
             await pilot.pause()
             assert line.display
@@ -386,7 +390,8 @@ class TestTheTuiUsageLine:
             # A thread switch resets -- even to another memory with
             # figures of its own, the line hides until ITS first turn.
             app.memory = SimpleNamespace(billed_tokens=5,
-                                         last_input_tokens=6)
+                                         last_input_tokens=6,
+                                         input_tokens_estimated=False)
             assert not line.display
 
     @pytest.mark.asyncio
@@ -448,7 +453,8 @@ class TestTheTuiUsageLine:
         async with app.run_test() as pilot:
             await pump(pilot, 2)
             app._memory = SimpleNamespace(billed_tokens=118_000,
-                                          last_input_tokens=41_000)
+                                          last_input_tokens=41_000,
+                                          input_tokens_estimated=False)
             app.refresh_usage_line()
             await pilot.pause()
 
@@ -479,7 +485,8 @@ class TestTheTuiUsageLine:
             await pump(pilot, 2)
             session.set_trigger("ANTHROPIC", "test-model", 90_000)
             app._memory = SimpleNamespace(billed_tokens=118_000,
-                                          last_input_tokens=41_000)
+                                          last_input_tokens=41_000,
+                                          input_tokens_estimated=False)
             app.refresh_usage_line()
             await pilot.pause()
 
@@ -957,7 +964,8 @@ class TestUsageInEachShell:
 
         def _memory(thread):
             return SimpleNamespace(thread_id=thread, billed_tokens=0,
-                                   last_input_tokens=0)
+                                   last_input_tokens=0,
+                                   input_tokens_estimated=False)
 
         app = VenastineApp("ANTHROPIC", "test-model", {})
         async with app.run_test() as pilot:
@@ -982,7 +990,8 @@ class TestUsageInEachShell:
         async with app.run_test() as pilot:
             await pump(pilot, 2)
             app._memory = SimpleNamespace(billed_tokens=12_345_000,
-                                          last_input_tokens=412_000)
+                                          last_input_tokens=412_000,
+                                          input_tokens_estimated=False)
             app.refresh_usage_line()
             await pilot.pause()
             body = app.query_one("#usage-line", UsageLine).content.plain

@@ -176,19 +176,7 @@ def is_url_permitted(url: str, resolve: bool = True) -> str | None:
         literal = None
 
     if literal is None and not resolve:
-        # #207, batch 213. `ipaddress` reads dotted quads and IPv6 only, so
-        # `2130706433`, `0x7f.0.0.1` and `127.1` -- all 127.0.0.1 to the
-        # platform's resolver -- were taken on trust as NAMES here, and
-        # only fetch_url refused them. AI_NUMERICHOST asks that resolver to
-        # read the text as a number and never to look anything up, so it
-        # costs no network, which was the whole reason for resolve=False.
-        # Measured on Windows and in WSL: the same spellings parse, and a
-        # name fails with gaierror.
-        try:
-            literal = ipaddress.ip_address(socket.getaddrinfo(
-                host, None, flags=socket.AI_NUMERICHOST)[0][4][0])
-        except (socket.gaierror, ValueError, IndexError):
-            literal = None
+        literal = _numeric_address(host)
 
     if literal is not None:
         addresses = [literal]
@@ -216,6 +204,88 @@ def is_url_permitted(url: str, resolve: bool = True) -> str | None:
                     f"harness will not fetch: {host} -> {address}")
 
     return None
+
+
+def _numeric_address(host: str):
+    """The address *host* spells as a NUMBER, or None for a name.
+
+    #207, batch 213. `ipaddress` reads dotted quads and IPv6 only, so
+    `2130706433`, `0x7f.0.0.1` and `127.1` -- all 127.0.0.1 to the
+    platform's resolver -- were taken on trust as NAMES, and only fetch_url
+    refused them. AI_NUMERICHOST asks that resolver to read the text as a
+    number and never to look anything up, so it costs no network, which was
+    the whole reason for resolve=False. Measured on Windows and in WSL: the
+    same spellings parse, and a name fails with gaierror. One copy for
+    `is_url_permitted` and `metadata_target` (§131).
+    """
+    try:
+        return ipaddress.ip_address(socket.getaddrinfo(
+            host, None, flags=socket.AI_NUMERICHOST)[0][4][0])
+    except (OSError, ValueError, IndexError, UnicodeError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# ---- Metadata services and link-local addresses (ROADMAP_v3 §131) --------
+# ---------------------------------------------------------------------------
+#
+# SB3. `check_input_policy` refused a BLOCKED DOMAIN in any tool's arguments
+# and never an ADDRESS, so an MCP server's fetch or browser tool could be
+# handed `http://169.254.169.254/...` -- a cloud instance's metadata
+# service, which answers with the instance's role credentials -- and nothing
+# here refused it. `fetch_url` refuses every non-public address before each
+# hop; an MCP tool is not `fetch_url`. The owner's rule: an `mcp__` tool's
+# arguments may not name a link-local address or a metadata service.
+# Loopback and private addresses stay allowed -- an MCP server on this
+# machine or the LAN is often the point -- and built-in tools are left as
+# they were: `fetch_url` guards itself, and refusing a search query that
+# MENTIONS an address would refuse research about it.
+
+#: The names cloud platforms give their instance metadata service. Taken
+#: on their name: resolving them here would cost a lookup per argument.
+METADATA_HOSTS = frozenset({
+    "metadata", "metadata.google.internal", "metadata.goog",
+    "instance-data", "instance-data.ec2.internal",
+    "metadata.tencentyun.com",
+})
+#: Link-local, where most platforms put the service, and the two metadata
+#: addresses that sit outside it.
+METADATA_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "169.254.0.0/16", "fe80::/10", "fd00:ec2::254/128",
+    "100.100.100.200/32"))
+
+
+def _metadata_address(host: str) -> bool:
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = _numeric_address(host)
+    if address is None:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return any(address.version == net.version and address in net
+               for net in METADATA_NETWORKS)
+
+
+def metadata_target(host: str) -> bool:
+    """Whether *host* -- as `_hostname` gives it -- names a metadata
+    service or a link-local address, in any spelling the resolver reads as
+    a number, or an IPv4 address mapped into IPv6 (§131, SB3)."""
+    host = host.lower().rstrip(".")
+    return host in METADATA_HOSTS or _metadata_address(host)
+
+
+def _bare_host(text: str) -> str:
+    """The host of an argument that is a bare host, `host:port` or
+    `host/path` -- a bare IPv6 address included, which `_hostname` would
+    cut at its first colon."""
+    head = text.split("/", 1)[0]
+    try:
+        return str(ipaddress.ip_address(head))
+    except ValueError:
+        return _hostname(text)
 
 
 # ---------------------------------------------------------------------------
@@ -1125,6 +1195,36 @@ def _input_leaf(text: str) -> str:
     return text
 
 
+#: The longest argument read as a bare host. A host is short; this bounds
+#: the resolver call on a long argument that has no whitespace in it.
+_BARE_HOST_LIMIT = 512
+
+
+def _mcp_input_leaf(text: str) -> str:
+    """`_input_leaf`, and no metadata service or link-local address
+    (ROADMAP_v3 §131, SB3): in a URL anywhere in the argument, or as the
+    whole argument -- `169.254.169.254`, `fe80::1`, `host:port/path` --
+    which a tool that takes a host and builds the URL itself is handed. A
+    bare NAME is refused only with a dot in it: `metadata` alone is a word
+    an argument may well be."""
+    _input_leaf(text)
+    for url in _URL_RE.findall(text):
+        if metadata_target(_hostname(url)):
+            raise _PolicyRefusal(
+                f"an argument targets a cloud metadata service or a "
+                f"link-local address: {url}")
+    bare = text.strip()
+    if (bare and len(bare) <= _BARE_HOST_LIMIT and "://" not in bare
+            and not any(ch.isspace() for ch in bare)):
+        host = _bare_host(bare).lower().rstrip(".")
+        if ((host in METADATA_HOSTS and "." in host)
+                or (host and _metadata_address(host))):
+            raise _PolicyRefusal(
+                f"an argument names a cloud metadata service or a "
+                f"link-local address: {bare}")
+    return text
+
+
 def check_input_policy(tool_name: str, params: dict) -> str | None:
     """Content-level policy on a tool's ARGUMENTS. Returns a refusal
     reason, or None to proceed.
@@ -1135,10 +1235,13 @@ def check_input_policy(tool_name: str, params: dict) -> str | None:
     user chose and report success. A denial is legible to both -- the same
     reasoning D24 settled for uncallable tools.
     """
+    # §131 (SB3): an MCP tool's arguments are also refused a metadata
+    # service or a link-local address.
+    leaf = _mcp_input_leaf if tool_name.startswith("mcp__") else _input_leaf
     try:
         _walk(
             params,
-            _input_leaf,
+            leaf,
             lambda: _raise_refusal("arguments nested beyond the scan depth"),
             scan_keys=True,
         )

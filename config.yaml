@@ -48,11 +48,15 @@ model_name: claude-sonnet-5
 # and response text together, so effort spends from the same budget.
 # A reply that reaches it ends on `max_tokens`, and a research pass whose
 # JSON answer it cut fails naming this key rather than being asked again.
-max_tokens: 16000
+# A model that refuses this figure -- one capped lower, or a server whose
+# window must hold the prompt and this together -- is sent what fits once,
+# and a cap the model states is kept for the session (16000 when it states
+# none, which is what this key shipped at before 32000).
+max_tokens: 32000
 
 # The default step ceiling: every chat turn, every research pass, and any
 # agent whose frontmatter names no max_steps or names an invalid one.
-max_iterations: 50
+max_iterations: 100
 
 # How many more times ONE model call is attempted when the provider fails in
 # a way that can pass: a dropped connection, a timeout, a 408/409/429/5xx, or
@@ -892,6 +896,38 @@ sandbox_cpu_seconds: 30
 
 # Process ceiling for the sandbox.
 sandbox_max_pids: 200
+
+# AUTHORITY -- the container's own flags, part of the frozen security
+# posture (ROADMAP_v3 §132). Each was measured against Docker before its
+# default was chosen: the one that broke nothing ships on, and the three
+# that broke an ordinary workflow ship off, for you to turn on. Podman
+# takes the same flags, except sandbox_run_as_user (below).
+#
+# This one: no setuid program can raise the privileges of what runs it
+# (--security-opt no-new-privileges). Measured: nothing broke. Shown on
+# the startup banner and the TUI badge whenever it is off.
+sandbox_no_new_privileges: true
+
+# AUTHORITY -- root in the container loses every capability (--cap-drop
+# ALL). Measured: chown fails, and on a Linux host root can no longer
+# change or create your files in the workspace, since that needs a
+# capability.
+sandbox_drop_capabilities: false
+
+# AUTHORITY -- commands run as you rather than root. Docker gets --user
+# with your uid and gid, or 1000:1000 on a Windows host, which has none;
+# Podman gets --userns=keep-id. Measured: a file an earlier root command
+# made, the home folder (/), ~/.cache and the image's site-packages are
+# not writable. Files Windows made stay writable, and files it makes are
+# yours.
+sandbox_run_as_user: false
+
+# AUTHORITY -- the container's own files are read-only (--read-only), and
+# /tmp is a writable tmpfs that can run programs. Measured: the home
+# folder, ~/.cache and the image's site-packages are not writable, so
+# `pip install` into the image fails; a venv in the workspace or /tmp
+# works.
+sandbox_read_only_root: false
 
 # Background and monitor shell sessions (ROADMAP_v3 §49, SS12-SS13).
 #

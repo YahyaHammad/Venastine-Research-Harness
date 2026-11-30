@@ -73,6 +73,7 @@ Their retried statuses were already this module's set.
 
 import json
 import math
+import re
 from random import random
 from time import sleep
 from typing import Optional
@@ -456,3 +457,118 @@ def refuses_effort(exc: BaseException) -> bool:
         words += " " + body
     words = words.lower()
     return "reasoning" in words or "thinking" in words
+
+
+# ---------------------------------------------------------------------------
+# ---- An output ceiling the model refused (ROADMAP_v3 §127, OC8) ------------
+# ---------------------------------------------------------------------------
+
+#: The ceiling `max_tokens` shipped at until batch 302, and the one a refusal
+#: that names the ceiling but no number is resent at: every call that worked
+#: before 32,000 shipped was made with it (the owner's rule, batch 301).
+FALLBACK_CEILING = 16000
+#: Below this a resend is not worth making: a reply that short is cut, and a
+#: prompt that leaves so little room is compaction's problem, not this one's.
+MIN_CEILING = 1024
+#: Kept free when a ceiling is fitted under a window the error states, for a
+#: server that counts the prompt a few tokens differently on the resend.
+WINDOW_MARGIN = 64
+
+#: Words a refusal of the OUTPUT ceiling carries, on every wire measured or
+#: documented: the four parameter spellings and the window phrasings.
+_CEILING_WORDS = ("max_tokens", "max_completion_tokens", "max_output_tokens",
+                  "maxoutputtokens", "max_new_tokens", "output tokens",
+                  "completion tokens", "maximum context length",
+                  "context length", "context limit", "context window")
+_NUMBER = r"(\d[\d,]*)"
+#: anthropic: `input length and max_tokens exceed context limit: 188240 +
+#: 32000 > 200000`.
+_SUM_OVER = re.compile(_NUMBER + r"\s*\+\s*" + _NUMBER + r"\s*>\s*" + _NUMBER)
+#: vLLM and the servers that copy its wording: `This model's maximum context
+#: length is 32768 tokens. However, you requested 32000 output tokens and
+#: your prompt contains at least 769 input tokens` (or, older, `(769 in the
+#: messages, 32000 in the completion)`).
+_WINDOW = re.compile(r"maximum context length is " + _NUMBER)
+_PROMPT = re.compile(r"(?:prompt contains(?: at least)?|messages resulted in"
+                     r"|\()\s*" + _NUMBER
+                     + r"\s*(?:input tokens|tokens|in the messages)")
+#: A per-model cap, stated: `supports at most 16384 completion tokens`,
+#: `must be less than or equal to 8192`, `64001 > 64000, which is the maximum
+#: allowed number of output tokens`.
+_AT_MOST = re.compile(r"(?:at most|no more than|less than or equal to|<="
+                      r"|between \d[\d,]* and)\s*" + _NUMBER)
+_IS_THE_MAXIMUM = re.compile(_NUMBER + r"\s*,?\s*which is the maximum")
+#: A range whose top is EXCLUSIVE: `the supported range is from 1
+#: (inclusive) to 8193 (exclusive)`.
+_EXCLUSIVE_TOP = re.compile(r"to " + _NUMBER + r"\s*\(exclusive\)")
+
+
+def _count(text: str) -> int:
+    return int(text.replace(",", ""))
+
+
+def lower_ceiling(exc: BaseException,
+                  sent: int) -> Optional[tuple[int, bool]]:
+    """The output ceiling to send instead of *sent*, and whether it is the
+    MODEL's (so worth remembering), or None when the refusal is not about
+    the ceiling or nothing lower would do (ROADMAP_v3 §127, OC8).
+
+    `refuses_effort`'s shape and its safety argument: a 400, 413 or 422
+    whose words name the output ceiling, read widely because no two servers
+    word it alike, and believed by the caller only if the resend is
+    accepted. Three readings, most specific first:
+
+      * `a + b > c` with b the ceiling sent -- the prompt and the ceiling
+        overflow the window -- is fitted under it: c - a - margin. That
+        depends on THIS prompt, so it is not the model's and is not kept.
+      * vLLM's `maximum context length is W` with the prompt's size beside
+        it is the same fit, and not kept either.
+      * `at most N`, `<= N`, `N, which is the maximum`: the model's own
+        cap, kept.
+
+    Anything else that names the ceiling is resent at FALLBACK_CEILING, the
+    figure every call was made with before batch 302, and kept, because
+    that is the figure this model was last known to take. A fitted or stated
+    figure below MIN_CEILING, or not below *sent*, is no answer: the
+    refusal stands.
+    """
+    if _status(exc, _names(exc)) not in (400, 413, 422):
+        return None
+    body = getattr(exc, "body", None)
+    words = str(exc)
+    if isinstance(body, (dict, list)):
+        words += " " + json.dumps(body, default=str)
+    elif isinstance(body, str):
+        words += " " + body
+    words = words.lower()
+    if not any(word in words for word in _CEILING_WORDS):
+        return None
+    answer = None
+    for prompt, ceiling, window in _SUM_OVER.findall(words):
+        if _count(ceiling) == sent:
+            answer = (_count(window) - _count(prompt) - WINDOW_MARGIN, False)
+            break
+    if answer is None:
+        window, prompt = _WINDOW.search(words), _PROMPT.search(words)
+        if window and prompt:
+            answer = (_count(window.group(1)) - _count(prompt.group(1))
+                      - WINDOW_MARGIN, False)
+    if answer is None:
+        stated = ([_count(n) for n in _AT_MOST.findall(words)
+                   + _IS_THE_MAXIMUM.findall(words)]
+                  + [_count(n) - 1 for n in _EXCLUSIVE_TOP.findall(words)])
+        # The SMALLEST stated cap is the one that binds, and there is one
+        # resend; a figure below MIN_CEILING is some other count the
+        # sentence mentions ("at most 1 system message"), not a ceiling.
+        below = [n for n in stated if MIN_CEILING <= n < sent]
+        if below:
+            answer = (min(below), True)
+        elif any(n >= sent for n in stated):
+            # A cap at or above what was sent cannot be what refused it.
+            return None
+    if answer is None:
+        answer = (FALLBACK_CEILING, True)
+    value, the_models = answer
+    if value < MIN_CEILING or value >= sent:
+        return None
+    return value, the_models

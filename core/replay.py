@@ -148,10 +148,16 @@ def replay_entries(thread_id: UUID) -> list[ReplayEntry]:
             if failure:
                 entries.append(("error", f"This run failed: {failure}", (), ()))
         elif role == "assistant":
-            entries.extend(step_entries(
-                _reasoning_text(message.get("thinking")),
-                _as_text(message.get("text")),
-                message.get("tool_calls") or []))
+            text = _as_text(message.get("text"))
+            calls = message.get("tool_calls") or []
+            if is_empty_reply(text, message.get("thinking"), calls):
+                # ROADMAP_v3 §126 (NR6). Derived from the row, with no
+                # marker stored (the owner's choice), so the empty replies
+                # stored before this line existed are drawn too.
+                entries.append(("system", EMPTY_REPLY_LINE, (), ()))
+            else:
+                entries.extend(step_entries(
+                    _reasoning_text(message.get("thinking")), text, calls))
         # role == "tool": skipped by T4. Not a gap -- see the module
         # docstring. The CALL above is the record that it happened.
     return entries
@@ -186,6 +192,23 @@ def reasoning_text(record) -> str:
     """`_reasoning_text`, for a caller outside this module (§86, A81): the
     CLI reads a live response's reasoning with the replay's own reader."""
     return _reasoning_text(record)
+
+
+#: ROADMAP_v3 §126 (NR6). How a bare empty reply is drawn: by replay for a
+#: stored row, and by both shells live, beside the ask or the end notice.
+#: The owner's wording. A `system` line, so /copy conversation leaves it out.
+EMPTY_REPLY_LINE = "[empty reply: no text, no reasoning and no tool call]"
+
+
+def is_empty_reply(text, thinking, tool_calls) -> bool:
+    """§126 (NR5): a reply with no text, no readable reasoning and no tool
+    call. Whitespace counts as no text, RO1's rule, because none of it
+    reaches a person; reasoning is read through `_reasoning_text`, so a
+    record holding only `redacted_thinking` or a signature is empty to a
+    reader too. The loop asks about such a reply and replay draws it, and
+    this one rule is what keeps the two from disagreeing about which."""
+    return (not tool_calls and not (text or "").strip()
+            and not _reasoning_text(thinking))
 
 
 def _reasoning_text(record) -> str:

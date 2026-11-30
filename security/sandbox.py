@@ -1605,7 +1605,8 @@ def _feed_sudo_password(proc, secret) -> None:
 #
 # What makes this the LAST character rather than the next in a series:
 # shlex in POSIX mode consumes exactly whitespace, `'`, `"` and `\`, and
-# nothing else. Whitespace splits both tokenisers identically. The other
+# nothing else. Space and tab split both tokenisers identically, and
+# every other whitespace character is refused (`_is_inert`, §131). The other
 # three are now all rejected. So for any command that reaches the inert
 # path, `command.split()` and `shlex.split(command)` are provably the
 # same list -- a closure, not a patch, and pinned as one by
@@ -1620,7 +1621,14 @@ def _feed_sudo_password(proc, secret) -> None:
 # written out here, because `test_docs_consistency.py` now fails on a
 # cited test name that resolves to nothing, and a correction note is not
 # a reason to make the guard start its life with an exception.
-_SHELL_METACHARACTERS = re.compile(r"""[;|&$`><(){}!#~'"\\]""")
+#
+# ROADMAP_v3 §131 (SB1). A line break separates commands to every shell, and
+# the class did not list one: `cat a` and `b` on two lines classified INERT,
+# safe only because every INERT route runs argv. The class now refuses the
+# two, so "no metacharacter, so it cannot chain" is true of this check and
+# not only of the executor. `_is_inert` refuses the rest of the whitespace
+# the two tokenisers read differently.
+_SHELL_METACHARACTERS = re.compile(r"""[;|&$`><(){}!#~'"\\\n\r]""")
 
 
 def single_command(command) -> bool:
@@ -1777,6 +1785,16 @@ def _is_inert(command: str) -> bool:
     if first_word not in config.INERT_COMMANDS:
         return False
     if _SHELL_METACHARACTERS.search(stripped):
+        return False
+    # ROADMAP_v3 §131 (SB1). `str.split()` and `str.strip()` treat a
+    # vertical tab, a form feed, the four ASCII separators and the Unicode
+    # spaces as whitespace, and shlex none of them, so the closure held only
+    # for space and tab: the classifier read two tokens where `_run_inert`
+    # ran one, or stripped a trailing one that `_run_inert` ran as a token
+    # of its own. Checked on the WHOLE command, which is what the executor
+    # tokenises; a line break at either end is whitespace to both (inside,
+    # the class above refuses it). A command never needs one.
+    if any(ch.isspace() and ch not in " \t\r\n" for ch in command):
         return False
     # Check for dangerous flags on specific commands
     dangerous = _DANGEROUS_FLAGS.get(first_word)
@@ -2491,15 +2509,21 @@ def _annotate(result: dict, profile: CommandProfile, ran_on: str,
     return result
 
 
-def _venastine_readonly_mount(workspace_real: str) -> list[str]:
-    """A nested read-only bind for `.venastine/`, or nothing (§28 G6).
+def _venastine_hidden_mount(workspace_real: str) -> list[str]:
+    """An empty read-only tmpfs over `.venastine/`, or nothing (§28 G6).
 
     `.venastine/` holds mcp.json and the project's agents and skills --
     content that is injected into system prompts and that names commands
     the harness will spawn. D17 gates loading it behind a trust hash; this
-    stops a sandboxed command REWRITING it in between.
+    stops a sandboxed command REWRITING it in between, and since ROADMAP_v3
+    §132 (CH6) READING it as well: the mount is an empty tmpfs, so inside
+    the container the directory is there and holds nothing. Until then it
+    was a read-only bind of the real directory, and a line typed into an
+    interactive shell could read it past the shell's token check with a
+    glob or an interpreter. Measured: `--tmpfs <path>:ro` leaves it empty,
+    unreadable and unwritable, and the workspace around it writable.
     /workspace stays writable so builds still work; only the subtree is
-    read-only, which Docker resolves by mount depth.
+    covered, which the runtime resolves by mount depth.
 
     Both halves of the condition do work, and neither is padding:
 
@@ -2510,16 +2534,18 @@ def _venastine_readonly_mount(workspace_real: str) -> list[str]:
                mount only means anything when someone has pointed the
                workspace at a directory that contains one.
 
-      isdir    Docker CREATES a missing bind source, as a root-owned
-               directory on the HOST. And is_trusted() returns True when
-               `.venastine/` is absent but False once it exists with no
-               store entry -- so an unconditional mount would have
-               `docker run` conjure a `.venastine/` into the user's
-               project and then make the harness prompt them to trust it.
+      isdir    the runtime CREATES a missing mountpoint, and inside the
+               workspace bind that is a directory on the HOST (a bind
+               source was created the same way before §132). And
+               is_trusted() returns True when `.venastine/` is absent but
+               False once it exists with no store entry -- so an
+               unconditional mount would have `docker run` conjure a
+               `.venastine/` into the user's project and then make the
+               harness prompt them to trust it.
 
     Known limits, since a half-understood control is worse than none:
-    this covers WRITES on the Docker path only. It does not cover reads,
-    the subprocess fallback (which mounts nothing), or the harness's own
+    this covers the container path only. It does not cover the subprocess
+    fallback (which mounts nothing), or the harness's own
     `agents/builtin` when the workspace is the harness repo.
 
     AND SINCE §44 IT DOES NOT COVER THE HUB. WS8 moved the project's
@@ -2537,7 +2563,55 @@ def _venastine_readonly_mount(workspace_real: str) -> list[str]:
         return []
     if not os.path.isdir(venastine):
         return []
-    return ["-v", f"{venastine}:/workspace/.venastine:ro"]
+    return ["--tmpfs", f"{CONTAINER_WORKSPACE}/.venastine:ro"]
+
+
+#: The uid:gid `sandbox_run_as_user` gives Docker on a host that has none
+#: (Windows). The owner's answer (ROADMAP_v3 §132, CH3), and measured under
+#: Docker Desktop: a file Windows made shows as root's with mode 777, so this
+#: user can still change it, and a file it makes is the Windows user's.
+WINDOWS_CONTAINER_USER = "1000:1000"
+
+
+def _container_user() -> str:
+    """Who `sandbox_run_as_user` runs a command as, under Docker: this
+    process's own uid and gid, so a file the command writes is yours."""
+    getuid = getattr(os, "getuid", None)
+    getgid = getattr(os, "getgid", None)
+    if getuid is None or getgid is None:
+        return WINDOWS_CONTAINER_USER
+    return f"{getuid()}:{getgid()}"
+
+
+def _hardening_flags(runtime: str) -> list[str]:
+    """The container's own flags, from the frozen posture (ROADMAP_v3 §132).
+
+    Measured against Docker 29 before any default was chosen (CH1-CH4):
+    no-new-privileges broke none of twenty ordinary checks and ships on; the
+    other three each broke one and ship off. Podman takes the same flags but
+    one: its rootless containers map root to the user who started them, so
+    `--user` would land files on a subordinate uid, and `--userns=keep-id` is
+    its way to run as you (unmeasured here; no Podman on the measuring host).
+
+    The /tmp tmpfs under `--read-only` is `exec` because Docker's default is
+    noexec, and that was measured to stop a venv in /tmp running pip -- while
+    the workspace, which is writable and executable anyway, already is the
+    place a command can write a program and run it.
+    """
+    hardening = posture.current().container_hardening
+    flags: list[str] = []
+    if hardening.no_new_privileges:
+        flags += ["--security-opt", "no-new-privileges"]
+    if hardening.drop_capabilities:
+        flags += ["--cap-drop", "ALL"]
+    if hardening.run_as_user:
+        if runtime == PODMAN:
+            flags.append("--userns=keep-id")
+        else:
+            flags += ["--user", _container_user()]
+    if hardening.read_only_root:
+        flags += ["--read-only", "--tmpfs", "/tmp:exec"]  # nosec B108 - a tmpfs mountpoint inside the container, not a host temp file
+    return flags
 
 
 # The command an interactive session's container runs (ROADMAP_v3 §49, slice
@@ -2627,9 +2701,11 @@ def _docker_argv(
     drift EP6 names for routing, one layer down.
 
     *runtime* is the CLI -- "docker" or "podman" (SS22) -- and nothing else
-    in the argv changes with it: every flag here was measured to mean the
-    same thing under rootless Podman 5.7, the nested `:ro` bind and
-    `--network none` included.
+    in the argv changes with it but one opt-in flag: every flag here was
+    measured to mean the same thing under rootless Podman 5.7, the nested
+    `:ro` bind and `--network none` included. The exception is
+    `sandbox_run_as_user` (ROADMAP_v3 §132, CH3), which is `--user` to
+    Docker and `--userns=keep-id` to Podman; `_hardening_flags` says why.
 
     *argv* runs the command as a pre-split argument vector instead of
     through ``bash -c`` (§46, EP5). Only INERT commands set it, and
@@ -2698,7 +2774,10 @@ def _docker_argv(
         docker_args.append("--network")
         docker_args.append("none")
 
-    docker_args.extend(_venastine_readonly_mount(workspace_real))
+    # ROADMAP_v3 §132 (CH1-CH5). The container's own flags, read through the
+    # frozen posture like the .git mount below.
+    docker_args.extend(_hardening_flags(runtime))
+    docker_args.extend(_venastine_hidden_mount(workspace_real))
     # Kept separate from the line above because the two answer different
     # questions: that one protects a PROJECT's `.venastine/`, this one
     # protects the HARNESS -- its source, and the user-tier state that
@@ -2768,7 +2847,7 @@ def _run_docker(
 
     proc = None
     try:
-        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the container one-shot)
+        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design, and `bash -c` in the container reads it unless it is INERT and runs as argv (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the container one-shot)
             docker_args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2860,7 +2939,7 @@ def _run_wsl_process(args: list, secret) -> dict:
     as_root = secret is not None
     proc = None
     try:
-        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the WSL one-shot)
+        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design, and `bash -c` in the distribution reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the WSL one-shot)
             args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2997,7 +3076,7 @@ def _run_ssh_process(args: list, env: dict, used_secrets: bool,
     three returns and two raises."""
     proc = None
     try:
-        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the SSH one-shot)
+        proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design, and `bash -c` on the remote host reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the SSH one-shot)
             args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -3134,7 +3213,7 @@ def _run_subprocess_fallback(
             stdin=subprocess.DEVNULL,
             text=True,
             preexec_fn=preexec,
-            shell=False,  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the insecure host fallback)
+            shell=False,  # nosec B603 - EXECUTION ROUTE: carries the model's command by design, and the host shell's `-c` reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the insecure host fallback)
             **group_kwargs,
         )
     except FileNotFoundError as e:
@@ -3604,7 +3683,7 @@ def _popen_session(args: list[str], *, cwd: Optional[str] = None,
     preserve that. For an interactive session there is only one stream to
     merge anyway: a pty carries both.
     """
-    return subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (a shell session)
+    return subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design, and the session's shell reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (a shell session)
         args, cwd=cwd, env=env,
         stdin=stdin,
         stdout=subprocess.PIPE,

@@ -149,6 +149,39 @@ class ClassifierSettings:
         raise KeyError(name)
 
 
+@dataclass(frozen=True)
+class ContainerHardening:
+    """The container's own flags, as launch bound them (ROADMAP_v3 §132).
+
+    Each is an authority key: it decides what a command can do INSIDE the
+    container, which is the boundary every `contained` answer rests on, so a
+    project's settings file must not be able to loosen it. Defaulted to the
+    shipped values, which is what a constructor that names none gets.
+
+    Only `no_new_privileges` ships on. The other three were measured to break
+    an ordinary workflow (CH2-CH4), so they are the user's to turn on.
+    """
+
+    # `--security-opt no-new-privileges`: a setuid program cannot raise the
+    # privileges of what runs it. Measured to break nothing (CH1).
+    no_new_privileges: bool = True
+    # `--cap-drop ALL`: root in the container loses its capabilities.
+    drop_capabilities: bool = False
+    # Docker `--user`, Podman `--userns=keep-id`: not root in the container.
+    run_as_user: bool = False
+    # `--read-only`, with a writable /tmp: the image cannot be changed.
+    read_only_root: bool = False
+
+
+def hardening_from_config() -> ContainerHardening:
+    return ContainerHardening(
+        no_new_privileges=bool(config.SANDBOX_NO_NEW_PRIVILEGES),
+        drop_capabilities=bool(config.SANDBOX_DROP_CAPABILITIES),
+        run_as_user=bool(config.SANDBOX_RUN_AS_USER),
+        read_only_root=bool(config.SANDBOX_READ_ONLY_ROOT),
+    )
+
+
 #: (metric name, config.py name) for the four thresholds. The metric names
 #: are core/decision_classifier.METRICS's, re-stated rather than imported
 #: for the layering reason in ClassifierSettings' docstring, and pinned.
@@ -232,6 +265,10 @@ class Posture:
     # every other mode is complete without it; `_from_config` always
     # supplies it.
     shell_classifier: ClassifierSettings = ClassifierSettings()
+    # ROADMAP_v3 §132 (CH5). The container's own flags. Defaulted for the
+    # classifier's reason: the defaults ARE the shipped posture, and
+    # `_from_config` always supplies it.
+    container_hardening: ContainerHardening = ContainerHardening()
 
     def unsafe_reasons(self) -> list[tuple[str, str]]:
         """Every active posture that weakens the shipped defaults, as
@@ -265,8 +302,9 @@ class Posture:
         elif self.shell_approval_mode == "contained":
             # §48 (CE4). Not a network or host-read weakening -- both still
             # ask -- but anything the container confines runs unasked,
-            # including code the agent wrote itself, and in a workspace that
-            # holds a `.venastine/` that code can read it.
+            # including code the agent wrote itself. (It cannot read a
+            # `.venastine/` in the workspace: since ROADMAP_v3 §132, CH6,
+            # the container hides it.)
             reasons.append((
                 "shell: contained",
                 "shell_approval_mode is 'contained' -- a command that runs "
@@ -367,6 +405,15 @@ class Posture:
                 ".git read-write and the file tools may write it, so a "
                 "command can plant a hook that runs on this machine, outside "
                 "the sandbox, at your next git command"))
+        # ROADMAP_v3 §132 (CH1). Only the one flag that SHIPS on is a
+        # weakening when it is off; the other three tighten, so turning
+        # them on is not news the badge has to carry.
+        if not self.container_hardening.no_new_privileges:
+            reasons.append((
+                "new privs allowed",
+                "sandbox_no_new_privileges is off -- a setuid program in the "
+                "container can raise the privileges of the process that runs "
+                "it, so a command that runs as a user can become root"))
         if not self.redact_tool_outputs:
             reasons.append((
                 "no redaction",
@@ -405,6 +452,7 @@ def _from_config() -> Posture:
         redact_tool_outputs=bool(config.REDACT_TOOL_OUTPUTS),
         redact_off_env=_redact_off_from_env(),
         shell_classifier=classifier_from_config(),
+        container_hardening=hardening_from_config(),
     )
 
 

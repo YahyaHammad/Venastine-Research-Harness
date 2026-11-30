@@ -469,7 +469,8 @@ def _give_it_a_thread(app):
     # reads `_memory` on every loop event, so a stand-in that carries only
     # a thread id takes the app down on the next one.
     app._memory = SimpleNamespace(thread_id=THREAD, billed_tokens=0,
-                                  last_input_tokens=0)
+                                  last_input_tokens=0,
+                                  input_tokens_estimated=False)
 
 
 def _tool_event(app, name="shell", call_id="c1", params=None):

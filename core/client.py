@@ -1,5 +1,6 @@
 import base64
 import binascii
+import contextlib
 import json
 import logging
 import math
@@ -10,6 +11,7 @@ from uuid import UUID, uuid4
 import config
 import credentials
 from core import provider_errors
+from safety.policy_enforcement import redact_diagnostic_text
 
 # A name of this module's own, not a from-import of the function: the suite
 # replaces `core.client.load_provider_data` to hand a call a provider table,
@@ -336,13 +338,119 @@ class ToolCallRequest:
 OUTPUT_CEILING = "length"
 
 
-def output_ceiling() -> str:
+def output_ceiling(sent: Optional[int] = None) -> str:
     """The ceiling a cut reply reached, as every message about one names it
     (ROADMAP_v3 §104, OC1 and OC7): the figure that was sent and the key
     that sets it. Read when the message is written, so it is the figure the
-    call was made with."""
+    call was made with.
+
+    *sent* is the response's `ceiling` (§127, OC8) where the caller has
+    one. Below `max_tokens` it is a figure the model asked for in place of
+    the key's, and the message says so: raising the key would not move it.
+    """
+    if sent and sent < config.MAX_TOKENS:
+        return (f"the {sent:,}-token output ceiling this model took in "
+                f"place of max_tokens ({config.MAX_TOKENS:,}) in config.yaml")
     return (f"the {config.MAX_TOKENS:,}-token output ceiling "
             f"(max_tokens in config.yaml)")
+
+
+# ---------------------------------------------------------------------------
+# ---- An output ceiling the model refused (ROADMAP_v3 §127, OC8) ------------
+# ---------------------------------------------------------------------------
+
+#: (provider, model) -> the ceiling that model refused `max_tokens` for and
+#: took in its place, for the life of the process. The effort cache's rule:
+#: written only when the lower resend was ACCEPTED, and only for a ceiling
+#: that is the model's (a stated cap), never one fitted to one prompt.
+_output_ceilings: dict = {}
+
+
+def ceiling_for(provider_name: str, model: str) -> int:
+    """The output ceiling a call to *model* is sent: `max_tokens`, or the
+    lower one this model took in its place this session (§127, OC8)."""
+    learned = _output_ceilings.get((provider_name, model))
+    return min(config.MAX_TOKENS, learned) if learned else config.MAX_TOKENS
+
+
+def _open_lowering(open_request, provider_name: str, model: str,
+                   ceiling: int):
+    """Make the request with *ceiling*; if the model refuses the CEILING,
+    make it once more with what fits, and return `(opened, ceiling sent)`
+    (ROADMAP_v3 §127, OC8, the owner's choice).
+
+    The third resend this file makes, and `_resend_without_effort`'s kind:
+    the request was wrong for this model, and the second attempt is a
+    different request, never the same one again. `provider_errors.
+    lower_ceiling` reads the refusal widely; what makes that safe is here.
+    A resend refused too means the ceiling was not the cause, so the FIRST
+    refusal is raised. A resend that fails the way a retry is for raises
+    ITS error, chained from the refusal, and the loop retries the call
+    (§118, ER1's rule). Only an accepted resend records anything, and only
+    a ceiling that is the model's own.
+
+    Why at all: `max_tokens` went from 16,000 to 32,000 in batch 302, and
+    the owner's rule is that no change may make a provider refuse a call it
+    took before. A model capped at 16,384 output tokens, or a server that
+    requires the prompt and the ceiling to fit its window, refuses 32,000
+    where it took 16,000.
+    """
+    try:
+        return open_request(ceiling), ceiling
+    except Exception as refusal:
+        lower = provider_errors.lower_ceiling(refusal, ceiling)
+        if lower is None:
+            raise
+        value, the_models = lower
+        try:
+            opened = open_request(value)
+        except Exception as failure:
+            if provider_errors.is_transient(failure):
+                raise failure from refusal
+            raise refusal from None
+        if the_models:
+            _output_ceilings[(provider_name, model)] = value
+        logger.warning(
+            "%s/%s refused the %s-token output ceiling (%s). Sent again with "
+            "%s, which it accepted%s. To make that permanent, lower max_tokens "
+            "in config.yaml.",
+            provider_name, model, f"{ceiling:,}",
+            provider_errors.describe(refusal), f"{value:,}",
+            ", so this model is sent that from now on this session"
+            if the_models else "; the next call is sent max_tokens again",
+        )
+        return opened, value
+
+
+_NOTHING = object()
+
+
+class _Primed:
+    """An SDK stream whose first item has already been drawn, so a lazy
+    SDK's request has been made and refused, if it was going to be, before
+    anything was yielded (§127, OC8). google-genai sends nothing until its
+    generator is iterated, which put a refusal of the ceiling inside the
+    loop that reads the reply, where nothing can be sent again. `close` is
+    the source's, for §118 (SC1)."""
+
+    def __init__(self, source):
+        self._origin = source
+        self._source = iter(source)
+        self._first = next(self._source, _NOTHING)
+
+    def __iter__(self):
+        if self._first is not _NOTHING:
+            first, self._first = self._first, _NOTHING
+            yield first
+        yield from self._source
+
+    def close(self):
+        # The object the SDK handed over, which is what holds the response;
+        # its iterator only where it has no `close` of its own.
+        close = (getattr(self._origin, "close", None)
+                 or getattr(self._source, "close", None))
+        if callable(close):
+            close()
 
 
 def _cut_arguments(tool_name: str) -> str:
@@ -427,6 +535,11 @@ class ModelResponse:
     # know which provider it is reading. The loop turns it into the
     # `max_tokens` stop on a reply that asked for no tool.
     finish_reason: Optional[str] = None
+    # ROADMAP_v3 §127 (OC8). The output ceiling this call was SENT, which is
+    # `max_tokens` unless the model refused that and took a lower one, so
+    # the message about a cut reply names the figure it reached. None from
+    # a stand-in that set none, which reads as `max_tokens`.
+    ceiling: Optional[int] = None
     # Batch 44 (§44). The turn's reasoning, as the PROVIDER'S OWN BLOCKS
     # rather than as the text §38 streams for display:
     #
@@ -689,6 +802,252 @@ def _whole_prompt(input_tokens, cache_read, cache_write) -> Optional[int]:
     if input_tokens is None:
         return None
     return input_tokens + (cache_read or 0) + (cache_write or 0)
+
+
+# ============================================================================
+# ---- A stream request that brought back no reply (ROADMAP_v3 §126) ---------
+# ============================================================================
+#
+# Measured 2026-11-30 on the owner's install: a filter in front of an
+# OpenAI-compatible provider dropped every streaming request whose body held
+# an XML declaration and an external entity, and answered HTTP 200,
+# `application/json`, `{"code":"-1","respCode":"Connection prematurely
+# closed BEFORE response"}` -- before any model saw it. The openai SDK parses
+# a `stream=True` body as server-sent events without looking at the content
+# type, so the JSON yielded no chunk and raised nothing, and the branch below
+# returned `ModelResponse(text="")`. D20 stored it, the turn ended `complete`
+# with nothing on screen, and every later turn sent the content again. D21
+# would have caught the empty stream only with `supports_stream_usage` on,
+# which 12 of the 15 example entries ship off. Measured on the pins over a
+# mock transport, the same answer gives the Responses API zero events,
+# google-genai one chunk with no candidate, and anthropic a bare
+# `AssertionError` out of `get_final_message`.
+
+#: The media type every streamed answer is sent in (NR1).
+EVENT_STREAM = "text/event-stream"
+
+#: How much of a non-stream answer's body is kept for the error, and how many
+#: characters of it are quoted (NR1). What was kept is redacted WHOLE and only
+#: then cut, §52's order, so a credential the cut would split is not
+#: half-kept; the message stays inside `provider_errors.describe`'s 500.
+NO_REPLY_READ_LIMIT = 64 * 1024
+NO_REPLY_EXCERPT = 300
+
+#: The provider's own words for a reply it withheld for its content (NR3),
+#: as each pinned SDK spells them; tests/test_sdk_conformance.py asks the
+#: pins for every one. Google's are the finish reasons that name a content
+#: rule: `LANGUAGE`, `OTHER` and the tool-call reasons do not.
+_OPENAI_REFUSAL = "content_filter"
+_ANTHROPIC_REFUSAL = "refusal"
+_GOOGLE_REFUSALS = frozenset({
+    "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII",
+    "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"})
+_GOOGLE_NO_BLOCK = "BLOCKED_REASON_UNSPECIFIED"
+
+#: `NoReply.kind`, one per decision.
+NO_REPLY_NOT_A_STREAM = "not_a_stream"
+NO_REPLY_EMPTY_STREAM = "empty_stream"
+NO_REPLY_REFUSED = "refused"
+
+#: The owner's words, after the measured body was known: say what came back,
+#: then what it means for the thread. Last in every message, because the
+#: message on screen is whole and the stored copy is cut at 500 characters,
+#: and what the provider said is worth more than what it may mean. Nothing
+#: names a cause the harness cannot see: the body above says the gateway's
+#: upstream closed the connection, which a refusal and a crash both look like.
+_NOT_THE_MODEL = "Something in front of the model sent this, not the model."
+_THREAD_AGAIN = ("If what this thread holds caused it, every later turn "
+                 "sends it again and gets the same answer.")
+
+
+class NoReply(RuntimeError):
+    """A stream request that brought back no reply to read (ROADMAP_v3 §126).
+
+    `kind` says which of three: an answer that said it was not an event
+    stream and delivered nothing (NR1), an event stream that delivered
+    nothing (NR2), or a reply the provider withheld and said so (NR3). The
+    message is the person's to read: the status, the content type and what
+    the body said, or the provider's own reason.
+
+    NEVER RETRIED (NR4, the owner's choice), by construction rather than by
+    a list: a RuntimeError with no `status_code` and no SDK class in its
+    MRO, which `provider_errors.is_transient` reads as permanent. Measured,
+    the content that drew the gateway's answer drew it on every try.
+    """
+
+    def __init__(self, message: str, *, kind: str,
+                 http_status: Optional[int] = None,
+                 content_type: Optional[str] = None,
+                 reason: Optional[str] = None):
+        super().__init__(message)
+        self.kind = kind
+        self.http_status = http_status
+        self.content_type = content_type
+        self.reason = reason
+
+
+def _media_type(headers) -> Optional[str]:
+    """The content type's media type, lower-cased and without parameters,
+    or None when there is no header to read: a stand-in stream with no
+    response, or a server that sent none, is left to NR2 rather than refused
+    for a header it never sent. google-genai hands its headers over as a
+    plain dict, so the name is matched without regard to case."""
+    value = None
+    try:
+        value = headers.get("content-type")
+        if value is None and isinstance(headers, dict):
+            value = next((v for k, v in headers.items()
+                          if isinstance(k, str)
+                          and k.lower() == "content-type"), None)
+    except (AttributeError, TypeError):
+        return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.split(";", 1)[0].strip().lower()
+
+
+def _http_status(response) -> Optional[int]:
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int) and not isinstance(status, bool):
+        return status
+    return None
+
+
+def _answered_with(status: Optional[int], media: Optional[str]) -> str:
+    """`HTTP 200 application/json`, leaving out what is not known."""
+    words = [f"HTTP {status}" if status is not None else "",
+             media or "no content type"]
+    return " ".join(word for word in words if word)
+
+
+def _body_excerpt(raw) -> str:
+    """What a body said, for a message: decoded, redacted whole, then cut
+    (§52's order), on one line. Empty for an empty or unreadable body."""
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", errors="replace")
+    if not isinstance(raw, str):
+        return ""
+    text = " ".join(redact_diagnostic_text(raw).split())
+    if len(text) > NO_REPLY_EXCERPT:
+        text = text[:NO_REPLY_EXCERPT - 1].rstrip() + "…"
+    return text
+
+
+def _says_not_a_stream(response) -> bool:
+    """Whether an answer's content type names something other than an event
+    stream. False for no header, and for no response at all."""
+    media = _media_type(getattr(response, "headers", None))
+    return media is not None and media != EVENT_STREAM
+
+
+def _keep_what_is_read(response) -> Optional[bytearray]:
+    """NR1. For an answer whose content type says it is not an event stream,
+    a copy of the first NO_REPLY_READ_LIMIT bytes the SDK reads of it, filled
+    as the SDK reads; None for any other answer.
+
+    A COPY, NOT A REFUSAL, and that is the owner's rule: the fix must refuse
+    nothing that was not refused before. A server that streams real chunks
+    under another content type worked before this section and works still,
+    live, and only an answer that then delivered nothing is refused, quoting
+    what it said. Refusing on the header alone -- the first shape this took
+    -- would have stopped such a server, and buffering its body whole would
+    have had no bound and lost the streaming.
+
+    The DECODED bytes: the copy sits on `response.iter_bytes`, which both
+    the openai and anthropic SDKs read the body through, lazily, at their
+    first event. The measured body was gzipped, so a copy of the raw bytes
+    would have quoted compressed noise. google-genai exposes headers only on
+    a parsed chunk, so Google's rule is NR2's and reads no header."""
+    if not _says_not_a_stream(response):
+        return None
+    read = getattr(response, "iter_bytes", None)
+    if not callable(read):
+        return None
+    kept = bytearray()
+
+    def iter_bytes(*args, **kwargs):
+        for piece in read(*args, **kwargs):
+            room = NO_REPLY_READ_LIMIT - len(kept)
+            if room > 0:
+                kept.extend(piece[:room])
+            yield piece
+
+    try:
+        response.iter_bytes = iter_bytes
+    except (AttributeError, TypeError):
+        return None
+    return kept
+
+
+def _no_reply(provider_name: str, response, kept, unit: str) -> NoReply:
+    """NR1 or NR2: what a stream that delivered nothing is called. With a
+    copy of its body -- its content type said it was not an event stream --
+    the error quotes it; without one, it is a stream that ended empty."""
+    if kept is not None:
+        return _not_a_stream(provider_name, _http_status(response),
+                             _media_type(getattr(response, "headers", None)),
+                             bytes(kept))
+    return _nothing_streamed(provider_name, response, unit)
+
+
+def _not_a_stream(provider_name: str, status, media, body) -> NoReply:
+    """`body` None means nobody could read it -- google-genai parses the
+    body into a chunk and keeps none of it, measured -- which is not the
+    same thing to say as an empty one."""
+    if body is None:
+        said = "The SDK kept none of its body, so it cannot be quoted."
+    else:
+        excerpt = _body_excerpt(body)
+        said = f"It said: {excerpt}" if excerpt else "Its body was empty."
+    return NoReply(
+        f"{provider_name} answered the stream request with "
+        f"{_answered_with(status, media)}, not an event stream, so no reply "
+        f"was read and it was not retried. {said} {_NOT_THE_MODEL} "
+        f"{_THREAD_AGAIN}",
+        kind=NO_REPLY_NOT_A_STREAM, http_status=status, content_type=media)
+
+
+def _nothing_streamed(provider_name: str, response, unit: str) -> NoReply:
+    """NR2. A stream that ended before its first `unit`. Its body cannot be
+    quoted: the SDK read it as events, and found none, before this ran. Not
+    `_NOT_THE_MODEL`: an event stream that closed empty may have come from
+    the model's own server."""
+    status = _http_status(response)
+    media = _media_type(getattr(response, "headers", None))
+    answered = _answered_with(status, media) if response is not None else ""
+    return NoReply(
+        f"{provider_name}'s stream{f' ({answered})' if answered else ''} "
+        f"ended before its first {unit}, so no reply was read and it was "
+        f"not retried. {_THREAD_AGAIN}",
+        kind=NO_REPLY_EMPTY_STREAM, http_status=status, content_type=media)
+
+
+def _withheld(provider_name: str, field_name: str, reason,
+              said=None) -> NoReply:
+    """NR3. A reply the provider withheld and said so, with no text and no
+    tool call. `said` is the provider's own sentence where it sends one."""
+    reason = str(getattr(reason, "value", reason))
+    excerpt = _body_excerpt(said)
+    told = f" It said: {excerpt}" if excerpt else ""
+    return NoReply(
+        f"{provider_name} withheld the reply ({field_name} {reason}): no "
+        f"text and no tool call came back, so it was not retried.{told} "
+        f"{_THREAD_AGAIN}",
+        kind=NO_REPLY_REFUSED, reason=reason)
+
+
+def _google_refused(reason) -> bool:
+    """NR3: whether a Google candidate's finish reason names a content rule.
+    The enum's value, for `_google_cut`'s reason."""
+    return getattr(reason, "value", reason) in _GOOGLE_REFUSALS
+
+
+def _google_block(feedback):
+    """NR3: the reason a Google prompt was blocked, or None when it was not."""
+    reason = getattr(feedback, "block_reason", None)
+    if reason is None or getattr(reason, "value", reason) == _GOOGLE_NO_BLOCK:
+        return None
+    return reason
 
 
 # ============================================================================
@@ -2319,14 +2678,19 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
             "This ChatGPT sign-in did not share the plan: OpenAI did not "
             "grant chatgpt.tokens.use.direct, so nothing is sent on it (CG6). "
             "/connect chatgpt signs in again.")
+    ceiling = ceiling_for("CHATGPT", model)
     request = dict(model=model, instructions=system_prompt, input=items,
                    store=False, stream=True,
-                   max_output_tokens=config.MAX_TOKENS)
+                   max_output_tokens=ceiling)
     if tools:
         request["tools"] = tools
     request.update(reasoning)
 
-    stream = _chatgpt_open(client, request)
+    # §127 (OC8): a model that refuses the ceiling is sent a lower one.
+    stream, ceiling = _open_lowering(
+        lambda value: _chatgpt_open(
+            client, {**request, "max_output_tokens": value}),
+        "CHATGPT", model, ceiling)
     text_parts: list = []
     pending_calls: list = []
     reasoning_items: list = []
@@ -2334,8 +2698,15 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
     usage = {"input_tokens": None, "output_tokens": None}
     finish_reason = None
     summary_started = False
+    # ROADMAP_v3 §126 (NR2, NR3): events counted, and the Responses API's
+    # own word for a reply withheld for its content.
+    events = 0
+    withheld = None
+    # §126 (NR1). A copy of a body whose type says it is not a stream.
+    kept = _keep_what_is_read(getattr(stream, "response", None))
     try:
         for event in stream:
+            events += 1
             kind = getattr(event, "type", None)
             if kind == "response.output_text.delta":
                 delta = getattr(event, "delta", None)
@@ -2377,6 +2748,8 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
                 details = getattr(response, "incomplete_details", None)
                 if getattr(details, "reason", None) == "max_output_tokens":
                     finish_reason = OUTPUT_CEILING
+                elif getattr(details, "reason", None) == _OPENAI_REFUSAL:
+                    withheld = _OPENAI_REFUSAL
             elif kind == "response.failed":
                 raise _chatgpt_stream_failure(
                     getattr(getattr(event, "response", None), "error", None))
@@ -2393,6 +2766,14 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
         close = getattr(stream, "close", None)
         if callable(close):
             close()
+
+    # §126, above D21 for the OpenAI-compatible branch's reason.
+    if not events:
+        raise _no_reply("CHATGPT", getattr(stream, "response", None), kept,
+                        "event")
+    if (withheld is not None and not pending_calls
+            and not "".join(text_parts).strip()):
+        raise _withheld("CHATGPT", "incomplete_details reason", withheld)
 
     usage, unreported = _stream_usage("CHATGPT", usage, supports_stream_usage)
     calls = []
@@ -2414,6 +2795,7 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
         # ROADMAP_v3 §104 (OC1). Already mapped from `incomplete_details`
         # above, where it was read for the tool arguments alone.
         finish_reason=finish_reason,
+        ceiling=ceiling,
     ))
 
 
@@ -2465,6 +2847,13 @@ def _resend_without_effort(client, provider_name: str, model: str,
         if provider_errors.is_transient(failure):
             raise failure from refusal
         raise refusal from None
+    # ROADMAP_v3 §126 (NR1). An answer whose type says it is not an event
+    # stream is not yet a stream that opened, so nothing is recorded on it;
+    # the caller reads it, and refuses it if nothing came of it. A server
+    # that streams under another type is sent the effort again next turn,
+    # which is one refusal and one resend more, and no lost turn.
+    if _says_not_a_stream(getattr(stream, "response", None)):
+        return stream
     _effort_levels_cache[(provider_name, model)] = []
     logger.warning(
         "%s/%s refused reasoning effort %r (%s). Sent again without it, "
@@ -2545,9 +2934,10 @@ def call_model_stream(
         return
 
     if provider_name == "ANTHROPIC":
+        ceiling = ceiling_for(provider_name, model)
         stream_kwargs = dict(
             model=model,
-            max_tokens=config.MAX_TOKENS,
+            max_tokens=ceiling,
             system=system_prompt,
             messages=translated_messages,
             tools=_tools_for_provider(provider_name, tool_schemas),
@@ -2555,7 +2945,14 @@ def call_model_stream(
         stream_kwargs.update(sampling)
         stream_kwargs.update(thinking)
 
-        with client.messages.stream(**stream_kwargs) as stream:
+        # §127 (OC8). anthropic sends the request as its stream manager is
+        # ENTERED, so the manager is entered through a stack the lower resend
+        # can enter a second one on; the stack exits whichever was opened.
+        with contextlib.ExitStack() as opened:
+            stream, ceiling = _open_lowering(
+                lambda value: opened.enter_context(client.messages.stream(
+                    **{**stream_kwargs, "max_tokens": value})),
+                provider_name, model, ceiling)
             # §38 O3. Iterating the STREAM rather than stream.text_stream,
             # because text_stream yields text deltas only and there is no
             # way to have both: `text_stream` is an instance attribute
@@ -2574,12 +2971,25 @@ def call_model_stream(
             # accumulated answer read off get_final_message() below, not
             # off these deltas, so nothing here can change what this
             # branch returns.
+            #
+            # ROADMAP_v3 §126 (NR1, NR2). The manager has sent the request
+            # by now, so the response is there before the first event, for
+            # NR1's copy. And a stream that delivered no event at all is
+            # named: get_final_message() raised a bare AssertionError for
+            # it, whose whole description was "AssertionError".
+            kept = _keep_what_is_read(getattr(stream, "response", None))
+            events = 0
             for ev in stream:
+                events += 1
                 kind = getattr(ev, "type", None)
                 if kind == "text":
                     yield StreamToken(text_delta=ev.text)
                 elif kind == "thinking":
                     yield StreamToken(thinking_delta=ev.thinking)
+            if not events:
+                raise _no_reply(provider_name,
+                                getattr(stream, "response", None), kept,
+                                "event")
             final_msg = stream.get_final_message()
             text = "\n".join(
                 b.text for b in final_msg.content if b.type == "text"
@@ -2609,6 +3019,11 @@ def call_model_stream(
                 else:
                     calls.append(ToolCallRequest(
                         id=b.id, name=b.name, input=b.input))
+            # §126 (NR3). The model's own refusal, with nothing kept.
+            if (getattr(final_msg, "stop_reason", None) == _ANTHROPIC_REFUSAL
+                    and not calls and not text.strip()):
+                raise _withheld(provider_name, "stop_reason",
+                                _ANTHROPIC_REFUSAL)
             # model_dump() rather than a hand-built dict: what goes back on
             # the wire has to be what came off it, field for field, or the
             # signature does not verify. redacted_thinking is included for
@@ -2663,15 +3078,17 @@ def call_model_stream(
             usage_unreported=unreported,
             thinking=_thinking_record(provider_name, model, thinking_blocks),
             finish_reason=OUTPUT_CEILING if cut else None,
+            ceiling=ceiling,
         ))
         return
 
     if provider_name == "GOOGLE":
         from google.genai import types as genai_types
+        ceiling = ceiling_for(provider_name, model)
         genai_config_kwargs = dict(
             system_instruction=system_prompt,
             tools=_tools_for_provider(provider_name, tool_schemas),
-            max_output_tokens=config.MAX_TOKENS,
+            max_output_tokens=ceiling,
         )
         genai_config_kwargs.update(sampling)
         genai_config_kwargs.update(thinking)
@@ -2695,6 +3112,15 @@ def call_model_stream(
         # `billed` read short by them on a thinking model until this batch.
         google_counts = dict.fromkeys(_GOOGLE_COUNTS)
         google_finish = None
+        # ROADMAP_v3 §126 (NR2, NR3). Whether any chunk carried a candidate,
+        # the first chunk's HTTP record for the error, and a prompt block.
+        # The rule reads candidates and not the content type: google-genai
+        # hands headers over only on a parsed chunk, and the real API's
+        # stream header was not measured here, so a rule that read it
+        # would be a guess every Google call depended on.
+        candidates_seen = False
+        first_http = None
+        blocked = None
 
         # ROADMAP_v3 §118 (SC1). The SDK's generator, kept so it is closed
         # in the `finally` below however the loop ends, rather than left to
@@ -2702,13 +3128,26 @@ def call_model_stream(
         # never closes the response itself; closing its generator unwinds
         # the one holding it, which is what releases the connection
         # (measured: 0.1 s after a stop against a local server).
-        chunks = client.models.generate_content_stream(
-            model=model,
-            contents=translated_messages,
-            config=genai_types.GenerateContentConfig(**genai_config_kwargs),
-        )
+        #
+        # §127 (OC8). Primed, so the request is made, and a refused ceiling
+        # sent lower, before the loop below reads anything.
+        chunks, ceiling = _open_lowering(
+            lambda value: _Primed(client.models.generate_content_stream(
+                model=model,
+                contents=translated_messages,
+                config=genai_types.GenerateContentConfig(
+                    **{**genai_config_kwargs, "max_output_tokens": value}),
+            )),
+            provider_name, model, ceiling)
         try:
             for chunk in chunks:
+                if first_http is None:
+                    first_http = getattr(chunk, "sdk_http_response", None)
+                if chunk.candidates:
+                    candidates_seen = True
+                feedback = getattr(chunk, "prompt_feedback", None)
+                if _google_block(feedback) is not None:
+                    blocked = feedback
                 candidate = chunk.candidates[0] if chunk.candidates else None
                 # ROADMAP_v3 §104 (OC1). The last chunk to carry one says how
                 # the reply ended; getattr for the bare namespaces the stream
@@ -2757,6 +3196,23 @@ def call_model_stream(
             if callable(close):
                 close()
 
+        # §126, above D21 for the OpenAI-compatible branch's reason. A
+        # blocked prompt comes back with no candidate, so it is read first:
+        # its reason says more than "nothing came back".
+        empty = not calls and not "".join(text_parts).strip()
+        if blocked is not None and empty:
+            raise _withheld(provider_name, "prompt block_reason",
+                            _google_block(blocked),
+                            getattr(blocked, "block_reason_message", None))
+        if not candidates_seen:
+            media = _media_type(getattr(first_http, "headers", None))
+            if media is not None and media != EVENT_STREAM:
+                raise _not_a_stream(provider_name, None, media,
+                                    getattr(first_http, "body", None))
+            raise _nothing_streamed(provider_name, None, "candidate")
+        if _google_refused(google_finish) and empty:
+            raise _withheld(provider_name, "finish_reason", google_finish)
+
         # §97 (UF2, UF4). Each field kept per its own last report above,
         # then combined once: thoughts join the candidates in output
         # (`_sum_reported`, so neither alone being absent zeroes the other),
@@ -2782,15 +3238,17 @@ def call_model_stream(
             thinking=_thinking_record(provider_name, model, signatures),
             finish_reason=(OUTPUT_CEILING if _google_cut(google_finish)
                            else None),
+            ceiling=ceiling,
         ))
         return
 
     # OpenAI-compatible path (supports_stream_usage already read above)
     full_messages = [{"role": "system", "content": system_prompt}] + translated_messages
+    ceiling = ceiling_for(provider_name, model)
     openai_kwargs = dict(
         model=model,
         messages=full_messages,
-        max_completion_tokens=config.MAX_TOKENS,
+        max_completion_tokens=ceiling,
         tools=_tools_for_provider(provider_name, tool_schemas),
         stream=True,
     )
@@ -2808,7 +3266,13 @@ def call_model_stream(
 
     finish_reason = None
     try:
-        stream = client.chat.completions.create(**openai_kwargs)
+        # §127 (OC8): a model that refuses the ceiling is sent a lower one,
+        # before the effort is asked about; the effort resend below sends
+        # the ceiling this call began with.
+        stream, ceiling = _open_lowering(
+            lambda value: client.chat.completions.create(
+                **{**openai_kwargs, "max_completion_tokens": value}),
+            provider_name, model, ceiling)
     except Exception as refusal:
         if not (thinking and provider_errors.refuses_effort(refusal)):
             # Batch 258: a page-not-found names the address, not a model.
@@ -2826,8 +3290,14 @@ def call_model_stream(
     # garbage collection happened to run. The resend's stream is this
     # one too. `getattr` for the ChatGPT branch's reason: a stand-in
     # stream need not have `close`.
+    chunks = 0
+    # ROADMAP_v3 §126 (NR1). The SDK reads the body as events whatever its
+    # content type says, so a body that says it is not a stream is copied as
+    # it is read, for the error should nothing come of it.
+    kept = _keep_what_is_read(getattr(stream, "response", None))
     try:
         for chunk in stream:
+            chunks += 1
             if chunk.choices:
                 # W4 (#37): free -- chunk.choices[0] is already read here. The
                 # provider sets this on the last content chunk, and `or
@@ -2906,6 +3376,16 @@ def call_model_stream(
         if callable(close):
             close()
 
+    # ROADMAP_v3 §126. ABOVE D21, so a stream that brought back nothing is
+    # named as that rather than as missing usage, which is the error D21
+    # gave it under `supports_stream_usage` and the only one it ever got.
+    if not chunks:
+        raise _no_reply(provider_name, getattr(stream, "response", None),
+                        kept, "chunk")
+    if (finish_reason == _OPENAI_REFUSAL and not tool_fragments
+            and not "".join(text_parts).strip()):
+        raise _withheld(provider_name, "finish_reason", finish_reason)
+
     # D21: if the provider is marked as supporting stream usage but we
     # got no usable usage, the stream was likely interrupted before the
     # final usage chunk arrived. Raise rather than silently reporting zero.
@@ -2956,6 +3436,7 @@ def call_model_stream(
         thinking=_thinking_record(provider_name, model, reasoning_blocks),
         finish_reason=(OUTPUT_CEILING if finish_reason == OUTPUT_CEILING
                        else None),
+        ceiling=ceiling,
     ))
 
 

@@ -164,8 +164,17 @@ def write_text_atomic(path: str, text: str, *, newline: str = "") -> None:
                           newline=newline)
 
 
+def write_bytes_atomic(path: str, data: bytes) -> None:
+    """Write *data* to *path* through a temp file, replacing the name rather
+    than writing through it (ROADMAP_v3 §129, AW1). For `report.pdf`, the one
+    artifact that is not text; the same mechanics as `write_text_atomic`,
+    for its reason."""
+    _replace_through_temp(path, lambda handle: handle.write(data),
+                          binary=True)
+
+
 def _replace_through_temp(path: str, write_body, *,
-                          mode=None, newline=None) -> None:
+                          mode=None, newline=None, binary=False) -> None:
     """Write through a unique temp file and `os.replace` it onto `path`.
 
     ONE COPY OF THE MECHANICS, which is this module's whole reason for
@@ -242,7 +251,8 @@ def _replace_through_temp(path: str, write_body, *,
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     fd = os.open(tmp, flags, 0o666 if mode is None else mode)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as f:
+        with (os.fdopen(fd, "wb") if binary else
+              os.fdopen(fd, "w", encoding="utf-8", newline=newline)) as f:
             write_body(f)
         os.replace(tmp, path)
     except BaseException as exc:

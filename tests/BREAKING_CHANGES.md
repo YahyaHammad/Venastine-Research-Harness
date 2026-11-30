@@ -27,7 +27,78 @@ other name.
 | **Pass 2's prompt asks for `depends_on`** | `TestTheExtractionChangedNoPassPrompt::test_the_pass_prompt_is_byte_identical[Pass 2-4a3d040614c2f3ef]` | DG1. The pass prompts are pinned by digest, and Pass 2's moved on purpose. A later deliberate edit to `claim_extraction.md` updates `PASS_DIGESTS` with a comment saying why |
 | **`claim_extraction.md`'s example is a payload** | `test_the_prompt_s_example_passes_the_boundary_with_nothing_dropped` | DG1. The test parses the first ```json block after the shared preamble and validates it as Pass 2. An example that drifts from the spec, or links to an id it does not define, fails |
 
+## A stream request that brought back no reply (batch 301, ROADMAP_v3 §126)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A stream request that brings back no reply raises `NoReply`** | `test_the_measured_answer_is_refused_with_what_it_said`, `test_it_is_refused`, `test_a_content_filter_with_nothing_kept_is_refused` | NR1-NR3. A stand-in stream that yields nothing, a Google one whose chunks carry no candidate, or a reply marked withheld with nothing in it raises now. A test whose question is the REQUEST says `pytest.raises(NoReply)`; one that wants an answer gives the stream one chunk |
+| **A stand-in Anthropic stream yields an event** | `test_anthropic_max_tokens_is_the_ceiling`, `test_the_last_call_is_refused_with_w4s_wording` | NR2. `_AnthropicStream` in `test_output_ceiling.py` yields one `message_start`, as a real stream opens with; a stream with no event is refused before `get_final_message` |
+| **An empty Google candidate list is `NoReply`** | `test_call_model_google_empty_candidates` | NR2. It asserted an empty reply, which the owner ruled out; it asserts the error now, and still no IndexError |
+| **A request test's empty stream raises** | `test_call_model_stream_delivers_to_a_flagged_provider`, `test_call_model_stream_delivers_to_a_flagged_google` | NR2. The captured request is asserted after `pytest.raises(NoReply)` |
+| **A scripted final reply with no text and no call is asked about** | `test_every_step_reaches_the_ledger`, `test_growth_excludes_the_inherited_prompt_and_counts_outputs`, `test_it_is_followed_by_one_ask_in_the_owners_words` | NR5. The loop takes another step after it, so a test counting calls or usage gives its final reply text: `_resp` in `test_spend_and_size.py` says `"done"` |
+| ~~`test_a_step_with_nothing_readable_completes_as_it_did`~~ | `test_a_step_with_nothing_readable_is_not_reasoning_only` | NR5 amends RO1: a step with nothing readable is a bare reply and is asked about in NR5's words |
+| **Replay draws a bare assistant row as a system line** | `test_a_stored_bare_row_is_drawn_from_its_shape`, `test_a_row_with_only_unreadable_reasoning_is_drawn_too` | NR6. A test that stores an empty assistant row and lists replay entries gets `("system", EMPTY_REPLY_LINE)` where it got nothing |
+| **The `iter_bytes` of a response whose type is not an event stream is wrapped** | `test_the_openai_and_anthropic_streams_still_expose_their_response`, `test_any_other_type_that_held_no_event_is_refused`, `test_a_stream_sent_under_another_type_still_streams_live` | NR1. `_keep_what_is_read` sets an instance `iter_bytes` that copies what the SDK reads. A stand-in without `response`, or whose `response` names `text/event-stream` or no type, is left alone; one naming another type needs a callable `iter_bytes` for the copy, and is refused only if it delivered nothing |
+| **`NoReply` is never retried** | `test_the_retry_rule_reads_it_as_permanent`, `test_through_the_loop_one_request_and_the_turn_fails_saying_why` | NR4. It has no `status_code`, and `provider_errors.is_transient` reads it as permanent for that. Giving it one would put it through the loop's retry |
+
 ---
+
+
+## The step and output ceilings raised (batch 302, ROADMAP_v3 §127)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`max_tokens` ships at 32000, on line 55** | `test_a_one_line_change_is_one_line`, `test_a_write_is_visible_to_the_next_catalogue`, `test_the_second_edit_reports_the_first_as_its_before`, `test_changes_accumulate_across_keys`, `test_a_write_invalidates_it`, `test_an_edit_from_outside_is_picked_up`, `test_setting_a_value_to_what_it_already_is_changes_no_lines` and three more in `test_config_edit.py` | OC9. Tests that copy the shipped `config.yaml` pin its figures. Four comment lines above the key say what a model that refuses it is sent, so the key moved from line 51 to 55 |
+| **`max_iterations` ships at 100** | `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC9. The fixture asserts the shipped figures before it simulates a release that moves `max_iterations` to 55; those assertions read 32000 and 100 |
+| **The `/config` panel offers 32000 for `max_tokens`** | `test_a_free_form_value_is_offered_only_into_an_empty_slot`, `test_one_argument_explains_that_key`, `test_an_untouched_copy_still_answers`, `test_an_ordinary_key_is_written_without_a_modal`, `test_a_value_that_is_already_set_writes_nothing` | OC9. The half-typed probe is `3` now, which `32000` starts with; `1` would pass without testing anything |
+| **`core.client._output_ceilings` is a process memo** | `test_every_memo_in_production_is_reset_or_exempt` | OC8. `clear_client_cache` resets it with the effort cache, and `RESET_ELSEWHERE` names it |
+
+
+## The context figure after a fold (batch 303, ROADMAP_v3 §128)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The loop calls `memory.record_input_estimate` when a call reported no input count** | every test that drives `_run` with `FakeMemory` and a response whose `usage_unreported` names `input_tokens` | CX3. `FakeMemory` has the method and records each estimate in `recorded_estimates`; a stand-in memory of your own needs it too |
+| **The sidebar reads `memory.input_tokens_estimated`** | `test_the_denominator_is_the_window_and_the_trigger_is_named`, `test_a_session_trigger_is_marked_on_the_fold_figure`, `test_hidden_at_mount_then_follows_thread_state_and_resets`, `test_the_usage_line_writes_millions_in_m`, `test_a_coerced_zero_reaches_the_ledger_as_unreported`, `test_a_ctrl_click_opens_the_pane_and_disables_the_prompt`, `test_loop_events_land_while_a_modal_is_open` | CX4. A `SimpleNamespace` memory the usage line reads carries `input_tokens_estimated=False` beside `billed_tokens` and `last_input_tokens` |
+| **A fold's line carries the thread's new size** | none changed | CX2. `"N earlier messages compacted into a summary"` is followed by `; the thread is now about M tokens, estimated until the next call measures it`. Match the start, as the existing tests do |
+
+
+## Artifacts written by replacing their names (batch 304, ROADMAP_v3 §129)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`weasyprint.HTML` is called with `url_fetcher=`, and `write_pdf()` with no target** | `test_a_pdf_render_failure_degrades_with_a_warning` | AW3. A stand-in `HTML(string)` raised TypeError on the new keyword, which the render guard swallowed, so the test passed for that reason and not for the disk-full it names. The stand-in takes `url_fetcher=None`; a stand-in `write_pdf` returns bytes with no target |
+| **`write_run_artifacts` raises OSError for a run folder that is a link** | none changed | AW2. Both shells catch it as before. A test that points `OUTPUT_DIR` at a link is fine; one that makes `<run>` itself a link expects the refusal |
+
+
+## The provider store's first launch (batch 305, ROADMAP_v3 §130)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`provider_store.entries()` no longer raises StoreUnreadable for a row whose key does not decrypt** | `test_a_key_moved_to_another_row_does_not_decrypt` | PL1. The row comes back with `API_KEY` empty and `key_unreadable` True; the test asserts that and the other row's key |
+| **`provider_store.create` builds under `<path>.<hex>.tmp` and publishes it with `os.link`** | none changed | PL3. A test that patches `_create_file` or `_connect` sees the temporary path first, not the store's |
+| **`create` removes the keystore entry of a store it never published** | none changed | PL2. The conftest's `MemoryKeystore` has `delete`; a test keystore without one keeps the entry, which `_forget_key` logs |
+| **`migrate_legacy` keeps a file not every entry of which is a provider's, and an empty `{}`** | none changed | PL5. A test importing `{"X": {"some": 1}}` sees the file kept and named |
+
+## Four boundary checks (batch 306, ROADMAP_v3 §131)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_SHELL_METACHARACTERS` holds `\n` and `\r`, and `_is_inert` refuses every other whitespace but space and tab** | none changed | SB1. A command with a line break inside it, or a vertical tab, form feed or Unicode space anywhere, is not INERT. A line break at either end still is |
+| **`check_workspace` refuses a workspace that contains the user config directory** | none changed | SB2. A test whose workspace is a folder above its `~/.config/venastine` -- `HOME` redirected to a subfolder of the workspace's parent, say -- gets the refusal; point the workspace beside the directory |
+| **`check_input_policy` refuses a metadata service or a link-local address in an `mcp__` tool's arguments** | none changed | SB3. A test that hands an MCP tool `169.254.x.x`, `fe80::` or a metadata name expects the refusal; built-in tools are as they were |
+| **The shell routes' `nosec B603` comments name their shell** | `test_only_the_argv_route_says_there_is_no_shell`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
+
+## The container's own flags (batch 307, ROADMAP_v3 §132)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_docker_argv` adds `--security-opt no-new-privileges`** to every container | `test_the_golden_one_shot_argv` | CH1. A test comparing a whole argv adds the two items after `--network none`, or sets `container_hardening` to a `ContainerHardening` with it off through `set_posture` |
+| **`_venastine_readonly_mount` is `_venastine_hidden_mount`, and returns `--tmpfs /workspace/.venastine:ro`** | `test_it_is_hidden_when_it_is_really_there`, `test_docker_gets_the_workspace_writable_and_the_subtree_hidden` (were ~~`test_it_is_mounted_read_only_when_it_is_really_there`~~ and ~~`test_docker_gets_the_workspace_writable_and_the_subtree_read_only`~~, renamed) | CH6. No `-v` names `.venastine` any more; look for the tmpfs |
+| **`Posture` has a `container_hardening` field**, defaulted to the shipped flags | none changed | CH5. A constructor that names every other field keeps working; a test that wants a flag passes `container_hardening=ContainerHardening(...)` to `set_posture` |
+| **26 authority keys** | `test_the_config_command_gates_every_posture_key` | CH5: the four `sandbox_*` flags, each with its `AUTHORITY_EFFECT` sentence |
+| **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
+| **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
@@ -6387,7 +6458,7 @@ the only reason it lands now is that the review happened now.
 | **A shim that asks uv before PATH, takes the caller's `.venv`, or downloads a Python** | `TestTheShellInstallerAsksUvForAPython`, `TestThePowerShellInstallerAsksUvForAPython` | Batch 241 (UV6). Measured on uv 0.13.4 and 0.12.5: without `--system`, `uv python find` answered with the `.venv` in the current directory |
 | **A CI job back on pip, or uv pinned at two versions** | `test_uv_has_one_pin_and_every_suite_job_installs_with_it` | Batch 241 (UV1, UV2). The owner chose one pin, the one `deploy-demo.yml` and the hosted bridge already had |
 | ~~`test_the_opt_out_comes_from_the_flag_or_the_environment` faking `install(ref, root, bin_dir, modify_path)`~~ | the same test, its fake taking `uv` | Batch 241 (UV3): `main()` hands `install()` the uv it found, as it hands it PATH, so the old fake's signature no longer fits the call |
-| **A reasoning-only reply that ends the turn in silence, or is asked about more than once, or on the last step** | `TestTheLoopAsksOnce` in `test_reasoning_only.py` | Batch 256 (ROADMAP_v3 §95, RO1/RO2). Measured on one provider, 33 of 316 turns ended that way with the model's call written inside its reasoning. The ask is one harness row per run; nothing unreadable (a `redacted_thinking` or signature-only record) counts |
+| **A reasoning-only reply that ends the turn in silence, or is asked about more than once, or on the last step** | `TestTheLoopAsksOnce` in `test_reasoning_only.py` | Batch 256 (ROADMAP_v3 §95, RO1/RO2). Measured on one provider, 33 of 316 turns ended that way with the model's call written inside its reasoning. The ask is one harness row per run; nothing unreadable (a `redacted_thinking` or signature-only record) counts as reasoning-only, and since batch 301 such a reply is §126's bare empty reply, which shares the one ask |
 | **A user row the loop writes inside a turn read as a turn start** | `TestTheAskIsNotATurn`, `test_an_ask_inside_a_turn_opens_no_turn` in `test_storage_e2e.py` | Batch 256 (RO3). `storage.starts_turn` is the rule at six readers. `FakeStorage.turn_start_ids` and `mark_turn_failed` now call it, as production does, and `FakeMemory` gained `add_harness_message`, which the loop calls on a reasoning-only step |
 | **A live reasoning-only line that its replay draws differently, or a CLI step printed after the notice that describes it, or twice** | `TestTheShellsDrawWhatReplayDraws` | Batch 256 (RO5) |
 | **The research retry quoting an empty reply under "Start of your failed output", or the trace calling every notice a compaction** | `TestTheResearchPath` | Batch 256 (RO6, RO8). A non-compaction notice inside a pass now reads `notice during <pass>`, including `todo_write`'s and `approval_reused` |

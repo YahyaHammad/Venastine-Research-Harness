@@ -1533,3 +1533,74 @@ def test_openai_still_spells_it_length_and_max_output_tokens():
             IncompleteDetails.model_fields["reason"].annotation)[0])
         assert "length" in chunk
         assert "max_output_tokens" in incomplete
+
+
+# ---- ROADMAP_v3 §126 (NR1-NR3): what the branches read for "no reply" -----
+#
+# Each branch compares the provider's own word for a reply it withheld, and
+# reads the HTTP response the SDK hands over before its first read. A word an
+# SDK renamed, or a field it moved, would put the silent empty reply back with
+# nothing failing (D22). tests/test_empty_reply_refusal.py drives the four
+# branches on these same pins; this asks each pin for the names alone.
+
+def test_openai_still_spells_a_withheld_reply_content_filter():
+    import typing
+
+    with real_package("openai", "httpx"):
+        from openai.types.chat.chat_completion_chunk import Choice
+        from openai.types.responses.response import IncompleteDetails
+
+        import core.client as client
+
+        chunk = typing.get_args(typing.get_args(
+            Choice.model_fields["finish_reason"].annotation)[0])
+        incomplete = typing.get_args(typing.get_args(
+            IncompleteDetails.model_fields["reason"].annotation)[0])
+        assert client._OPENAI_REFUSAL in chunk
+        assert client._OPENAI_REFUSAL in incomplete
+
+
+def test_anthropic_still_spells_a_withheld_reply_refusal():
+    import typing
+
+    with real_package("anthropic", "httpx"):
+        from anthropic.types import StopReason
+
+        import core.client as client
+
+        assert client._ANTHROPIC_REFUSAL in typing.get_args(StopReason)
+
+
+def test_google_still_has_every_reason_the_branch_reads():
+    with real_package("google", "httpx"):
+        from google.genai import types as genai_types
+
+        import core.client as client
+
+        finish = {member.value for member in genai_types.FinishReason}
+        assert client._GOOGLE_REFUSALS <= finish, (
+            client._GOOGLE_REFUSALS - finish)
+        assert client._GOOGLE_NO_BLOCK in {
+            member.value for member in genai_types.BlockedReason}
+        feedback = genai_types.GenerateContentResponsePromptFeedback
+        assert {"block_reason", "block_reason_message"} <= set(
+            feedback.model_fields)
+        assert {"prompt_feedback", "sdk_http_response"} <= set(
+            genai_types.GenerateContentResponse.model_fields)
+        assert {"headers", "body"} <= set(
+            genai_types.HttpResponse.model_fields)
+        assert client._google_refused(genai_types.FinishReason.SAFETY)
+        assert not client._google_refused(genai_types.FinishReason.STOP)
+
+
+def test_the_openai_and_anthropic_streams_still_expose_their_response():
+    """NR1 reads `stream.response` before the first event; a stand-in with
+    none is skipped, so a rename here would skip the real one too."""
+    with real_package("openai", "httpx"):
+        from openai import Stream
+
+        assert "response" in Stream.__annotations__
+    with real_package("anthropic", "httpx"):
+        from anthropic.lib.streaming import MessageStream
+
+        assert isinstance(MessageStream.__dict__.get("response"), property)

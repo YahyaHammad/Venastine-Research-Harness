@@ -34838,3 +34838,419 @@ with dark the default.
 - A cycle member's floor ignores the rest of its cycle.
 - A link across candidates is marked, not judged.
 - The page's script is checked by hand in a browser, not by the suite, which reads its text.
+
+## Batch 301 -- A stream request that brought back no reply says so, and a bare empty reply is asked about (ROADMAP_v3 §126, NR1-NR6) (2026-11-30)
+
+**Reported.** On the owner's WSL install, a chat thread on an OpenAI-compatible provider stopped
+answering in the middle of a review. It stayed silent through nudges and a restart. The owner asked
+for the cause before any fix, and for the fix to be kept apart from the unmerged pull request the
+review was about. This branch is cut from `main` (`34c4c4f`, 0.3.33), not from that branch. Once that pull request merged, the
+branch was rebased onto `main` at `747b2b2` (0.3.34); the version keeps its 0.3.33 base and identity.
+
+**Measured** (another session, with live probes the owner approved).
+- The provider's front gateway answered the streaming request with HTTP 200 and `application/json`,
+  gzipped. The body was `{"code":"-1","respCode":"Connection prematurely closed BEFORE response"}`.
+  The request never reached the provider's model router.
+- Bisected, the trigger is two lines of a stored tool result, the repository's own XXE test strings:
+  an XML declaration, and a `DOCTYPE` that declares an external entity. Each line alone streamed.
+  The two together were dropped every time, five tries of five.
+- The openai SDK parses a `stream=True` body as events without looking at the content type. So that
+  answer gave zero chunks and no error, and the OpenAI-compatible branch returned an empty reply.
+  - D21 would have caught it only with `supports_stream_usage` on. That entry has it off, as do 12
+    of the 15 example entries.
+  - D20 stored the empty turn, the turn ended `complete`, and the person saw nothing.
+  - Every later turn sent the same content again.
+- Over a mock transport on the pins, the same answer behaves this way on the other branches:
+  - The Responses API gives zero events.
+  - google-genai gives one chunk with no candidate, and keeps none of the body.
+  - anthropic raises a bare `AssertionError` with no message.
+- No branch read a provider's in-band refusal either.
+- In the owner's database there were about 113 empty replies since 11-13. 107 had readable
+  reasoning. Six were bare: three are this refusal, and three are unexplained.
+
+**Settled with the owner.** Seven questions were asked, and each recommended answer was chosen:
+- all four branches;
+- never retried;
+- a bare reply nudged once, sharing §95's ask;
+- derived from the row, no marker;
+- in-band refusals as the same error;
+- the bare-reply wording;
+- the error's wording, asked once the body was known.
+
+With that last answer the owner added a rule: the fix must not cause a refusal on a provider where
+none would have happened. That rule overturned an earlier answer to refuse on the header alone,
+before the SDK read anything. A server that streams real events under the wrong content type would
+have stopped working, so NR1 became a copy:
+- `_keep_what_is_read` keeps the first 64 KiB of the decoded body as the SDK reads it.
+- The error is raised only if nothing came of it.
+
+**Built.**
+- `core/client.py`:
+  - `NoReply`, with `kind` and no `status_code`, so it is never retried.
+  - `_keep_what_is_read`, `_no_reply`, `_not_a_stream`, `_nothing_streamed` and `_withheld`.
+  - They are called in all four branches, above D21. `_says_not_a_stream` stops the effort resend
+    recording an answer that is not yet a stream.
+- `core/loop.py`: `_empty_reply` and `_empty_reply_reply`, beside §95's at the no-tool-calls
+  branch, sharing its `nudged` flag.
+- `core/replay.py`: `is_empty_reply` and `EMPTY_REPLY_LINE`. A bare assistant row is replayed as a
+  system line.
+- `main.py` and `tui/app.py` draw that line live, and then the ask or the end notice.
+- `core/reasoning/json_retry.py`: `_why_empty` names the bare kind.
+
+**Changed in the tests.**
+- `tests/test_empty_reply_refusal.py` (88, new). The real openai, anthropic and google-genai SDKs
+  run over mock transports, together with the real loop, both shells and replay.
+- `tests/test_sdk_conformance.py`: four pins for the refusal spellings and the fields read.
+- Five older files relied on an empty stream or an empty final reply, and say so now:
+  - `test_output_ceiling.py`: the Anthropic stand-in yields `message_start`.
+  - `test_spend_and_size.py`: a final reply has text.
+  - `test_image_input.py`: the request is asserted after `pytest.raises(NoReply)`.
+  - `test_client_translation.py`: Google's empty candidates raise.
+  - `test_reasoning_only.py`: RO1's "completes as it did" became NR5's ask.
+- `tests/BREAKING_CHANGES.md`: nine rows.
+
+**Verified.**
+- Full suite on Windows with `AGENT_WORKSPACE` unset, in a pinned venv built for this batch: 11353
+  passed, 91 skipped (11444), 0 failed, in 3:01. It ran on this commit's tree; `45adac2` ran the same
+  before M8's test was changed, with the same counts.
+  - The first full run, before the docs, found 28 failures. Two were the record's own gates. The
+    other 26 were tests whose stand-ins answered with an empty stream or an empty final reply; each
+    says so now (above).
+- Against `main` (`34c4c4f`), in an export: `main`'s production files, this branch's tests, and the
+  new constants and the `NoReply` class appended with no behaviour, so the new file imports.
+  - 56 of the 88 new tests fail.
+  - The 32 that pass are controls. They cover: every stream that worked before, a mislabelled one
+    included, which is the owner's rule; text a filter cut short; the retry rule on the class; the
+    request sent to another provider after a failure, which held none of it on `main` either; and
+    the generic failure lines.
+  - Outside the new file, ten tests fail, each a deliberate change: three conformance pins of new
+    names, Google's empty candidates, RO1's four cases and the two image request tests.
+- Mutation: 45 mutants, one per claim, against a green control of the three files that hold
+  §126's tests. All 45 are killed.
+  - M8 survived its first run. Test pieces of 4096 bytes filled the 64 KiB copy exactly whether or
+    not the last one was cut. The test now reads 5000-byte pieces.
+  - The row that refuses on the header alone, which breaks the owner's rule, was killed first by a
+    sibling test. Re-run against the pin written for it (M43b), it is killed there too.
+- ruff is clean.
+- bandit, run as CI runs it over every tracked and new file, reports 47 findings, none new. The
+  count check finds no (file, test) count grew.
+- gitleaks with CI's config finds nothing in an export of the tracked and new files. The planted URL
+  credential in the new tests is not read as one.
+- pip-audit was not run: no requirements file changed, and the venv does not carry it.
+
+**Not done** (§126's gap register):
+- The harness cannot tell a filter from a crash. The message quotes the gateway and names no cause.
+- Whether NR5's ask recovers the three unexplained bare replies is not measured.
+- Google's real stream header was not measured, so NR2 reads candidates there.
+- The body of an event stream that ended empty cannot be quoted.
+- A refused call's usage is not counted.
+- A reply withheld after text is not flagged.
+- A server that streams under another content type pays one refusal more per turn if its model
+  refuses the effort.
+- The owner's stuck thread still holds the content. Its next turn now shows the gateway's words.
+
+## Batch 302 -- The step and output ceilings raised, and a ceiling a model refuses sent lower (ROADMAP_v3 §127, OC8, OC9) (2026-11-30)
+
+**Asked.** The owner asked to "raise the default number of max steps a bit", and in answer to the
+question chose 100, adding "also make the per call output ceiling default 32000". This was in the
+same message as four outside security reports and a compaction bug. Those are batches 303-307, all
+on this branch. Before anything was built, the branch was rebased onto `main` at `747b2b2` (0.3.34),
+where PR #312 had merged.
+
+**Measured.**
+- `max_iterations` (50) bounds every chat turn and research pass, and any agent that names no
+  `max_steps`.
+- §52's RB6 derived the fetch cache's cap of 128 from it, as twice 50 plus room. At 100 steps a
+  pass reaches 200 keys, so the cap had to move.
+- `max_tokens` (16,000) is sent unclamped in all four branches.
+- At 32,000, two kinds of server refuse calls they take at 16,000: a model capped between the two,
+  and a server whose window must hold the prompt and the ceiling together. Batch 301's rule from
+  the owner is that no change may do that.
+
+**Settled with the owner.** Three questions:
+- 100 steps.
+- One key for chat turns and research passes.
+- A resend at a lower ceiling when the ceiling is refused, chosen over clamping before sending or
+  shipping it as-is.
+
+**Built.**
+- `core/provider_errors.py`: `lower_ceiling` reads a 400, 413 or 422 that names the ceiling, most
+  specific first:
+  - anthropic's `a + b > c` and vLLM's window with the prompt's size are fitted under the window
+    and not kept;
+  - a stated cap (`at most`, `<=`, `between 1 and N`, `N, which is the maximum`, a range's
+    exclusive top) is the smallest of at least 1,024, and is kept;
+  - a refusal that names the ceiling and no number is resent at 16,000, and that is kept too.
+- `core/client.py`:
+  - `_open_lowering` opens every branch's request and resends once, under the effort resend's
+    rules;
+  - `ceiling_for` and `_output_ceilings` keep a stated cap for the session;
+  - anthropic's stream manager is entered through an `ExitStack`, because it sends on enter;
+  - google-genai's generator is `_Primed`, because it sends nothing until it is iterated;
+  - `ModelResponse.ceiling` records what was sent, and `output_ceiling(sent)` names it.
+- `core/loop.py`, `main.py`, `tui/app.py`, `core/reasoning/json_retry.py` and
+  `core/reasoning/orchestrator.py` name the ceiling a cut reply was sent.
+- `config.yaml` ships 100 and 32,000, `MAX_ENTRIES` is 208, and `CONFIG_ARCHITECTURE.md` and the
+  README row say so.
+
+**Changed in the tests.**
+- `tests/test_output_ceiling_resend.py` (45, new). It uses the real openai, anthropic and
+  google-genai SDKs and the ChatGPT route over mock transports.
+- The config, `/config` and merge tests that copy the shipped `config.yaml` pin 32000, 100 and
+  line 55. The half-typed probe is `3` now, because `1` would pass without testing anything.
+- `clear_client_cache` resets the new memo, and the memo census names it.
+
+**Verified.**
+- The full suite ran once before the record was written. That run found 12 failures:
+  - three were the record's own gates;
+  - four were `/config` tests pinning 16000;
+  - one was the memo census;
+  - three were §118's close tests, because `_Primed` closed the SDK object's iterator rather than
+    the object. It closes the object now.
+- Mutation: 42 mutants, one per claim, all killed. P15 survived its first run, and the rule was
+  wrong: with two stated caps it took the larger, and with one resend the smaller is the one that
+  binds.
+- Against the commit before this batch, with names only:
+  - 34 of the 45 new tests fail;
+  - the 11 that pass are controls;
+  - the pinned config tests fail by design.
+- ruff, bandit and gitleaks results are in batch 307's entry, which ran them over the whole set.
+
+**Not done** (§127's gap register):
+- A `max_iterations` above 104 outgrows the cache cap.
+- A window fit is not remembered.
+- A refusal worded in no measured or documented way is not read.
+- Learned caps last the session.
+
+## Batch 303 -- The context figure after a fold, and after a call that reported no usage (ROADMAP_v3 §128, CX1-CX4) (2026-11-30)
+
+**Reported.** After a compaction the sidebar's `ctx` kept the size from before it, with no error,
+until a later exchange, so whether the compaction went through could not be told. The owner asked
+for it to be verified against the code first.
+
+**Verified.**
+- `last_input_tokens` is written only by `record_input_tokens` after a model call, and
+  `compaction.compact` never touched it.
+- After every fold, the sidebar and §21's trigger read the pre-fold size until the next call
+  returned.
+- The TUI's `/compact` did not redraw the line.
+- A provider that reports no usage writes a 0, which D21's guard ignores, so an earlier provider's
+  figure stayed for good.
+
+**Settled with the owner.** One question: an estimate, marked, rather than clearing the figure until
+a call measured it.
+
+**Built.**
+- `core/memory.py`: `record_input_estimate` marks its figure, persisted as `last_input_estimated`,
+  and a measurement clears the mark.
+- `core/compaction.py`: a fold records the measurement less the estimated view that went, plus the
+  one that replaced it, and its line says the new size.
+- `core/loop.py`: a call whose `usage_unreported` names `input_tokens` records an estimate of what
+  the thread holds.
+- `tui/widgets.py`: the sidebar reads `ctx ~41k/200k (fold 180k), estimated`, and the mark is part
+  of its change-guard.
+- `tui/app.py`: passes the mark, and `/compact` redraws the line.
+- `main.py`: the stopped-early figures say `(estimated)`.
+
+**Changed in the tests.**
+- `tests/test_context_after_compaction.py` (21, new).
+- `FakeMemory` has `record_input_estimate` and the mark.
+- The `SimpleNamespace` memories that the sidebar reads, eight of them in three files, carry it.
+
+**Verified.**
+- Mutation: 14 mutants, one per claim, all killed. A redundant branch in the fold's arithmetic was
+  removed rather than left to survive.
+- Against the commit before this batch, with names only, 14 of the 21 new tests fail. The 7 that
+  pass are the measured paths, which are unchanged.
+- The full suite ran over batches 302-307 together; see batch 307's entry.
+
+**Not done** (§128's gap register):
+- The estimate is a character count.
+- A fold followed by failed calls keeps the estimate, marked, until a call succeeds.
+- The CLI shows `ctx` only on a stopped turn, as before.
+
+## Batch 304 -- What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing (ROADMAP_v3 §129, AW1-AW4) (2026-11-30)
+
+**Found.** Two outside reviews (PR #312's F2 and F6, and the in-harness-agent review's R6) said:
+- the harness writes run artifacts with `open(path, "w")`, which follows a link;
+- report.pdf renders the model's raw HTML with WeasyPrint's default fetcher.
+
+The owner chose this group to fix.
+
+**Verified.**
+- Every artifact, the sources, the chart and the PDF were written through their names.
+  `output/` is in the workspace, which is the launch folder since §123.
+- The run's folders were made with `exist_ok` and never checked.
+- On the read side, found while checking the write side: `load_supplied` checked each file but not
+  `supplied/` or the run folder, so a folder link had another folder's files read for the model.
+- The PDF read was established from WeasyPrint's documented API. WeasyPrint is not installed here.
+
+**Built.**
+- `output_writer._write_text`: `json_store.write_text_atomic` with `newline=None`, so each file keeps
+  the bytes it had.
+- `json_store.write_bytes_atomic`, for the PDF.
+- `output_writer.run_folder` refuses a run folder, `sources/` or `code/` that is not where its name
+  says. The test is `protected_paths.named_in_place`, which both a symbolic link and a junction fail.
+- `load_supplied` reads nothing through such a folder.
+- report.pdf is rendered with `url_fetcher=_fetch_nothing`.
+
+**Changed in the tests.**
+- `tests/test_artifact_links.py` (28, new).
+- `test_output_writer.py`'s PDF stand-in takes `url_fetcher`. It had started passing on a
+  TypeError.
+
+**Verified.**
+- Mutation: 15 mutants, one per claim, all killed.
+  - `islink` in `named_in_place` was removed before the pass. The realpath comparison already
+    catches what it caught, so a mutant would have survived it.
+- Against the commit before this batch, 20 of the 28 tests fail, and 7 controls pass.
+  - The PDF replacing test passed there at first, because the stand-in ignored a target. It honours
+    one now, as WeasyPrint does.
+- On Windows a symbolic link cannot be made without the privilege, so one test skips there and a
+  junction stands in for the link in every other test. In WSL all 28 pass with real links.
+
+**Not done** (§129's gap register):
+- WeasyPrint was not run.
+- A folder swapped in the instant between the check and the write.
+
+## Batch 305 -- The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json (ROADMAP_v3 §130, PL1-PL7) (2026-11-30)
+
+**Found.** An outside review of the `providers.json` migration (M1-M7). The owner chose the group
+to fix, and answered two forks: import a file only when every entry is a provider's, and let a bad
+row lose only its own key.
+
+**Verified.**
+- One row whose key did not decrypt raised out of `entries()`. That hid every provider, and with an
+  old file beside the store the import raised out of every launch.
+- `prepare_store` caught StoreError alone. A lost create race (FileExistsError, after a keystore
+  entry was saved), a keystore entry that was not base64, a full disk and a sign-in that would not
+  move all escaped it.
+- Any `providers.json` in the launch folder that parsed as an object of objects was imported and
+  deleted, and so was `{}`.
+- A create killed between making the file and writing its rows left a store nothing could open or
+  replace.
+- A file with a BOM never imported.
+- The passphrase store was made after a second keystore deadline.
+
+**Built.**
+- `entries()` row by row: a bad key comes back empty and marked, settings that do not parse come
+  back empty. `NOT_FIELDS` is the one list callers strip.
+- `create` fills a temporary file and publishes it with `os.link`. The loser of a race gets
+  `StoreExists`, its keystore entry is removed, and it opens the winner's.
+- A partial store from before is discarded and made again at launch.
+- `prepare_store` and `migrate_legacy` catch everything and name it; each file imports on its own.
+- `_provider_shaped` decides what is imported; old files and the named file are read as
+  `utf-8-sig`.
+- `create(..., use_keystore=False)` for the passphrase store.
+- `_connect` closes the connection a failed schema leaves. The mutation pass found it: a mutant
+  survived on Windows because the file stayed open.
+- Launch and /providers name a row whose key does not decrypt.
+
+**Changed in the tests.**
+- `tests/test_provider_store_launch.py` (36, new).
+- `test_provider_store.py`'s moved-key test expects the marker, not a raise.
+- The conftest's `MemoryKeystore` has `delete`.
+
+**Verified.**
+- A mutation pass made 33 mutations, one per claim, against a green control, and all 33 are killed; the first pass's one survivor was a real defect, the file a failed open held (PL4).
+- Against the commit before this batch, with the new names answering as the old code would, 30 of the 36 new tests fail and the moved-key test with them; the 6 that pass are controls -- the four provider keys an old file was already imported on, a filesystem with no hard links, and a made store.
+
+**Not done** (§130's gap register):
+- A filesystem with no hard links was exercised only with `os.link` made to fail.
+- The real keyring backends' `delete_password` was not called.
+- M6 is recorded in PRIVACY.md rather than engineered.
+
+## Batch 306 -- Four boundary checks looser than they read (ROADMAP_v3 §131, SB1-SB4) (2026-11-30)
+
+**Found.** Outside reviews of the whole harness (S1-S3) and of an in-harness agent turned against it
+(a workspace containing the user config). The owner chose the group to fix and narrowed the MCP
+refusal to metadata and link-local addresses.
+
+**Verified.**
+- `\n` and `\r` were not in `_SHELL_METACHARACTERS`, so a command on two lines classified INERT.
+  Latent: every INERT route runs argv.
+- `str.split()` splits on every Unicode whitespace and shlex only on space, tab and the line
+  breaks, so the classifier and the executor read `cat a<VT>b` differently. The fuzz found the ends
+  too: `strip()` removed a trailing vertical tab that shlex ran as part of a token.
+- `~/.config`, or any folder between home and `~/.config/venastine`, was accepted as a workspace,
+  and the container then mounted the provider store and the ChatGPT sign-in readable.
+- An MCP tool's arguments could name `169.254.169.254`; only blocked domains were refused there.
+- Five routes that hand the command to `bash -c` or a host shell said no shell reads it.
+
+**Built.**
+- `\n` and `\r` in the class; `_is_inert` refuses any whitespace but space and tab in the command
+  as given, and a line break at either end stays INERT.
+- `check_workspace` refuses a workspace that contains the user config directory.
+- `_mcp_input_leaf` for `mcp__` tools: no metadata name or link-local address in a URL, a key or a
+  bare host, in any numeric or mapped spelling. `_numeric_address` is shared with
+  `is_url_permitted`.
+- The five route comments name the shell that reads the command.
+
+**Changed in the tests.**
+- `tests/test_boundary_checks.py` (85, new).
+
+**Verified.**
+- A mutation pass made 22 mutations, one per claim, against a green control, and all 22 are killed.
+- Against the commit before this batch, 53 of the 85 new tests fail; the 31 that pass are controls, and the linked config directory skips on Windows and passes in WSL.
+
+**Not done** (§131's gap register):
+- A metadata name the list does not hold, or a DNS name pointed at one, passes.
+- A host split across two arguments is not reassembled.
+
+## Batch 307 -- The container's own flags, and a `.venastine/` it cannot read (ROADMAP_v3 §132, CH1-CH6) (2026-11-30)
+
+**Found.** Outside reviews (R1, R3, S5). The owner asked for a `config.yaml` key per flag, on by
+default only where nothing breaks, with Podman's equivalents checked; chose to hide `.venastine/` in
+the container; and answered the Windows case of `sandbox_run_as_user`: `1000:1000`.
+
+**Verified.**
+- The container ran as root with Docker's default capabilities, and no flag stopped a setuid
+  program raising what ran it.
+- `.venastine/` was bound read-only, which stops a write and not a read; a line typed into an
+  interactive shell could read it with a glob or an interpreter past SS29's token check.
+- Found here: batch 306's five route comments opened with their first clause twice.
+
+**Measured** (Docker Desktop 29.7.2, twenty checks per flag): no-new-privileges broke nothing;
+`--cap-drop ALL` broke chown and, on an ext4 volume, root's writes to the user's files; `--user`
+broke a root-made file, HOME, `~/.cache` and site-packages; `--read-only` broke HOME, `~/.cache` and
+site-packages, and Docker's noexec /tmp stopped a venv there (`/tmp:exec` fixes that one); and
+`--tmpfs /workspace/.venastine:ro` left the directory empty, unreadable and unwritable. Then the
+harness's own argv, shipped and all four on: `NoNewPrivs: 1`, uid 1000, `CapEff` 0, the image
+read-only, and the workspace, both venvs and a file Windows made writable.
+
+**Built.**
+- `ContainerHardening` in the frozen posture, read from four authority keys; `new privs allowed` on
+  the badge while the first is off.
+- `_hardening_flags` in `_docker_argv`: `--security-opt no-new-privileges` (on), `--cap-drop ALL`,
+  `--user uid:gid` (Docker; `1000:1000` with no uid) or `--userns=keep-id` (Podman), and
+  `--read-only --tmpfs /tmp:exec` (off).
+- `_venastine_hidden_mount`: an empty read-only tmpfs over a nested `.venastine/`.
+- The five route comments say their first clause once.
+
+**Changed in the tests.**
+- `tests/test_container_hardening.py` (76, new).
+- The golden one-shot argv gains the flag; the `.venastine` tests look for the tmpfs; 26 authority
+  keys and 181 settable scalars; the route comment test counts the clause.
+
+**Verified.**
+- A mutation pass made 30 mutations, one per claim, against a green control. 29 were killed at once; the one that survived, a field read from another key, showed that the bind test flipped all four keys together, so it now flips one at a time, and the mutant is killed.
+- Against the commit before this batch, with a names-only `ContainerHardening` shim so the file imports, 67 of the 76 new tests fail; the 9 that pass are controls -- no environment variable and no settings file sets a key, and a workspace with no `.venastine/` gets no mount and none made.
+- The full suite on `67f442d`, on Windows with `AGENT_WORKSPACE` unset, in the pinned venv: 11746
+  passed, 93 skipped and 4 failed (11843), in 16:50. The four run a subprocess under a clock --
+  three of `test_tool_budgets.py`'s compute isolator (20 s) and `test_page_text.py`'s real PDF
+  child -- on a box paging 2,400-5,400 pages a second; two earlier runs (17:33, and 33:01 at
+  `-n 6`) failed 5 and 3 of the same kind. All four pass alone on this commit (41 passed), and the
+  commit before this batch is as slow on those files (70 s against 65 s). Batch 306's commit ran
+  clean the same day: 11674 passed, 93 skipped, in 2:46.
+- Over the whole branch (batches 301-307): ruff is clean; bandit, as CI runs it, finds 47 against
+  the baseline and none new (four B108 on the container's `/tmp:exec` carry `nosec`); gitleaks
+  finds nothing in the branch's eight commits, and in an export of the commit only the public
+  `hf_oauth_client_id` in `config.yaml` that `main` carries too; no requirements file changed, so
+  pip-audit has nothing new to read.
+- Against `main` (`747b2b2`), the branch's seven new test files with every batch's names-only
+  shims: 280 of the 377 tests fail, 97 controls pass and 2 skip.
+
+**Not done** (§132's gap register):
+- Podman is unmeasured here, and a `docker` that is Podman, or a rootless Docker, would get
+  `--user` and land files on a subordinate uid.
+- `sandbox_run_as_user` is unmeasured on macOS and Linux hosts.

@@ -566,6 +566,7 @@ def clear_client_cache():
     core.client._context_window_failures.clear()
     core.client._effort_levels_cache.clear()
     core.client._effort_drops_said.clear()
+    core.client._output_ceilings.clear()
     # §21's session overrides are module state too, and the order
     # dependency they would otherwise create is the same one
     # _context_window_warned's fixture exists for: a test that sets a
@@ -586,6 +587,7 @@ def clear_client_cache():
     core.client._context_window_failures.clear()
     core.client._effort_levels_cache.clear()
     core.client._effort_drops_said.clear()
+    core.client._output_ceilings.clear()
     core.session.clear()
     credentials.clear_session_providers()
 
@@ -1410,6 +1412,9 @@ class MemoryKeystore:
     def set(self, account, value):
         self.entries[account] = value
 
+    def delete(self, account):
+        self.entries.pop(account, None)
+
 
 @pytest.fixture(autouse=True)
 def isolate_provider_store(tmp_path_factory, monkeypatch):
@@ -1617,6 +1622,10 @@ class FakeMemory:
         # test is unaffected. A test that WANTS compaction sets this.
         self.last_input_tokens = 0
         self.recorded_tokens = []
+        # ROADMAP_v3 §128 (CX1): whether last_input_tokens is an estimate,
+        # and each estimate recorded, in order.
+        self.input_tokens_estimated = False
+        self.recorded_estimates = []
         # Batch 27 (#4): mirrors the real memory's session-scoped billing
         # accumulator -- same shape, same scope (per object, never
         # persisted), so growth tests can assert the thread total.
@@ -1653,6 +1662,12 @@ class FakeMemory:
         self.recorded_tokens.append(tokens)
         if tokens:
             self.last_input_tokens = tokens
+            self.input_tokens_estimated = False
+
+    def record_input_estimate(self, tokens):
+        self.recorded_estimates.append(tokens)
+        self.last_input_tokens = max(0, int(tokens))
+        self.input_tokens_estimated = True
 
     def record_billed(self, tokens):
         self.billed_tokens += int(tokens or 0)

@@ -575,8 +575,11 @@ class TestTheCallReadsTheFlag:
         fake.chat.completions = type("Co", (), {"create": staticmethod(create)})()
         monkeypatch.setattr(client_mod, "load_provider_data",
                             lambda: {"OPENAI": {"accepts_images": True}})
-        list(client_mod.call_model_stream(
-            fake, "OPENAI", "gpt-test", _turn(("c1", [IMAGE])), "", []))
+        # The REQUEST is what this asks. The stand-in answers with nothing,
+        # which is ROADMAP_v3 §126's NR2 refusal.
+        with pytest.raises(client_mod.NoReply):
+            list(client_mod.call_model_stream(
+                fake, "OPENAI", "gpt-test", _turn(("c1", [IMAGE])), "", []))
         assert captured["messages"][-1]["content"][1]["type"] == "image_url"
 
     def test_call_model_stream_delivers_to_a_flagged_google(self, monkeypatch):
@@ -591,8 +594,10 @@ class TestTheCallReadsTheFlag:
             "generate_content_stream": staticmethod(stream)})()
         monkeypatch.setattr(client_mod, "load_provider_data",
                             lambda: {"GOOGLE": {"accepts_images": True}})
-        list(client_mod.call_model_stream(
-            fake, "GOOGLE", "gemini-test", _turn(("c1", [IMAGE])), "", []))
+        with pytest.raises(client_mod.NoReply):
+            list(client_mod.call_model_stream(
+                fake, "GOOGLE", "gemini-test", _turn(("c1", [IMAGE])), "",
+                []))
         assert _parts(captured["contents"][-1])[1] == (
             "image", ("image/png", PNG))
 

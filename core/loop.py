@@ -65,7 +65,7 @@ from core.client import (
 )
 from core.events import LoopEvent
 from core.memory import ConversationMemory
-from core.replay import reasoning_text
+from core.replay import is_empty_reply, reasoning_text
 from safety.policy_enforcement import redact_diagnostic_text
 
 # §27 (T1). The loop is where a thread's kind is DECIDED -- it knows which
@@ -689,14 +689,15 @@ def _already_said(notices, kind: str) -> bool:
 MAX_TOKENS_STOP = "max_tokens"
 
 
-def stop_note(stop_reason) -> str:
+def stop_note(stop_reason, ceiling=None) -> str:
     """What both shells' `[stopped early: ...]` line adds to a stop reason
     (ROADMAP_v3 §104, OC7). For `max_tokens`, the ceiling the reply reached
     and the key that sets it: the bare reason reads like the turn's spend
     cap, which is `token_budget_exceeded`, and the remedy is a different
-    setting. Nothing for any other reason."""
+    setting. Nothing for any other reason. *ceiling* is the response's
+    (§127, OC8): the figure the call was sent."""
     if stop_reason == MAX_TOKENS_STOP:
-        return f" — the reply reached {output_ceiling()}"
+        return f" — the reply reached {output_ceiling(ceiling)}"
     return ""
 
 # ROADMAP_v3 §95. A REASONING-ONLY reply: the step returned readable
@@ -783,6 +784,60 @@ def _reasoning_only_reply(memory, provider_name, model, notices, *,
         notice = {"kind": REASONING_ONLY_END,
                   "text": (_REASONING_ONLY_AGAIN if again
                            else _REASONING_ONLY_LAST_STEP)}
+    notices.append(notice)
+    yield LoopEvent(notice=notice)
+
+
+# ROADMAP_v3 §126 (NR5). A BARE empty reply: the stream delivered something
+# and it held no text, no readable reasoning and no tool call. §95 asked
+# only about a reply with reasoning in it, so this one ended the turn
+# `complete` in silence. A stream that delivered NOTHING, or a reply the
+# provider withheld and said so, never reaches here: `call_model_stream`
+# raises `NoReply` for those (NR1-NR3). Of the six bare replies in the
+# owner's database, three were a gateway's refusal and three are
+# unexplained, so this is asked about rather than treated as a refusal.
+#
+# Asked ONCE PER RUN, sharing §95's ask (the owner's choice): a second empty
+# reply of either kind ends the turn. The wording is the owner's, and the
+# first line is the live notice's text and replay's line, RO5's rule.
+HARNESS_EMPTY_REPLY = "empty_reply"
+EMPTY_REPLY_END = "empty_reply_end"
+EMPTY_REPLY_HEADER = (
+    "[harness] The last reply was empty: no answer, no reasoning and no "
+    "tool call reached the harness. Results returned before it are real.")
+_EMPTY_REPLY_NUDGE = (
+    EMPTY_REPLY_HEADER + "\n"
+    "Write the answer as the reply itself, or make the next call through "
+    "the tool-calling interface.")
+_EMPTY_REPLY_AGAIN = (
+    "The model replied with nothing again after the harness asked, so this "
+    "turn ends without an answer.")
+_EMPTY_REPLY_LAST_STEP = (
+    "The model replied with nothing on the last step this turn allows, so "
+    "it ends without an answer.")
+
+
+def _empty_reply(response) -> bool:
+    """NR5, through replay's own rule, so the reply the loop asks about is
+    the row replay draws as empty (NR6)."""
+    return is_empty_reply(response.text, response.thinking,
+                          response.tool_calls)
+
+
+def _empty_reply_reply(memory, provider_name, model, notices, *,
+                       nudge: bool, again: bool):
+    """NR5: `_reasoning_only_reply`'s two outcomes for a bare empty reply.
+    The same signature, so the loop picks one and calls it. No WARNING: RO7's
+    is about echoing reasoning back, and this reply had none to echo."""
+    if nudge:
+        memory.add_harness_message(
+            _EMPTY_REPLY_NUDGE,
+            {"kind": HARNESS_EMPTY_REPLY, "mid_turn": True})
+        notice = {"kind": HARNESS_EMPTY_REPLY, "text": EMPTY_REPLY_HEADER}
+    else:
+        notice = {"kind": EMPTY_REPLY_END,
+                  "text": (_EMPTY_REPLY_AGAIN if again
+                           else _EMPTY_REPLY_LAST_STEP)}
     notices.append(notice)
     yield LoopEvent(notice=notice)
 
@@ -2295,7 +2350,19 @@ class RunAgentLoop:
             # sent. Recorded here rather than at the trigger so a thread
             # resumed in a later process starts from a real measurement
             # instead of a character estimate.
-            memory.record_input_tokens(response.usage.get("input_tokens", 0))
+            #
+            # ROADMAP_v3 §128 (CX3). A provider that reported NO input count
+            # leaves nothing to record, and the count already there is some
+            # earlier provider's -- kept for good, on the sidebar and at the
+            # trigger, by the zero-guard below. It is replaced by an
+            # estimate of what this thread now holds, marked as one.
+            if "input_tokens" in getattr(response, "usage_unreported", ()):
+                from core import compaction
+                memory.record_input_estimate(
+                    compaction.estimated_tokens(memory.messages))
+            else:
+                memory.record_input_tokens(
+                    response.usage.get("input_tokens", 0))
 
             if max_total_tokens is not None and total_tokens_used >= max_total_tokens:
                 response.stop_reason = "token_budget_exceeded"
@@ -2322,10 +2389,15 @@ class RunAgentLoop:
                 # ROADMAP_v3 §95. Below D20 and the budget stop, so the
                 # reasoning-only step is persisted and paid for exactly
                 # like any other, and a turn already over budget stops
-                # rather than spending a step on the ask.
-                if _reasoning_only(response):
+                # rather than spending a step on the ask. §126 (NR5): a
+                # bare empty reply takes the same path and the same one
+                # ask per run.
+                reasoning_only = _reasoning_only(response)
+                if reasoning_only or _empty_reply(response):
                     ask = not nudged and step < max_steps - 1
-                    yield from _reasoning_only_reply(
+                    reply = (_reasoning_only_reply if reasoning_only
+                             else _empty_reply_reply)
+                    yield from reply(
                         memory, provider_name, model, notices,
                         nudge=ask, again=nudged)
                     if ask:

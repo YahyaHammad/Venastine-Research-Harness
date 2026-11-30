@@ -38,10 +38,11 @@ TWO CLASSES, and the split is the design rather than tidiness:
              and letting that refuse a $HOME workspace would turn a
              logging preference into a launch failure.
 
-This generalises security/sandbox._venastine_readonly_mount, which does
-the same job for a `.venastine/` nested in the workspace and whose
-docstring already named this gap: "does not cover ... the harness's own
-`agents/builtin` when the workspace is the harness repo."
+This generalises security/sandbox._venastine_hidden_mount, which does
+the same job for a `.venastine/` nested in the workspace (a read-only
+bind until ROADMAP_v3 §132 made it an empty one, which hides reads too)
+and whose docstring already named this gap: "does not cover ... the
+harness's own `agents/builtin` when the workspace is the harness repo."
 
 THE PROTECTED SEGMENT at the bottom of this file is the module's second
 job, added because everything above answered only half the question. The
@@ -256,6 +257,23 @@ def check_workspace(workspace_dir: str) -> str | None:
             f"want to work in, or, to work on the harness itself, set "
             f"AGENT_WORKSPACE=./workspace."
         )
+
+    # ROADMAP_v3 §131 (SB2). A workspace CONTAINING the user config
+    # directory -- `~/.config`, or wherever a link puts it -- was accepted,
+    # and `readonly_mounts` then bound the directory into the container
+    # read-only: READABLE, with the provider store, the ChatGPT sign-in
+    # and the trusted-projects list in it. A home folder was already
+    # refused by `too_broad`; this is the folder between.
+    config_dir = user_config_dir()
+    if _relation(workspace_real, config_dir) == "contains":
+        return (
+            f"The workspace ({workspace_real}) contains the user config "
+            f"directory ({config_dir}), which holds the provider store, the "
+            f"ChatGPT sign-in and the list of trusted projects. A command "
+            f"in the sandbox could read them. Launch from the folder you "
+            f"want to work in, or set workspace_dir in config.yaml (or "
+            f"AGENT_WORKSPACE) to it."
+        )
     return None
 
 
@@ -361,7 +379,7 @@ def readonly_mounts(workspace_real: str) -> list[str]:
     *workspace_real* read-only, in the order docker expects them.
 
     Only what already EXISTS is mounted, copying the `isdir` half of
-    _venastine_readonly_mount and for the same reason: docker CREATES a
+    _venastine_hidden_mount and for the same reason: docker CREATES a
     missing bind source as a root-owned directory on the host, so an
     unconditional mount would conjure a `.config/venastine/` into the
     user's tree, or an `app.db` that is a DIRECTORY where the harness
@@ -575,7 +593,7 @@ def git_readonly_mounts(workspace_real: str) -> list[str]:
     workspace: the container cannot follow either out of its mount, and a
     bind over a link would be Docker's guess at which side was meant.
     NOTHING when there is no `.git` -- Docker would conjure the bind source
-    as a root-owned directory, which `_venastine_readonly_mount` records as
+    as a root-owned directory, which `_venastine_hidden_mount` records as
     the reason that whole module mounts only what exists.
 
     Only the workspace's TOP `.git`. A repository nested deeper (a vendored
@@ -590,6 +608,27 @@ def git_readonly_mounts(workspace_real: str) -> list[str]:
     if _relation(real, workspace_real) != "inside":
         return []
     return ["-v", f"{real}:/workspace/.git:ro"]
+
+
+def named_in_place(path: str) -> bool:
+    """Whether *path* is the file or folder its name says, and not a link
+    to one somewhere else (ROADMAP_v3 §129, AW2 and AW4).
+
+    For the folders the HARNESS writes and reads under `output/<run>/`,
+    which sit in the workspace the agent can write: a symbolic link, or a
+    Windows junction, which `islink` does not report and `realpath` does
+    follow, put there would have the harness, outside every sandbox, write
+    its artifacts into the folder it points at, or read that folder's files
+    for the model. Only the LAST step is asked about: its parent is the
+    caller's, and checked the same way where it is one of these.
+    Case-folded, for the reason `protected_segment` gives. One comparison
+    catches a symbolic link and a junction alike: either resolves away from
+    the name.
+    """
+    parent = os.path.realpath(os.path.dirname(os.path.abspath(path)))
+    expected = os.path.join(parent, os.path.basename(os.path.abspath(path)))
+    return (os.path.normcase(os.path.realpath(path))
+            == os.path.normcase(expected))
 
 
 def protected_segment(resolved_path: str) -> str | None:

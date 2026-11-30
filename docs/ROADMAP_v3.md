@@ -63,6 +63,13 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§132. The container's own flags, and a `.venastine/` the container cannot read** - **(BUILT in batch 307)** (found by outside reviews and verified: the container ran as root with the runtime's default capabilities and nothing stopped a setuid program raising what ran it; and `.venastine/` was bound read-only, which stopped a write and not a read, so a line typed into an interactive shell could read the project's MCP servers and agents past the shell's token check. The owner chose a `config.yaml` key per flag, on by default only where nothing breaks, and the directory hidden. CH1-CH6)
+- **§131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"** - **(BUILT in batch 306)** (found by outside reviews and verified: a command on two lines classified INERT, and every whitespace but space and tab read two ways by the two tokenisers; a workspace containing `~/.config/venastine` mounted it readable into the container; an MCP tool's arguments could name `169.254.169.254`; five routes that hand the command to a shell said none reads it. SB1-SB4)
+- **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
+- **§129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing** - **(BUILT in batch 304)** (found by an outside review and verified: every artifact was written with `open(path, "w")`, which writes through a link planted at its name, and `output/` is in the workspace the agent writes; the run's folders were never checked, so one that was a link had every artifact written wherever it led, and `supplied/` was listed wherever it led and its files read for the model; report.pdf rendered the model's raw HTML with WeasyPrint's default fetcher, which reads `file:` URLs. Every artifact now replaces its name, a linked folder is refused or not read, and the PDF fetches nothing; AW1-AW4)
+- **§128. The context figure after a fold, and after a call that reported no usage** - **(BUILT in batch 303)** (owner report: after a compaction the sidebar's `ctx` kept the size from before it until a later exchange, with no error, so whether it went through could not be told. Verified: the figure is the last call's input count and only a call wrote it, `/compact` did not redraw the line, the trigger read the same stale number, and a provider that reports no usage froze an earlier provider's figure for good. A fold now sets an estimate at once -- the measurement less the view that went plus the summary -- and says it; a call with no input count gives way to an estimate; both shells mark an estimate as one; CX1-CX4)
+- **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
+- **§126. A stream request that brought back no reply** - **(BUILT in batch 301)** (a filter in front of an OpenAI-compatible provider dropped every request holding an XML external entity and answered HTTP 200 with a JSON body; the openai SDK reads a stream request's body as events whatever its type, so it gave no chunk, the turn ended `complete` with nothing said, and every later turn sent the content again. A stream request that brings back no reply is now `NoReply` in all four branches, never retried, naming its status, type and a redacted excerpt: an answer that is not an event stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content; nothing that streams today is refused. A bare empty reply is asked about once, sharing §95's ask, and both shells and replay draw it; NR1-NR6)
 - **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
 - **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
 - **§123. The launch folder is the workspace** - **(BUILT in batch 297)** (owner request: `workspace_dir` defaults to `.`, because existing projects are rarely laid out around a `./workspace` subfolder. A home folder, a folder containing it and a drive root are refused as a workspace; the project's `.git` is read-only to the agent unless `allow_git_writes` says otherwise, decided after a measurement showed read-only hooks alone could be got around; and the first launch on the default says once that a subfolder made for the agent is the narrower choice)
@@ -948,7 +955,7 @@ one of them states the exact mechanism that defeats the redactor:
 | **RB3** | **Every offset the tool speaks is a position in the REDACTED body, and that is the only position space it exposes.** `offset`, `chars_available` and the message all count redacted characters. Self-consistent, because a caller only ever passes back an offset the tool named. Two consequences stated rather than left to be discovered: a document containing credentials reports a smaller `chars_available` than its source has, and the same URL reports different totals with `REDACT_TOOL_OUTPUTS` on and off |
 | **RB4** | **`source_corpus` gains nothing, and this DECLINES §51's own proposed fix.** The register proposed re-redacting the whole merged text on every append. RB1 removes the need -- a `fetch_url` page now arrives already clean, so the corpus's entry-side pass is the no-op its docstring always described -- and re-scanning up to 20,000 characters per page would buy no coverage while still leaving unfixed the model's own two tool results, which the producer-side fix does close. The entry-side pass STAYS, because `arxiv_search` and `web_search` do not redact at their producers and rely on it |
 | **RB5** | **`TTLCache` sweeps expired entries on write.** Its docstring said a sweep "would be machinery for a problem neither tool has"; that was true of two callers holding result lists and false of the third, which holds bodies. The claim is corrected in place rather than left standing next to code contradicting it. `get` keeps its expire-on-read unchanged -- that path is what makes a post-TTL query a real request again, and a cache that only swept would serve a stale entry until something else happened to write |
-| **RB6** | **`TTLCache` carries an entry cap, `MAX_ENTRIES = 128`, and evicts the OLDEST.** Derived rather than picked: `MAX_ITERATIONS` is 50 and a redirecting fetch stores two keys for one body, so 100 keys is the most one pass can reach and the cap sits above it. That headroom is the requirement, not a nicety -- a page-2 request that misses degrades to a re-fetch, which is precisely the spliced document PG5 exists to prevent, so an eviction firing in ordinary use would trade a bounded memory cost for an unbounded correctness one. Oldest-first uses `dict` insertion order, which is age order because every entry is stamped as it is written, so no second ordering has to be kept consistent; and a re-stored key is popped first so that refreshing an entry does not leave it next in line to be thrown away. In entries rather than bytes because a generic cache cannot measure what a caller hands it -- for the caller that made this necessary the two are interchangeable, since PG6's refusal to raise `MAX_CONTENT_BYTES` is what holds each body to ~64 KB |
+| **RB6** | **`TTLCache` carries an entry cap, `MAX_ENTRIES = 128`, and evicts the OLDEST.** Derived rather than picked: `MAX_ITERATIONS` is 50 and a redirecting fetch stores two keys for one body, so 100 keys is the most one pass can reach and the cap sits above it. That headroom is the requirement, not a nicety -- a page-2 request that misses degrades to a re-fetch, which is precisely the spliced document PG5 exists to prevent, so an eviction firing in ordinary use would trade a bounded memory cost for an unbounded correctness one. Oldest-first uses `dict` insertion order, which is age order because every entry is stamped as it is written, so no second ordering has to be kept consistent; and a re-stored key is popped first so that refreshing an entry does not leave it next in line to be thrown away. In entries rather than bytes because a generic cache cannot measure what a caller hands it -- for the caller that made this necessary the two are interchangeable, since PG6's refusal to raise `MAX_CONTENT_BYTES` is what holds each body to ~64 KB **Amended in batch 302 (2026-11-30), by §127's OC9:** `max_iterations` ships at 100, so one pass reaches 200 keys and the cap is 208; a test holds the relation, above twice the shipped step ceiling, rather than the number |
 | **RB7** | **§51's "neither half matches a pattern" is corrected, not repeated.** Measured true for every fixed-length vendor token, the PEM literal and both credential shapes; false for `sk-`, `sk-ant-` and `xox`, where a prefix of twenty or more characters still matches and what leaks is the token's tail beside a `[REDACTED]`. Recorded because the narrower claim is the one the tests pin, and because a register entry that overstates a gap is as hard to act on as one that understates it |
 
 ### Gap register
@@ -3092,6 +3099,610 @@ leaked PID.
   `AGENTS.md` names by name.
 ---
 
+## §132. The container's own flags, and a `.venastine/` the container cannot read
+
+**Found by outside reviews (R1, R3, S5), verified against the code, measured against Docker, and
+built in batch 307** (2026-11-30). The owner's answers: a `config.yaml` key per flag --
+`--cap-drop ALL`, `no-new-privileges`, `--user` and a read-only root -- on by default only where it
+cannot break a setup and off wherever it has even a small chance of breaking a research or
+development workflow, with Podman's equivalents checked; `.venastine/` hidden in the container; and
+on a Windows host, which has no uid, `sandbox_run_as_user` runs commands as `1000:1000`.
+
+### What was verified (2026-11-30)
+
+- **The container ran as root with the runtime's default capabilities (R3, S5).** `_docker_argv`
+  set the limits, the network and the mounts, and no user, capability or privilege flag: a command
+  ran as uid 0 with `CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_SETUID` and the rest of Docker's default
+  set, and a setuid program could raise the privileges of what ran it.
+- **`.venastine/` was readable in the container (R1).** `_venastine_readonly_mount` bound the real
+  directory read-only, which stops a write and not a read. Since §123 the launch folder is the
+  workspace, so a project's `.venastine/` is nested in it by default and the bind is live. A line
+  typed into an interactive shell passes SS29's token check, which looks for the literal segment;
+  `cat .ven*/mcp.json`, or a `python -c` that opens the file, names none, and under `contained` and
+  `never` a contained command runs unasked.
+- **Found in this batch: batch 306's five route comments opened with their first clause twice**
+  ("carries the model's command by design" on each line, two times).
+
+### Measured (Docker Desktop 29.7.2, `python:3.13-slim`)
+
+Twenty checks of an ordinary workflow per flag: python; writing and making a directory in the
+workspace; rewriting and deleting a file a root command made; /tmp; HOME; a venv in the workspace,
+and one in /tmp running its pip; pip's cache; the image's site-packages; chmod; chown; `timeout`;
+the `script` pty; a port below 1024; apt; and `.venastine/`.
+
+| Flag | What broke |
+|---|---|
+| `--security-opt no-new-privileges` | nothing |
+| `--cap-drop ALL` | chown; and on an ext4 volume -- a Linux host's workspace -- root could no longer change or create files owned by uid 1000, which needs `CAP_DAC_OVERRIDE`. A port below 1024 still binds |
+| `--user 1000:1000` | rewriting a file a root command made; HOME (`/`); `~/.cache`; the image's site-packages |
+| `--read-only` with `--tmpfs /tmp` | HOME; `~/.cache`; site-packages; and Docker's tmpfs is noexec, so a venv in /tmp could not run its pip. `--tmpfs /tmp:exec` mounts it without noexec, and that venv runs |
+| `--tmpfs /workspace/.venastine:ro` | nothing: the directory is empty, unreadable and unwritable, and the workspace around it stays writable with every flag on |
+
+Then the harness's own argv, built by `_docker_argv` for a one-shot and a session. Shipped:
+`NoNewPrivs: 1` and `.venastine/` empty. All four on, in a fresh workspace: uid 1000, `CapEff` 0,
+the image read-only, and the workspace, a venv in it, a venv in /tmp and a file Windows made all
+writable. Under Docker Desktop a file Windows made shows as root's with mode 777, and a file uid
+1000 makes is the Windows user's.
+
+### Decisions (CH1-CH6)
+
+| # | Decision |
+|---|---|
+| **CH1** | **`sandbox_no_new_privileges` ships on**: `--security-opt no-new-privileges` on every container. Off is a weakening of the shipped container, so it is on the startup banner and the TUI badge as `new privs allowed` |
+| **CH2** | **`sandbox_drop_capabilities` ships off**: `--cap-drop ALL` when on. Its measurement broke a Linux host's workspace |
+| **CH3** | **`sandbox_run_as_user` ships off.** On, Docker gets `--user` with this process's uid and gid, or `1000:1000` on a host with none (Windows; the owner's answer). Podman gets `--userns=keep-id`: a rootless Podman container's root already is the user who started it, and `--user` would land a command's files on a subordinate uid |
+| **CH4** | **`sandbox_read_only_root` ships off.** On, `--read-only` and `--tmpfs /tmp:exec`. Exec, because Docker's default is noexec and the workspace is already a place a command can write a program and run it |
+| **CH5** | **The four are authority keys in the frozen posture**, held as one `ContainerHardening` whose defaults are the shipped values. `/config` confirms each with what it does, no settings file or environment variable sets one, and `_hardening_flags` reads the posture, never `config`. The one builder gives a one-shot, a session and an interactive shell the same flags |
+| **CH6** | **A `.venastine/` in the workspace is covered by `--tmpfs /workspace/.venastine:ro`**, an empty read-only directory, in place of the read-only bind of the real one (`_venastine_hidden_mount`, was `_venastine_readonly_mount`). The isdir and nesting guards stay: a mountpoint inside the workspace bind is made on the host, and a link out of the workspace is not followed |
+
+### What §132 deliberately does not change
+
+- **The three flags that broke a workflow stay off** (the owner's rule); each one's comment in
+  `config.yaml` says what it breaks.
+- **HOME is not moved for a user that is not root.** With `sandbox_run_as_user` on, HOME stays `/`
+  and is not writable.
+- **No seccomp or AppArmor profile beyond the runtime's own.**
+- **The subprocess fallback, WSL and SSH get none of this**: none of them is a container, and
+  `.venastine/` on the fallback is as it was.
+
+### Built (batch 307)
+
+- **`security/posture.py`**: `ContainerHardening`, `hardening_from_config`,
+  `Posture.container_hardening`, and the `new privs allowed` entry in `unsafe_reasons`.
+- **`security/sandbox.py`**: `_hardening_flags`, `_container_user`, `WINDOWS_CONTAINER_USER`,
+  `_venastine_hidden_mount`, `_docker_argv`'s call to the first, and the five route comments.
+- **`config.yaml`, `config_schema.py`, `config_edit.py`**: the four keys, marked `AUTHORITY`, in
+  `HARNESS_AUTHORITY_KEYS`, with their confirmation sentences.
+- **`tests/test_container_hardening.py`** (new, 76 tests), and the golden argv, the `.venastine`
+  tests and the key counts in `test_session_backends.py`, `test_shell.py`, `test_posture.py`,
+  `test_config_edit.py` and `test_boundary_checks.py`.
+
+A mutation pass made 30 mutations, one per claim, against a green control. 29 were killed at once; the one that survived, a field read from another key, showed that the bind test flipped all four keys together, so it now flips one at a time, and the mutant is killed. Against the commit before this batch, with a names-only `ContainerHardening` shim so the file imports, 67 of the 76 new tests fail; the 9 that pass are controls -- no environment variable and no settings file sets a key, and a workspace with no `.venastine/` gets no mount and none made.
+
+### Gap register (§132)
+
+- **Podman is unmeasured here.** `--userns=keep-id`, `--cap-drop`, `no-new-privileges`,
+  `--read-only` and `--tmpfs /tmp:exec` are Podman's documented flags, and SS22 measured the rest
+  of the argv under Podman 5.7; no Podman is installed on the measuring host.
+- **A `docker` that is Podman** (the podman-docker shim) is invoked as Docker, so
+  `sandbox_run_as_user` hands it `--user`, which under rootless Podman lands files on a
+  subordinate uid.
+- **Rootless Docker** maps the container's root to the user who started it, so `--user` there
+  would land files on a subordinate uid by the same reasoning (unmeasured).
+- **`sandbox_run_as_user` on macOS and Linux** passes the process's own uid and gid, unmeasured on
+  those hosts.
+
+---
+
+## §131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"
+
+**Found by outside reviews of the whole harness (S1-S3) and of an in-harness agent turned against it
+(its first "config footgun"), verified against the code, and built in batch 306** (2026-11-30). The
+owner chose the group to fix and answered its one fork: an MCP tool's arguments are refused the cloud
+metadata service and link-local addresses only, and loopback and private addresses stay allowed.
+
+### What was verified (2026-11-30)
+
+- **A line break was not a shell metacharacter (S2).** `_SHELL_METACHARACTERS` listed `;`, `|`, `&`
+  and the rest, and not `\n` or `\r`, so `cat a` and `rm -rf x` on two lines classified INERT.
+  Latent: every INERT route runs argv -- the host's `_run_inert`, the container's argv mode, a host
+  session -- so the second line was an argument to `cat`, never a command. The check's own claim, no
+  metacharacter and so no chaining, held only because of the executor.
+- **The two tokenisers read every whitespace but space and tab two ways (found verifying S2).** The
+  closure the class rests on -- `command.split()` and `shlex.split(command)` are one list for every
+  INERT command -- held for space and tab alone: `str.split()` splits on a vertical tab, a form
+  feed, the four ASCII separators and the Unicode spaces, and shlex on none of them, so `cat a<VT>b`
+  was classified as two tokens and run as one. This batch's fuzz then found the ends: `str.strip()`
+  removes a trailing vertical tab that shlex keeps, so `cat a<VT>` was classified as `cat a` and run
+  as `['cat', 'a<VT>']`. A joined token keeps the character inside one name, never a `..`, and no
+  escape from the workspace was found; the closure was still not one.
+- **A workspace that contains the user config directory was accepted (the agent review's footgun).**
+  `check_workspace` refused a workspace that is `~/.config/venastine` or inside it, and `too_broad` a
+  home folder or one containing it. `~/.config`, or any folder between the two, passed, and
+  `readonly_mounts` then bound `~/.config/venastine` into the container read-only: readable, with
+  the provider store, `chatgpt_auth.json` and `trusted_projects.json` in it.
+- **An MCP tool's arguments could name the cloud metadata service (S1).** `check_input_policy`
+  refused a blocked domain in any tool's arguments, and never an address. `fetch_url` refuses every
+  address that is not public before each hop, and an MCP server's fetch or browser tool is not
+  `fetch_url`: `http://169.254.169.254/...`, which answers on a cloud instance with its role's
+  credentials, passed. An MCP call asks first unless its server is `autoApprove`d.
+- **Five execution routes said no shell reads the command, and one does (S3).** Their `nosec B603`
+  comments read "List form and no shell, so there is nothing to inject into" -- copied from the
+  host's INERT route, which is argv -- over `[shell, "-c", command]` on the host fallback and
+  `bash -c` in the container, in WSL, over SSH and in a shell session.
+
+### Decisions (SB1-SB4)
+
+| # | Decision |
+|---|---|
+| **SB1** | **A line break is a metacharacter, and the inert tier refuses every whitespace but space and tab.** `\n` and `\r` join `_SHELL_METACHARACTERS`; `_is_inert` refuses any other whitespace character anywhere in the command as given, since `_run_inert` tokenises it unstripped. A line break at either end is whitespace to both tokenisers and stays INERT, since a model's command often ends in one. The two tokenisers' lists are one again for every INERT command, and the fuzz that pins it runs over every kind of whitespace |
+| **SB2** | **A workspace may not contain the user config directory.** `check_workspace` refuses it as it refuses one inside: "contains the user config directory ..., which holds the provider store, the ChatGPT sign-in and the list of trusted projects". Where the directory really is decides, so a link is followed |
+| **SB3** | **An `mcp__` tool's arguments may not name a cloud metadata service or a link-local address**: `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254` and `100.100.100.200`, in any spelling the resolver reads as a number or mapped into IPv6, and the names `metadata`, `metadata.google.internal`, `metadata.goog`, `instance-data`, `instance-data.ec2.internal` and `metadata.tencentyun.com`. Refused in a URL anywhere in an argument or a key, and as a whole argument that is a bare host -- `host`, `host:port`, `host/path`, a bare IPv6 address -- where a bare name needs a dot: `metadata` alone is a word. Loopback and private addresses stay allowed, since an MCP server on this machine or the LAN is often the point, and built-in tools are as they were: `fetch_url` guards itself, and a search may mention an address. `_numeric_address` is the one copy of the numeric parse, for `is_url_permitted` and this |
+| **SB4** | **The routes that hand the command to a shell say so.** Each comment names the shell that reads the command and says list form means only that Python adds no shell of its own. Only the host's INERT route, which is argv, says there is nothing to inject into |
+
+The decisions follow the reviews' recommendations, with SB3 narrowed by the owner to metadata and
+link-local. SB1's other whitespace and its ends are this batch's, found verifying S2 and by the fuzz.
+
+### What §131 deliberately does not change
+
+- **Loopback and private addresses in an MCP tool's arguments** (the owner's answer).
+- **A name that resolves to a metadata or link-local address is not looked up.** An argument is
+  read as text, as the blocked-domain check reads it; resolving would cost a lookup per argument, and
+  an MCP server's own redirects are the server's.
+- **Output redaction leaves a result's object keys alone (S4).** `check_output_policy` scans every
+  value and no key, on purpose: a key is a name the tool or server declared, and rewriting it changes
+  the shape the consumer reads. A credential a server returns as a key reaches the model, and
+  `docs/PRIVACY.md` and the README now say so.
+- **The container's own flags (S5)** are a batch of their own (§132, batch 307).
+
+### Built (batch 306)
+
+- **`security/sandbox.py`**: `\n` and `\r` in `_SHELL_METACHARACTERS`, `_is_inert`'s whitespace
+  check, and five route comments.
+- **`security/protected_paths.py`**: `check_workspace`'s refusal of a workspace that contains the
+  user config directory.
+- **`safety/policy_enforcement.py`**: `_numeric_address`, `METADATA_HOSTS`, `METADATA_NETWORKS`,
+  `_metadata_address`, `metadata_target`, `_bare_host`, `_mcp_input_leaf`, and
+  `check_input_policy`'s choice of leaf by tool name.
+- **`tests/test_boundary_checks.py`** (new, 85 tests).
+
+A mutation pass made 22 mutations, one per claim, against a green control, and all 22 are killed. Against the commit before this batch, 53 of the 85 new tests fail; the 31 that pass are controls -- space, tab and a line break at the ends, the decision model's own gate, a workspace beside the config directory, words that are not hosts, loopback, private and public addresses, and the built-in tools -- and the linked config directory skips on Windows, where no link can be made, and passes in WSL.
+
+### Gap register (§131)
+
+- **A metadata name the list does not hold** -- another platform's, or a DNS name made to point at
+  `169.254.169.254` -- passes an MCP tool's arguments.
+- **A host split across two arguments** is checked one argument at a time; nothing reassembles it.
+- **The linked config directory (SB2)** is exercised where a link can be made: WSL here.
+
+---
+
+## §130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json
+
+**Found by an outside review of the `providers.json` migration (M1-M7), verified against the code,
+and built in batch 305** (2026-11-30). The owner chose the group to fix and answered its two forks:
+a file is imported only when every entry is a provider's, and a row whose key does not decrypt
+loses that key alone.
+
+### What was verified (2026-11-30)
+
+- **One row whose key did not decrypt hid every provider (M1).** `entries()` raised StoreUnreadable
+  at the first row whose tag failed. `_load_file_data` fell back to listing without keys, so the
+  launch called every key "not open this session: it was not unlocked" (M7), and `migrate_legacy`,
+  which reads every key, raised out of `prepare_store`: with an old `providers.json` beside the
+  store, every launch ended in a traceback.
+- **`prepare_store` said it never raises, and it did (M2).** It caught StoreError alone. Of two first
+  launches at once, the loser's `_create_file` raised FileExistsError -- after its `keystore.set`
+  had saved a key for a store that would never exist. A keystore entry that was not base64 raised
+  `binascii.Error` out of `open_store`, and a full disk or a sign-in that would not move raised out
+  of the import.
+- **Any `providers.json` in the launch folder was imported and deleted (M3).** The launch folder is
+  usually a project, and a JSON object of objects -- another tool's settings -- became provider rows
+  and the file was removed. An empty `{}` was removed too.
+- **An interrupted first create left a store nothing could open or replace (M4).** The file was made
+  and then its rows written: a launch killed between the two left a file with no `unlock` row, which
+  `open_store` called damaged and `create` refused to replace.
+- **A file saved with a BOM never imported (M5).** `json` refuses a BOM, and the store was made empty
+  beside the file.
+- **The passphrase store was made after a second keystore deadline.** `_make_new` called
+  `create(passphrase)`, which asked the keystore again: on a Secret Service with no desktop, a second
+  wait of `KEYSTORE_TIMEOUT_S` (measured in batch 298).
+- **Deleting the plaintext file does not erase it (M6).** Its blocks, and any backup or sync copy,
+  keep the keys until they are overwritten.
+- **A store file that is not a database was held open (found by this batch's mutation pass).** A
+  mutant that should have failed survived on Windows: `_connect` raised on the schema and left its
+  connection open, so the file could not be removed (WinError 32, measured) for the rest of the
+  session.
+
+### Decisions (PL1-PL7)
+
+| # | Decision |
+|---|---|
+| **PL1** | **A row whose key does not decrypt loses that key, marked `key_unreadable`, and every other row is read.** `entries()` logs a warning and returns the row with `API_KEY` empty; a row whose settings do not parse loses them the same way. While a row does not decrypt, the import writes nothing over it and KEEPS the old file, naming the row, and imports the rest: the user enters that key again with /providers, and the next launch deletes the file. `NOT_FIELDS` -- `API_KEY`, `has_key` and the marker -- is the one list of what is not a field, which `put`, `_plain_fields` and /providers' form strip |
+| **PL2** | **The loser of two first launches opens the winner's store.** `create` raises `StoreExists` and removes the keystore entry it made (`Keystore.delete`, optional; `_OsKeystore.delete` calls `delete_password` under the deadline), and `_make_new` opens the winner's, asking for its passphrase where it has one |
+| **PL3** | **A store is made whole or not at all.** It is built and filled under a temporary name and published with a hard link, which refuses a name that exists; a filesystem with no hard links gets a rename after a last look. A failure removes the temporary file and the keystore entry, and raises. A store that an interrupted create left before §130 -- no settings and no providers (`is_partial`) -- is discarded and made again at launch; one holding a provider row never is |
+| **PL4** | **`prepare_store` never raises.** What is not a StoreError is named, "could not be opened (Type: message)"; a keystore entry that is not base64 is StoreUnreadable, "is not a key"; `migrate_legacy` imports each file on its own and names a failure, keeping the file for the next launch; and `_connect` closes the connection a failed schema leaves, which held a file that is not a database open for the rest of the session -- on Windows, a file the user could not delete until the harness quit |
+| **PL5** | **Only a providers file is imported and deleted**: a JSON object whose every entry is an object naming one at least of `API_KEY`, `API_URL`, `is_v1_compatible` and `supports_stream_usage`. Any other file is named and kept, and an empty one is kept and not mentioned. An old file, and the file `AGENT_PROVIDERS_FILE` names, are read as `utf-8-sig` |
+| **PL6** | **The passphrase store is made without asking the keystore again** (`create(..., use_keystore=False)`): the launch has just watched it fail |
+| **PL7** | **A row whose key does not decrypt is named as that**: launch says its key "does not decrypt -- its row was changed or moved" and to enter it again with /providers, and the /providers picker row says "key does not decrypt" |
+
+The decisions follow the review's recommended fixes, and the import rule and the bad-row rule are
+the owner's answers. Publishing with a hard link, rather than the review's `os.replace`, is this
+batch's: `os.replace` would put this launch's store over the winner's.
+
+### What §130 deliberately does not change
+
+- **Where the store lives, how it is keyed, and what is sealed** (§124).
+- **A `providers.json` that is a link** is still read where it leads and that file removed when it is
+  imported: with PL5, only a providers file ever is.
+- **M6 is recorded, not engineered.** Overwriting before deleting does not erase on an SSD or a
+  copy-on-write filesystem, and cannot reach a backup; `docs/PRIVACY.md` says so.
+
+### Built (batch 305)
+
+- **`provider_store.py`**: `KEY_UNREADABLE`, `NOT_FIELDS`, `StoreExists`, `Keystore.delete`,
+  `create`'s temporary file and `_publish`, `_remove_quietly`, `_forget_key`, `is_partial`,
+  `discard_partial`; `entries` row by row; `open_store`'s check of the keystore entry.
+- **`credentials.py`**: `migrate_legacy` file by file through `_migrate_one`, `_provider_shaped`,
+  `utf-8-sig`, `prepare_store`'s catch and its partial-store discard, `_make_new`'s `StoreExists` and
+  `use_keystore=False`, and `missing_credential_message`'s PL7 sentence.
+- **`tui/app.py`**: the picker row and the form's strip.
+- **`tests/test_provider_store_launch.py`** (new, 36 tests); `test_provider_store.py`'s moved-key
+  test expects the marker now; the conftest's `MemoryKeystore` has `delete`.
+
+A mutation pass made 33 mutations, one per claim, against a green control, and all 33 are killed; the first pass's one survivor was a real defect, the file a failed open held (PL4). Against the commit before this batch, with the new names answering as the old code would, 30 of the 36 new tests fail and the moved-key test with them; the 6 that pass are controls -- the four provider keys an old file was already imported on, a filesystem with no hard links, and a made store.
+
+### Gap register (§130)
+
+- **A filesystem with no hard links** is published by a rename after a last look, and on POSIX a
+  rename replaces a name made in between. Exercised only with `os.link` made to fail.
+- **The real keyring backends' `delete_password`** was not called; the test keystore stands in.
+- **The form's strip in /providers** decides nothing today: `update_provider` strips the same list.
+
+---
+
+## §129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing
+
+**Found by an outside review of PR #312 (F2, F6) and by the review of an in-harness agent turned
+against it (R6), verified against the code, and built in batch 304** (2026-11-30). The owner chose
+the group to fix; the read side (AW4) was found while verifying the write side.
+
+### What was verified (2026-11-30)
+
+- **Every artifact was written through its name.** `write_run_artifacts`' `write` was `open(path,
+  "w")`, and so were `sources/`, the chart and the PDF (`write_pdf(path)`). A symbolic link at
+  `output/<run>/report.md` has the harness -- outside every sandbox -- write the report into the file
+  it points at, and a hard link is the file itself, which `realpath` cannot see: the shape that put
+  `{"mcpServers": ...}` into a protected `settings.json` in batch 146, which `write` and `edit` have
+  been immune to since. `output/` is `<workspace>/output` by default, and since §123 the workspace is
+  the launch folder, which the agent writes once its file or shell tools are on; a resumed run writes
+  into a folder the agent may have had a whole run to prepare.
+- **The folders were made with `exist_ok`** and never checked, so a run folder or its `sources/`
+  that was a link -- a symbolic link, or a Windows junction, which `islink` does not report -- had
+  every artifact written wherever it led.
+- **`supplied/` was listed wherever it led.** Each FILE is read without following a link (§113,
+  WT3), but the folder, and the run folder above it, were not checked: a `supplied/` that was a link
+  had another folder's regular files read and handed to the model.
+- **report.pdf fetched what the report named.** `_try_write_pdf` renders `report.md` -- the model's
+  text -- through `markdown.markdown`, which passes raw HTML through, into `weasyprint.HTML(string=)`
+  with WeasyPrint's default fetcher, which reads `file:` URLs and fetches `http(s):` ones. With the
+  optional `pdf` extra installed, `<link rel="attachment" href="file:///...">` embeds that file in the
+  PDF, and an address like `http://169.254.169.254/` is fetched at render time, outside every tool
+  gate. Read from the pinned WeasyPrint's documented API; WeasyPrint is not installed here, so this
+  was not measured live.
+
+### Decisions (AW1-AW4)
+
+| # | Decision |
+|---|---|
+| **AW1** | **Every artifact replaces its name rather than writing through it.** `_write_text` is `json_store.write_text_atomic` with `newline=None`, which is what `open(path, "w")` wrote, so every artifact keeps its bytes (CRLF on Windows); the sources, the index and the chart go through it too. `report.pdf` is rendered to bytes and written by the new `json_store.write_bytes_atomic`, the same mechanics |
+| **AW2** | **A run folder, or its `sources/` or `code/`, that is not the folder its name says is refused**, raising OSError naming it, which both shells already report as "could not write artifacts" while the run is kept. `protected_paths.named_in_place` is the one test: the folder's real path is its real parent's plus its own name, case-folded, which a symbolic link and a junction both fail. `OUTPUT_DIR` itself may be a link: it is the user's to set |
+| **AW3** | **report.pdf fetches nothing.** WeasyPrint is handed `url_fetcher=_fetch_nothing`, which refuses every URL -- `file:`, `http(s):`, `data:` -- and WeasyPrint skips a refused resource with a warning and renders the page. The report links nothing it needs to fetch |
+| **AW4** | **A `supplied/` folder, or the run folder above it, that is a link is not read**: `load_supplied` checks both with `named_in_place`, reads nothing, and records why in its skipped list |
+
+The four follow the reviews' recommended fixes; the owner chose the group. That the folder is
+refused rather than written around, and that the PDF fetches nothing at all rather than a list of
+allowed schemes, are this batch's.
+
+### What §129 deliberately does not change
+
+- **What is written, and where.** The layout, the names and the bytes are as before.
+- **`supplied/`'s file rules** (WT3): each file is still read without following a link, bounded
+  and redacted.
+- **The markdown in the PDF.** Raw HTML still renders as layout; only fetching is refused.
+
+### Built (batch 304)
+
+- **`json_store.py`**: `write_bytes_atomic`, on `_replace_through_temp`'s one copy of the mechanics.
+- **`security/protected_paths.py`**: `named_in_place`.
+- **`core/reasoning/output_writer.py`**: `_write_text`, `run_folder`, `_fetch_nothing`, and every
+  write through them. **`core/reasoning/wanted_sources.py`**: AW4 in `load_supplied`.
+- **`tests/test_artifact_links.py`** (new, 28 tests), and the PDF stand-in in `test_output_writer.py`,
+  which takes `url_fetcher` now.
+
+A mutation pass made 15 mutations, one per claim, against a green control, and all 15 are killed.
+Against the commit before this batch, with the two new names behaving as the old code did, 20 of
+the 28 tests fail; the 7 that pass are controls -- the bytes, an output folder that is a link, a
+real folder read, and the helper's own answers -- and one skips where a symbolic link cannot be
+made, a Windows without the privilege, where a junction stands in for it in every other test. The
+run in WSL makes real symbolic links, and all 28 pass. The PDF stand-in honours a target as
+WeasyPrint does: until it did, the replacing test passed against the old code too.
+
+### Gap register (§129)
+
+- **WeasyPrint itself was not run.** The fetcher is WeasyPrint's documented hook; the tests hold
+  what it is handed and what it answers.
+- **A file the agent replaces BETWEEN the harness's check and its write** is a race the replace
+  closes for names and not for a folder swapped in that instant.
+- **Other files under the workspace that the harness writes** -- the project's own documents through
+  `write_project_doc` -- already replace their names (batch 146); this section covers `output/`.
+
+---
+
+## §128. The context figure after a fold, and after a call that reported no usage
+
+**Reported by the owner and built in batch 303** (2026-11-30): "even after compaction the harness
+keeps tallying up on the old context window figure from before the compaction without stating that a
+compaction error happened nor updating", so whether a compaction went through could not be told; the
+figure moved after a later exchange, never when the compaction finished. The owner asked for it to
+be verified against the code before anything was assumed, and chose the fix from two before it was
+built.
+
+### What was verified (2026-11-30)
+
+- **The figure is the last call's, and nothing else writes it.** The sidebar's `ctx` is
+  `memory.last_input_tokens`, the provider's count of what the last call was sent, written only by
+  `record_input_tokens` after a model call (`core/loop.py`). `compaction.compact` folds the view and
+  never touches it, so after every fold -- at a turn's start, between steps, or by `/compact` -- the
+  sidebar kept the size of a conversation that no longer existed until the next call returned. The
+  TUI's `/compact` did not even redraw the line. The fold's own notice said how many messages it
+  folded and nothing about the size, so a figure that did not move read as a fold that did not happen.
+- **The trigger read the same stale number.** §21's trigger evaluates `memory.last_input_tokens or
+  estimated_tokens(...)`, so between a fold and the next call it saw the pre-fold size; a second
+  evaluation there re-entered `compact`, which found nothing new and said nothing (`no-progress`).
+- **A provider that reports no usage froze it.** On the OpenAI-compatible route with
+  `supports_stream_usage` off (12 of the 15 example entries), the input count is 0, which
+  `record_input_tokens` ignores by D21's guard. A thread measured by one provider and carried on with
+  such a provider kept the earlier figure for good, on the sidebar and at the trigger.
+
+### Decisions (CX1-CX4)
+
+| # | Decision |
+|---|---|
+| **CX1** | **A figure no call has measured is an ESTIMATE, marked as one** (owner: estimate, marked). `ConversationMemory.record_input_estimate` writes `last_input_tokens` and the extra_data key `last_input_estimated`, persisted beside it; `record_input_tokens` with a measurement clears the mark, and a zero clears nothing, D21's guard unchanged |
+| **CX2** | **A fold sets the figure at once: the last measurement, less the estimated view that went, plus the one that replaced it** (owner). Computed inside `compact`, so every caller has it: `max(after, measured - (before - after))`, both views through `estimated_tokens`, so the system prompt and the tool schemas, which are in the measurement and in neither estimate, are carried rather than lost; an unmeasured thread comes out as the view's own estimate. The fold's line says it: "...; the thread is now about N tokens, estimated until the next call measures it". The trigger reads it, so a fold closes the trigger at once. The TUI's `/compact` redraws the sidebar when it is done |
+| **CX3** | **A call that reported no input count replaces the figure with an estimate of what the thread now holds** (owner). `input_tokens` in `ModelResponse.usage_unreported` (§97's record of a coerced zero) routes to `record_input_estimate(estimated_tokens(memory.messages))`; an unreported OUTPUT count alone is still a measurement of the input |
+| **CX4** | **Both shells mark an estimate.** The sidebar reads `usage · ctx ~41k/200k (fold 180k), estimated · billed 118k`, and the mark is in the line's change-guard, so a measurement that lands on the estimate's number still clears it. The CLI's only `ctx` is its stopped-early figures, which read `ctx ~41,000 (estimated)` |
+
+CX1-CX4 are the owner's answer to one question, "Estimate, marked", over clearing the figure until
+a call measured it, which would have left the trigger on the character estimate alone -- low, since
+it leaves out the system prompt and the tool schemas.
+
+### What §128 deliberately does not change
+
+- **`estimated_tokens` itself**: characters over `CHARS_PER_TOKEN`, the estimate §21 already used
+  for a thread nothing had measured.
+- **What a measurement is.** The provider's own count still wins the moment one arrives.
+- **The billed figure.** It is a spend meter and moves only with calls.
+
+### Built (batch 303)
+
+- **`core/memory.py`**: `INPUT_ESTIMATED`, `record_input_estimate`, `input_tokens_estimated`, and
+  `record_input_tokens` clearing the mark.
+- **`core/compaction.py`**: the fold's estimate and its line. **`core/loop.py`**: CX3.
+- **`tui/widgets.py`**: `UsageLine.update_usage(..., estimated=)`. **`tui/app.py`**: the mark passed
+  to it, and `/compact`'s redraw. **`main.py`**: the CLI's `(estimated)`.
+- **`tests/test_context_after_compaction.py`** (new, 21 tests), and the memory doubles the sidebar
+  reads (`FakeMemory`, and the `SimpleNamespace` memories in three files).
+
+A mutation pass made 14 mutations, one per claim, against a green control, and all 14 are killed. Its
+first draft carried `if measured else after` beside a `max` that already gave `after` for an
+unmeasured thread; the redundant branch was removed rather than left for a mutation to survive.
+Against the commit before this batch, with the names added and no behaviour, 14 of the 21 new tests
+fail; the 7 that pass are the measured paths, which were right before and are unchanged.
+
+### Gap register (§128)
+
+- **The estimate is a character count.** It is right to within the estimator's ratio, and a figure
+  near the trigger may fold a step earlier or later than a measurement would.
+- **A fold the next call fails after leaves the estimate in place** until a call succeeds, marked
+  as an estimate the whole time.
+- **The CLI shows `ctx` only on a stopped turn**, as before; a fold there is told by the fold's own
+  line, which now carries the size.
+
+---
+
+## §127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower
+
+**Asked for and built in batch 302, the owner's request** (2026-11-30): "raise the default number of
+max steps a bit", answered with 100, and in the same answer "also make the per call output ceiling
+default 32000". Asked before anything was built: how a raised output ceiling should keep from
+causing refusals, given batch 301's rule that no change may make a provider refuse a call it took
+before.
+
+### What was measured (2026-11-30)
+
+- **The two keys.** `max_iterations` (50) is the step ceiling of every chat turn, every research
+  pass, and any agent whose file names no `max_steps`; `max_tokens` (16,000) is every call's output
+  ceiling, sent unclamped as `max_tokens`, `max_output_tokens` or `max_completion_tokens`.
+- **What 50 held up.** §52's RB6 derived the fetch cache's entry cap, 128, from it: one pass makes at
+  most `max_iterations` calls and a redirecting fetch keeps two keys, so 100 keys is one pass's
+  reach. At 100 steps that reach is 200, so 128 would evict inside a pass -- the spliced document
+  PG5 exists to prevent.
+- **What 32,000 would break.** Nothing clamps the ceiling to a model, so two kinds of server refuse
+  32,000 where they took 16,000: a model whose output is capped between the two (the Chat
+  Completions wording is "supports at most 16384 completion tokens"), and a server whose window must
+  hold the prompt and the ceiling together -- anthropic's `188240 + 32000 > 200000`, vLLM's "maximum
+  context length is 32768 tokens". A thread near §21's 90% trigger on a 200k window is in that zone
+  at 32,000 and was not at 16,000.
+
+### Decisions (OC8, OC9)
+
+| # | Decision |
+|---|---|
+| **OC8** | **A model that refuses the output ceiling is sent what fits, once** (owner: resend lower on refusal). A 400, 413 or 422 whose words name the ceiling -- its four parameter spellings, "output tokens", "completion tokens", the window phrasings -- is read by `provider_errors.lower_ceiling`, most specific first: `a + b > c` with b the ceiling sent is fitted under the window (c - a - 64), as is vLLM's window beside the prompt's size, and neither is kept, because it depends on that prompt; a stated cap (`at most N`, `<= N`, `between 1 and N`, `N, which is the maximum`, a range's `to N (exclusive)` as N - 1) is the model's and is kept for the session, so its next call is sent it first -- the SMALLEST stated cap of at least 1,024, because there is one resend and that is the one that binds, while a smaller number is some other count the sentence names; a refusal that names the ceiling and no number is resent at 16,000, the figure every call was made with before, and kept. A stated cap at or above what was sent, or a fit below 1,024 tokens, is no answer. `refuses_effort`'s safety argument, and `_resend_without_effort`'s rules: believed only if the resend is accepted; a resend refused too raises the FIRST refusal; one that fails the way a retry is for raises its own error, chained, and the loop retries the call (§118, ER1); a refusal about anything else is raised as before, after one request. All four branches: anthropic's stream manager is entered through an `ExitStack`, because it sends the request as it is entered, and google-genai's generator is primed (`_Primed`), because it sends nothing until it is iterated. The response carries the ceiling it was sent (`ModelResponse.ceiling`), and every message about a cut reply names it: "the 16,384-token output ceiling this model took in place of max_tokens (32,000) in config.yaml" |
+| **OC9** | **`max_iterations` ships at 100 and `max_tokens` at 32,000, one key each** (owner: one key for chat turns and research passes alike). RB6's cap rises to 208 and its derivation is pinned as a relation -- above twice the shipped step ceiling -- rather than as a number. An update's settings merge moves a value nobody edited (§119), so an install that kept 50 and 16,000 gets 100 and 32,000 |
+
+OC8 and OC9 are the owner's answers. The 64-token margin, the 1,024 floor and 208 are this batch's.
+
+### What §127 deliberately does not change
+
+- **An agent's own `max_steps`.** The built-in agents name theirs (build 30, explore 30, general 20
+  and so on) and keep them.
+- **Compaction's headroom.** The trigger still leaves room for the prompt's growth, not for the
+  reply; a reply that does not fit is OC8's to fit.
+- **`max_json_retries` and §104's rules.** A cut reply is still `max_tokens`, and a JSON answer it
+  cut still fails naming the ceiling.
+
+### Built (batch 302)
+
+- **`core/provider_errors.py`**: `lower_ceiling` and its constants.
+- **`core/client.py`**: `ceiling_for`, `_open_lowering`, `_Primed`, `ModelResponse.ceiling`, and
+  `output_ceiling(sent)`; all four branches send `ceiling_for` and open through `_open_lowering`.
+- **`core/loop.py`** (`stop_note`), **`main.py`**, **`tui/app.py`**,
+  **`core/reasoning/json_retry.py`** and **`core/reasoning/orchestrator.py`** name the ceiling the
+  response was sent.
+- **`config.yaml`** (100 and 32,000, and the resend in the key's comment), **`README.md`**'s row,
+  and **`tools/builtin/_net_common.py`** (`MAX_ENTRIES = 208`).
+- **`tests/test_output_ceiling_resend.py`** (new, 45 tests), and the config and `/config` tests that
+  pin the shipped figures.
+
+A mutation pass made 42 mutations, one per claim, against a green control of the new file and
+§118's close tests, and all 42 are killed. One survived its first run: which of two stated caps is
+taken, which no test stated two of. Taking the larger was the wrong rule -- with one resend the
+smaller is the one that binds -- so the code takes the smallest of at least 1,024, ranges are read,
+and four tests pin it. Against the commit before this batch, with the new names added and no
+behaviour, 34 of the 45 new tests fail; the 11 that pass are controls: the refusals that are not the
+ceiling's, the effort resend and a refusal about anything else reached as before, and the cache's
+relation, which held at 50 too.
+
+### Gap register (§127)
+
+- **A `max_iterations` set above 104 outgrows the fetch cache's cap.** It is a constant, sized to
+  the shipped ceiling, as it was before at 64.
+- **A window fit is not remembered.** A thread whose prompt keeps the ceiling over its window pays
+  one refusal per call until compaction folds it.
+- **A refusal worded in none of the measured or documented ways is not read.** It fails naming the
+  provider's words, as every refusal did before.
+- **The learned caps last the session.** A restart sends 32,000 again and learns them again.
+
+---
+
+## §126. A stream request that brought back no reply
+
+**Asked for and built in batch 301, from the owner's report** (2026-11-30). On a WSL install, a chat
+thread on an OpenAI-compatible provider stopped answering in the middle of a review, and stayed silent
+through nudges and a restart. The owner asked for the cause first, and for a fix kept apart from the
+unmerged pull request the review was about. Another session diagnosed it with live probes the owner
+approved. The answers below were given before anything was built, except the error's wording
+and the rule that the fix refuse nothing that was not refused before, which the owner gave once the
+gateway's body had been measured.
+
+### What was measured (2026-11-30)
+
+- **The refusal, live** (the owner's install, 0.3.21; `main` at 0.3.33 has the same code). The
+  provider's front gateway answered the streaming request with HTTP 200, `content-type:
+  application/json`, gzipped, and the body `{"code":"-1","respCode":"Connection prematurely closed
+  BEFORE response"}` -- no `error` key, so the SDK's in-stream error check could not have fired
+  either. The request never reached the provider's model router. The trigger was a stored tool
+  result, a test file's XML external-entity payloads, and bisected with tiny probes the owner
+  approved it is two lines together: an XML declaration and a `DOCTYPE` declaring an external
+  `ENTITY ... SYSTEM`. Each on its own, and every other line, streamed; the two together were dropped
+  in about a second, five tries of five. So it is a signature filter on the request body in front of
+  the provider, and deterministic. Because the content stays in the thread, every later turn sent it
+  again and was answered the same way, after a restart too.
+- **What the harness did with it.** The openai SDK parses a `stream=True` body as server-sent events
+  without looking at the content type, so the JSON gave zero chunks, raised nothing, and was discarded
+  unread. The OpenAI-compatible branch returned `ModelResponse(text="")`. D21 catches a stream with
+  no usage, but only under `supports_stream_usage`, which this entry has off, as do 12 of the 15
+  example entries. D20 stored `{"text": "", "tool_calls": []}`, the turn ended `complete`, and the
+  person saw the elapsed time and nothing else. §95's ask covers only a reply with readable reasoning,
+  and `_is_empty_assistant_turn` drops the stored turn from later requests, so the thread looked whole.
+- **The same answer on every pinned SDK**, over a mock transport: the Responses API (the ChatGPT plan's
+  branch) gives zero events and no error; google-genai gives one chunk with no candidate and keeps none
+  of the body; anthropic raises a bare `AssertionError` with no message out of `get_final_message`. An
+  empty event stream and a `[DONE]`-only one behave as the JSON does.
+- **The owner's database.** About 113 empty replies since 11-13. 107 had readable reasoning, the
+  model's own, which §95 asks about. Six were bare. Three of those are this refusal, and the other
+  three have no XML in their inputs and are unexplained, so a bare empty reply is not treated as a
+  refusal.
+- **No branch read a provider's in-band refusal either**: OpenAI-compatible `finish_reason:
+  content_filter`, anthropic's `stop_reason: refusal`, Google's content finish reasons and a blocked
+  prompt's `block_reason`, the Responses API's `content_filter`. A refused reply with nothing in it
+  was a silent empty turn too.
+
+### Decisions (NR1-NR6)
+
+| # | Decision |
+|---|---|
+| **NR1** | **An answer that says it is not an event stream, and delivers nothing, is refused quoting what it said; one that streams under another type still streams** (owner: refuse nothing that was not refused before, on any provider). Where the SDK exposes the response before its first read -- the openai Chat Completions and Responses streams and anthropic's message stream -- a content type other than `text/event-stream` (parameters and case aside) makes `_keep_what_is_read` copy the first 64 KiB of the DECODED body as the SDK reads it, through `response.iter_bytes`, which both SDKs read the body by; the measured body was gzipped. If no chunk or event came of it, `NoReply` names the status and the type and quotes up to 300 characters of the copy, redacted whole by `redact_diagnostic_text` and only then cut, on one line. A missing header copies nothing. The effort resend records nothing on such an answer, because it is not yet a stream that opened (§118, ER2): a server that streams under another type is sent the effort again next turn. The owner first chose to refuse on the header alone, before the SDK read anything; that would have stopped a server that streams real chunks under the wrong type, which the owner's later rule forbids, and buffering such a body whole had no bound |
+| **NR2** | **A stream that delivered nothing is refused, in every branch** (owner: all four). No chunk (OpenAI-compatible), no event (ChatGPT, anthropic, in place of the bare `AssertionError`), and on Google no chunk carrying a candidate. Google's rule reads no header: google-genai hands headers over only on a parsed chunk, and the real API's stream header was not measured, so a rule that read it would be a guess every Google call depended on. The header words the message when it says the answer was not a stream, and the message says the SDK kept none of the body. Above D21, so an empty stream is named as empty and not as missing usage |
+| **NR3** | **A reply the provider withheld for its content, with no text and no tool call, is the same error, naming the provider's word** (owner: an error, not a nudge). `content_filter` on the OpenAI-compatible wire and in the Responses API's `incomplete_details`, anthropic's `refusal`, Google's content finish reasons (`SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII` and their image forms) and any prompt `block_reason` but the unspecified one, with its message quoted under NR1's rules. Whitespace is no text. A reply with text or a call in it is kept: what a filter cut short is the person's to read. Each spelling is asked of the pinned SDKs |
+| **NR4** | **None of these is retried** (owner; measured deterministic since). `NoReply` is a RuntimeError with no `status_code` and no SDK class in its MRO, so `provider_errors.is_transient` reads it as permanent. The turn fails as any provider error does: both shells print the message, and the failure row (`MessageLog.error`, through `describe`'s 500 characters) keeps it for a reopened thread. That row is a column no request reads, so carrying the thread on with another provider sends it nothing new. The message says what came back and then, in the owner's words, "Something in front of the model sent this, not the model. If what this thread holds caused it, every later turn sends it again and gets the same answer." -- the first sentence only where the answer was not an event stream, and no cause the harness cannot see: the measured body says the gateway's upstream closed the connection, which a filter and a crash both look like |
+| **NR5** | **A BARE empty reply is asked about once, sharing §95's one ask per run** (owner). Bare: the stream delivered something, and it held no text, no readable reasoning and no tool call, by `core.replay.is_empty_reply`. The harness row (`empty_reply`, `mid_turn`) and the two end notices are the owner's words; a second empty reply of either kind, or one on the last step, ends the turn `complete`. Below D20, the budget stop and §104's ceiling stop, exactly as §95's is. **RO1 amended:** a step whose record holds only `redacted_thinking` or a signature completed in silence under RO1, and is a bare empty reply now, asked about in these words rather than §95's |
+| **NR6** | **Stored as D20 stores it, with no marker, and drawn from its shape** (owner). Replay draws a bare empty assistant row as the system line `[empty reply: no text, no reasoning and no tool call]`, so the rows stored before this batch are drawn too. Both shells draw the same line live, before the ask or the end notice, in the order replay draws the rows (RO5); the CLI prints no `Agent:` line for a reply of whitespace. The research retry's account of an empty reply names this kind |
+
+NR1-NR6 are the owner's answers to six questions put before anything was built, each with the
+recommended option chosen, and to a seventh, on the error's wording, put once the gateway's body was
+measured: the recommended wording, with the rule that the fix must not cause a refusal on a provider
+where none would have happened. That rule is what NR1 now is, and it is why a test carries a thread
+from a failed provider to each of the others. The wording in NR4, NR5 and NR6 is the owner's. The 300
+characters and 64 KiB were stated in the question and accepted.
+
+### What §126 deliberately does not change
+
+- **D20 and D21.** Every reply that arrives is still stored before any branch, and D21 still raises
+  for a stream that delivered something without its usage.
+- **§95's ask, its words and RO7's hint.** A reasoning-only reply is asked about as before; the two
+  kinds share the one ask rather than each having one.
+- **`_is_empty_assistant_turn`.** A stored empty turn is still dropped from what is sent.
+- **The owner's stuck thread.** The refused tool result is still in it, so its next turn is refused
+  again, now with the gateway's words on screen. Unsticking it is out of scope.
+
+### Built (batch 301)
+
+- **`core/client.py`**: `NoReply`, `_keep_what_is_read`, `_no_reply`, `_nothing_streamed`,
+  `_withheld` and their helpers, called in all four branches, and `_says_not_a_stream` in
+  `_resend_without_effort`.
+- **`core/loop.py`**: `_empty_reply`, `_empty_reply_reply` and the constants, beside §95's at the
+  no-tool-calls branch. **`core/replay.py`**: `is_empty_reply`, `EMPTY_REPLY_LINE`, and the replay of
+  a bare row.
+- **`main.py`**: `_LiveTurn._notice` draws the line and the ask. **`tui/app.py`**: `_render_notice`
+  does the same. **`core/reasoning/json_retry.py`**: `_why_empty` names the bare kind.
+- **`tests/test_empty_reply_refusal.py`** (new, 88 tests), four pins in `tests/test_sdk_conformance.py`,
+  and the doubles in five older files that relied on an empty stream or an empty final reply.
+
+A mutation pass made 45 mutations, one per claim, against a green control, and all 45 are killed.
+One survived its first run: a 64 KiB bound on the copy, which 4096-byte test pieces filled exactly
+whether or not the last one was cut, so the test now reads 5000-byte pieces. The row that refuses on
+the header alone -- the owner's rule broken -- was run against the test written for it and killed
+there. Against `main`, with names alone added so the new file imports, 56 of its 88 tests fail; the 32
+that pass are controls, among them every stream that worked before and the request sent to another
+provider after a failure, which carried none of it on `main` either.
+
+### Gap register (§126)
+
+- **The harness cannot tell a filter from a crash.** The measured body says the gateway's upstream
+  closed the connection; that it was a filter is known from the bisection, not from anything the
+  answer says. The message quotes it and names no cause.
+- **A server that streams under another content type pays a refusal each turn** if its model refuses
+  the reasoning effort: NR1's resend records nothing on such an answer, so the effort is sent again.
+- **The other three bare replies in the owner's database are unexplained.** NR5 asks about the next
+  one; whether the ask recovers it is not measured.
+- **Google's real stream header was not measured**, which is why NR2 reads candidates there. A Google
+  answer that is not a stream is caught only when it carries no candidate.
+- **A body the SDK already read cannot be quoted.** An event stream that ended before its first chunk
+  is named, with its status and type, and nothing of what it held.
+- **The usage a refused call reported is not counted**, as a failed call's never was. An in-band
+  refusal can bill its prompt.
+- **A reply withheld after text or a call is not flagged.** It is kept as it arrived, with no word
+  that a filter cut it.
+- **The provider names nothing here**, and none is configured: a gateway that refuses by another
+  shape -- an HTML page, a 200 event stream carrying a sentence -- is caught by NR1 or NR2 and quoted
+  as far as its SDK allows.
+
+---
+
 ## §125. Providers edited in the TUI
 
 **Asked by the owner (2026-11-29) and built in batch 299,** in the same message as §124: users
@@ -4863,7 +5474,7 @@ pass's treatment (OC1), and OC4-OC7 are the owner's choices (batch 289).
 - **Batching (OC2, OC3).** The JSON passes still take every claim in one call, so the researcher's
   63-claim Pass 3a now fails at once naming the ceiling instead of after three calls. Raising
   `max_tokens` is the remedy until §106 makes batching affordable.
-- **`max_tokens` itself**, at 16,000, and `max_json_retries`, at 2.
+- **`max_tokens` itself**, at 16,000, and `max_json_retries`, at 2. (`max_tokens` is 32,000 since batch 302, §127's OC9.)
 - **The corrective for an answer that finished.** A complete reply that does not parse is corrected
   as before.
 - **A cut reply with a tool call.** The turn takes its next step, the cut call answered with W4's
@@ -5854,7 +6465,7 @@ install's `app.db` and `app.log`, and fixed in a pull request if it was the harn
 
 | # | Decision |
 |---|---|
-| **RO1** | **A reasoning-only reply** is readable reasoning, through replay's own reader, with no text (whitespace counts as none) and no tool call. A step whose record holds only `redacted_thinking` or a signature lost nothing anyone could read, and completes exactly as before |
+| **RO1** | **A reasoning-only reply** is readable reasoning, through replay's own reader, with no text (whitespace counts as none) and no tool call. A step whose record holds only `redacted_thinking` or a signature lost nothing anyone could read, and completes exactly as before **Amended in batch 301 (2026-11-30), by §126's NR5, the owner's choice:** such a step is still not reasoning-only, and it no longer completes in silence. It is a bare empty reply -- no text, no readable reasoning, no tool call -- and is asked about once in NR5's words, sharing this section's one ask per run |
 | **RO2** | **The loop asks once per run** (owner: a notice and one nudge). A harness row says nothing ran and that a call written inside reasoning is not run, and the next step runs. A second reasoning-only reply, or one on the last step `max_steps` allows, ends the turn as `complete` with a notice. The ask is a billed step and counts against `max_steps`; the budget stop stays above it, so an exhausted turn is not asked **Amended in batch 261 (2026-11-15), the owner's choice:** the row's first line says "nothing in that reply ran. Results returned before it are real." instead of "nothing ran". The owner had seen the ask follow a reply that was only thinking, with no call written in it, and was concerned that a bare "nothing ran" could leave the model unsure whether the calls earlier in the turn had gone through. Scoped to the reply, the line keeps the correction it was chosen for, and says the turn's earlier results stand |
 | **RO3** | **The ask is a user row that opens no turn.** Its harness record carries `mid_turn: true`, and `storage.starts_turn` is the one rule for which user rows open a turn. Six readers had spelled it `role == "user"`, and each now calls it: the turn list behind `completed_turns`, `compactable_span`'s fold boundaries, the pin cap, the request a cut turn reopens with, and the row a failure is recorded on, in storage and in memory. Read as a turn start, the ask moves the current-turn floor past the turn's own earlier steps while the turn runs -- the floor the mid-turn compaction valve calls safe by construction -- and a cut turn would reopen with the ask instead of the request |
 | **RO4** | **Nothing is parsed out of reasoning.** Call markup there is not run, and `</thinking>` is not split at. The markup is each model's own, and a call the harness lifted from text would be one the model never made through the interface. The provider's own parser, which knows the markup, is the place to recover such a call. This decision first also said reasoning is not a commitment, and the later snapshot showed that was wrong here: the lost calls were complete and ended their generations, so they were calls, not drafts. Measured, the split would not have run the call anyway |

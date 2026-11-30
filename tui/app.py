@@ -80,6 +80,8 @@ from core.file_mentions import FileIndex, active_mention
 from core.loop import (
     DEFAULT_PROVIDER,
     DEFAULT_SYSTEM_PROMPT,
+    EMPTY_REPLY_END,
+    HARNESS_EMPTY_REPLY,
     HARNESS_REASONING_ONLY,
     RunAgentLoop,
     advertisement_facts,
@@ -95,7 +97,7 @@ from core.memory import ConversationMemory
 # instances would look identical and behave differently.
 from core.provider_errors import describe
 from core.reasoning.authorization import GRANT_PICKER, NOTHING_TO_GRANT
-from core.replay import replay_entries
+from core.replay import EMPTY_REPLY_LINE, replay_entries
 from core.session_view import live_entries, stored_entries
 from memories.tui_commands import attach_launch_refs, register_memory_commands
 from project_init.tui_commands import register_init_commands
@@ -4036,6 +4038,15 @@ class VenastineApp(App):
             # replay draws the row, and a resumed thread shows the line
             # the live turn showed, in the same role.
             transcript.write_role("wake", notice["text"])
+        elif notice["kind"] in (HARNESS_EMPTY_REPLY, EMPTY_REPLY_END):
+            # ROADMAP_v3 §126 (NR6). The empty step streamed nothing, so
+            # its line is drawn here, first, as replay draws the stored
+            # row; then the ask in RO5's role, or the end notice.
+            transcript.write_role("system", EMPTY_REPLY_LINE)
+            if notice["kind"] == HARNESS_EMPTY_REPLY:
+                transcript.write_role("wake", notice["text"])
+            else:
+                transcript.write_system(f"— {notice['text']} —")
         else:
             transcript.write_system(f"— {notice['text']} —")
 
@@ -4106,7 +4117,8 @@ class VenastineApp(App):
         overridden = session.trigger_for(self.provider_name, self.model) is not None
         self._usage_line.update_usage(
             self._memory.billed_tokens, self._memory.last_input_tokens,
-            ceiling, overridden, window)
+            ceiling, overridden, window,
+            estimated=self._memory.input_tokens_estimated)
 
     def refresh_network_line(self, force: bool = False) -> None:
         """ROADMAP_v3 §53 (IO13): repaint the network meters' line.
@@ -4625,7 +4637,7 @@ class VenastineApp(App):
                 # ROADMAP_v3 §104 (OC7), the CLI's wording.
                 transcript.write_system(
                     f"[stopped early: {event.stop_reason}"
-                    f"{stop_note(event.stop_reason)}]")
+                    f"{stop_note(event.stop_reason, getattr(event.final_response, 'ceiling', None))}]")
 
     def _snapshot(self, params) -> "str | None":
         """What the file holds right now, or None when there is nothing
@@ -7346,6 +7358,9 @@ def _cmd_compact(app: VenastineApp, args: str) -> None:
         # for five different reasons.
         app.call_from_thread(app._transcript.write_system,
                              f"— {outcome['text']} —")
+        # ROADMAP_v3 §128 (CX2). The fold changed the figure; nothing else
+        # redraws the line until the next turn's first event.
+        app.call_from_thread(app.refresh_usage_line)
 
     app.run_worker(_work, thread=True, exit_on_error=False, name="compact")
 
@@ -9354,10 +9369,15 @@ def _provider_row(name: str, entry: dict, session_only: bool) -> str:
     Never the key. `has_key` is what a store that is not open this session
     says instead of a key (§124, KS5).
     """
+    from provider_store import KEY_UNREADABLE
+
     if session_only:
         held = "this session only"
     elif entry.get("API_KEY") or entry.get("has_key"):
         held = "key held"
+    elif entry.get(KEY_UNREADABLE):
+        # ROADMAP_v3 §130 (PL1).
+        held = "key does not decrypt"
     elif name == "CHATGPT":
         held = "signs in, no key"
     else:
@@ -9495,7 +9515,7 @@ def _provider_answered(app: "VenastineApp", name, answer) -> None:
         fields = {"API_URL": answer["url"].strip(), "is_v1_compatible": True}
     else:
         fields = {k: v for k, v in existing.items()
-                  if k not in ("API_KEY", "has_key")}
+                  if k not in provider_store.NOT_FIELDS}
         if answer["url"] is not None:
             fields["API_URL"] = answer["url"].strip()
     fields.update(answer["flags"])

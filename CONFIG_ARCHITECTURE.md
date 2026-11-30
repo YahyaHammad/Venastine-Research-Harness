@@ -229,6 +229,16 @@ after raising it asks the pass once for the whole answer. It is the remedy
 for a JSON pass that answers for many claims in one call until §104's
 batching (OC2) is built.
 
+32,000 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure; 16,000
+from batch 16 until then. Nothing clamps it to a model, so a model capped
+below it, or a server whose window must hold the prompt and the ceiling
+together, refuses it where it took 16,000 -- and the owner's rule is that no
+change may make a provider refuse a call it took before. OC8 answers that at
+the call, not here: a refusal that names the ceiling is sent once more with
+what fits -- the cap it states (kept for the session), the room its window
+leaves (not kept, it depends on the prompt), or 16,000 when it states no
+number -- and a cut reply's message names the figure that call was sent.
+
 ## Loop control
 
 ### `max_iterations`
@@ -237,6 +247,13 @@ Raised from 20 in batch 16 (#45): this is THE default step ceiling -- the
 `or config.MAX_ITERATIONS` fallback at every agent-shaped call site, the
 value an invalid `max_steps:` frontmatter field is repaired to, and the
 ceiling of every chat turn and research pass that does not name its own.
+
+100 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure, one key for
+chat turns and research passes alike; 50 from batch 16 until then. The fetch
+cache's entry cap (`tools/builtin/_net_common.MAX_ENTRIES`, §52 RB6) is
+derived from it -- one pass makes at most this many calls, and a redirecting
+fetch keeps two keys -- so it rose with it, to 208, and a test holds the
+relation rather than the number. A value set above 104 outgrows that cap.
 
 ### `model_call_max_retries`
 
@@ -831,7 +848,8 @@ tools write inside the workspace without asking and the sandbox mounts it
 read-write, so a subfolder made for the agent stays the narrower choice, and
 the first launch on this default says so once (WD4). Two guards came with
 it. A workspace that is the home folder, contains it, or is a drive root is
-refused however it is named (WD2, `protected_paths.too_broad`). And the
+refused however it is named (WD2, `protected_paths.too_broad`), and
+since §131 so is one that contains the user config directory (SB2). And the
 project's `.git` is read-only to the agent unless `allow_git_writes` is on
 (WD3, WD5). An update moves an install that never changed `./workspace`, as
 it moves any default nobody changed.
@@ -1196,7 +1214,7 @@ So the harness treats it as UNCONTAINED for every tier (SS1): under
 `tiered` and `contained` only a read-only command whose every argument is
 inside the workspace runs unasked, and a command naming a protected path
 segment is REFUSED rather than asked about (SS40) -- because the
-read-only bind over `.venastine/` that makes "ask" tolerable on the
+read-only mount over `.venastine/` that makes "ask" tolerable on the
 container route does not exist here, and a write would succeed and be
 noticed only at the next launch.
 
@@ -1468,6 +1486,48 @@ pulling the same tag on different days get different images.
 ### `sandbox_cpu_seconds`
 
 ### `sandbox_max_pids`
+
+### `sandbox_no_new_privileges`
+
+ROADMAP_v3 §132 (CH1, CH5). `--security-opt no-new-privileges` on every
+container: a setuid or file-capability program cannot raise the privileges of
+the process that runs it. Ships `true`, because against twenty checks of an
+ordinary workflow it broke none. An authority key in the frozen posture, like
+the three below, and the only one of the four whose OFF weakens the shipped
+container -- so the startup banner and the TUI badge show `new privs allowed`
+while it is off.
+
+### `sandbox_drop_capabilities`
+
+ROADMAP_v3 §132 (CH2). `--cap-drop ALL`: root in the container loses every
+capability. Ships `false`, because the measurement broke a workflow: chown
+fails, and on an ext4 volume -- a Linux host's workspace -- root could no
+longer change or create files owned by the user, which needs
+`CAP_DAC_OVERRIDE`. A port below 1024 still binds; Docker sets the
+unprivileged port start to 0.
+
+### `sandbox_run_as_user`
+
+ROADMAP_v3 §132 (CH3). Commands run as you rather than root. Docker gets
+`--user` with this process's uid and gid; a Windows host has none and gets
+`1000:1000` (the owner's answer). Measured under Docker Desktop, a file
+Windows made shows as root's with mode 777, so that user can change it, and a
+file it makes is the Windows user's. Podman gets `--userns=keep-id` instead:
+a rootless Podman container's root already is the user who started it, so
+`--user` would land a command's files on a subordinate uid (unmeasured; no
+Podman on the measuring host). Ships `false`: a file an earlier root command
+made, HOME (`/`), `~/.cache` and the image's site-packages are not writable
+to that user.
+
+### `sandbox_read_only_root`
+
+ROADMAP_v3 §132 (CH4). `--read-only`: the container's own files cannot
+change, and /tmp is a tmpfs that can run programs (`--tmpfs /tmp:exec`;
+Docker's default tmpfs is noexec, which stopped a venv in /tmp running its
+pip). The workspace stays writable. Ships `false`: HOME, `~/.cache` and the
+image's site-packages are read-only, so `pip install` into the image fails.
+Every container is `--rm` already, so what this stops is a command changing
+the image's own programs for the rest of its run.
 
 ### `shell_session_timeout_cap_s`
 

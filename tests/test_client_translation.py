@@ -696,8 +696,12 @@ def test_call_model_google_preserves_provided_id():
 
 
 def test_call_model_google_empty_candidates():
-    """Google returns empty candidates list (safety filter). call_model
-    must return an empty response, not crash with IndexError."""
+    """Google returns empty candidates list (safety filter). Not an
+    IndexError, which is what this was written against; and since ROADMAP_v3
+    §126 (NR2, the owner's choice) not an empty reply either: a stream in
+    which no chunk carried a candidate brought nothing back, and says so."""
+    from core.client import NO_REPLY_EMPTY_STREAM, NoReply
+
     resp = SimpleNamespace(
         candidates=[],
         usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=0),
@@ -705,16 +709,17 @@ def test_call_model_google_empty_candidates():
     client = SimpleNamespace(models=SimpleNamespace(
         generate_content_stream=lambda **kw: iter([resp])))
 
-    result = _call(
-        client=client,
-        provider_name="GOOGLE",
-        model="gemini-test",
-        messages=[{"role": "user", "content": "sensitive topic"}],
-        system_prompt="",
-        tool_schemas=[],
-    )
-    assert result.text == ""
-    assert result.tool_calls == []
+    with pytest.raises(NoReply) as caught:
+        _call(
+            client=client,
+            provider_name="GOOGLE",
+            model="gemini-test",
+            messages=[{"role": "user", "content": "sensitive topic"}],
+            system_prompt="",
+            tool_schemas=[],
+        )
+    assert caught.value.kind == NO_REPLY_EMPTY_STREAM
+    assert "first candidate" in str(caught.value)
 
 
 def test_call_model_google_null_content():
