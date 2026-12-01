@@ -35305,3 +35305,33 @@ records a remembered output ceiling when one applied.
 **Verification.** The focused Windows suite passed 658 tests with five
 platform skips. The matcher agreed with brute force on 21,141 small weighted
 graphs. Ruff and both Bandit checks passed.
+
+## Batch 308 -- The dependency notices held to the manifests, the Covenant 3.0, and the license history (ROADMAP_v3 §133, LN1-LN6) (2026-12-01)
+
+An outside agent's legal and licensing review listed ten findings against the harness. All ten
+were checked against the code and the pages they cite before anything changed; nine held and one
+(the ModelScope image) holds only if an image is ever supplied. This batch is the licensing half;
+batches 309, 310, 313 and 314 take the hosted demo, arXiv's pacing, robots.txt and what leaves the machine, and
+the ChatGPT sign-in's accounts.
+
+- **The drift test the owner asked for.** `tests/test_dependency_notices.py` (91 tests)
+  holds every table in THIRD_PARTY_NOTICES to the file that declares it, both ways, and each
+  installed package's declared license to its row. Eight core rows were stale since batch 234 and
+  are current; the licenses under them had not changed (read from the installed wheels), and
+  anthropic's row now says its wheel also ships `LICENSE-MIT`.
+- **The code of conduct is the Contributor Covenant 3.0, CC BY-SA 4.0**, the owner's choice over
+  2.1, whose text states no license (upstream #1583 still open). Downloaded from upstream commit
+  `8d00b918` with the owner's permission, adapted in three listed places, and marked CC BY-SA in
+  the file, NOTICE and README.
+- **The license history is recorded**: MIT for the 23 commits before `c6c7dc4`, all the
+  author's own (the owner's answer), no release under MIT.
+- **The image paragraph** says the project supplies source and ModelScope builds the image.
+- `packaging>=24` is declared for the test environment.
+
+**Verification.**
+- A mutation pass made 28 mutations, one per claim, against a green control: a stale exact pin, a stale range, a declared package with no row, a row nothing declares, a contradicted license cell, a moved workflow pin, a tool with no row, two gitleaks versions, each helper the comparison rests on, and the code of conduct's license line, fill-in notes and NOTICE. All 28 were killed.
+- Against `main` (`e990ca8`), 12 of the 91 new tests fail: the eight stale core rows the review named, and four of the code of conduct's five. The rest pass or skip there, because on `main` the test table, the extras, the hosted rows and the workflow pins already agreed, and a row whose pin is stale is skipped by the license check rather than read against the wrong wheel.
+
+**Not done** (§133's gap register): the license check reads metadata, not license files; rows
+whose packages CI does not install (hosted, optional, build, tooling) are license-checked only
+where installed.

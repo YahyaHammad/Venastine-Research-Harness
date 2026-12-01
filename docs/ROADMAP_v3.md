@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§133. The dependency notices held to the manifests, the code of conduct under a stated license, and the license history recorded** - **(BUILT in batch 308)** (found by an outside licensing review and verified: eight rows of the core dependency table named versions requirements.txt had left, because nothing read the table; the code of conduct was adapted from Contributor Covenant 2.1, whose text states no license; and nothing recorded that the project's first 23 commits were MIT. The owner asked for tests that keep the packages used and the packages written about from drifting apart, and chose the Covenant 3.0 under CC BY-SA 4.0. LN1-LN6)
 - **§132. The container's own flags, and a `.venastine/` the container cannot read** - **(BUILT in batch 307)** (found by outside reviews and verified: the container ran as root with the runtime's default capabilities and nothing stopped a setuid program raising what ran it; and `.venastine/` was bound read-only, which stopped a write and not a read, so a line typed into an interactive shell could read the project's MCP servers and agents past the shell's token check. The owner chose a `config.yaml` key per flag, on by default only where nothing breaks, and the directory hidden. CH1-CH6)
 - **§131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"** - **(BUILT in batch 306)** (found by outside reviews and verified: a command on two lines classified INERT, and every whitespace but space and tab read two ways by the two tokenisers; a workspace containing `~/.config/venastine` mounted it readable into the container; an MCP tool's arguments could name `169.254.169.254`; five routes that hand the command to a shell said none reads it. SB1-SB4)
 - **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
@@ -3098,6 +3099,101 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §133. The dependency notices held to the manifests, the code of conduct under a stated license, and the license history recorded
+
+**Found by an outside licensing review, verified against the code, and built in batch 308**
+(2026-12-01). The owner's answers: tests "that make sure the used packages and the ones written
+about are not drifting apart"; adopt the Contributor Covenant 3.0, CC BY-SA 4.0, keeping this
+project's reporting channel; and, asked whether the commits before the switch to Apache-2.0 were
+all their own work, "Yes, all my own".
+
+### What was verified (2026-12-01)
+
+- **Eight core rows were stale.** `docs/THIRD_PARTY_NOTICES.md` named anthropic 2.1.0, ddgs 9.16.0,
+  openai 3.36.0, google-genai 2.32.0, pydantic 2.14.1, `rich>=14.2`, `cryptography>=50.0.0` and
+  `PyJWT>=2.15.0`; requirements.txt says 2.5.0, 9.16.1, 3.45.0, 2.34.0, 2.14.2, `>=15.0.0`,
+  `>=50.0.2` and `>=2.15.1`. Every other table agreed with its manifest. Nothing read the tables:
+  `scripts/prepublish-check.mjs` checks that the file ships, and `test_demo_bundle.py` held only
+  gradio's and spaces' rows.
+- **No license changed underneath.** Each of the eight installed wheels declares the license its
+  row names. Reading the license files found one thing metadata does not say: anthropic 2.5.0
+  ships `LICENSE-MIT` beside its Apache-2.0 `LICENSE`, keeping MIT for every release made under it
+  and for outside contributions merged before 2.0.0.
+- **The Covenant 2.1 text states no license.** Its page and source name none; upstream issue #1583,
+  which asks, was open on 2026-12-01, with a proposal of 2026-11-18 to apply CC BY-SA 4.0 to the
+  2.x texts unanswered. Version 3.0 says in its own attribution that it is CC BY-SA 4.0.
+- **The license history was unrecorded.** `c6c7dc4` (2026-07-31) replaced MIT with Apache-2.0. The
+  23 commits before it are by the author under two names (the `SolenopsisCampo` account and Yahya
+  Hammad), and no tag or release was made under MIT.
+- **The ModelScope image is never supplied by the project.** A deploy uploads the generated
+  `Dockerfile`, the two hashed locks and source; ModelScope's builder pulls the base image and the
+  wheels and builds it there. No script or workflow exports or pushes an image.
+
+### Decisions (LN1-LN6)
+
+- **LN1. Every dependency table is held to the file that declares it, in both directions.** The
+  core table to `requirements.txt`; the test table to `requirements-test.txt` and pyproject's
+  `test` extra, with `execnet` the one named transitive; the optional table to pyproject's other
+  extras, extra by extra; the build row to `[build-system].requires`; the hosted rows whose
+  *Where* is `deploy/hosted/requirements.txt` to that file (gradio's and spaces' stay with
+  `test_demo_bundle.py`); the tooling table and pyyaml to every `name==version` a workflow
+  installs, and gitleaks to its download URL. Specifiers compare as sets, so `>=15.0.0,<16` is
+  `<16,>=15.0.0` and is not `>=14.2,<16`.
+- **LN2. Each installed package's declared license is held to its row.** The PEP 639 expression,
+  a one-line `License` field and the Trove license classifiers are read and mapped through an
+  alias table; a spelling the table does not know fails, so a relicense or a new spelling is read
+  by a person before the row is trusted. A row whose package is not installed, or is installed at
+  a version the row refuses, is skipped and says why.
+- **LN3. In CI no core or test row may skip**, since CI installs both requirement files exactly;
+  otherwise LN2 could be green there for having read nothing.
+- **LN4. The code of conduct is the Contributor Covenant 3.0, CC BY-SA 4.0** (the owner's choice).
+  Upstream's file, taken from commit `8d00b918` of `EthicalSource/contributor_covenant`, with its
+  page header removed, this project's reporting channel and its warning against the issue
+  tracker written where the original asks, and the editing note above the enforcement ladder
+  replaced by one sentence adopting the ladder. The file lists those changes and says it is
+  CC BY-SA 4.0, as share-alike requires; NOTICE, README, THIRD_PARTY_NOTICES, CONTRIBUTING and
+  ARCHITECTURE say the same.
+- **LN5. The license history is recorded** in THIRD_PARTY_NOTICES and README: MIT from the first
+  commit to `c6c7dc4`, the sole copyright holder's change, no release under MIT, and those 23
+  commits still MIT as published.
+- **LN6. The image paragraph says what is true now**: the project supplies source, ModelScope
+  builds the image, and an image copy supplied to anyone would still need the inventory, notices
+  and source arrangements the paragraph lists. No inventory gate is built, because no image is
+  distributed.
+- `packaging` is declared in `requirements-test.txt` and the `test` extra: LN1 compares
+  specifiers with it, and two test files already imported it undeclared.
+
+### What §133 deliberately does not change
+
+- **The npm prepublish gate** still checks only that the notices ship. Their content is checked
+  by the suite, which every merge to `main` runs before the release workflow publishes.
+- **The tables stay declared dependencies**, not a resolved transitive inventory; the file says so.
+- **No image inventory** (LN6).
+
+### Built (batch 308)
+
+- **`tests/test_dependency_notices.py`** (new, 91 tests).
+- **`docs/THIRD_PARTY_NOTICES.md`**: the eight rows, anthropic's two licenses, the `packaging` row,
+  the license history, the Covenant row and note, the image paragraph and the dates.
+- **`docs/CODE_OF_CONDUCT.md`**: the 3.0 text, adapted (LN4); **`NOTICE`**: its license.
+- **`requirements-test.txt`**, **`pyproject.toml`**: `packaging>=24`.
+- **README**, **CONTRIBUTING**, **ARCHITECTURE**: the Covenant's version and license, the license
+  history, and the rule that a pin moves with its row.
+
+A mutation pass made 28 mutations, one per claim, against a green control: a stale exact pin, a stale range, a declared package with no row, a row nothing declares, a contradicted license cell, a moved workflow pin, a tool with no row, two gitleaks versions, each helper the comparison rests on, and the code of conduct's license line, fill-in notes and NOTICE. All 28 were killed. Against `main` (`e990ca8`), 12 of the 91 new tests fail: the eight stale core rows the review named, and four of the code of conduct's five. The rest pass or skip there, because on `main` the test table, the extras, the hosted rows and the workflow pins already agreed, and a row whose pin is stale is skipped by the license check rather than read against the wrong wheel.
+
+### Gap register (§133)
+
+- **LN2 reads metadata, not license files.** A wheel that adds a license file without changing
+  its metadata, as anthropic's `LICENSE-MIT` did, is not noticed.
+- **Only installed rows are license-checked.** CI's test job installs neither the hosted, optional,
+  build nor tooling packages, so their rows are checked only on a machine that has them. Read by
+  hand on 2026-12-01: gradio 6.32.0, spaces 0.51.3, textual-serve 1.1.3 and websockets 17.3
+  declare the licenses their rows name.
+- **Upstream may yet license the 2.x texts** (#1583). Nothing here changes if it does.
+
 ---
 
 ## §132. The container's own flags, and a `.venastine/` the container cannot read

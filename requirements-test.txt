@@ -45,4 +45,11 @@ pytest-xdist>=3.6
 # here because the suite imports it directly, and an import the suite makes
 # should not rest on a transitive of a package that could drop it. BSD-3.
 starlette>=0.40
+# Batch 308. test_dependency_notices.py compares the notices' specifiers with
+# the manifests' as sets (`>=15.0.0,<16` is `<16,>=15.0.0`), which is
+# packaging's SpecifierSet; test_versioning.py and test_deploy_demo.py already
+# imported it undeclared. Present because pytest requires it -- `>=24` is
+# pytest's own floor -- and named here for starlette's reason above.
+# Apache-2.0 OR BSD-2-Clause.
+packaging>=24
 

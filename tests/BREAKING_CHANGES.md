@@ -100,6 +100,17 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## The dependency notices and the code of conduct (batch 308, ROADMAP_v3 §133)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A pin moves** in requirements.txt, requirements-test.txt, pyproject's extras or build backend, `deploy/hosted/requirements.txt`, or a workflow's `name==version` | `test_dependency_notices.py`'s table tests, by package | LN1. Change the row in `docs/THIRD_PARTY_NOTICES.md` in the same commit |
+| **A dependency is added or removed** in one of those files | `test_the_same_packages_in_both` in the table's class | LN1. Add or remove its row |
+| **A dependency relicenses, or its metadata spells its license a new way** | `test_the_installed_package_declares_its_row_s_license[<table>:<package>]` | LN2. Read its license files; change the row, or add the spelling to `ALIASES` |
+| **`docs/CODE_OF_CONDUCT.md` is edited** | `TestTheCodeOfConductCarriesItsLicense` | LN4. Keep the 3.0 attribution, the CC BY-SA 4.0 line, the list of changes (add yours) and the private channel |
+| **`packaging>=24` is a declared test dependency** | `test_the_test_extra_is_the_same_list` | Keep requirements-test.txt and the `test` extra the same |
+| **11934 tests** | the documented-count checks | The 91 new tests |
+
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
 | Change | Test | Fix |
