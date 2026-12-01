@@ -710,6 +710,24 @@ def isolate_ui_preferences(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_request_pacing(tmp_path_factory, monkeypatch):
+    """A pace directory per test (ROADMAP_v3 §135, batch 310).
+
+    isolate_ui_preferences' argument, fourth instance: `arxiv_search` paces
+    through `~/.config/venastine/pace`, so without this a test reaching the
+    real request would write the suite's home (which fails it), and two
+    tests in one process would share a last-request time -- the second
+    waiting out three seconds the first left. Nothing is created until a
+    test actually paces.
+    """
+    from tools.builtin import _pace
+
+    path = tmp_path_factory.getbasetemp() / f"pace-{next(_ui_prefs_counter)}"
+    monkeypatch.setenv(_pace.PACE_DIR_ENV, str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def isolate_model_windows(tmp_path_factory, monkeypatch):
     """Point the remembered-context-window store somewhere disposable.
 

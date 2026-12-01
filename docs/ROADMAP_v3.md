@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session** - **(BUILT in batch 310)** (found by an outside licensing review and verified: arXiv's API terms allow one request every three seconds and one connection at a time for all of a user's machines together; `arxiv_search` asked as fast as the model called it, retried at once, and every hosted session was its own process with nothing shared; README said the harness does not ignore rate limits. AP1-AP4)
 - **§134. The hosted demo: Gradio's own browser files refused, the font served from the deployment, and what a session leaves said before it starts** - **(BUILT in batch 309)** (found by an outside licensing and privacy review and verified: Gradio's server answered for its compiled frontend, ffmpeg.wasm's core, its favicon, theme and run-history page and FastAPI's docs, with no notices; the terminal loaded its font from Google Fonts, which saw every visitor's address; the landing page said nothing about privacy before a session started; a closed session's folder that failed to delete went unnoticed; and PRIVACY.md ended by saying there is no data controller beyond the user. HG1-HG4)
 - **§133. The dependency notices held to the manifests, the code of conduct under a stated license, and the license history recorded** - **(BUILT in batch 308)** (found by an outside licensing review and verified: eight rows of the core dependency table named versions requirements.txt had left, because nothing read the table; the code of conduct was adapted from Contributor Covenant 2.1, whose text states no license; and nothing recorded that the project's first 23 commits were MIT. The owner asked for tests that keep the packages used and the packages written about from drifting apart, and chose the Covenant 3.0 under CC BY-SA 4.0. LN1-LN6)
 - **§132. The container's own flags, and a `.venastine/` the container cannot read** - **(BUILT in batch 307)** (found by outside reviews and verified: the container ran as root with the runtime's default capabilities and nothing stopped a setuid program raising what ran it; and `.venastine/` was bound read-only, which stopped a write and not a read, so a line typed into an interactive shell could read the project's MCP servers and agents past the shell's token check. The owner chose a `config.yaml` key per flag, on by default only where nothing breaks, and the directory hidden. CH1-CH6)
@@ -3100,6 +3101,71 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session
+
+**Found by an outside licensing review, verified against the code and the terms, and built in
+batch 310** (2026-12-01). No design fork reached the owner: the interval is the terms' own figure,
+held as a constant rather than a key a user could lower.
+
+### What was verified (2026-12-01)
+
+- **arXiv's API terms of use** (https://info.arxiv.org/help/api/tou.html, read 2026-12-01): for the
+  legacy APIs, the arXiv API among them, one request every three seconds and a single connection
+  at a time, applied to all of the machines under a user's control together; the limits "may
+  change in the future".
+- **`arxiv_search` had no pacing.** Each uncached call went out at once, and its retry loop's
+  three attempts followed one another with no pause. The network budget (§53) counts bytes, not
+  time. Each hosted session is a process of its own with its own HOME and TMPDIR, so nothing could
+  have been shared between visitors even had one process paced.
+- **README overclaimed**: "the harness does not bypass paywalls or ignore rate limits".
+
+### Decisions (AP1-AP4)
+
+- **AP1. Every arXiv request takes arXiv's turn**, retries included: `tools/builtin/_pace.py`'s
+  `paced("arxiv", ARXIV_MIN_INTERVAL_S)` around `_call_arxiv_api`'s request. The turn is held for
+  the whole request, so it is the only connection, and starts three seconds after the last one
+  ENDED, the stricter reading; a cached answer takes no turn. The lock is the operating system's on
+  a sidecar file (as the ChatGPT token file's is), so a process that dies holding it releases it;
+  the last time is a file replaced whole, an unreadable one counts as none, and a clock set back
+  waits one interval at most.
+- **AP2. A turn not had within a minute is a result**, not a hang and not a retry: "arXiv is being
+  asked by another session or harness window ...; nothing was sent."
+- **AP3. Every session of a hosted deployment paces through one directory**: the bridge hands each
+  child `VENASTINE_PACE_DIR`, `venastine-pace` beside the sessions' folders, 0700, never swept. An
+  install paces through `~/.config/venastine/pace`, which every window of that user shares.
+- **AP4. README says what is and is not kept**: arXiv's limit across one machine's windows and one
+  deployment's sessions; not across two machines or two deployments, and no other site's limit.
+  The suite gives every test a pace directory of its own (`isolate_request_pacing`), so no test
+  waits on another's request or writes the suite's home.
+
+### What §135 deliberately does not change
+
+- **Not a `config.yaml` key.** The interval is the terms', and a key would let it be lowered.
+- **Other services.** `web_search`, `fetch_url`, OpenAlex (which waits out a `Retry-After`, §107)
+  and MCP servers are not paced here.
+
+### Built (batch 310)
+
+- **`tools/builtin/_pace.py`** (new): `paced`, `pace_dir`, `PaceBusy`, `PACE_DIR_ENV`,
+  `PACE_WAIT_S`. **`tools/builtin/arxiv.py`**: `ARXIV_MIN_INTERVAL_S`, the turn, the busy result.
+- **`deploy/hosted/supervisor.py`**: `PACE_DIR_NAME`, `Supervisor.pace_dir`, and
+  `session_environment(..., pace_dir=)`.
+- **`tests/test_request_pacing.py`** (new, 17 tests); two in `test_hosted_bridge.py` and its
+  end-to-end test leaving the pace directory out of "nothing left"; `_bridge_child.py`'s `pace`
+  mode; the conftest's `isolate_request_pacing`; README's sentence.
+
+A mutation pass made 12 mutations, one per claim, against a green control: the interval never waited, counted from a request's start, or waited in full after a clock was set back; no lock across processes; an unreadable time stopping the request; the default directory outside the user config; arXiv asked without a turn or at another interval; a busy turn escaping `run()`; a session not handed the deployment's directory, handed one the sweep removes, or one of its own. All 12 were killed. Against batch 309's commit, with a names-only `_pace` that paces nothing, 13 of the 19 new tests fail; the 6 that pass are controls -- after the interval and with an unreadable time nothing waits, two services do not pace each other, a cached answer takes no turn, and the directory and the interval are names the shim supplies.
+
+### Gap register (§135)
+
+- **Two machines, or two deployments, are not paced together.** The terms count all of a user's
+  machines; nothing here can see another one.
+- **`fetch_url` of an arxiv.org page or PDF is not paced** by this; arXiv's robots.txt governs
+  those once §136 reads it.
+- **The pace directory's 0700 is asserted on POSIX only**; the Windows run cannot check a mode.
+
 ---
 
 ## §134. The hosted demo: Gradio's own browser files refused, the font served from the deployment, and what a session leaves said before it starts

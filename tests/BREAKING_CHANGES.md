@@ -100,6 +100,15 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## arXiv's pace (batch 310, ROADMAP_v3 §135)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_call_arxiv_api` takes arXiv's turn** | `test_request_pacing.py` | AP1. A test that reaches the real request (patching `httpx.stream`) waits three seconds between its own requests unless it stands in for `_pace._sleep`; the conftest's `isolate_request_pacing` keeps tests from waiting on each other |
+| **A hosted session gets `VENASTINE_PACE_DIR`** | `test_every_session_paces_through_the_deployments_directory`, `test_the_child_environment_carries_the_pace_directory_when_given` | AP3. `session_environment` takes `pace_dir=`; the supervisor passes `pace_dir()` |
+| **The sessions root keeps a `venastine-pace` directory** | `test_end_to_end` | AP3. "Nothing left" leaves `PACE_DIR_NAME` out; it holds request times, nothing a visitor typed |
+| **11966 tests** | the documented-count checks | The 19 new tests |
+
 ## The hosted demo's own routes, font and privacy notice (batch 309, ROADMAP_v3 §134)
 
 | Change | Test | Fix |

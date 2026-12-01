@@ -538,6 +538,43 @@ class TestASession:
                                         "new_tab": True}]]
 
     @pytest.mark.asyncio
+    async def test_every_session_paces_through_the_deployments_directory(
+            self, tmp_path):
+        """ROADMAP_v3 §135 (AP3). Two sessions are handed the SAME pace
+        directory, outside both of their own folders, so arXiv's one request
+        every three seconds holds for the deployment, not per visitor; it
+        stays when they close, and no sweep takes it."""
+        sup = _supervisor(tmp_path, "pace")
+        seen = []
+        for _ in range(2):
+            sock = _FakeSocket()
+            task = asyncio.ensure_future(sup.open(sock, 100, 30))
+            assert await _until(lambda: b"|" in sock.screen().split(b"pace:")[-1])
+            session_root = next(iter(sup.sessions.values())).paths.root
+            seen.append(sock.screen().split(b"pace:")[1].split(b"|")[0].decode())
+            sock.inbox.put_nowait(None)
+            await asyncio.wait_for(task, 30)
+            assert not Path(seen[-1]).is_relative_to(session_root)
+        assert seen[0] == seen[1] == str(tmp_path / "sessions"
+                                         / supervisor.PACE_DIR_NAME)
+        assert Path(seen[0]).is_dir()
+        if os.name == "posix":
+            assert stat.S_IMODE(Path(seen[0]).stat().st_mode) == 0o700
+        assert supervisor.sweep_stale_sessions(tmp_path / "sessions") == 0
+        assert Path(seen[0]).is_dir()
+
+    def test_the_child_environment_carries_the_pace_directory_when_given(
+            self, tmp_path):
+        paths = supervisor.SessionPaths.under(tmp_path / "s")
+        plain = supervisor.session_environment({}, paths, "shared")
+        shared = str(tmp_path / supervisor.PACE_DIR_NAME)
+        paced = supervisor.session_environment({}, paths, "shared",
+                                               pace_dir=shared)
+        assert "VENASTINE_PACE_DIR" not in plain
+        assert set(paced) - set(plain) == {"VENASTINE_PACE_DIR"}
+        assert paced["VENASTINE_PACE_DIR"] == shared
+
+    @pytest.mark.asyncio
     async def test_a_directory_that_outlives_its_session_is_logged(
             self, tmp_path, monkeypatch, caplog):
         """ROADMAP_v3 §134 (HG4). The landing page says a closed session's
@@ -1025,11 +1062,16 @@ class TestTheRoutes:
             # is still running -- which is why this waits inside the `with`.
             sessions = tmp_path / "sessions"
             deadline = time.monotonic() + 30
+            # §135 (AP3): the deployment's pace directory is not a session's
+            # and stays; it holds when a request last ran, nothing typed.
             while time.monotonic() < deadline and (
-                    bridge.supervisor.sessions or any(sessions.iterdir())):
+                    bridge.supervisor.sessions
+                    or any(p.name != supervisor.PACE_DIR_NAME
+                           for p in sessions.iterdir())):
                 time.sleep(0.05)
             left = sorted(str(p.relative_to(sessions))
-                          for p in sessions.rglob("*"))
+                          for p in sessions.rglob("*")
+                          if supervisor.PACE_DIR_NAME not in p.parts)
         assert bridge.supervisor.sessions == {}
         assert left == [], left
 

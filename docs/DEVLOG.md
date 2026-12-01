@@ -35362,3 +35362,23 @@ sure to update privacy.md accordingly".
 **Not done** (§134's gap register): `/gradio_api/upload` and `/gradio_api/file=` stay reachable as
 part of Gradio's API; the font hashes were read from the wheel by hand; nothing was re-measured on
 a live Space or Studio.
+
+## Batch 310 -- arXiv asked once every three seconds, one at a time, across every window and every hosted session (ROADMAP_v3 §135, AP1-AP4) (2026-12-01)
+
+arXiv's API terms allow one request every three seconds and one connection at a time, for all of
+a user's machines together. `arxiv_search` asked as fast as the model called it and retried at
+once, and each hosted session was its own process. Now every request, retries included, takes a
+turn through `tools/builtin/_pace.py`: an OS lock held for the request and the last request's end
+time in a shared directory -- `~/.config/venastine/pace` on an install, and on a hosted deployment
+one directory the bridge hands every session. A turn not had in a minute is a result, not a hang.
+README's "does not ignore rate limits" now says what is kept and what cannot be.
+
+**Verification.**
+- A mutation pass made 12 mutations, one per claim, against a green control: the interval never waited, counted from a request's start, or waited in full after a clock was set back; no lock across processes; an unreadable time stopping the request; the default directory outside the user config; arXiv asked without a turn or at another interval; a busy turn escaping `run()`; a session not handed the deployment's directory, handed one the sweep removes, or one of its own. All 12 were killed.
+- Against batch 309's commit, with a names-only `_pace` that paces nothing, 13 of the 19 new tests fail; the 6 that pass are controls -- after the interval and with an unreadable time nothing waits, two services do not pace each other, a cached answer takes no turn, and the directory and the interval are names the shim supplies.
+- Full suites, on Windows with `AGENT_WORKSPACE` unset in the pinned venv. Batch 308's first commit: 11822 passed, 109 skipped, 3 failed in 27:17 -- one real, `test_dependency_notices.py` holding module-scoped fixtures beside its classes, which `test_storage_e2e.py`'s scheduling rule refuses, fixed by making them per-test before the commit was amended to `3b73bb6`; the other two, the eight concurrent sqlite writers and a compute-isolator clock, pass alone and are the load-timing kind batch 307 recorded. Batch 309's commit (`9d2c099`): 11838 passed, 109 skipped, in 13:34.
+
+- Batch 310's commit: 11857 passed, 109 skipped (11966), in 4:01. Over the branch so far (batches 308-310): ruff is clean; bandit, as CI runs it, finds 47 against the baseline and none new (the cross-process pacing test's subprocess carries `nosec`, as `test_chatgpt_auth.py`'s does); gitleaks finds nothing in the three commits.
+
+**Not done** (§135's gap register): two machines or two deployments are not paced together;
+`fetch_url` of arxiv.org pages is not paced by this.
