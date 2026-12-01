@@ -100,6 +100,17 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## The hosted demo's own routes, font and privacy notice (batch 309, ROADMAP_v3 §134)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The fonts are served** | `test_browser_copies_carry_notices_and_the_unused_image_is_unreachable` (was ~~`test_browser_copies_carry_notices_and_unused_assets_are_unreachable`~~, renamed) | HG2. The two Roboto Mono files answer 200 when their hash matches; only the image stays 404 |
+| **`app.main` launches with `LAUNCH_OPTIONS`** | `test_main_takes_them_first_and_hands_them_to_the_bridge` | HG1. A stand-in `launch` records the options; launching without them is an event of its own |
+| **A route added to the bridge** | `TestOnlyTheBridgeIsAnswered` | HG1. Put it in `Bridge.routes()`; the middleware holds that list, so nothing else changes. A route added to Gradio's server by hand is refused |
+| **A page's privacy text or link** | `test_the_landing_page_says_what_a_session_leaves_before_it_starts`, `test_the_privacy_link_lands_on_the_hosted_section` | HG3. Renaming PRIVACY.md's hosted heading moves `PRIVACY_URL`'s fragment and README's link with it |
+| **A session's folder deletion** | `test_a_directory_that_outlives_its_session_is_logged`, `test_what_the_sweep_cannot_remove_is_counted_not_named` | HG4. Delete through `remove_tree`, which answers whether the folder is gone |
+| **11947 tests** | the documented-count checks | The 13 new tests |
+
 ## The dependency notices and the code of conduct (batch 308, ROADMAP_v3 §133)
 
 | Change | Test | Fix |
@@ -394,7 +405,7 @@ other name.
 
 | Change | Test | Fix |
 |---|---|---|
-| Serve a new Textual Serve bundle, remove its inline notices, or expose the wheel's fonts/images | `test_browser_copies_carry_notices_and_unused_assets_are_unreachable` | Review the exact JS/CSS bytes and embedded components, update the hashes and full license texts together, and keep public routes limited to the used assets and notices |
+| Serve a new Textual Serve bundle, remove its inline notices, or expose the wheel's image (the fonts are served since batch 309, §134) | `test_browser_copies_carry_notices_and_the_unused_image_is_unreachable` (was ~~`test_browser_copies_carry_notices_and_unused_assets_are_unreachable`~~, renamed in batch 309) | Review the exact JS/CSS bytes and embedded components, update the hashes and full license texts together, and keep public routes limited to the used assets and notices |
 
 ## anthropic 2.x and openai 3.x (batch 234)
 

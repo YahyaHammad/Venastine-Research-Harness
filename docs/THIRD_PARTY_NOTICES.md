@@ -132,15 +132,26 @@ packages on the server and sending their assets to browsers are distinct paths.
 
 ### Browser assets
 
-The bridge serves only `js/textual.js`, `css/xterm.css` and `NOTICE.txt` under
-`/venastine-static/`. It does not expose the wheel's unused Roboto Mono fonts
-or background image. The font name tables in Textual Serve 1.1.3 identify
-Apache-2.0; blocking those URLs avoids delivering unneeded font copies.
-The terminal's external Google Fonts stylesheet is a separate delivery by Google.
+The bridge serves only `js/textual.js`, `css/xterm.css`, the wheel's two
+Roboto Mono fonts and `NOTICE.txt` under `/venastine-static/`. It does not
+expose the wheel's background image. Since batch 309 (ROADMAP_v3 §134, HG2,
+the owner's choice) the terminal's font is the wheel's copy, served unmodified;
+before that the page loaded Roboto Mono from Google Fonts, which saw every
+visitor's address. Both fonts' name tables read "Copyright 2015 The Roboto Mono
+Project Authors" and "Licensed under the Apache License, Version 2.0" (read on
+2026-12-01); the browser notices carry that line and the full license text.
+
+**Gradio's own browser files are not served** (§134, HG1). Gradio's server
+registers its compiled frontend (`/assets`, `/static`, `/svelte`), its favicon
+and theme, its run-history and monitoring pages, and FastAPI's `/docs` and
+`/redoc`; none of the bridge's pages uses them. The bridge answers 404 for every
+path that is not its own or Gradio's API, and turns those pages and FastAPI's
+docs off at the source, so a visitor receives no Gradio frontend code and no
+notice for it is owed.
 
 The reviewed wheel SHA-256 is
 `207a472bc6604e725b1adab4ab8bf12f4c4dc25b04eea31e4d04731d8bf30f18`.
-The bridge checks the original JS and CSS hashes before serving them and adds
+The bridge checks the original JS, CSS and font hashes before serving them and adds
 [full browser notices](../deploy/hosted/browser-NOTICES.txt) to every JS response.
 The same text is available at `/venastine-static/NOTICE.txt` and linked from the
 terminal. The CSS retains its full MIT notice. Embedded components identified

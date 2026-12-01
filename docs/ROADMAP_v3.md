@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§134. The hosted demo: Gradio's own browser files refused, the font served from the deployment, and what a session leaves said before it starts** - **(BUILT in batch 309)** (found by an outside licensing and privacy review and verified: Gradio's server answered for its compiled frontend, ffmpeg.wasm's core, its favicon, theme and run-history page and FastAPI's docs, with no notices; the terminal loaded its font from Google Fonts, which saw every visitor's address; the landing page said nothing about privacy before a session started; a closed session's folder that failed to delete went unnoticed; and PRIVACY.md ended by saying there is no data controller beyond the user. HG1-HG4)
 - **§133. The dependency notices held to the manifests, the code of conduct under a stated license, and the license history recorded** - **(BUILT in batch 308)** (found by an outside licensing review and verified: eight rows of the core dependency table named versions requirements.txt had left, because nothing read the table; the code of conduct was adapted from Contributor Covenant 2.1, whose text states no license; and nothing recorded that the project's first 23 commits were MIT. The owner asked for tests that keep the packages used and the packages written about from drifting apart, and chose the Covenant 3.0 under CC BY-SA 4.0. LN1-LN6)
 - **§132. The container's own flags, and a `.venastine/` the container cannot read** - **(BUILT in batch 307)** (found by outside reviews and verified: the container ran as root with the runtime's default capabilities and nothing stopped a setuid program raising what ran it; and `.venastine/` was bound read-only, which stopped a write and not a read, so a line typed into an interactive shell could read the project's MCP servers and agents past the shell's token check. The owner chose a `config.yaml` key per flag, on by default only where nothing breaks, and the directory hidden. CH1-CH6)
 - **§131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"** - **(BUILT in batch 306)** (found by outside reviews and verified: a command on two lines classified INERT, and every whitespace but space and tab read two ways by the two tokenisers; a workspace containing `~/.config/venastine` mounted it readable into the container; an MCP tool's arguments could name `169.254.169.254`; five routes that hand the command to a shell said none reads it. SB1-SB4)
@@ -3099,6 +3100,94 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §134. The hosted demo: Gradio's own browser files refused, the font served from the deployment, and what a session leaves said before it starts
+
+**Found by an outside licensing and privacy review, verified against the code and measured against
+a real Gradio launch, and built in batch 309** (2026-12-01). The owner's answers: refuse Gradio's
+frontend routes rather than ship notices for them; serve the wheel's Roboto Mono instead of Google
+Fonts; and in the privacy notice, "facts only" -- no operator named -- "also make sure to update
+privacy.md accordingly".
+
+### What was verified (2026-12-01)
+
+- **Gradio served its own browser files.** `gr.Server.launch()` registers `/assets`, `/static` and
+  `/svelte` (its compiled frontend), `/favicon.ico`, `/theme.css`, `/manifest.json`, `/config`, its
+  run-history page at `/gradio_api/runs`, and FastAPI adds `/docs`, `/redoc` and `/openapi.json`.
+  No page of the bridge loads any of them, and none went out with a notice. Measured: Measured on gradio 6.32.0 with spaces 0.51.3 and textual-serve 1.1.3 in a scratch environment, the bridge launched by `app.build` as a deployment does: on `main` the server answered 200 for `/assets/*.js` (one of the frontend's 973 files), `/static/ffmpeg/ffmpeg-core.js`, `/favicon.ico`, `/theme.css`, `/docs`, `/redoc`, `/openapi.json`, `/manifest.json`, `/config` and the `/gradio_api/runs` page.
+- **The terminal loaded Roboto Mono from Google Fonts**, so each visitor's browser told Google its
+  address. The textual-serve wheel carries the same font, Apache-2.0 by its name tables, and the
+  bridge refused to serve it.
+- **The landing page had no privacy link** before a session started, and said nothing of the
+  per-address rate limit, the platform's logs or where a model request goes.
+- **A failed deletion was invisible**: `shutil.rmtree(..., ignore_errors=True)` in a session's stop
+  and in the start-up sweep, while the page and PRIVACY.md said the folder is deleted.
+- **PRIVACY.md ended** "There is no data controller beyond you", which describes an install and
+  not a deployment.
+
+### Decisions (HG1-HG4)
+
+- **HG1. Only the bridge's routes and Gradio's API answer.** `deploy/hosted/web.py`'s
+  `OnlyTheBridge` is an ASGI middleware holding the bridge's own routes: a request one of them
+  matches (as Starlette's router matches it, so a wrong method still reaches the router's 405) or
+  one under `/gradio_api/` other than its run-history and monitoring pages goes through; anything
+  else is a 404 with `nosniff`, and a websocket is closed with 1008. An allowlist, so a route a
+  later Gradio adds is refused without a change here. `app.py` also turns FastAPI's docs, ReDoc and
+  schema off at construction and Gradio's run history, monitoring and installable-app manifest off
+  at launch (`LAUNCH_OPTIONS`).
+- **HG2. The terminal's font is served by the bridge** (the owner's choice), both faces from the
+  wheel, hash-checked like the script and stylesheet, as `font/ttf` with a license link;
+  `browser-NOTICES.txt` carries their copyright line and the full Apache-2.0 text, and the page
+  declares them with `@font-face` and preloads the regular face. The page loads nothing from
+  another site.
+- **HG3. The landing page says what a session leaves before it starts**, above the button: the
+  session folder and this deployment's own idle and lifetime limits (or, single-user, that it is
+  kept until the container restarts), the address counted in memory for a minute and never
+  written, a model request going to the provider and perhaps on to the model's host, the
+  platform's own logs, nothing loaded from another site, and a link to PRIVACY.md's hosted section.
+  The terminal links it too. The link's fragment is held to the heading's slug.
+- **HG4. A session folder that outlives its session is said.** `remove_tree` answers whether the
+  directory is gone, not whether `rmtree` raised; a stop that leaves one logs a WARNING with a
+  running count and no path, and the start-up sweep counts what it could not remove apart from
+  what it swept. PRIVACY.md's hosted section now states these facts and the rest -- the rate
+  limit's use of the address, request logging off, the providers and routers a request may
+  reach, the platform -- and its closing line separates an install from a deployment without
+  naming an operator (the owner's "facts only").
+
+### What §134 deliberately does not change
+
+- **Gradio's API stays reachable**, as the owner chose: `/gradio_api/info`, the queue and `status`.
+  That includes `/gradio_api/upload` and `/gradio_api/file=`, which serve Gradio's own temporary
+  files; see the gap register.
+- **No operator, legal basis or rights contact is named.** The owner chose facts only.
+- **The platform's own pages** (huggingface.co framing the Space, ModelScope's Studio page) are
+  the platform's; the landing page says the platform keeps its own logs.
+
+### Built (batch 309)
+
+- **`deploy/hosted/web.py`**: `OnlyTheBridge`, `GRADIO_API_PREFIX`, `GRADIO_API_PAGES`,
+  `PRIVACY_URL`, the two fonts in `BROWSER_ASSETS` with a media type by suffix, and the landing
+  page's session sentence. **`app.py`**: `LAUNCH_OPTIONS`, FastAPI's pages off, the middleware.
+- **`deploy/hosted/supervisor.py`**: `remove_tree`, `Supervisor.cleanup_failures`, the stop's and
+  the sweep's warnings.
+- **`terminal.html`**, **`landing.html`**, **`browser-NOTICES.txt`**; **PRIVACY.md**'s hosted
+  section and closing line; **THIRD_PARTY_NOTICES**' browser-assets paragraph.
+- **`tests/test_hosted_bridge.py`**: 13 new tests, and the asset test and `main`'s launch event
+  changed (105 -> 118).
+
+A mutation pass made 23 mutations, one per claim, against a green control -- the middleware letting everything through, missing the bridge's routes, passing Gradio's two pages, ignoring a root path or closing a refused websocket without 1008; FastAPI's docs on, the middleware never added, the run history on, the options never passed; the fonts not reviewed, sent without their license link or as CSS; Google Fonts kept or the face pointed elsewhere; the notices without the font's copyright; the landing page without its privacy section, with fixed limits or a link that misses the section; the terminal without its link; a removal that always reports success, a leftover never logged, a sweep counting what it could not remove, and a warning naming the directory. All 23 were killed. Against batch 308's commit, with names-only shims that behave as the old code did (a pass-through middleware, an empty privacy address, a removal that reports success, no launch options), 13 of the 14 new tests fail; the one that passes is the control that the bridge's pages and Gradio's API answered before too. The font-hash test first passed there by checking an empty list, and now requires both fonts. Measured on gradio 6.32.0 with spaces 0.51.3 and textual-serve 1.1.3 in a scratch environment, the bridge launched by `app.build` as a deployment does: on `main` the server answered 200 for `/assets/*.js` (one of the frontend's 973 files), `/static/ffmpeg/ffmpeg-core.js`, `/favicon.ico`, `/theme.css`, `/docs`, `/redoc`, `/openapi.json`, `/manifest.json`, `/config` and the `/gradio_api/runs` page; after this batch every one of them answers 404, while `/`, `/terminal`, `/healthz`, the notices, `textual.js`, the font, `/gradio_api/info`, `/gradio_api/startup-events` and a call to the `status` API still answer, and Gradio's own startup check passed. Neither run wrote a line for any of the 27 requests. In a browser, the terminal page loaded three resources, all from its own origin, and `document.fonts.check('16px "Roboto Mono"')` was true.
+
+### Gap register (§134)
+
+- **`/gradio_api/upload` accepts a file from anyone** and `/gradio_api/file=` serves Gradio's
+  temporary files; both are Gradio's API, which the owner kept. Nothing of the bridge uses them.
+  Not measured for size or retention here.
+- **The font hashes were read from the wheel by hand** (2026-12-01); the suite does not install
+  textual-serve, so a wrong hash would show as a 503 in a deployment, not as a failed test.
+- **Not re-measured on a live Space or Studio.** The probe ran the bridge on the same gradio,
+  spaces and textual-serve versions, locally; a deploy is the owner's step.
+
 ---
 
 ## §133. The dependency notices held to the manifests, the code of conduct under a stated license, and the license history recorded

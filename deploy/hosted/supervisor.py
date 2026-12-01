@@ -595,8 +595,16 @@ class Session:
                     if d.session is self]:
             download = self.supervisor.downloads.pop(key)
             download.chunks.put_nowait(b"")
-        if not self.keep_dir:
-            shutil.rmtree(self.paths.root, ignore_errors=True)
+        if not self.keep_dir and not remove_tree(self.paths.root):
+            # ROADMAP_v3 §134 (HG4): a session's files outliving it is what
+            # the landing page and PRIVACY.md say does not happen, so it is
+            # said where the operator reads, and the next start's sweep
+            # removes what is left. The count, never the path.
+            self.supervisor.cleanup_failures += 1
+            logger.warning(
+                "a closed session's directory could not be fully deleted "
+                "(%d since this server started); the next start sweeps it",
+                self.supervisor.cleanup_failures)
 
     def _signal(self, sig) -> None:
         process = self.process
@@ -649,7 +657,7 @@ def sweep_stale_sessions(root: Optional[Path] = None,
         entries = list(os.scandir(root))
     except OSError:
         return 0
-    swept = 0
+    swept = left = 0
     for entry in entries:
         if not entry.name.startswith(SESSION_PREFIX) or entry.is_symlink():
             continue
@@ -663,11 +671,28 @@ def sweep_stale_sessions(root: Optional[Path] = None,
             continue
         if keep is not None and Path(entry.path).resolve() == keep:
             continue
-        shutil.rmtree(entry.path, ignore_errors=True)
-        swept += 1
+        if remove_tree(Path(entry.path)):
+            swept += 1
+        else:
+            left += 1
     if swept:
         logger.info("swept %d stale session directories", swept)
+    if left:
+        # HG4: what a visitor left that this sweep could not remove either.
+        logger.warning("%d stale session directories could not be fully "
+                       "deleted", left)
     return swept
+
+
+def remove_tree(path: Path) -> bool:
+    """Delete a session's directory; True when nothing of it is left.
+
+    `ignore_errors` still, so one undeletable file does not stop the rest
+    going, but the answer is whether the directory is GONE rather than
+    whether rmtree raised -- which is what a visitor was told (§134, HG4).
+    """
+    shutil.rmtree(path, ignore_errors=True)
+    return not os.path.lexists(path)
 
 
 class Supervisor:
@@ -702,6 +727,8 @@ class Supervisor:
         self.tick_s = tick_s
         self.sessions: dict = {}
         self.downloads: dict = {}
+        # §134 (HG4): closed sessions whose directory outlived them.
+        self.cleanup_failures = 0
 
     def capacity_left(self) -> int:
         return self.limits.max_sessions - len(self.sessions)

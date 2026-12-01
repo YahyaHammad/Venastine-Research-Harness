@@ -5,9 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Venastine Research Harness</title>
   <link rel="stylesheet" href="$static/css/xterm.css">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto%20Mono">
+  <link rel="preload" href="$static/fonts/RobotoMono-VariableFont_wght.ttf"
+        as="font" type="font/ttf" crossorigin>
   <script src="$static/js/textual.js"></script>
   <style>
+    /* The terminal's font from this server, not a font service (ROADMAP_v3
+       §134, HG2): the copy in the textual-serve wheel, Apache-2.0. */
+    @font-face {
+      font-family: "Roboto Mono"; font-style: normal; font-weight: 100 700;
+      src: url("$static/fonts/RobotoMono-VariableFont_wght.ttf") format("truetype");
+    }
+    @font-face {
+      font-family: "Roboto Mono"; font-style: italic; font-weight: 100 700;
+      src: url("$static/fonts/RobotoMono-Italic-VariableFont_wght.ttf") format("truetype");
+    }
     html, body { margin: 0; height: 100%; background: #0c181f; overflow: hidden; }
     #terminal { position: absolute; inset: 0; }
     body .textual-terminal { opacity: 0; transition: opacity 0.3s ease-out; }
@@ -35,8 +46,9 @@
   </div></div>
   <div id="terminal" class="textual-terminal" data-ticket="$ticket"
        data-font-size="16"></div>
-  <a class="licenses" href="$static/NOTICE.txt" target="_blank"
-     rel="noopener">Third-party licenses</a>
+  <span class="licenses"><a href="$privacy" target="_blank" rel="noopener"
+     style="color: inherit">Privacy</a> &middot; <a href="$static/NOTICE.txt"
+     target="_blank" rel="noopener" style="color: inherit">Third-party licenses</a></span>
   <script>
     // textual.js connects on window.onload to `data-session-websocket-url`
     // plus "?width=..&height=..", so the ticket travels in the path. The

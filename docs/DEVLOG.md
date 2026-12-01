@@ -35335,3 +35335,30 @@ the ChatGPT sign-in's accounts.
 **Not done** (§133's gap register): the license check reads metadata, not license files; rows
 whose packages CI does not install (hosted, optional, build, tooling) are license-checked only
 where installed.
+
+## Batch 309 -- The hosted demo: Gradio's own browser files refused, the font served from the deployment, and the privacy facts before a session (ROADMAP_v3 §134, HG1-HG4) (2026-12-01)
+
+The hosted half of the licensing review. The owner chose to refuse Gradio's frontend routes, to
+serve the wheel's font instead of Google Fonts, and facts only in the privacy notice, "also make
+sure to update privacy.md accordingly".
+
+- **HG1.** `OnlyTheBridge` answers 404 for everything that is not the bridge's or Gradio's API;
+  FastAPI's docs and Gradio's run history, monitoring and manifest are off at the source too.
+  Measured on a real gradio 6.32.0 launch, before and after: Gradio's frontend files, ffmpeg.wasm's
+  core, the favicon, theme, docs, schema, manifest, config and run-history page went from 200 to
+  404, and the bridge, the font and Gradio's API kept answering.
+- **HG2.** The terminal's Roboto Mono comes from the bridge, hash-checked, with its Apache-2.0
+  notice; in a browser the page loaded nothing from another origin.
+- **HG3.** The landing page states what a session leaves and who sees it, with the deployment's
+  own limits, and links PRIVACY.md's hosted section, which now says the same in full and no
+  longer ends by calling the user the only data controller.
+- **HG4.** A session folder that outlives its session is logged, counted, never named.
+
+**Verification.**
+- A mutation pass made 23 mutations, one per claim, against a green control -- the middleware letting everything through, missing the bridge's routes, passing Gradio's two pages, ignoring a root path or closing a refused websocket without 1008; FastAPI's docs on, the middleware never added, the run history on, the options never passed; the fonts not reviewed, sent without their license link or as CSS; Google Fonts kept or the face pointed elsewhere; the notices without the font's copyright; the landing page without its privacy section, with fixed limits or a link that misses the section; the terminal without its link; a removal that always reports success, a leftover never logged, a sweep counting what it could not remove, and a warning naming the directory. All 23 were killed.
+- Against batch 308's commit, with names-only shims that behave as the old code did (a pass-through middleware, an empty privacy address, a removal that reports success, no launch options), 13 of the 14 new tests fail; the one that passes is the control that the bridge's pages and Gradio's API answered before too. The font-hash test first passed there by checking an empty list, and now requires both fonts.
+- Measured on gradio 6.32.0 with spaces 0.51.3 and textual-serve 1.1.3 in a scratch environment, the bridge launched by `app.build` as a deployment does: on `main` the server answered 200 for `/assets/*.js` (one of the frontend's 973 files), `/static/ffmpeg/ffmpeg-core.js`, `/favicon.ico`, `/theme.css`, `/docs`, `/redoc`, `/openapi.json`, `/manifest.json`, `/config` and the `/gradio_api/runs` page; after this batch every one of them answers 404, while `/`, `/terminal`, `/healthz`, the notices, `textual.js`, the font, `/gradio_api/info`, `/gradio_api/startup-events` and a call to the `status` API still answer, and Gradio's own startup check passed. Neither run wrote a line for any of the 27 requests. In a browser, the terminal page loaded three resources, all from its own origin, and `document.fonts.check('16px "Roboto Mono"')` was true.
+
+**Not done** (§134's gap register): `/gradio_api/upload` and `/gradio_api/file=` stay reachable as
+part of Gradio's API; the font hashes were read from the wheel by hand; nothing was re-measured on
+a live Space or Studio.

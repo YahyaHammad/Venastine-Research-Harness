@@ -72,6 +72,24 @@
   one, so use <code>/threads</code> for the thread list and the commands under
   <code>/help</code>. The page asks before it closes.</p>
 
+  <h2 id="privacy">What this demo keeps, and who sees it</h2>
+  <ul>
+    <li>$session_text</li>
+    <li>Your network address is counted in this server's memory for one
+      minute, to limit how fast sessions start from one place. It is not
+      written to a file or to this server's log.</li>
+    <li>What you send a model goes to the provider you signed in with, and
+      that provider may pass it to the company hosting the model. Each keeps
+      it under its own policy.</li>
+    <li>The platform hosting this page carries every request and keeps its
+      own logs under its own terms.</li>
+    <li>This page loads no font, script or style from another site, and
+      Gradio's analytics are off unless this deployment's operator turned
+      them on.</li>
+  </ul>
+  <p>The full notice: <a href="$privacy" target="_blank"
+  rel="noopener">The hosted demo, in PRIVACY.md</a>.</p>
+
   <a class="start" href="terminal">Start a session</a>
   <a class="full" id="full" href="./" target="_blank" rel="noopener">Open full screen</a>
 
