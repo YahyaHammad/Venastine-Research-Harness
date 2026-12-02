@@ -31,6 +31,7 @@ from datetime import UTC, datetime
 from typing import Optional
 from uuid import UUID, uuid4
 
+from sqlalchemy.engine import Engine
 from sqlmodel import Field, Session, SQLModel, select
 
 from database import engine
@@ -51,7 +52,7 @@ SCOUTED = "scouted"
 class PipelineRunRecord(SQLModel, table=True):
     """One row per stream_deep_research_pipeline() invocation. `status` is
     'running' from creation until the wrapping try/except in the
-    orchestrator flips it to 'complete' or 'failed'. The EIGHT data columns
+    orchestrator flips it to 'complete' or 'failed'. The NINE data columns
     carry the run's structured output (or the partial state available at
     failure time) so an operator can inspect what happened without a
     separate trace log.
@@ -103,6 +104,9 @@ class PipelineRunRecord(SQLModel, table=True):
     # cost a person most wants to know. "{}" on every run recorded before
     # §108, which `/usage --run` reports as not recorded.
     usage_json: str = "{}"
+    # A settings entry is appended at launch or resume, before any passes.
+    # The additive migration gives older records an empty history.
+    settings_json: str = "[]"
     started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     finished_at: Optional[datetime] = None
 
@@ -111,12 +115,13 @@ class PipelineRunRecord(SQLModel, table=True):
 # ---- Public write API ------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def create_pipeline_run(user_query: str) -> UUID:
+def create_pipeline_run(user_query: str, *, settings: Optional[dict] = None) -> UUID:
     """Inserts a 'running' PipelineRunRecord row and returns its id.
     The orchestrator assigns this id to PipelineRun.run_id so later
     updates can find the row."""
     with Session(engine) as session:
-        record = PipelineRunRecord(user_query=user_query, status="running")
+        record = PipelineRunRecord(user_query=user_query, status="running",
+                                   settings_json=json.dumps([settings] if settings else []))
         session.add(record)
         session.commit()
         session.refresh(record)
@@ -202,17 +207,45 @@ def save_resume_point(run_id: UUID, point: dict) -> None:
         session.commit()
 
 
-def reopen_pipeline_run(run_id: UUID) -> None:
+def reopen_pipeline_run(run_id: UUID, *, settings: Optional[dict] = None) -> list[dict]:
     """Put a failed or abandoned run back to 'running' for a resume
     (ROADMAP_v3 §98, RS1). `finished_at` is cleared because the run is no
     longer finished; the resume's own end sets it again. Raises ValueError
-    for an unknown id, like every writer here."""
+    for an unknown id, like every writer here. Returns the settings history
+    after appending this attempt in the same transaction."""
     with Session(engine) as session:
+        if settings is not None and isinstance(engine, Engine):
+            # Lock before reading so simultaneous attempts cannot lose
+            # one another's settings entries.
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         record = session.get(PipelineRunRecord, run_id)
         if record is None:
             raise ValueError(f"No pipeline run found with id {run_id}")
         record.status = "running"
         record.finished_at = None
+        history = json.loads(record.settings_json or "[]")
+        if settings is not None:
+            history.append(settings)
+            record.settings_json = json.dumps(history)
+        session.add(record)
+        session.commit()
+        return history
+
+
+def save_settings_adjustment(run_id: UUID, attempt_id: str, adjustment: dict) -> None:
+    """Append an observation to its original attempt, even if another has started."""
+    with Session(engine) as session:
+        if isinstance(engine, Engine):
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        record = session.get(PipelineRunRecord, run_id)
+        if record is None:
+            raise ValueError(f"No pipeline run found with id {run_id}")
+        history = json.loads(record.settings_json or "[]")
+        attempt = next((row for row in history if row.get("id") == attempt_id), None)
+        if attempt is None:
+            raise ValueError(f"No settings attempt {attempt_id} in research run {run_id}")
+        attempt["adjustments"].append(adjustment)
+        record.settings_json = json.dumps(history)
         session.add(record)
         session.commit()
 
@@ -299,6 +332,7 @@ def load_pipeline_run(run_id: UUID) -> dict:
             "resume": json.loads(record.resume_json or "{}"),
             # §108 (PW5), with resume's floor for resume's reason.
             "usage": json.loads(record.usage_json or "{}"),
+            "settings_history": json.loads(record.settings_json or "[]"),
         }
 
 

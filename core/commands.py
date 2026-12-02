@@ -143,7 +143,9 @@ _SPECS = (
                 "[--list|--clear]"),
     CommandSpec("research", "run the deep-research pipeline, or resume one",
                 "[--attended] [--review|--no-review] [--grant[=a,b]] "
-                "<query>|--resume [run-id]",
+                "<query>|--resume [run-id]|--compare [--same-config] "
+                "[--min-similarity COSINE] <run-id> <run-id> [...]"
+                "|--settings <run-id>",
                 absent={CLI: 'not yet; run venastine --mode research '
                              '"<query>".'}),
     CommandSpec("resume", "resume a thread by id, even an old one",

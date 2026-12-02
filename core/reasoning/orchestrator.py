@@ -84,7 +84,7 @@ from core import interaction, pipeline_models, usage_view
 from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
 from core.loop import MAX_TOKENS_STOP, RunAgentLoop
-from core.reasoning import claim_graph, thin_evidence, wanted_sources
+from core.reasoning import claim_graph, run_settings, thin_evidence, wanted_sources
 from core.reasoning.base import Claim, PipelineRun, resolve_by_id
 from core.reasoning.confidence_scoring import (
     FLAGGED_TIERS,
@@ -92,8 +92,12 @@ from core.reasoning.confidence_scoring import (
     run_confidence_tiering,
 )
 from core.reasoning.events import PipelineEvent
+from core.reasoning.json_retry import (
+    MAX_JSON_RETRIES,
+    stream_until_json,
+    stream_until_text,
+)
 from core.reasoning.json_retry import parse_json_response as _parse_json_response
-from core.reasoning.json_retry import stream_until_json, stream_until_text
 from core.reasoning.payload_validation import validate as _validate_payload
 from core.reasoning.pipeline_storage import (
     SCOUTED,
@@ -1923,19 +1927,6 @@ def stream_deep_research_pipeline(
         authorization.granted_calls[:0] = run.granted_calls
         run.granted_calls = authorization.granted_calls
 
-    # ROADMAP §5 minimal core: create the durable record up front. On a
-    # mid-pipeline crash, the except block below flips status to 'failed'
-    # and persists a snapshot of the partial run before re-raising. A
-    # resumed run reuses its record, back at 'running' (§98).
-    if point is None:
-        run.run_id = create_pipeline_run(user_query)
-    else:
-        reopen_pipeline_run(run.run_id)
-    # ROADMAP_v3 §97 (UF6). One more run in /usage's "research passes"
-    # heading; a resumed run is a run of its own. The passes' calls are
-    # told apart by their thread kind, in the loop, not from here.
-    usage_view.count_run(usage_view.RESEARCH)
-
     # ROADMAP §11: resolve critic provider/model once. When no critic is
     # configured these fall back to the main provider/model — no-op
     # routing.
@@ -1950,6 +1941,22 @@ def stream_deep_research_pipeline(
     critic = pipeline_models.resolve("critic")
     critic_provider = critic["provider_name"] if critic else provider_name
     critic_model = critic["model"] if critic else model
+
+    settings = run_settings.capture(
+        model=model, provider=provider_name, critic=(critic_provider, critic_model),
+        effort=effort, roster=roster, scorer=scorer, source_scoring=scoring_knobs,
+        confidence=confidence_weights, scholar_enabled=scholar.enabled,
+        authorization=authorization, review_enabled=subagent_review, review=review,
+        ask=ask, unattended=unattended, scout=scout or resuming_scout,
+        resume_point=point, max_rounds=MAX_RETRIES, json_retries=MAX_JSON_RETRIES,
+    )
+    # Save settings with the status change, before the first model call.
+    if point is None:
+        run.run_id = create_pipeline_run(user_query, settings=settings)
+        run.settings_history = [settings]
+    else:
+        run.settings_history = reopen_pipeline_run(run.run_id, settings=settings)
+    usage_view.count_run(usage_view.RESEARCH)
 
     # ROADMAP_v3 §108 (PW5). The run's own tally, carried on from what its
     # record holds when this is a resume, and entered below for as long as
@@ -1995,6 +2002,7 @@ def stream_deep_research_pipeline(
 
     # Entered here, with the try below as its only way out.
     tallying = usage_view.enter_run(progress.usage)
+    previous_settings = run_settings.enter_attempt(run.run_id, settings)
     try:
         # --- §98: a resume says where it picks up, before anything runs ---
         yield PipelineEvent(kind="run_started", text=str(run.run_id))
@@ -2569,6 +2577,7 @@ def stream_deep_research_pipeline(
         yield from progress.emit()
         raise
     finally:
+        run_settings.leave_attempt(previous_settings)
         usage_view.leave(tallying)
 
 

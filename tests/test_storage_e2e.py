@@ -2172,10 +2172,13 @@ def test_a_pipeline_run_survives_a_write_and_a_read(real_storage):
                        "chars": 4, "text": "body"}]
     run.final_report = "Report."
 
-    run_id = pipeline_storage.create_pipeline_run("real round trip")
+    initial = {"kind": "start", "settings": {"effort": "low"}}
+    resumed = {"kind": "resume", "settings": {"effort": "high"}}
+    run_id = pipeline_storage.create_pipeline_run("real round trip", settings=initial)
     try:
         fresh = pipeline_storage.load_pipeline_run(run_id)
         assert (fresh["status"], fresh["finished_at"]) == ("running", None)
+        assert fresh["settings_history"] == [initial]
         assert [fresh[key] for key in (
             "claims", "trace", "coverage_gaps", "pass_threads",
             "candidates", "final_report")] == [[], [], [], [], [], ""]
@@ -2202,6 +2205,9 @@ def test_a_pipeline_run_survives_a_write_and_a_read(real_storage):
         again = pipeline_storage.load_pipeline_run(run_id)
         assert (again["status"], again["finished_at"]) == (
             "complete", done["finished_at"])
+        assert pipeline_storage.reopen_pipeline_run(run_id, settings=resumed) == [initial, resumed]
+        pipeline_storage.update_pipeline_run(run_id, run, status="failed")
+        assert pipeline_storage.load_pipeline_run(run_id)["settings_history"] == [initial, resumed]
     finally:
         _delete_run(run_id)
 

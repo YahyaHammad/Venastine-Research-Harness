@@ -36,6 +36,7 @@ from core.reasoning import (
     annotated_draft,
     claim_graph,
     claim_graph_page,
+    run_settings,
     wanted_sources,
 )
 from security import protected_paths
@@ -62,6 +63,7 @@ def write_run_artifacts(run: PipelineRun) -> str:
     returns the output directory path.
 
     Layout under OUTPUT_DIR/<run_id>/:
+      run_settings.json       Settings recorded at start and each resume, when recorded
       00_plan.md              Pass 0 plan (JSON)
       01_raw_response.md      Pass 1 raw generation (single-candidate runs)
       01_candidate_N.md       E13/#77: per-candidate generation, one file
@@ -135,6 +137,8 @@ def write_run_artifacts(run: PipelineRun) -> str:
     def write(filename, content):
         _write_text(os.path.join(output_dir, filename), content)
 
+    if run.settings_history:
+        write(run_settings.FILENAME, run_settings.render(run.settings_history))
     write("00_plan.md", json.dumps(run.plan, indent=2))
     # E13/#77. Two or more survivors: every candidate is an equal -- none
     # is "the" response, Pass 2 extracted claims from their union and the

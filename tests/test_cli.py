@@ -2301,6 +2301,10 @@ _REFUSED = {
     # parser's own type check first, and a refusal THERE would pass this
     # table for a reason that is not main()'s.
     "--resume": ["--resume"],
+    "--compare-runs": ["--compare-runs", "aaaa", "bbbb"],
+    "--research-settings": ["--research-settings", "aaaa"],
+    "--same-config": ["--same-config"],
+    "--min-similarity": ["--min-similarity", "0.9"],
 }
 #: A DATA COMMAND, REFUSED BEFORE ANYTHING RUNS (LF5). Without --tui each
 #: runs instead of a shell; under --tui it used to run too, leaving --tui

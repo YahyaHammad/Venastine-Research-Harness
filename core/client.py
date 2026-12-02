@@ -373,6 +373,12 @@ def ceiling_for(provider_name: str, model: str) -> int:
     return min(config.MAX_TOKENS, learned) if learned else config.MAX_TOKENS
 
 
+def _research_adjustment(provider, model, setting, requested, applied, reason) -> None:
+    from core.reasoning.run_settings import record_adjustment
+
+    record_adjustment(provider, model, setting, requested, applied, reason)
+
+
 def _open_lowering(open_request, provider_name: str, model: str,
                    ceiling: int):
     """Make the request with *ceiling*; if the model refuses the CEILING,
@@ -396,7 +402,7 @@ def _open_lowering(open_request, provider_name: str, model: str,
     where it took 16,000.
     """
     try:
-        return open_request(ceiling), ceiling
+        opened = open_request(ceiling)
     except Exception as refusal:
         lower = provider_errors.lower_ceiling(refusal, ceiling)
         if lower is None:
@@ -410,6 +416,8 @@ def _open_lowering(open_request, provider_name: str, model: str,
             raise refusal from None
         if the_models:
             _output_ceilings[(provider_name, model)] = value
+        _research_adjustment(provider_name, model, "max_tokens", ceiling, value,
+                             "provider_accepted_lower_ceiling")
         logger.warning(
             "%s/%s refused the %s-token output ceiling (%s). Sent again with "
             "%s, which it accepted%s. To make that permanent, lower max_tokens "
@@ -420,6 +428,11 @@ def _open_lowering(open_request, provider_name: str, model: str,
             if the_models else "; the next call is sent max_tokens again",
         )
         return opened, value
+    else:
+        if ceiling < config.MAX_TOKENS:
+            _research_adjustment(provider_name, model, "max_tokens",
+                                 config.MAX_TOKENS, ceiling, "remembered_provider_ceiling")
+        return opened, ceiling
 
 
 _NOTHING = object()
@@ -1987,6 +2000,8 @@ def effort_for(client, provider_name: str, model: str,
             "Dropping effort %r: %s/%s accepts %s. Sending no effort "
             "parameter.", requested, provider_name, model,
             levels or "no effort control")
+    _research_adjustment(provider_name, model, "effort", requested, None,
+                         "model_does_not_support_effort")
     return None
 
 
@@ -2855,6 +2870,8 @@ def _resend_without_effort(client, provider_name: str, model: str,
     if _says_not_a_stream(getattr(stream, "response", None)):
         return stream
     _effort_levels_cache[(provider_name, model)] = []
+    _research_adjustment(provider_name, model, "effort", effort, None,
+                         "provider_accepted_resend_without_effort")
     logger.warning(
         "%s/%s refused reasoning effort %r (%s). Sent again without it, "
         "which it accepted, so no effort is sent to this model again this "

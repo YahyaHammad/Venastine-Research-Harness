@@ -35254,3 +35254,30 @@ read-only, and the workspace, both venvs and a file Windows made writable.
 - Podman is unmeasured here, and a `docker` that is Podman, or a rootless Docker, would get
   `--user` and land files on a subordinate uid.
 - `sandbox_run_as_user` is unmeasured on macOS and Linux hosts.
+
+
+## Batch 311. Research run variance and settings history (2026-12-02)
+
+**ROADMAP_v3 §115 (ME1).** A run record held the question, final claims, and
+some model metadata. It had no comparable settings snapshot. A completed
+run's claims can now be compared through `--compare-runs` or
+`/research --compare`, using the configured embedder and an adjustable cosine
+cutoff. Same-question cohorts use their recorded settings. Older runs need
+the user's explicit confirmation. One-to-one matches determine overlap,
+agreement on recorded tiers, and which claims occur in fewer than half the
+runs. The numeric and negation checks accept reciprocal percentages when
+the wording identifies the original baseline.
+
+**Settings and privacy.** Starting or resuming a run stores its settings
+before the first model call. Accepted output-ceiling changes and dropped
+effort are attached to the attempt that observed them. These observations
+remain separate from the configured settings used for comparison.
+`--research-settings`, `/research --settings` and `run_settings.json` expose the
+same history. The record omits credentials, connection endpoints and raw
+configuration. The privacy notice describes both copies and the redacted
+claim text that the comparison sends to the configured embedder.
+
+**Verification.** The settings history and reciprocal-percent tests passed.
+The CLI and TUI command handlers also compared two SQLite runs with a stub
+at the embedding call. Ruff passed, Bandit reported no new findings or
+count increases, and Gitleaks found no secrets in the staged tree.

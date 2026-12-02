@@ -230,6 +230,7 @@ class PipelineRun:
     # they say by then. In-memory working data, like source_documents: not
     # persisted, and a resumed run resolves its own at its start.
     confidence_weights: dict = field(default_factory=dict)
+    settings_history: list[dict] = field(default_factory=list)
     # ROADMAP_v3 §113. One record per question the run asked about the
     # sources it could not read, or would have asked (WT5); saved in the
     # resume point, so a resumed run never asks a point twice. And the
