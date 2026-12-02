@@ -3032,6 +3032,27 @@ def build_parser() -> argparse.ArgumentParser:
              "line-based CLI. The CLI remains the default and is a "
              "permanent fallback (D12) -- it is never removed.",
     )
+    run_inspection = parser.add_mutually_exclusive_group()
+    run_inspection.add_argument(
+        "--compare-runs", nargs="+", metavar="RUN_ID",
+        help="Compare claims and confidence tiers across completed research runs with the configured embedder.",
+    )
+    run_inspection.add_argument(
+        "--research-settings", metavar="RUN_ID",
+        help="Print the settings history of a stored research run and exit.",
+    )
+    parser.add_argument(
+        "--same-config", action="store_true",
+        help="With --compare-runs, confirm matching settings for runs with incomplete settings history.",
+    )
+    parser.add_argument(
+        "--allow-embedding", action="store_true",
+        help="With --compare-runs, confirm sending claims if the recorded embedder differs or is unknown.",
+    )
+    parser.add_argument(
+        "--min-similarity", type=float, metavar="COSINE",
+        help="With --compare-runs, override the minimum claim cosine similarity (default 0.85).",
+    )
     parser.add_argument(
         "--trust-project",
         action="store_true",
@@ -3542,7 +3563,11 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
     """
     if not args.tui:
         return
-    if args.memories:
+    if args.compare_runs:
+        refused, use = "--compare-runs", "use /research --compare inside the TUI"
+    elif args.research_settings:
+        refused, use = "--research-settings", "use /research --settings inside the TUI"
+    elif args.memories:
         refused, use = "--memories", "use /memories inside the TUI"
     elif args.forget:
         refused, use = "--forget", "use /forget inside the TUI"
@@ -3696,6 +3721,18 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _refuse_a_data_command_under_tui(parser, args)
+    if args.same_config and not args.compare_runs:
+        parser.error("--same-config requires --compare-runs.")
+    if args.allow_embedding and not args.compare_runs:
+        parser.error("--allow-embedding requires --compare-runs.")
+    if args.min_similarity is not None and not args.compare_runs:
+        parser.error("--min-similarity requires --compare-runs.")
+    if (args.compare_runs or args.research_settings) and (
+        args.query or args.resume is not None or args.mode == "research"
+        or args.memories or args.forget or args.secrets or args.summary is not None
+        or args.init or args.project_config or args.scout
+    ):
+        parser.error("Research run inspection takes stored run IDs and runs by itself.")
 
     # Below parse_args for #101's other half: this creates the log
     # DIRECTORY, so --help left one behind too. Nothing above logs
@@ -3815,6 +3852,32 @@ def main(argv=None) -> int:
     # and both guards are load-bearing for a second reason, which is why
     # the launcher must still never set the variable.
     settings = load_project_config(project_path, args.trust_project)
+    if args.compare_runs or args.research_settings:
+        from core.reasoning import run_variance
+
+        try:
+            if args.research_settings:
+                report = run_variance.settings_report(args.research_settings)
+            else:
+                import credentials
+
+                credentials.prepare_store(ask=_store_passphrase_ask())
+                similarity = (run_variance.MIN_COSINE if args.min_similarity is None
+                              else args.min_similarity)
+                def confirm_embedding(body):
+                    if args.allow_embedding:
+                        return True
+                    return _ask(f"{ansi.for_display(body)} [y/N] ").strip().lower() in ("y", "yes")
+
+                confirm = confirm_embedding if args.allow_embedding or sys.stdin.isatty() else None
+                report = run_variance.compare(args.compare_runs, same_config=args.same_config,
+                                              min_similarity=similarity,
+                                              confirm_embedding=confirm)
+        except run_variance.ComparisonError as exc:
+            print(ansi.for_display(run_variance.redact_claim_data(str(exc))), file=sys.stderr)
+            return 1
+        print("\n".join(ansi.for_display(line) for line in report.splitlines()))
+        return 0
     provider, model = resolve_runtime_defaults(args, settings)
     effort = resolve_effort(args, settings)
 

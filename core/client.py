@@ -4,8 +4,10 @@ import contextlib
 import json
 import logging
 import math
+import os
 from dataclasses import dataclass, field
 from typing import Optional
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import config
@@ -373,6 +375,18 @@ def ceiling_for(provider_name: str, model: str) -> int:
     return min(config.MAX_TOKENS, learned) if learned else config.MAX_TOKENS
 
 
+def _research_adjustment(provider, model, setting, requested, applied, reason) -> None:
+    from core.reasoning.run_settings import record_adjustment
+
+    record_adjustment(provider, model, setting, requested, applied, reason)
+
+
+def _record_remembered_ceiling(provider_name: str, model: str, ceiling: int) -> None:
+    if ceiling < config.MAX_TOKENS:
+        _research_adjustment(provider_name, model, "max_tokens",
+                             config.MAX_TOKENS, ceiling, "remembered_provider_ceiling")
+
+
 def _open_lowering(open_request, provider_name: str, model: str,
                    ceiling: int):
     """Make the request with *ceiling*; if the model refuses the CEILING,
@@ -396,7 +410,7 @@ def _open_lowering(open_request, provider_name: str, model: str,
     where it took 16,000.
     """
     try:
-        return open_request(ceiling), ceiling
+        opened = open_request(ceiling)
     except Exception as refusal:
         lower = provider_errors.lower_ceiling(refusal, ceiling)
         if lower is None:
@@ -410,6 +424,8 @@ def _open_lowering(open_request, provider_name: str, model: str,
             raise refusal from None
         if the_models:
             _output_ceilings[(provider_name, model)] = value
+        _research_adjustment(provider_name, model, "max_tokens", ceiling, value,
+                             "provider_accepted_lower_ceiling")
         logger.warning(
             "%s/%s refused the %s-token output ceiling (%s). Sent again with "
             "%s, which it accepted%s. To make that permanent, lower max_tokens "
@@ -420,6 +436,9 @@ def _open_lowering(open_request, provider_name: str, model: str,
             if the_models else "; the next call is sent max_tokens again",
         )
         return opened, value
+    else:
+        _record_remembered_ceiling(provider_name, model, ceiling)
+        return opened, ceiling
 
 
 _NOTHING = object()
@@ -1987,6 +2006,8 @@ def effort_for(client, provider_name: str, model: str,
             "Dropping effort %r: %s/%s accepts %s. Sending no effort "
             "parameter.", requested, provider_name, model,
             levels or "no effort control")
+    _research_adjustment(provider_name, model, "effort", requested, None,
+                         "model_does_not_support_effort")
     return None
 
 
@@ -2855,6 +2876,9 @@ def _resend_without_effort(client, provider_name: str, model: str,
     if _says_not_a_stream(getattr(stream, "response", None)):
         return stream
     _effort_levels_cache[(provider_name, model)] = []
+    _record_remembered_ceiling(provider_name, model, resend["max_completion_tokens"])
+    _research_adjustment(provider_name, model, "effort", effort, None,
+                         "provider_accepted_resend_without_effort")
     logger.warning(
         "%s/%s refused reasoning effort %r (%s). Sent again without it, "
         "which it accepted, so no effort is sent to this model again this "
@@ -3508,8 +3532,54 @@ class EmbeddingResult:
 PROVIDERS_WITHOUT_EMBEDDINGS = frozenset({"ANTHROPIC", "OPENROUTER", "CHATGPT"})
 
 
+def _origin(url) -> str | None:
+    try:
+        parsed = urlsplit(str(url))
+        host, port = parsed.hostname, parsed.port
+    except ValueError:
+        return None
+    if not host or parsed.scheme not in ("http", "https"):
+        return None
+    authority = f"[{host}]" if ":" in host else host
+    if port is not None and port != (443 if parsed.scheme == "https" else 80):
+        authority += f":{port}"
+    return f"{parsed.scheme}://{authority}"
+
+
+def _client_embedding_origin(client) -> str | None:
+    # OpenAI-compatible clients expose base_url. Google keeps the resolved
+    # URL on its HTTP options, after applying SDK and environment defaults.
+    options = getattr(getattr(client, "_api_client", None), "_http_options", None)
+    return _origin(getattr(client, "base_url", None) or getattr(options, "base_url", None))
+
+
+def embedding_origin(provider_name: str) -> str | None:
+    """The configured embedding recipient, without URL credentials or paths."""
+    client = _client_cache.get(provider_name)
+    if client is not None:
+        return _client_embedding_origin(client)
+    try:
+        entry = load_provider_data().get(provider_name) or {}
+    except (OSError, ValueError):
+        return None
+    if entry.get("is_v1_compatible", False):
+        url = entry.get("API_URL")
+    elif provider_name == "GOOGLE" and entry:
+        if any(os.environ.get(key, "").lower() in ("1", "true") for key in (
+            "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE",
+        )):
+            # The SDK chooses a region for the enterprise route.
+            return None
+        else:
+            url = os.environ.get("GOOGLE_GEMINI_BASE_URL") or "https://generativelanguage.googleapis.com/"
+    else:
+        return None
+    return _origin(url)
+
+
 def embed_texts(provider_name: str, model: str, texts,
-                *, prefix: str = "", task_type: str = "") -> EmbeddingResult:
+                *, prefix: str = "", task_type: str = "",
+                expected_origin: str | None = None) -> EmbeddingResult:
     """Embed `texts` with `model` on `provider_name`.
 
     `prefix` is prepended to every text in this call. Asymmetric embedders
@@ -3540,6 +3610,8 @@ def embed_texts(provider_name: str, model: str, texts,
     except ValueError as exc:
         raise EmbeddingError(str(exc)) from exc
 
+    if expected_origin is not None and _client_embedding_origin(client) != expected_origin:
+        raise EmbeddingError("The embedder origin changed before sending claims. Run the comparison again.")
     try:
         if provider_name == "GOOGLE":
             vectors, tokens = _embed_google(client, model, items, task_type)

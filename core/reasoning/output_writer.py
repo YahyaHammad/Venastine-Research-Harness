@@ -29,6 +29,9 @@ import json
 import logging
 import os
 from typing import TYPE_CHECKING
+from uuid import UUID
+
+from sqlalchemy.exc import SQLAlchemyError
 
 import config
 import json_store
@@ -36,6 +39,7 @@ from core.reasoning import (
     annotated_draft,
     claim_graph,
     claim_graph_page,
+    run_settings,
     wanted_sources,
 )
 from security import protected_paths
@@ -62,6 +66,7 @@ def write_run_artifacts(run: PipelineRun) -> str:
     returns the output directory path.
 
     Layout under OUTPUT_DIR/<run_id>/:
+      run_settings.json       Settings recorded at start and each resume, when recorded
       00_plan.md              Pass 0 plan (JSON)
       01_raw_response.md      Pass 1 raw generation (single-candidate runs)
       01_candidate_N.md       E13/#77: per-candidate generation, one file
@@ -251,6 +256,31 @@ def _write_text(path: str, content: str) -> None:
     json_store.write_text_atomic(path, content, newline=None)
 
 
+def write_settings_artifact(run_id: UUID) -> None:
+    """Export the database copy after an attempt, including a failed resume."""
+    from core.reasoning.pipeline_storage import settings_snapshot
+
+    try:
+        with settings_snapshot(run_id) as history:
+            if history:
+                folder = _checked_folder(os.path.join(config.OUTPUT_DIR, str(run_id)))
+                _write_text(os.path.join(folder, run_settings.FILENAME),
+                            run_settings.render(history))
+    except (OSError, SQLAlchemyError, ValueError):
+        logger.warning("Could not write the settings artifact for research run %s.", run_id,
+                       exc_info=True)
+
+
+def _checked_folder(folder: str) -> str:
+    os.makedirs(folder, exist_ok=True)
+    if not protected_paths.named_in_place(folder):
+        raise OSError(
+            f"{folder} is a link to somewhere else, so no artifact was "
+            f"written there. Remove it; the run is kept, and resuming it "
+            f"writes them.")
+    return folder
+
+
 def run_folder(run_id) -> str:
     """`OUTPUT_DIR/<run_id>/` and its two folders, made and CHECKED
     (ROADMAP_v3 §129, AW2).
@@ -268,12 +298,7 @@ def run_folder(run_id) -> str:
     output_dir = os.path.join(config.OUTPUT_DIR, str(run_id))
     for folder in (output_dir, os.path.join(output_dir, "sources"),
                    os.path.join(output_dir, "code")):
-        os.makedirs(folder, exist_ok=True)
-        if not protected_paths.named_in_place(folder):
-            raise OSError(
-                f"{folder} is a link to somewhere else, so no artifact was "
-                f"written there. Remove it; the run is kept, and resuming it "
-                f"writes them.")
+        _checked_folder(folder)
     return output_dir
 
 

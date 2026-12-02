@@ -6364,6 +6364,52 @@ def _cmd_effort(app: VenastineApp, args: str) -> None:
     app.start_effort_lookup(args)
 
 
+def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> None:
+    from core import ansi
+    from core.reasoning import run_variance
+
+    if option == "--settings":
+        if len(args) != 1:
+            app._transcript.write_error("Usage: /research --settings <run-id>")
+            return
+        def inspect() -> str:
+            return run_variance.settings_report(args[0])
+    else:
+        same_config = "--same-config" in args
+        run_ids = [arg for arg in args if arg != "--same-config"]
+        similarity = run_variance.MIN_COSINE
+        if "--min-similarity" in run_ids:
+            index = run_ids.index("--min-similarity")
+            try:
+                similarity = float(run_ids[index + 1])
+            except (IndexError, ValueError):
+                app._transcript.write_error("--min-similarity takes a number from 0 to 1.")
+                return
+            del run_ids[index:index + 2]
+
+        def inspect() -> str:
+            return run_variance.compare(run_ids, same_config=same_config,
+                                        min_similarity=similarity,
+                                        confirm_embedding=lambda body: app.ask_confirm_blocking(
+                                            "Send claims to the embedder?", ansi.for_display(body), "Send"))
+
+    compares = option == "--compare"
+    def work() -> None:
+        try:
+            report = inspect()
+        except run_variance.ComparisonError as exc:
+            app.call_from_thread(app._transcript.write_error, run_variance.redact_claim_data(str(exc)))
+        else:
+            app.call_from_thread(app._transcript.write_system, report)
+        finally:
+            if compares:
+                app.call_from_thread(setattr, app, "_busy", False)
+
+    if compares:
+        app._busy = True
+    app.run_worker(work, thread=True, exit_on_error=False, name="inspect-research-run")
+
+
 def _cmd_research(app: VenastineApp, args: str) -> None:
     """Run the deep-research pipeline on a query, off the UI thread.
 
@@ -6390,6 +6436,13 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
     comes LAST, after the other flags, which a resume takes too -- a grant
     is never stored (R12), so a resumed run is authorised afresh.
     """
+    parts = args.split()
+    if parts and parts[0] in ("--compare", "--settings"):
+        if parts[0] == "--compare" and app.refuse_if_occupied("compare research runs"):
+            return
+        _inspect_research_run(app, parts[0], parts[1:])
+        return
+
     from core.reasoning.authorization import (
         GrantSpecError,
         candidates,
@@ -6429,7 +6482,9 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
     if not query:
         app._transcript.write_error(
             "Usage: /research [--attended|--unattended] [--review|--no-review] "
-            "[--grant[=a,b]] [--scout] <query>|--resume [run-id]")
+            "[--grant[=a,b]] [--scout] <query>|--resume [run-id]|"
+            "--compare [--same-config] [--min-similarity COSINE] <run-id> <run-id> [...]"
+            "|--settings <run-id>")
         return
     if app.refuse_if_occupied("start a research run"):
         return

@@ -58,6 +58,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
+- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2–ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, and keep settings at each start and resume)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
@@ -4641,6 +4642,63 @@ Pass 5); the 12 that pass there are the controls. The mutation result is in `DEV
   arithmetic on what the harness measured, not on what a model sent, and `_clamp` still reads a
   NaN as its upper bound.
 - **No model has been seen sending one.** The cases are offline, from the review and from reading.
+
+---
+
+## §115. Comparing research runs and keeping their settings
+
+**ME1 BUILT in batch 311.** The owner chose configured embeddings and asked
+the harness to retain every attempt's settings. ME2, ME3 and ME4 remain
+proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
+
+Before this work, completed run records held the exact question, final claims
+and tiers, and partial model information. They could not establish that two runs
+used the same research settings. A run now saves its resolved research settings
+before the first model call. A resume appends its settings and last completed
+stage. The same history is readable from the database and exported as
+`run_settings.json` when the attempt ends, including after a failed resume.
+It includes model routing, effort, research modes, limits, confidence and
+source-scoring values, compaction, tool permissions, names approved for the
+attempt, connected MCP tool names and their global approval requirements, and
+report settings. Credentials, endpoint URLs and raw config files are excluded.
+Provider-driven output
+ceiling and effort adjustments are recorded by the code that applies them and
+remain distinct from the configured settings.
+
+`--compare-runs` and the TUI's `/research --compare` accept two or more distinct
+completed run IDs with the same stored question. Every recorded attempt must
+agree on settings. If any attempts lack a snapshot or predate MCP roster
+capture, `--same-config` is the user's explicit confirmation and the report
+records that fact. A recorded
+difference is refused even with confirmation. `--research-settings` and the
+TUI's `/research --settings` read one run's history, including for failed runs.
+
+The configured embedder receives redacted final claim text with HTTP(S) URL
+queries and fragments removed. The snapshot stores a digest of the embedding
+origin (scheme, host and port). If the provider, model or origin differs from
+any recorded attempt, or is unknown, both shells ask before sending. The CLI
+also takes `--allow-embedding` as explicit permission.
+
+Pairwise matching uses cosine of vectors embedded in the same role, with a 0.85 default that
+`--min-similarity` can override. Explicit numerals and negation screen the
+candidate matches. A change and a comparison whose wording names the original
+as the reverse baseline can match at exactly reciprocal ratios. This covers
+a 25% increase versus an original value that was 20% smaller. Pairs with
+ambiguous numeric or negation scope are excluded.
+
+Each pair maximizes the number of one-to-one matches, then the sum of their
+cosine similarities. Overlap is matched pairs divided
+by the union after matching. Tier agreement divides matches with the same
+recorded tier by matches with two recorded tiers. A claim's recurrence counts
+its own run and the distinct other runs it matched directly. Counts strictly
+below half the cohort are listed. Provider adjustments remain visible in the
+settings history and do not alter the configuration-equality check.
+
+### Design Decisions Record — §115 (ME1)
+
+| id | decision |
+|---|---|
+| **ME1** | Compare completed same-question, same-settings runs using the configured embedder, and retain the resolved settings and provider adjustments for each research attempt. |
 
 ---
 

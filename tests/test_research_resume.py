@@ -333,15 +333,21 @@ class TestAFailedPassResumesWhereItStopped:
         point = load_pipeline_run(r.failed.run_id)["resume"]
         assert point["stage"] == "Final synthesis"
 
-    def test_a_second_failure_resumes_from_the_furthest_point(self, harness):
+    def test_a_second_failure_resumes_from_the_furthest_point(self, harness, tmp_path):
         """A resumed run that fails again saves points as it goes, so the
         next resume starts after what the first one finished."""
         harness.model.broken["Pass 3a"] = ("provider", 0)
         first = harness.drive()
+        settings_file = tmp_path / str(first.run_id) / "run_settings.json"
+        assert len(json.loads(settings_file.read_text(encoding="utf-8"))["attempts"]) == 1
         harness.model.broken = {"Pass 4": ("provider", 0)}
         second = harness.drive(resume_id=first.run_id)
         assert second.error is not None
-        assert load_pipeline_run(first.run_id)["resume"]["stage"] == "Pass 3c"
+        record = load_pipeline_run(first.run_id)
+        assert record["resume"]["stage"] == "Pass 3c"
+        attempts = json.loads(settings_file.read_text(encoding="utf-8"))["attempts"]
+        assert [attempt["kind"] for attempt in attempts] == ["start", "resume"]
+        assert attempts == record["settings_history"]
         harness.model.broken.clear()
         harness.model.calls.clear()
         third = harness.drive(resume_id=first.run_id)

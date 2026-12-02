@@ -85,7 +85,6 @@ def test_write_run_artifacts_creates_all_expected_files(tmp_path, monkeypatch):
 
     assert output_dir == os.path.join(str(tmp_path), str(run.run_id))
     assert os.path.isdir(output_dir)
-
     expected_files = [
         "00_plan.md",
         "01_raw_response.md",

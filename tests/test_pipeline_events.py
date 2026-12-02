@@ -294,7 +294,7 @@ class TestAnAbandonedRun:
         real_create = orchestrator.create_pipeline_run
         mocker.patch.object(
             orchestrator, "create_pipeline_run",
-            side_effect=lambda q: (created.append(real_create(q)), created[-1])[1])
+            side_effect=lambda q, **kw: (created.append(real_create(q, **kw)), created[-1])[1])
 
         events = orchestrator.stream_deep_research_pipeline(
             user_query="Quantum computing risks to encryption?",

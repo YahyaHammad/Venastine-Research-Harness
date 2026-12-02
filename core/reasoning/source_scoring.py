@@ -538,7 +538,7 @@ class EmbeddingScorer:
         role = "q" if is_query else "p"
         return f"{role}:{hashlib.sha256(text.encode('utf-8')).hexdigest()}"
 
-    def prime(self, texts, is_query: bool) -> None:
+    def prime(self, texts, is_query: bool, *, expected_origin: str | None = None) -> None:
         """Embed everything not already cached, in batches.
 
         Called once per role per stage so the whole run's claims are one
@@ -560,21 +560,22 @@ class EmbeddingScorer:
         task = self._query_task if is_query else self._passage_task
         for start in range(0, len(pending), EMBED_BATCH_SIZE):
             batch = pending[start:start + EMBED_BATCH_SIZE]
-            vectors = self._embed(batch, prefix, task)
+            vectors = self._embed(batch, prefix, task, expected_origin)
             if vectors is None:
                 return
             for text, vector in zip(batch, vectors):
                 self._cache[self._key(text, is_query)] = l2_normalize(vector)
 
-    def _embed(self, batch, prefix, task):
+    def _embed(self, batch, prefix, task, expected_origin):
         """The batch, or None once the scorer has given up on this run."""
         from core.client import EmbeddingError, embed_texts
 
         last = None
+        origin_check = {"expected_origin": expected_origin} if expected_origin is not None else {}
         for _ in range(EMBED_MAX_RETRIES + 1):
             try:
                 result = embed_texts(self.provider_name, self.model, batch,
-                                     prefix=prefix, task_type=task)
+                                     prefix=prefix, task_type=task, **origin_check)
             except EmbeddingError as exc:
                 last = exc
                 continue

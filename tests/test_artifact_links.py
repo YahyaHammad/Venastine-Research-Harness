@@ -31,7 +31,7 @@ import pytest
 
 import config
 import json_store
-from core.reasoning import output_writer, wanted_sources
+from core.reasoning import output_writer, pipeline_storage, wanted_sources
 from core.reasoning.base import Claim, PipelineRun
 from core.reasoning.output_writer import write_run_artifacts
 from security import protected_paths
@@ -98,6 +98,18 @@ def _link_folder(link, target):
 # ===========================================================================
 
 class TestALinkAtTheName:
+
+    def test_settings_export_replaces_a_hard_link(self, output, protected):
+        run_id = pipeline_storage.create_pipeline_run("q", settings={"kind": "start"})
+        folder = output / str(run_id)
+        folder.mkdir()
+        settings_file = folder / "run_settings.json"
+        os.link(protected, settings_file)
+
+        output_writer.write_settings_artifact(run_id)
+
+        assert protected.read_text(encoding="utf-8") == PROTECTED
+        assert os.stat(settings_file).st_ino != os.stat(protected).st_ino
 
     @pytest.mark.parametrize("name", ["report.md", "trace.md", "00_plan.md",
                                       "claim_graph.html",

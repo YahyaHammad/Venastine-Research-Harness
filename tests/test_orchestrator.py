@@ -1040,8 +1040,8 @@ def test_crash_after_pass_3b_leaves_claims_populated_via_load(mocker):
     captured_run_ids: list = []
     real_create = orch_mod.create_pipeline_run
 
-    def spy_create(user_query):
-        run_id = real_create(user_query)
+    def spy_create(user_query, **kwargs):
+        run_id = real_create(user_query, **kwargs)
         captured_run_ids.append(run_id)
         return run_id
 
@@ -1122,8 +1122,8 @@ def test_hard_kill_bypasses_except_block_checkpoint_survives(mocker):
     captured_run_ids: list = []
     real_create = orch_mod.create_pipeline_run
 
-    def spy_create(user_query):
-        run_id = real_create(user_query)
+    def spy_create(user_query, **kwargs):
+        run_id = real_create(user_query, **kwargs)
         captured_run_ids.append(run_id)
         return run_id
 

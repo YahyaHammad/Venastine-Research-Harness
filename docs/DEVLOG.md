@@ -35254,3 +35254,54 @@ read-only, and the workspace, both venvs and a file Windows made writable.
 - Podman is unmeasured here, and a `docker` that is Podman, or a rootless Docker, would get
   `--user` and land files on a subordinate uid.
 - `sandbox_run_as_user` is unmeasured on macOS and Linux hosts.
+
+
+## Batch 311. Research run variance and settings history (2026-12-02)
+
+**ROADMAP_v3 §115 (ME1).** A run record held the question, final claims, and
+some model metadata. It had no comparable settings snapshot. A completed
+run's claims can now be compared through `--compare-runs` or
+`/research --compare`, using the configured embedder and an adjustable cosine
+cutoff. Same-question cohorts use their recorded settings. Older runs need
+the user's explicit confirmation. One-to-one matches determine overlap,
+agreement on recorded tiers, and which claims occur in fewer than half the
+runs. The numeric and negation checks accept reciprocal percentages when
+the wording identifies the original baseline.
+
+**Settings and privacy.** Starting or resuming a run stores its settings
+before the first model call. Accepted output-ceiling changes and dropped
+effort are attached to the attempt that observed them. These observations
+remain separate from the configured settings used for comparison.
+`--research-settings`, `/research --settings` and `run_settings.json` expose the
+same history. The record omits credentials, connection endpoints and raw
+configuration. The privacy notice describes both copies and the redacted
+claim text that the comparison sends to the configured embedder.
+
+**Verification.** The settings history and reciprocal-percent tests passed.
+The CLI and TUI command handlers also compared two SQLite runs with a stub
+at the embedding call. Ruff passed, Bandit reported no new findings or
+count increases, and Gitleaks found no secrets in the staged tree.
+
+
+## Batch 312. Research comparison review fixes (2026-12-02)
+
+**ROADMAP_v3 §115 (ME1).** The owner chose confirmation when the recorded
+embedder differs or is unknown and asked to exclude ambiguous numeric and
+negation pairs. Comparison strips HTTP(S) URL queries and fragments. A
+known origin goes through to the embedding request, which checks the
+initialized client before sending. Settings history captures MCP tool names
+and approval requirements and a digest of the embedding origin. Earlier
+snapshots without MCP coverage require the same configuration confirmation
+as earlier unrecorded attempts.
+
+Claim matching first maximizes the number of pairs, then their total cosine
+similarity. The direction and negation checks retain the reciprocal-baseline
+case. An identical vector qualifies at a cutoff of one. The TUI holds the
+busy state while comparing, including while waiting for confirmation.
+When an attempt ends, its export is refreshed from the database under the
+same transaction lock as settings updates. An accepted resend without effort
+records a remembered output ceiling when one applied.
+
+**Verification.** The focused Windows suite passed 658 tests with five
+platform skips. The matcher agreed with brute force on 21,141 small weighted
+graphs. Ruff and both Bandit checks passed.
