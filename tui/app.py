@@ -6375,8 +6375,6 @@ def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> No
         def inspect() -> str:
             return run_variance.settings_report(args[0])
     else:
-        if app.refuse_if_occupied("compare research runs"):
-            return
         same_config = "--same-config" in args
         run_ids = [arg for arg in args if arg != "--same-config"]
         similarity = run_variance.MIN_COSINE
@@ -6440,6 +6438,8 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
     """
     parts = args.split()
     if parts and parts[0] in ("--compare", "--settings"):
+        if parts[0] == "--compare" and app.refuse_if_occupied("compare research runs"):
+            return
         _inspect_research_run(app, parts[0], parts[1:])
         return
 
