@@ -3043,7 +3043,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--same-config", action="store_true",
-        help="With --compare-runs, confirm matching settings for runs that predate settings history.",
+        help="With --compare-runs, confirm matching settings for runs with incomplete settings history.",
+    )
+    parser.add_argument(
+        "--allow-embedding", action="store_true",
+        help="With --compare-runs, confirm sending claims if the recorded embedder differs or is unknown.",
     )
     parser.add_argument(
         "--min-similarity", type=float, metavar="COSINE",
@@ -3719,6 +3723,8 @@ def main(argv=None) -> int:
     _refuse_a_data_command_under_tui(parser, args)
     if args.same_config and not args.compare_runs:
         parser.error("--same-config requires --compare-runs.")
+    if args.allow_embedding and not args.compare_runs:
+        parser.error("--allow-embedding requires --compare-runs.")
     if args.min_similarity is not None and not args.compare_runs:
         parser.error("--min-similarity requires --compare-runs.")
     if (args.compare_runs or args.research_settings) and (
@@ -3848,7 +3854,6 @@ def main(argv=None) -> int:
     settings = load_project_config(project_path, args.trust_project)
     if args.compare_runs or args.research_settings:
         from core.reasoning import run_variance
-        from safety.policy_enforcement import redact_diagnostic_text
 
         try:
             if args.research_settings:
@@ -3859,10 +3864,17 @@ def main(argv=None) -> int:
                 credentials.prepare_store(ask=_store_passphrase_ask())
                 similarity = (run_variance.MIN_COSINE if args.min_similarity is None
                               else args.min_similarity)
+                def confirm_embedding(body):
+                    if args.allow_embedding:
+                        return True
+                    return _ask(f"{ansi.for_display(body)} [y/N] ").strip().lower() in ("y", "yes")
+
+                confirm = confirm_embedding if args.allow_embedding or sys.stdin.isatty() else None
                 report = run_variance.compare(args.compare_runs, same_config=args.same_config,
-                                              min_similarity=similarity)
+                                              min_similarity=similarity,
+                                              confirm_embedding=confirm)
         except run_variance.ComparisonError as exc:
-            print(ansi.for_display(redact_diagnostic_text(str(exc))), file=sys.stderr)
+            print(ansi.for_display(run_variance.redact_claim_data(str(exc))), file=sys.stderr)
             return 1
         print("\n".join(ansi.for_display(line) for line in report.splitlines()))
         return 0

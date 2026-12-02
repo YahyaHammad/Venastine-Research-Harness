@@ -466,19 +466,23 @@ In the TUI, `/research --resume <id>`, or bare `/research --resume` for a picker
 #### Review research settings and compare runs
 
 Each new run records the resolved settings for its start and every resume in
-the database, with any provider-driven effort and output ceiling adjustments.
-A run that writes artifacts also exports this history to
-`run_settings.json`. Use `python main.py --research-settings <run-id>` or
-`/research --settings <run-id>` to inspect it, including for failed runs.
+the database, along with connected MCP tool names and approval requirements
+and any provider-driven effort and output ceiling adjustments. When an attempt
+ends, it refreshes `run_settings.json`, including after a failure. Use
+`python main.py --research-settings <run-id>` or `/research --settings <run-id>`
+to read the database copy.
 
 `python main.py --compare-runs <run-id> <run-id> [...]` compares completed runs
 with the same stored question and matching settings. In the TUI, use
 `/research --compare <run-id> <run-id> [...]`. For runs with incomplete settings
 history, add `--same-config` if you can confirm all attempts used the same settings.
-The configured embedder receives redacted claim text. Use `--min-similarity`
-to override the 0.85 cosine cutoff. The report shows pairwise
-claim overlap, tier agreement among matched claims, and claims found in fewer
-than half the selected runs.
+The configured embedder receives redacted claim text with HTTP(S) URL queries
+and fragments removed. If the recorded embedder is different or unknown, both
+shells ask before sending. For a non-interactive CLI comparison, pass
+`--allow-embedding` to give that permission. Use `--min-similarity` to override
+the 0.85 cosine cutoff. The report shows pairwise claim overlap, tier
+agreement among matched claims, and claims found in fewer than half the
+selected runs. Ambiguous numeric and negation pairs are excluded.
 Passes that completed are not run again. The pass that failed carries on in its
 own thread, with its research kept: an answer it had already written is checked
 again first, with no model call, and a request the run stopped on is sent again.

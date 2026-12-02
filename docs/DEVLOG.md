@@ -35281,3 +35281,27 @@ claim text that the comparison sends to the configured embedder.
 The CLI and TUI command handlers also compared two SQLite runs with a stub
 at the embedding call. Ruff passed, Bandit reported no new findings or
 count increases, and Gitleaks found no secrets in the staged tree.
+
+
+## Batch 312. Research comparison review fixes (2026-12-02)
+
+**ROADMAP_v3 §115 (ME1).** The owner chose confirmation when the recorded
+embedder differs or is unknown and asked to exclude ambiguous numeric and
+negation pairs. Comparison strips HTTP(S) URL queries and fragments. A
+known origin goes through to the embedding request, which checks the
+initialized client before sending. Settings history captures MCP tool names
+and approval requirements and a digest of the embedding origin. Earlier
+snapshots without MCP coverage require the same configuration confirmation
+as earlier unrecorded attempts.
+
+Claim matching first maximizes the number of pairs, then their total cosine
+similarity. The direction and negation checks retain the reciprocal-baseline
+case. An identical vector qualifies at a cutoff of one. The TUI holds the
+busy state while comparing, including while waiting for confirmation.
+When an attempt ends, its export is refreshed from the database under the
+same transaction lock as settings updates. An accepted resend without effort
+records a remembered output ceiling when one applied.
+
+**Verification.** The focused Windows suite passed 658 tests with five
+platform skips. The matcher agreed with brute force on 21,141 small weighted
+graphs. Ruff and both Bandit checks passed.

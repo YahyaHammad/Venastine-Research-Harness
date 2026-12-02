@@ -2304,6 +2304,7 @@ _REFUSED = {
     "--compare-runs": ["--compare-runs", "aaaa", "bbbb"],
     "--research-settings": ["--research-settings", "aaaa"],
     "--same-config": ["--same-config"],
+    "--allow-embedding": ["--allow-embedding"],
     "--min-similarity": ["--min-similarity", "0.9"],
 }
 #: A DATA COMMAND, REFUSED BEFORE ANYTHING RUNS (LF5). Without --tui each

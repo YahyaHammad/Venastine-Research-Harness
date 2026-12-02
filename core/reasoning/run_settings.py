@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from contextvars import ContextVar
@@ -73,10 +74,17 @@ def _build_version() -> str | None:
         return None
 
 
+def origin_digest(origin: str | None) -> str | None:
+    return hashlib.sha256(origin.encode("utf-8")).hexdigest() if origin else None
+
+
 def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str | None,
             roster: list, scorer, source_scoring: dict, confidence: dict, scholar_enabled: bool,
             authorization, review_enabled: bool, review, ask, unattended: bool, scout: bool,
             resume_point, max_rounds: int, json_retries: int) -> dict:
+    from core.client import embedding_origin
+    from tools.registry import registry
+
     security = current_posture()
     budget = authorization.budget if authorization is not None else None
     subagent = pipeline_models.resolve("subagent")
@@ -121,6 +129,7 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             "redact_tool_outputs": security.redact_tool_outputs and not security.redact_off_env,
             "container_hardening": asdict(security.container_hardening),
         },
+        "mcp_tools": registry.mcp_approvals(),
         "artifacts": {"report_style": config.REPORT_STYLE,
                       "persist_source_text": config.PERSIST_SOURCE_TEXT},
     }
@@ -129,6 +138,8 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         "kind": "start" if resume_point is None else "resume",
         "started_at": datetime.now(UTC).isoformat(),
         "after_stage": None if resume_point is None else resume_point.stage,
+        "embedding_origin_digest": origin_digest(embedding_origin(scorer.provider_name))
+        if scorer is not None else None,
         "settings": _public(settings),
         "adjustments": [],
     }

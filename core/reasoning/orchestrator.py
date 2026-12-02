@@ -98,6 +98,7 @@ from core.reasoning.json_retry import (
     stream_until_text,
 )
 from core.reasoning.json_retry import parse_json_response as _parse_json_response
+from core.reasoning.output_writer import write_settings_artifact
 from core.reasoning.payload_validation import validate as _validate_payload
 from core.reasoning.pipeline_storage import (
     SCOUTED,
@@ -2579,6 +2580,7 @@ def stream_deep_research_pipeline(
     finally:
         run_settings.leave_attempt(previous_settings)
         usage_view.leave(tallying)
+        write_settings_artifact(run.run_id)
 
 
 def _pass2_input(run: PipelineRun, effective_n: int) -> str:

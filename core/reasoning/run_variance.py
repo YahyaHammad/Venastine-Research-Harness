@@ -3,34 +3,53 @@
 from __future__ import annotations
 
 import re
-from collections import deque
+from collections.abc import Callable
 from fractions import Fraction
 from itertools import combinations
 
+from core.client import embedding_origin
 from core.reasoning import pipeline_storage, resume
-from core.reasoning.run_settings import render
+from core.reasoning.run_settings import origin_digest, render
 from core.reasoning.source_scoring import cosine, make_scorer
 from safety.policy_enforcement import redact_diagnostic_text
 
 MIN_COSINE = 0.85
-_NUMBERS = re.compile(r"(?<!\w)[+-]?\d+(?:[.,]\d+)*(?:\s*%)?")
+_NUMBERS = re.compile(r"(?<!\w)[+\-−]?\d+(?:[.,]\d+)*(?:\s*%)?")
 _NEGATION = re.compile(r"\b(?:no|not|never|without)\b|n['’]t\b", re.I)
+_CLAUSE = re.compile(r"[;!?]|\.(?!\d)|\b(?:but|whereas|while|however)\b", re.I)
+_URL = re.compile(r"https?://[^\s<>\"'\x60]+", re.I)
+_BOUNDS = re.compile(r"(?P<bound>\b(?:at least|at most|no more than|no less than|"
+                     r"more than|less than|under|over|up to)\s+|(?:[<>]=?|[≥≤])\s*)$", re.I)
+_BOUND_KIND = {"at least": ">=", "no less than": ">=", "at most": "<=",
+               "no more than": "<=", "up to": "<=", "more than": ">",
+               "over": ">", "less than": "<", "under": "<", "≥": ">=", "≤": "<="}
 _TIERS = frozenset({"HIGH", "MEDIUM", "LOW", "UNVERIFIED"})
 _BASELINE = r"(?:original|initial|baseline|prior|previous)"
+_COMPARISON_TARGET = r"(?:current|new|final|updated|resulting)"
 _PERCENT = r"(?<![\w.,+-])(?P<amount>[0-9]{1,9}(?:\.[0-9]{1,8})?)\s*%"
-_COMPARATIVE = r"(?P<direction>larger|bigger|higher|greater|more|smaller|lower|less)"
+_COMPARATIVE_WORDS = r"larger|bigger|higher|greater|more|smaller|lower|less"
+_COMPARATIVE = rf"(?P<direction>{_COMPARATIVE_WORDS})"
+_CHANGE = (r"increas(?:e|ed|es)|ris(?:e|es)|rose|grew|grow(?:s)?|rais(?:e|ed|es)|"
+           r"decreas(?:e|ed|es)|fall(?:s)?|fell|declin(?:e|ed|es)|"
+           r"reduc(?:e|ed|es)|drop(?:ped|s)?|shrank|shrink(?:s)?|lower(?:ed|s)?")
+_DIRECTION_WORD = re.compile(rf"\b(?:{_CHANGE}|{_COMPARATIVE_WORDS})\b", re.I)
 _FORWARD = (
-    re.compile(r"\b(?P<direction>increas(?:e|ed|es)|rose|grew|decreas(?:e|ed|es)|fell|"
-               r"declin(?:e|ed|es)|reduc(?:e|ed|es)|dropped|shrank)\s+(?:by\s+)?"
+    re.compile(r"\b(?P<direction>" + _CHANGE + r")\s+(?:by\s+)?"
                + _PERCENT, re.I),
-    re.compile(_PERCENT + r"\s+" + _COMPARATIVE + r"\s+than\s+(?:the\s+)?" + _BASELINE, re.I),
+    re.compile(r"\b(?P<direction>" + _CHANGE + r")"
+               r"(?:\s+(?!(?:and|or|but|while|whereas|than|by|to)\b)[\w-]+){1,4}"
+               r"\s+by\s+" + _PERCENT, re.I),
+    re.compile(_PERCENT + r"\s+" + _COMPARATIVE + r"\s+than\s+(?:the\s+)?"
+               + _BASELINE + r"\b", re.I),
     re.compile(_PERCENT + r"\s+(?P<direction>increase|rise|growth|decrease|drop|decline|reduction)\b", re.I),
 )
 _REVERSE = re.compile(r"\b" + _BASELINE + r"\b(?:\s+[\w-]+){0,4}"
                       r"\s+(?:is|are|was|were)\s+" + _PERCENT + r"\s+" + _COMPARATIVE, re.I)
 _DOWN = frozenset({"decrease", "decreased", "decreases", "fell", "decline", "declined",
-                   "declines", "drop", "dropped", "reduce", "reduced", "reduces",
-                   "reduction", "shrank", "smaller", "lower", "less"})
+                   "declines", "drop", "dropped", "drops", "reduce", "reduced", "reduces",
+                   "reduction", "shrank", "shrink", "shrinks", "fall", "falls",
+                   "smaller", "lower", "lowered", "lowers", "less"})
+_CURRENT_TARGET = re.compile(r"^\s+than\s+(?:the\s+)?" + _COMPARISON_TARGET + r"\b", re.I)
 
 
 class ComparisonError(ValueError):
@@ -55,84 +74,170 @@ def settings_report(run_id: str) -> str:
 def _configuration(runs: list[dict], same_config: bool) -> str:
     recorded = [(run, attempt["settings"]) for run in runs
                 for attempt in run.get("settings_history", ())]
+    # A snapshot written before MCP capture has an unknown roster. Two newer
+    # snapshots still have to agree even if the first selected run is older.
     if recorded:
         first_run, first = recorded[0]
         for run, settings in recorded[1:]:
-            if settings != first:
-                changed = sorted(key for key in first.keys() | settings.keys()
-                                 if first.get(key) != settings.get(key))
+            changed = sorted(key for key in (first.keys() | settings.keys()) - {"mcp_tools"}
+                             if (key in first) != (key in settings) or first.get(key) != settings.get(key))
+            if changed:
                 raise ComparisonError(
                     f"Stored settings differ between attempts in {first_run['id']} "
                     f"and {run['id']} ({', '.join(changed)}).")
-    if all(run.get("settings_history") and run["settings_history"][0]["kind"] == "start"
-           for run in runs):
+    known_tools = [(run, settings["mcp_tools"]) for run, settings in recorded
+                   if "mcp_tools" in settings]
+    if known_tools:
+        first_run, first_tools = known_tools[0]
+        for run, mcp_tools in known_tools[1:]:
+            if mcp_tools != first_tools:
+                raise ComparisonError(
+                    f"Stored settings differ between attempts in {first_run['id']} "
+                    f"and {run['id']} (mcp_tools).")
+    if (all(run.get("settings_history") and run["settings_history"][0]["kind"] == "start"
+            for run in runs) and all("mcp_tools" in settings for _, settings in recorded)):
         return "Matching settings recorded for every run."
     if same_config:
-        return "Matching settings confirmed by you. Some attempts predate settings history."
+        return "Matching settings confirmed by you. Some attempts have incomplete settings history."
     raise ComparisonError(
         "Some runs have incomplete settings history. Add --same-config "
         "if you confirm that every selected run used the same settings.")
 
 
+def redact_claim_data(text: str) -> str:
+    """Apply diagnostic redaction and remove URL queries and fragments."""
+    def redact_url(match: re.Match) -> str:
+        url = match[0]
+        return re.split(r"[?#]", url, maxsplit=1)[0]
+
+    return _URL.sub(redact_url, redact_diagnostic_text(text))
+
 def _claim_text(claim: dict) -> str:
     text = claim.get("final_text") or claim.get("revision_text") or claim["text"]
-    return " ".join(redact_diagnostic_text(text).split())
+    return " ".join(redact_claim_data(text).split())
 
 
-def _wording_checks(text: str) -> tuple:
-    numbers = list(_NUMBERS.finditer(text))
-    literals = tuple(sorted(match[0].replace(" ", "") for match in numbers))
-    negated = bool(_NEGATION.search(text))
-    # A percent has a denominator. Only invert it when the wording identifies
-    # the original value as the subject of the reverse comparison.
+def _relative_change(text: str):
     inverse = _REVERSE.search(text)
     change = inverse or next((match for pattern in _FORWARD if (match := pattern.search(text))), None)
-    if change is None or sum("%" in match[0] for match in numbers) != 1:
-        return literals, negated, None
+    if change is None:
+        return None
+    if inverse:
+        tail = text[inverse.end():]
+        if tail.strip(" ,") and not _CURRENT_TARGET.match(tail):
+            # The rest of the clause can name a third quantity.
+            return None
     direction = -1 if change["direction"].lower() in _DOWN else 1
     factor = 1 + direction * Fraction(change["amount"]) / 100
     if factor <= 0:
-        return literals, negated, None
-    other_numbers = tuple(sorted(match[0] for match in numbers
-                                 if match.start() != change.start("amount")))
-    return literals, negated, (other_numbers, 1 / factor if inverse else factor)
+        return None
+    return change.start("amount"), 1 / factor if inverse else factor
 
 
-def _wording_matches(left: tuple, right: tuple) -> bool:
-    numbers, negated, relation = left
-    other_numbers, other_negated, other_relation = right
-    if negated != other_negated:
-        return False
-    if relation is not None and other_relation is not None:
-        return relation == other_relation
-    return numbers == other_numbers
+def _wording_checks(text: str) -> tuple:
+    negated = []
+    quantities = []
+    for clause in _CLAUSE.split(text.casefold()):
+        normalized = " ".join(clause.strip(" ,").split())
+        if _NEGATION.search(clause):
+            # Require the scope to agree when the embedding cannot tell what
+            # a negation applies to. Keep the entire clause for that check.
+            negated.append(normalized)
+        numbers = list(_NUMBERS.finditer(clause))
+        percentages = sum("%" in match[0] for match in numbers)
+        relation = _relative_change(clause) if percentages == 1 else None
+        if relation is None and (percentages > 1 or (percentages and _DIRECTION_WORD.search(clause))):
+            quantities.append(("unresolved change", normalized))
+        for match in numbers:
+            if relation is not None and match.start() == relation[0]:
+                quantities.append(("relative change", str(relation[1])))
+                continue
+            bound = _BOUNDS.search(clause[max(0, match.start() - 24):match.start()])
+            value = "".join(match[0].split()).replace("−", "-").lstrip("+")
+            operator = bound["bound"].strip() if bound else "literal"
+            quantities.append((_BOUND_KIND.get(operator, operator), value))
+    return tuple(quantities), tuple(sorted(negated))
 
 
-def _pairs(edges: list[list[int]]) -> dict[int, int]:
-    """Largest one-to-one matching, with neighbors tried in similarity order."""
-    left_to_right: dict[int, int] = {}
-    right_to_left: dict[int, int] = {}
-    for start in range(len(edges)):
-        queue = deque([start])
-        previous = {}
-        end = None
-        while queue and end is None:
-            left = queue.popleft()
-            for right in edges[left]:
-                if right in previous:
+def _confirm_destination(runs: list[dict], scorer, origin: str | None,
+                         confirm: Callable[[str], bool] | None) -> None:
+    digest = origin_digest(origin)
+    recorded = set()
+    for run in runs:
+        history = run.get("settings_history") or []
+        if not history or history[0]["kind"] != "start":
+            recorded.add(None)
+        for attempt in history:
+            embedder = attempt["settings"].get("models", {}).get("embedder") or {}
+            recorded.add((embedder.get("provider"), embedder.get("model"),
+                          attempt.get("embedding_origin_digest")))
+    if digest and recorded == {(scorer.provider_name, scorer.model, digest)}:
+        return
+    body = (f"Send redacted claim text to {scorer.provider_name} | {scorer.model}"
+            f" ({origin or 'origin unknown'})? The recorded embedder differs or is unknown.")
+    if confirm is None:
+        raise ComparisonError(body + " Use --allow-embedding to confirm.")
+    if not confirm(redact_claim_data(body)):
+        raise ComparisonError("Comparison cancelled before sending claims.")
+    if embedding_origin(scorer.provider_name) != origin:
+        raise ComparisonError("The embedder origin changed during confirmation. Run the comparison again.")
+
+
+def _pairs(edges: list[dict[int, float]], right_count: int) -> dict[int, int]:
+    """Maximum cardinality, then maximum total cosine (Hungarian algorithm)."""
+    left_count = len(edges)
+    if not right_count or not any(edges):
+        return {}
+    if left_count > right_count:
+        transposed: list[dict[int, float]] = [{} for _ in range(right_count)]
+        for left, row in enumerate(edges):
+            for right, score in row.items():
+                transposed[right][left] = score
+        return {left: right for right, left in _pairs(transposed, left_count).items()}
+
+    # Missing edges are zero-cost assignments and are dropped from the result.
+    # One extra valid edge is worth more than any improvement in cosine.
+    scale = 10**12
+    bonus = left_count * scale + 1
+    costs = [{right + 1: -bonus - round(score * scale) for right, score in row.items()}
+             for row in edges]
+    row_price = [0] * (left_count + 1)
+    col_price = [0] * (right_count + 1)
+    owner = [0] * (right_count + 1)
+    predecessor = [0] * (right_count + 1)
+    for row in range(1, left_count + 1):
+        owner[0] = row
+        best = [float("inf")] * (right_count + 1)
+        used = [False] * (right_count + 1)
+        col = 0
+        while owner[col]:
+            used[col] = True
+            active = owner[col]
+            step = float("inf")
+            next_col = 0
+            for candidate in range(1, right_count + 1):
+                if used[candidate]:
                     continue
-                previous[right] = left
-                if right not in right_to_left:
-                    end = right
-                    break
-                queue.append(right_to_left[right])
-        while end is not None:
-            left = previous[end]
-            right_to_left[end] = left
-            old_right = left_to_right.get(left)
-            left_to_right[left] = end
-            end = old_right
-    return left_to_right
+                reduced = (costs[active - 1].get(candidate, 0)
+                           - row_price[active] - col_price[candidate])
+                if reduced < best[candidate]:
+                    best[candidate] = reduced
+                    predecessor[candidate] = col
+                if best[candidate] < step:
+                    step, next_col = best[candidate], candidate
+            for candidate in range(right_count + 1):
+                if used[candidate]:
+                    row_price[owner[candidate]] += step
+                    col_price[candidate] -= step
+                else:
+                    best[candidate] -= step
+            col = next_col
+        while col:
+            previous = predecessor[col]
+            owner[col] = owner[previous]
+            col = previous
+    return {row - 1: col - 1 for col, row in enumerate(owner[1:], 1)
+            if row and col in costs[row - 1]}
 
 
 def _ratio(count: int, total: int) -> str:
@@ -140,7 +245,8 @@ def _ratio(count: int, total: int) -> str:
 
 
 def compare(run_ids: list[str], *, same_config: bool = False,
-            min_similarity: float = MIN_COSINE) -> str:
+            min_similarity: float = MIN_COSINE,
+            confirm_embedding: Callable[[str], bool] | None = None) -> str:
     if len(run_ids) < 2:
         raise ComparisonError("Give at least two completed research run IDs.")
     if not 0 <= min_similarity <= 1:
@@ -158,10 +264,16 @@ def compare(run_ids: list[str], *, same_config: bool = False,
     if scorer is None:
         raise ComparisonError("Set an embedder with /embedder before comparing runs.")
 
-    claims = [sorted(run["claims"], key=lambda claim: claim["id"]) for run in runs]
-    texts = [[_claim_text(claim) for claim in group] for group in claims]
+    entries = [sorted(((_claim_text(claim), claim) for claim in run["claims"]),
+                      key=lambda entry: entry[0]) for run in runs]
+    claims = [[claim for _, claim in group] for group in entries]
+    texts = [[text for text, _ in group] for group in entries]
+    origin = embedding_origin(scorer.provider_name)
+    if any(texts):
+        _confirm_destination(runs, scorer, origin, confirm_embedding)
     signatures = [[_wording_checks(text) for text in group] for group in texts]
-    scorer.prime([text for group in texts for text in group], is_query=False)
+    scorer.prime([text for group in texts for text in group], is_query=False,
+                 expected_origin=origin)
     if not scorer.usable:
         raise ComparisonError(f"Could not embed the selected claims. {scorer.failed_reason}")
     vectors = [[scorer.vector(text, is_query=False) for text in group] for group in texts]
@@ -175,7 +287,7 @@ def compare(run_ids: list[str], *, same_config: bool = False,
         "Research run variance",
         configuration,
         f"Embedder {scorer.provider_name} | {scorer.model}. Minimum cosine {min_similarity:g}.",
-        "Matches are approximate. Numerals and explicit negation are checked.",
+        "Matches are approximate. Ambiguous numeric and negation pairs are excluded.",
     ]
     for index, (run, group) in enumerate(zip(runs, claims), start=1):
         lines.append(f"Run {index}  {run['id']}  ({len(group)} claims)")
@@ -185,15 +297,17 @@ def compare(run_ids: list[str], *, same_config: bool = False,
     for left, right in combinations(range(len(runs)), 2):
         edges = []
         for i, first in enumerate(vectors[left]):
-            candidates = []
+            candidates = {}
             for j, second in enumerate(vectors[right]):
-                if not _wording_matches(signatures[left][i], signatures[right][j]):
+                if signatures[left][i] != signatures[right][j]:
                     continue
-                score = cosine(first, second)
+                # Equal nonzero vectors have cosine 1 even when their
+                # normalized dot product rounds just below that value.
+                score = 1.0 if first == second else min(1.0, cosine(first, second))
                 if score >= min_similarity:
-                    candidates.append((-score, j))
-            edges.append([j for _, j in sorted(candidates)])
-        matches = _pairs(edges)
+                    candidates[j] = score
+            edges.append(candidates)
+        matches = _pairs(edges, len(vectors[right]))
         eligible = agreements = 0
         for i, j in matches.items():
             counts[left][i] += 1

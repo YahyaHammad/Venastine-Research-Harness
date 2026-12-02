@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Optional
 from uuid import UUID, uuid4
@@ -207,20 +208,33 @@ def save_resume_point(run_id: UUID, point: dict) -> None:
         session.commit()
 
 
+@contextmanager
+def _settings_record(run_id: UUID, *, lock: bool = True):
+    with Session(engine) as session:
+        if lock and isinstance(engine, Engine):
+            # Settings writes and the artifact replacement share the same
+            # lock so a delayed exporter cannot overwrite a newer history.
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        record = session.get(PipelineRunRecord, run_id)
+        if record is None:
+            raise ValueError(f"No pipeline run found with id {run_id}")
+        yield session, record
+
+
+@contextmanager
+def settings_snapshot(run_id: UUID):
+    """Read the latest history while serializing exports with settings writes."""
+    with _settings_record(run_id) as (_, record):
+        yield json.loads(record.settings_json or "[]")
+
+
 def reopen_pipeline_run(run_id: UUID, *, settings: Optional[dict] = None) -> list[dict]:
     """Put a failed or abandoned run back to 'running' for a resume
     (ROADMAP_v3 §98, RS1). `finished_at` is cleared because the run is no
     longer finished; the resume's own end sets it again. Raises ValueError
     for an unknown id, like every writer here. Returns the settings history
     after appending this attempt in the same transaction."""
-    with Session(engine) as session:
-        if settings is not None and isinstance(engine, Engine):
-            # Lock before reading so simultaneous attempts cannot lose
-            # one another's settings entries.
-            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        record = session.get(PipelineRunRecord, run_id)
-        if record is None:
-            raise ValueError(f"No pipeline run found with id {run_id}")
+    with _settings_record(run_id, lock=settings is not None) as (session, record):
         record.status = "running"
         record.finished_at = None
         history = json.loads(record.settings_json or "[]")
@@ -234,12 +248,7 @@ def reopen_pipeline_run(run_id: UUID, *, settings: Optional[dict] = None) -> lis
 
 def save_settings_adjustment(run_id: UUID, attempt_id: str, adjustment: dict) -> None:
     """Append an observation to its original attempt, even if another has started."""
-    with Session(engine) as session:
-        if isinstance(engine, Engine):
-            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        record = session.get(PipelineRunRecord, run_id)
-        if record is None:
-            raise ValueError(f"No pipeline run found with id {run_id}")
+    with _settings_record(run_id) as (session, record):
         history = json.loads(record.settings_json or "[]")
         attempt = next((row for row in history if row.get("id") == attempt_id), None)
         if attempt is None:

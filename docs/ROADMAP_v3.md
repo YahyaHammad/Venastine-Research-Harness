@@ -4656,29 +4656,38 @@ and tiers, and partial model information. They could not establish that two runs
 used the same research settings. A run now saves its resolved research settings
 before the first model call. A resume appends its settings and last completed
 stage. The same history is readable from the database and exported as
-`run_settings.json` with the run's artifacts. It includes model routing, effort,
-research modes, limits, confidence and source-scoring values, compaction, tool
-permissions, names approved for the attempt, and report settings. Credentials,
-connection endpoints and raw config files are excluded. Provider-driven output
+`run_settings.json` when the attempt ends, including after a failed resume.
+It includes model routing, effort, research modes, limits, confidence and
+source-scoring values, compaction, tool permissions, names approved for the
+attempt, connected MCP tool names and their global approval requirements, and
+report settings. Credentials, endpoint URLs and raw config files are excluded.
+Provider-driven output
 ceiling and effort adjustments are recorded by the code that applies them and
 remain distinct from the configured settings.
 
 `--compare-runs` and the TUI's `/research --compare` accept two or more distinct
 completed run IDs with the same stored question. Every recorded attempt must
-agree on settings. If any attempts predate the history, `--same-config` is the
-user's explicit confirmation and the report records that fact. A recorded
+agree on settings. If any attempts lack a snapshot or predate MCP roster
+capture, `--same-config` is the user's explicit confirmation and the report
+records that fact. A recorded
 difference is refused even with confirmation. `--research-settings` and the
 TUI's `/research --settings` read one run's history, including for failed runs.
 
-The configured embedder receives redacted final claim text. Pairwise matching
-uses cosine of vectors embedded in the same role, with a 0.85 default that
+The configured embedder receives redacted final claim text with HTTP(S) URL
+queries and fragments removed. The snapshot stores a digest of the embedding
+origin (scheme, host and port). If the provider, model or origin differs from
+any recorded attempt, or is unknown, both shells ask before sending. The CLI
+also takes `--allow-embedding` as explicit permission.
+
+Pairwise matching uses cosine of vectors embedded in the same role, with a 0.85 default that
 `--min-similarity` can override. Explicit numerals and negation screen the
 candidate matches. A change and a comparison whose wording names the original
 as the reverse baseline can match at exactly reciprocal ratios. This covers
-a 25% increase versus an original value that was 20% smaller. These checks are
-estimates of wording equivalence. They cannot establish whether a claim is true.
+a 25% increase versus an original value that was 20% smaller. Pairs with
+ambiguous numeric or negation scope are excluded.
 
-Each pair uses a largest one-to-one matching. Overlap is matched pairs divided
+Each pair maximizes the number of one-to-one matches, then the sum of their
+cosine similarities. Overlap is matched pairs divided
 by the union after matching. Tier agreement divides matches with the same
 recorded tier by matches with two recorded tiers. A claim's recurrence counts
 its own run and the distinct other runs it matched directly. Counts strictly

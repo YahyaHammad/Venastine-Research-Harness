@@ -336,6 +336,11 @@ class ToolRegistry:
                 if self.is_advertised(name, context, callable_only,
                                       granted, images, supplied=supplied)]
 
+    def mcp_approvals(self) -> dict[str, bool]:
+        """Approval requirements for connected MCP tools allowed by global policy."""
+        return {name: self.approval_needed(name, {}) for name in tuple(self._tools)
+                if name.startswith("mcp__") and self.is_allowed(name)}
+
     def headless_hidden(
         self, context: Optional["ToolContext"] = None,
         granted: Optional[set] = None,

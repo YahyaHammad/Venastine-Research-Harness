@@ -80,17 +80,12 @@ def test_write_run_artifacts_creates_all_expected_files(tmp_path, monkeypatch):
     confidence_chart.svg, and the sources/ + code/ subdirectories."""
     monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
     run = _make_full_run()
-    run.settings_history = [{"kind": "start", "settings": {"effort": "high"}}]
 
     output_dir = write_run_artifacts(run)
 
     assert output_dir == os.path.join(str(tmp_path), str(run.run_id))
     assert os.path.isdir(output_dir)
-    with open(os.path.join(output_dir, "run_settings.json"), encoding="utf-8") as settings:
-        assert json.load(settings) == {"attempts": run.settings_history}
-
     expected_files = [
-        "run_settings.json",
         "00_plan.md",
         "01_raw_response.md",
         "02_claims.json",

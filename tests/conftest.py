@@ -1327,6 +1327,14 @@ def isolate_pipeline_models(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_research_artifacts(tmp_path_factory, monkeypatch):
+    """Keep automatically exported settings out of the checkout's output directory."""
+    import config
+
+    monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path_factory.getbasetemp() / "research-output"))
+
+
+@pytest.fixture(autouse=True)
 def isolate_launch_notices(tmp_path_factory, monkeypatch):
     """Point the once-only launch notices (ROADMAP_v3 §123, WD4) at a store
     that has ALREADY SHOWN them.

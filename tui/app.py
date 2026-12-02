@@ -6365,6 +6365,7 @@ def _cmd_effort(app: VenastineApp, args: str) -> None:
 
 
 def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> None:
+    from core import ansi
     from core.reasoning import run_variance
 
     if option == "--settings":
@@ -6374,6 +6375,8 @@ def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> No
         def inspect() -> str:
             return run_variance.settings_report(args[0])
     else:
+        if app.refuse_if_occupied("compare research runs"):
+            return
         same_config = "--same-config" in args
         run_ids = [arg for arg in args if arg != "--same-config"]
         similarity = run_variance.MIN_COSINE
@@ -6388,16 +6391,24 @@ def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> No
 
         def inspect() -> str:
             return run_variance.compare(run_ids, same_config=same_config,
-                                        min_similarity=similarity)
+                                        min_similarity=similarity,
+                                        confirm_embedding=lambda body: app.ask_confirm_blocking(
+                                            "Send claims to the embedder?", ansi.for_display(body), "Send"))
 
+    compares = option == "--compare"
     def work() -> None:
         try:
             report = inspect()
         except run_variance.ComparisonError as exc:
-            app.call_from_thread(app._transcript.write_error, redact_diagnostic_text(str(exc)))
+            app.call_from_thread(app._transcript.write_error, run_variance.redact_claim_data(str(exc)))
         else:
             app.call_from_thread(app._transcript.write_system, report)
+        finally:
+            if compares:
+                app.call_from_thread(setattr, app, "_busy", False)
 
+    if compares:
+        app._busy = True
     app.run_worker(work, thread=True, exit_on_error=False, name="inspect-research-run")
 
 
