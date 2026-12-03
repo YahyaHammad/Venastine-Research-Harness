@@ -100,6 +100,14 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## The passphrase prompt leaves no reader (batch 316, ROADMAP_v3 §138)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`readline_masked` reads inline when no pump exists** | none changed | TK1. A test that expects a masked read to leave `_thread` set, or reads its answer from `_lines` with no pump, puts the line on `sys.stdin` instead, as `readline`'s tests do |
+| **`readline_masked` answers None after `release_terminal`, before `_echo_off`** | none changed | TK2. A stand-in `_echo_off` is not called after the handover |
+| **12088 tests** | the documented-count checks | The 6 new tests |
+
 ## robots.txt in a research run's settings (batch 315, ROADMAP_v3 §136)
 
 | Change | Test | Fix |

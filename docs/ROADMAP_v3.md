@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§138. The provider store's passphrase prompt leaves nothing reading the terminal** - **(BUILT in batch 316)** (owner report: with a provider store that opens by passphrase, the TUI ignored about nine keystrokes in ten. The masked read that asks for the passphrase started the stdin pump, which batch 121 had stopped `readline()` doing, so a reader stayed parked on the console beside Textual's and took the keys: measured in a console of its own, 0 of 20 typed keys reached a Textual-shaped reader. It reads on the calling thread now when no pump exists, and 20 of 20 arrive)
 - **§137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own** - **(BUILT in batch 314)** (found by an outside licensing review and verified: OpenAI's Sign in with ChatGPT guide asks for a registration per account, never overwritten, checked before it becomes active and kept when it signs out; the harness kept one per install, refused a second account, and dropped the registration to change account. The owner chose to build it: a picker, accounts named by email, `--forget` removing one, each window on its own. Supersedes CG12. MA1-MA5)
 - **§136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed** - **(BUILT in batch 313; the research settings record holds its key since batch 315)** (found by an outside licensing review and verified: `fetch_url` read no robots.txt; PRIVACY's publishing advice named `report.md` alone while `sources/` keeps whole pages and `supplied/` the user's files; PRIVACY said no other party sees the prompt while the critic, subagent, ensemble and decision models, and routers, can. The owner chose to honour robots.txt with a key that turns it off. RT1-RT4)
 - **§135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session** - **(BUILT in batch 310)** (found by an outside licensing review and verified: arXiv's API terms allow one request every three seconds and one connection at a time for all of a user's machines together; `arxiv_search` asked as fast as the model called it, retried at once, and every hosted session was its own process with nothing shared; README said the harness does not ignore rate limits. AP1-AP4)
@@ -3103,6 +3104,66 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §138. The provider store's passphrase prompt leaves nothing reading the terminal
+
+**Reported by the owner (2026-12-03) and built in batch 316.** With a provider store that opens by
+passphrase, the TUI ignored most keystrokes once the prompt was answered: about nine presses in
+ten did nothing, and a key arrived only after it was pressed again and again.
+
+### What the code did (main `8fd6645`, 0.3.36)
+
+- **`_StdinReader.readline_masked` started the pump.** §49's masked read (SS59) took its line from
+  the pump's queue, so it called `_start()`, as `ask()` does. Batch 121 had stopped `readline()`
+  doing that, because a pump left parked in a read of the terminal is a second reader beside
+  Textual's, and the parked read takes the keys. The masked read asked only mid-session then;
+  §124 (KS5, batch 298) made it the provider store's launch prompt, which runs before either
+  shell.
+- **So a passphrase store left the pump parked as the TUI took the console.** `_release_terminal()`
+  returned False, and the launch put "something else is still reading this terminal" among the
+  startup notices; nothing else said why.
+- **Measured in a console of its own** (`CREATE_NEW_CONSOLE`, Windows 11): after a typed
+  passphrase, a reader shaped like Textual's win32 `EventMonitor` (application mode,
+  `WaitForSingleObject`, `ReadConsoleInputW`) received 0 of 20 typed keys with the pump alive, and
+  20 of 20 with batch 316. The owner's rate is partial where this one is total; the defect is the
+  same second reader.
+
+### Decisions (TK1-TK2)
+
+| # | Decision |
+|---|---|
+| **TK1** | **`readline_masked()` reads on the calling thread when no pump exists**, as `readline()` does since batch 121: it has no deadline, so there is nothing a thread could be abandoned for. A pump that exists stays the one reader, and the masked line comes through its queue (#100). The echo is turned off and back on around either read |
+| **TK2** | **`readline_masked()` honours the handover.** After `release_terminal()` it answers None, reading nothing and leaving alone the echo of a terminal this process no longer owns; before, it turned the echo off on the TUI's console and then answered None |
+
+Both follow from batch 121's rule; no fork reached the owner.
+
+### What §138 deliberately does not change
+
+- **`ask()` still starts the pump**, for its deadline. None runs before the TUI.
+- **A pump that is parked cannot be retired.** `release_terminal()` still reports one, and the
+  launch still warns.
+
+### Built (batch 316)
+
+- **`main.py`**: `_StdinReader.readline_masked` (TK1, TK2), and the class docstring's, the
+  handover's and the launch's account of which prompts start no pump.
+- **`tests/test_cli.py`**: `TestThePassphrasePromptLeavesNoReaderBehind`, 6 tests, one through the
+  real launch with a real passphrase store over a pipe whose write end stays open, so a parked read
+  stays parked. On batch 315's code 4 fail; the 2 that pass are controls (a live pump still takes
+  the masked line, and a read that raises is no answer).
+
+A mutation pass made 6 mutations, one per claim, against a green control: the pump started again,
+the inline read taken with a pump alive, the handover ignored, an ended stdin answered as an empty
+passphrase, the echo not restored, and the inline read's end not caught. All 6 were killed.
+
+### Gap register (§138)
+
+- **The console measurement is Windows only.** On POSIX the same pump was a second reader of fd 0
+  beside Textual's selector; the test's pipe covers that path, not a real terminal.
+- **The real TUI was not driven by hand.** The probe reads the console the way Textual's monitor
+  does rather than running the app.
+
 ---
 
 ## §137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own

@@ -1065,6 +1065,183 @@ class TestTheTuiIsTheOtherReaderOfThisTerminal:
         assert main._STDIN_READER is None
 
 
+class TestThePassphrasePromptLeavesNoReaderBehind:
+    """Batch 316, the owner's report: with a provider store that opens by
+    passphrase, the TUI took most keystrokes only after many presses.
+
+    ROADMAP_v3 §124 made `readline_masked` the store's launch prompt, and
+    `readline_masked` started the pump, which batch 121 had stopped
+    `readline` from doing for this reason: the pump read the passphrase,
+    then parked in a read of the terminal the TUI was about to take, a
+    second reader on one console. It reads inline now when no pump exists.
+    """
+
+    _tty_pipe = staticmethod(TestTheTuiIsTheOtherReaderOfThisTerminal._tty_pipe)
+
+    @staticmethod
+    def _echo(monkeypatch):
+        """`_echo_off` stood in for, since the pipe has no echo to turn off;
+        the list says what it was asked to do, in order."""
+        import main
+
+        calls = []
+
+        def _off():
+            calls.append("off")
+            return lambda: calls.append("restored")
+
+        monkeypatch.setattr(main, "_echo_off", _off)
+        return calls
+
+    def test_nothing_reads_the_terminal_when_the_tui_takes_it(
+            self, startup, monkeypatch):
+        """THE ONE THAT FAILS ON BATCH 315'S CODE. The real launch, a real
+        passphrase store and the real reader over a real pipe whose write
+        end stays open, so a parked read stays parked."""
+        import os
+
+        import credentials
+        import main
+        import provider_store
+        import tui.app
+
+        monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE", None)
+        monkeypatch.setattr(provider_store, "keystore_factory", lambda: None)
+        provider_store.create("correct horse battery")
+        provider_store.close_all()
+
+        stdin, write_fd = self._tty_pipe("correct horse battery\n")
+        monkeypatch.setattr(main.sys, "stdin", stdin)
+        monkeypatch.setattr(main, "_STDIN_READER", None)
+        echo = self._echo(monkeypatch)
+        seen = {}
+
+        def _run(*args, **kwargs):
+            seen.update(thread=main._STDIN_READER._thread,
+                        notices=list(kwargs.get("startup_notices") or ()))
+
+        monkeypatch.setattr(tui.app, "run", _run)
+        try:
+            main.main(["--tui"])
+        finally:
+            os.close(write_fd)
+
+        assert provider_store.is_open(), (
+            "the store did not open, so the passphrase never reached it")
+        assert echo == ["off", "restored"]
+        assert seen["thread"] is None, (
+            "a reader is parked on this terminal as the TUI takes it: two "
+            "readers on one console, and the parked one takes the keys")
+        assert not [line for line in seen["notices"]
+                    if "still reading this terminal" in line]
+        assert main._STDIN_READER._released is True
+
+    def test_the_masked_read_answers_inline_and_starts_no_pump(
+            self, monkeypatch):
+        import os
+
+        import main
+
+        stdin, write_fd = self._tty_pipe("the passphrase\n")
+        monkeypatch.setattr(main.sys, "stdin", stdin)
+        echo = self._echo(monkeypatch)
+        reader = main._StdinReader()
+        try:
+            assert reader.readline_masked("Passphrase: ") == "the passphrase"
+        finally:
+            os.close(write_fd)
+        assert reader._thread is None
+        assert echo == ["off", "restored"]
+
+    def test_a_live_pump_still_takes_the_masked_line(self, monkeypatch):
+        """#100 stays fixed for this method as for `readline`: once the pump
+        exists it is the one reader, and the masked read takes its line from
+        the queue, never from the terminal."""
+        import os
+
+        import main
+
+        stdin, write_fd = self._tty_pipe("")
+        monkeypatch.setattr(main.sys, "stdin", stdin)
+        self._echo(monkeypatch)
+        reader = main._StdinReader()
+        reader._start()                        # as ask() would
+
+        class _Forbidden:
+            def isatty(self):
+                return True
+
+            def readline(self):
+                raise AssertionError(
+                    "read stdin directly while the pump owns it -- #100")
+
+        monkeypatch.setattr(main.sys, "stdin", _Forbidden())
+        os.write(write_fd, b"typed at the pump\n")
+        assert reader.readline_masked("Passphrase: ") == "typed at the pump"
+        os.close(write_fd)
+
+    def test_after_the_handover_it_reads_and_touches_nothing(
+            self, monkeypatch):
+        """Batch 121's handover, which the masked read did not honour: it
+        turned the echo off on a terminal the TUI owned."""
+        import main
+
+        class _Forbidden:
+            def isatty(self):
+                return True
+
+            def readline(self):
+                raise AssertionError("read a terminal we handed over")
+
+            def __iter__(self):
+                raise AssertionError("pumped a terminal we handed over")
+
+        def _no_echo_change():
+            raise AssertionError("changed the echo of a terminal we handed over")
+
+        monkeypatch.setattr(main.sys, "stdin", _Forbidden())
+        monkeypatch.setattr(main, "_echo_off", _no_echo_change)
+        reader = main._StdinReader()
+        assert reader.release_terminal() is True
+        assert reader.readline_masked("Passphrase: ") is None
+        assert reader._thread is None
+
+    def test_an_ended_stdin_is_no_answer_and_the_echo_comes_back(
+            self, monkeypatch):
+        """Ctrl+D or Ctrl+Z at the prompt: None, which the store reads as no
+        passphrase given, never an empty one; and the echo is restored."""
+        import io
+
+        import main
+
+        class _Empty(io.StringIO):
+            def isatty(self):
+                return True
+
+        monkeypatch.setattr(main.sys, "stdin", _Empty(""))
+        echo = self._echo(monkeypatch)
+        reader = main._StdinReader()
+        assert reader.readline_masked("Passphrase: ") is None
+        assert echo == ["off", "restored"]
+        assert reader._thread is None
+
+    def test_a_read_that_raises_is_no_answer_too(self, monkeypatch):
+        import main
+
+        class _Explodes:
+            def isatty(self):
+                return True
+
+            def readline(self):
+                raise OSError("reading from stdin while output is captured")
+
+        monkeypatch.setattr(main.sys, "stdin", _Explodes())
+        echo = self._echo(monkeypatch)
+        reader = main._StdinReader()
+        assert reader.readline_masked("Passphrase: ") is None
+        assert echo == ["off", "restored"]
+
+
 class TestTheUserTierFileIsAnnouncedOnBothShells:
     """Batch 121, owner request. The file is only half the answer -- a file
     created in silence is as undiscoverable as no file -- so the path is

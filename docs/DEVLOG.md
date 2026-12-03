@@ -35445,3 +35445,23 @@ it, recorded as `source_policy.respect_robots_txt`.
   `test_a_crlf_checkout_stays_crlf` here and never in CI, as recorded before.
 - The new test fails on batch 314's code with `KeyError: 'respect_robots_txt'`, and passes. The
   batch's one mutation, the key dropped from the tuple, is that revert.
+
+## Batch 316 -- the provider store's passphrase prompt leaves nothing reading the terminal (ROADMAP_v3 §138, TK1-TK2) (2026-12-03)
+
+The owner's report: with a provider store that opens by passphrase, the TUI ignored about nine
+keystrokes in ten after the prompt, and a key arrived only after many presses. Checked against the
+code first: `_StdinReader.readline_masked`, which §124 made the store's launch prompt, called
+`_start()`, so the pump read the passphrase and then parked in a read of the console the TUI took
+next. Batch 121 had removed the same second reader from `readline()`, and the launch's handover
+comment still said no pre-TUI prompt could start one. The masked read now reads on the calling
+thread when no pump exists, takes the queue's line when one does, and after the handover reads
+nothing and leaves the echo alone.
+
+**Verification.**
+- In a console of its own on this Windows 11 box, a passphrase typed into the real
+  `_store_passphrase_ask`, then 20 keys typed for a reader shaped like Textual's win32
+  `EventMonitor`: on batch 315's code the pump was alive, the handover returned False and 0 of 20
+  keys arrived; with batch 316 no pump, the handover True and 20 of 20.
+- `TestThePassphrasePromptLeavesNoReaderBehind`, 6 tests: on batch 315's code 4 fail, the launch
+  test among them with the pump parked as the TUI starts; the 2 that pass are controls.
+- A mutation pass made 6 mutations, one per claim, against a green control; all 6 were killed.
