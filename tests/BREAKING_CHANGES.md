@@ -100,6 +100,18 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## A claim that cites a workspace file (batch 318, ROADMAP_v3 §139)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A source naming a workspace file is scored from the file** | none changed | WE1/WE4. It comes back as `workspace:<path>` with `provenance`, `quote_verified`, `support`, `evidence` and `written_during_run`, not as a URL; a test meaning a URL cites one with a scheme |
+| **A claim citing workspace files keeps only the grounding they lend** | none changed | WE4. `grounded` on context, the run's own file or a missing quote becomes `ungrounded`, and Pass 5 records `workspace_context_only` |
+| **A page marked `context` or `contradicts` adds no source quality** | none changed | WE4. A source without `support` counts as before |
+| **The record of wanted sources leaves out a workspace file the harness read** | none changed | WE5. A host-less string naming no file reads `NOT_AN_ADDRESS`, not "never fetched" |
+| **`SourceCorpus.workspace`, `ResumePoint.started_at`; `rebuild_corpus` reads `write` and `edit` rows** | none changed | WE2. Defaulted, so a corpus or point built without them still builds |
+| **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
+| **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
+
 ## PR #315's CI: a silent package's license file, and a standard library that changed (batch 317, ROADMAP_v3 §133 and §136)
 
 | Change | Test | Fix |

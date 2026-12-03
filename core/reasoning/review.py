@@ -251,9 +251,12 @@ def _record_granted_calls(run, response, authorization) -> None:
 
 
 def _needs_independent_evidence(claim, tier: str) -> bool:
+    """ROADMAP_v3 §139. A factual claim that rests on workspace files that
+    are not evidence for it is ungrounded, and the review cannot tier it
+    above UNVERIFIED: the rule that scored it holds whoever proposes."""
     return (tier in ("LOW", "MEDIUM", "HIGH")
             and claim.type == "factual"
-            and workspace_evidence.lacks_independent_support(claim.grounding_sources))
+            and workspace_evidence.rests_on_context(claim.grounding_sources))
 
 
 def _validated(raw, run) -> list:
@@ -332,7 +335,9 @@ def _validated(raw, run) -> list:
             dropped += 1
             continue
         if kind == "tier" and _needs_independent_evidence(known[claim_id], proposed):
-            run.log(f"Review: {claim_id} needs independent grounding for a tier change.")
+            run.log(f"Review: a tier of {proposed} for {claim_id} was "
+                    f"dropped; its sources are workspace files that are "
+                    f"not evidence for it, so it stays UNVERIFIED.")
             continue
         # Two corrections to the same claim+kind: applying both would let
         # the last silently overwrite the first while the record says

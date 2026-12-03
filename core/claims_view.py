@@ -113,7 +113,7 @@ def render_claims(claims: list) -> str:
             for source in cited if isinstance(cited, (list, tuple)) else ():
                 if isinstance(source, dict) and workspace_evidence.is_workspace_source(source):
                     path = " ".join(str(source.get("url") or "").split())
-                    out.append(f"  {workspace_evidence.path_key(path)} "
+                    out.append(f"  {workspace_evidence.display_path(path)} "
                                f"({workspace_evidence.citation_label(source)})")
         for field, label in (("fallacies", "fallacies"),
                              ("contradictions", "contradictions"),

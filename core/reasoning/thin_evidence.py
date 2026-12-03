@@ -65,10 +65,19 @@ def _rounds(count: int) -> str:
     return f"{count} round" + ("" if count == 1 else "s")
 
 
+#: ROADMAP_v3 §139. Why a claim that cites only workspace files the harness
+#: does not count -- context, or the run's own writing -- is ungrounded.
+WORKSPACE_CONTEXT_ONLY = ("its sources are workspace files that are not "
+                          "evidence for it (context, or written during "
+                          "this run)")
+
+
 def reason(claim, weights: dict | None = None) -> str:
     """What held `claim` back, as the annotation says it."""
-    if (claim.score_breakdown or {}).get("workspace_evidence_only"):
-        return "workspace evidence without independent corroboration"
+    # ROADMAP_v3 §139: scored as ungrounded because every source it has is
+    # a workspace file that is not evidence for it.
+    if (claim.score_breakdown or {}).get("workspace_context_only"):
+        return WORKSPACE_CONTEXT_ONLY
     key, detail = limiting_factor(claim, weights)
     phrase = REASONS[key][1]
     return f'{phrase} ("{_one_line(detail)}")' if detail else phrase
@@ -125,8 +134,8 @@ def section(claims, weights: dict | None = None) -> str:
                 lines.append(f'    - first stated as: "{first}"')
             if detail:
                 lines.append(f'    - {DETAIL_LABELS[key]}: "{_one_line(detail)}"')
-            if (claim.score_breakdown or {}).get("workspace_evidence_only"):
-                lines.append("    - workspace evidence without independent corroboration")
+            if (claim.score_breakdown or {}).get("workspace_context_only"):
+                lines.append(f"    - {WORKSPACE_CONTEXT_ONLY}")
     return "\n".join(lines) + "\n"
 
 

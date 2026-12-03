@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project** - **(BUILT in batch 318)** (owner report: a run asked them to supply eighteen files from their own workspace, each "never fetched" under "(no host)". The corpus held only what fetch_url, arxiv_search and web_search returned, so a cited path had no text and the record of wanted sources took it for an address. Codex's uncommitted fix captured `read` results only; in the owner's run Pass 3a read every file it cited with `shell`, and 63 of its 87 workspace citations pointed at files its own Pass 1 wrote. The harness reads a cited file itself now; a file the run wrote or changed is never evidence; and, the owner's decision, a quote found in a file that was there before grounds a claim about the project and is context for a claim about the world)
 - **§138. The provider store's passphrase prompt leaves nothing reading the terminal** - **(BUILT in batch 316)** (owner report: with a provider store that opens by passphrase, the TUI ignored about nine keystrokes in ten. The masked read that asks for the passphrase started the stdin pump, which batch 121 had stopped `readline()` doing, so a reader stayed parked on the console beside Textual's and took the keys: measured in a console of its own, 0 of 20 typed keys reached a Textual-shaped reader. It reads on the calling thread now when no pump exists, and 20 of 20 arrive)
 - **§137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own** - **(BUILT in batch 314)** (found by an outside licensing review and verified: OpenAI's Sign in with ChatGPT guide asks for a registration per account, never overwritten, checked before it becomes active and kept when it signs out; the harness kept one per install, refused a second account, and dropped the registration to change account. The owner chose to build it: a picker, accounts named by email, `--forget` removing one, each window on its own. Supersedes CG12. MA1-MA5)
 - **§136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed** - **(BUILT in batch 313; the research settings record holds its key since batch 315)** (found by an outside licensing review and verified: `fetch_url` read no robots.txt; PRIVACY's publishing advice named `report.md` alone while `sources/` keeps whole pages and `supplied/` the user's files; PRIVACY said no other party sees the prompt while the critic, subagent, ensemble and decision models, and routers, can. The owner chose to honour robots.txt with a key that turns it off. RT1-RT4)
@@ -3105,6 +3106,123 @@ leaked PID.
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
 ---
+
+## §139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project
+
+**Status: BUILT in batch 318.** The owner's report, with a screenshot of the question a run asks after
+Pass 3a: "The run could not read 20 sources", eighteen of them under "(no host)", each a file in the
+owner's own workspace "never fetched": design documents, source files and configuration
+files. The owner asked whether Pass 3a was denied reads
+or the harness routed local files wrongly, and to trace it before fixing it. Codex had left a fix
+uncommitted in its worktree; the owner asked for it reviewed against the trace.
+
+### The defect, traced on main
+
+Pass 3a was not denied anything: a pass is given the chat's tools. The harness routed the files
+wrongly. `SourceCorpus.add` reads three tools -- `fetch_url`, `arxiv_search`, `web_search` -- and
+ignores every other result, so a claim citing `src/app/settings.py` cited a key with no text.
+`normalize_url` hands a string with no host back unchanged, `wanted_sources.entries` found nothing
+under it and called it "never fetched", `_host` filed it under "(no host)", and the question after
+Pass 3a asked the owner to supply it. Scoring had nothing to check its quote against either.
+
+### Measured on the owner's run
+
+The run (2026-12-02, 67 claims), read from its stored threads:
+
+- **Pass 3a read with `shell`.** Its two threads made 33 `shell` calls (`sed -n`, `grep -n`, `cat`,
+  several files to a command) and no `read`. `read` is denied in a default install, so a fix that
+  watches `read` sees nothing there either.
+- **The run cited its own writing.** 22 distinct workspace paths were cited 87 times. 63 of those
+  citations named one report folder, ten files the run's own Pass 1 wrote with `write`: the
+  draft cited as the proof of itself. 37 factual claims cited workspace files only, and 33 of them
+  were scored LOW and `grounded`.
+
+### Codex's version, reviewed
+
+Committed as found (7f24bb4) and rebased onto main before review. It captured `read` results into
+the corpus, labelled every workspace citation "origin unverified", and made a factual claim with
+only workspace citations UNVERIFIED. Driven with the owner's run shape (a project file cited for a
+claim about the project, the run's own draft for a claim about the law, neither read with `read`):
+
+| | question asked | claim about the project | claim on the run's draft |
+|---|---|---|---|
+| main | yes, both files "never fetched" | `grounded`, MEDIUM, quote never checked | `grounded`, MEDIUM |
+| Codex | no | UNVERIFIED, nothing captured | UNVERIFIED |
+| batch 318 | no | `grounded`, HIGH, quote found | UNVERIFIED, written during the run |
+
+Beyond the capture, its shape rule (`looks_local`) took `arxiv.org/abs/2005.14165`,
+`10.1038/nature12373` and `who.int` for workspace files, which its scoring then made context; its
+quote check matched whole lines only, so a sentence quoted from a long Markdown line was "absent
+from captured text"; and it added three fields to every `read` result the model is shown.
+
+### The owner's decision (2026-12-03)
+
+Asked how a workspace citation should count, the owner chose **project facts only**: the harness
+reads a cited file itself, whatever tool the model used; a file the run wrote or changed never
+counts; a quote found in a file that existed before the run grounds a claim about the project itself;
+for a claim about the outside world it is context, and an external source is still needed; Pass 3a
+says which, and the reviewer checks it. The alternatives were Codex's rule (an external source
+always needed, so every claim about the owner's own code would end UNVERIFIED) and treating a
+project file like any page (so a README stating a law would ground the law).
+
+### Built (batch 318)
+
+- **WE1. The harness reads the cited file.** `file_ops.workspace_text` reads a file under the read
+  tool's rules -- its resolution (`..`, links, the container's `/workspace/x`), its protected deny,
+  its size limit -- and only inside the workspace. `workspace_evidence.candidate_paths` turns a
+  citation into the paths it could name (`workspace:`, a `file:` URL, a trailing `#L3` or `:3-4`
+  taken off, a Windows spelling tried with slashes), and a string with a URL scheme is never one; `WorkspaceFiles.lookup` decides by
+  looking: a citation names a workspace file when there is one. A folder, a protected file and one
+  over the limit are named with why and not read. The text is redacted as a tool result is.
+- **WE2. What the run wrote is its own.** A file whose modification time, or change time on POSIX
+  (which a backdated `touch` moves) or creation time on Windows, is no earlier than five seconds
+  before the run began, and any file a successful `write` or `edit` named, is "written during this
+  run". The writing calls are noted where `_translate` sees every result and again by
+  `rebuild_corpus` on a resume, whose clock is the stored run's first start (`ResumePoint.started_at`),
+  so what a failed attempt wrote stays the run's own.
+- **WE3. The quote check.** Case and whitespace ignored, as the page check ignores them; the match
+  must start and end at a word or number boundary, so `TIMEOUT_S = 3` is not in `TIMEOUT_S = 30`;
+  a quote whose every line carries `grep -n`'s or `cat -n`'s number is tried without them; quotation
+  marks and an ellipsis at either end are ignored.
+- **WE4. What a citation lends.** `source_scoring._score_workspace` writes `workspace:<path>`,
+  `provenance`, the quote, `quote_verified`, `support` (context when Pass 3a said none),
+  `written_during_run` and `evidence`: true only for a file that was there before the run, read,
+  holding the quote and cited as `supports` or `partial`, at full-credit authority (0.85). A claim
+  that cites workspace files keeps only the grounding its sources lend (`_hold_to_its_evidence`):
+  none, and grounded or partial becomes ungrounded; only partial, and grounded becomes partial; never
+  raised. Pass 5 applies the same rule from the sources (`workspace_context_only` in the breakdown,
+  and the thin-evidence reason says it), source quality weighs only sources that lend, and the review
+  cannot tier such a claim above UNVERIFIED.
+- **WE5. The record and the question.** A workspace file the harness read is never a wanted source;
+  one it could not read is recorded with `provenance: "workspace"` and never asked about. A cited
+  string with no host that names no workspace file either is "not a web address, and no file by that
+  name in the workspace", no longer "never fetched".
+- **WE6. The prompts.** Pass 3a: a project file grounds a claim about the project only, cited by
+  path with its lines copied exactly; every source says `support`. Pass 6b follows it against the
+  revised claim; Pass 2 keeps a cited path among a claim's entities; the synthesis cites a project
+  file for what the project contains and never for the world; the reviewer is told what `evidence`
+  and `written_during_run` mean.
+- **WE7. The text stays on the machine.** Not a corpus document, so not in `sources/`; a claim citing
+  a workspace file is not sent to the embedding provider; the read tool's own result is unchanged.
+
+### What §139 deliberately does not change
+
+- **The harness cannot tell a claim about the project from one about the world.** Pass 3a says which
+  with `support`, and the reviewer checks it; nothing here reads a claim's meaning.
+- **Shell output is not attributed to files.** The harness reads the file the citation names; what
+  the model's command printed is the model's.
+- **A claim citing pages alone is graded as it was,** with one exception: a page Pass 3a marks
+  `context` or `contradicts` adds no source quality, where before `support` did not exist.
+
+### Gap register (§139)
+
+- **WG1.** The project-or-world call is the model's, checked by a model.
+- **WG2.** "Written during the run" is read off file times. A container clock more than five seconds
+  behind the host, or a Windows file backdated with no writing call the run made, reads as older.
+- **WG3.** The check is anywhere in the file: a quote from one function cited for a claim about
+  another passes.
+- **WG4.** A quote that reformats the file (Markdown emphasis dropped, code re-indented across lines)
+  is not found, and such a citation lends nothing.
 
 ## §138. The provider store's passphrase prompt leaves nothing reading the terminal
 

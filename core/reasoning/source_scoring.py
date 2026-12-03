@@ -225,25 +225,16 @@ def score_source(source: dict, claim, corpus, coercions: _Coercions,
         return None
     url = url.strip()
 
-    captured = corpus.workspace_read(url) if corpus is not None else None
-    supplied = url.startswith("supplied/")
-    confirmed_supplied = supplied and corpus is not None and corpus.get(url)
-    if not confirmed_supplied and (captured is not None or supplied or workspace_evidence.looks_local(url)):
-        quote = source.get("quote")
-        quote = redact_output_text(quote.strip("\r\n")) if isinstance(quote, str) else ""
-        return {
-            "url": workspace_evidence.PREFIX + captured.path if captured else url,
-            "provenance": workspace_evidence.PROVENANCE,
-            "quote": quote,
-            "quote_verified": captured.verify(quote) if captured else None,
-            "support": "context",
-            "authority_class": "workspace",
-            "authority_score": 0.0,
-        }
+    # ROADMAP_v3 §139. A file in the workspace, read by the harness and
+    # never looked up as a page. Before this it was a URL with no host and
+    # no text, "never fetched".
+    found = corpus.workspace.lookup(url) if corpus is not None else None
+    if found is not None:
+        return _score_workspace(source, found, claim, coercions)
 
     scored = {"url": url}
     support = source.get("support")
-    if support in ("supports", "partial", "context", "contradicts"):
+    if support in workspace_evidence.SUPPORTS:
         scored["support"] = support
     _score_relevance(source, scored, corpus, claim, coercions)
     _score_authority(source, scored, claim, coercions, overrides,
@@ -251,30 +242,80 @@ def score_source(source: dict, claim, corpus, coercions: _Coercions,
     return scored
 
 
-def _check_independent_grounding(claim, corpus) -> None:
-    if not workspace_evidence.has_workspace(claim.grounding_sources):
+def _score_workspace(source: dict, found, claim,
+                     coercions: _Coercions) -> dict:
+    """A cited workspace file, scored by the owner's rule (ROADMAP_v3 §139).
+
+    `evidence` is the whole of it: True only for a file that existed before
+    the run, read, holding the quote, and cited as support -- which Pass 3a
+    is told to do only for a claim about the project itself. Anything else
+    is context and lends the claim nothing: authority 0.0, and
+    `workspace_evidence.lends_support` says no.
+    """
+    quote = source.get("quote")
+    if quote is not None and not isinstance(quote, str):
+        coercions.note("had a non-string quote", claim.id)
+        quote = None
+    quote = redact_output_text((quote or "").strip())
+    support = source.get("support")
+    if support not in workspace_evidence.SUPPORTS:
+        # A workspace file Pass 3a did not say supports the claim is context:
+        # the conservative reading, where an external source's is "supports".
+        support = "context"
+    verified = (None if found.problem
+                else workspace_evidence.quote_in(quote, found.text))
+    evidence = (not found.written and not found.problem and verified is True
+                and support in workspace_evidence.LENDING)
+    scored = {
+        "url": workspace_evidence.PREFIX + found.path,
+        "provenance": workspace_evidence.PROVENANCE,
+        "quote": quote,
+        "quote_verified": verified,
+        "support": support,
+        "written_during_run": found.written,
+        "evidence": evidence,
+        "authority_class": "workspace",
+        "authority_method": "workspace",
+        "authority_score": (workspace_evidence.PROJECT_AUTHORITY if evidence
+                            else 0.0),
+    }
+    if found.problem:
+        scored["unread"] = found.problem
+    reported = _as_number(source.get("similarity_score"))
+    scored["similarity_score_llm"] = (None if reported is None
+                                      else _clamp(reported))
+    scored["similarity_score"] = scored["similarity_score_llm"] or 0.0
+    scored["similarity_method"] = "llm"
+    return scored
+
+
+def _hold_to_its_evidence(claim, coercions: _Coercions) -> None:
+    """A claim citing workspace files keeps the grounding its sources lend
+    it and no more (ROADMAP_v3 §139).
+
+    Only such a claim: one citing pages alone is graded as it always was.
+    Nothing lends it support -- every file is context, or the run's own, or
+    does not hold the quote, and no external source supports it -- and a
+    grounded or partial status becomes ungrounded. Only partial support, and
+    grounded becomes partial. The model's status is never raised."""
+    sources = claim.grounding_sources
+    if not workspace_evidence.has_workspace(sources):
         return
-
-    best = "ungrounded"
-    for scored in claim.grounding_sources:
-        support = scored.get("support")
-        if support not in ("supports", "partial") or scored.get("quote_verified") is not True:
-            continue
-        if workspace_evidence.is_workspace_source(scored):
-            continue
-        document = corpus.get(scored["url"]) if corpus is not None else None
-        if document is None or document.tool == "web_search":
-            continue
-        scored["independent_support"] = support
-        if support == "supports":
-            best = "grounded"
-        elif best == "ungrounded":
-            best = "partial"
-
-    if best == "ungrounded" or claim.grounding_status == "ungrounded":
+    lending = [s for s in sources if workspace_evidence.lends_support(s)]
+    was = claim.grounding_status
+    if was not in ("grounded", "partial"):
+        return
+    if not lending:
         claim.grounding_status = "ungrounded"
-    elif best == "partial":
+        coercions.note(f"were claimed as {was} on workspace files that are "
+                       f"not evidence for it, and no other source supports "
+                       f"it, so the claim is ungrounded", claim.id)
+    elif was == "grounded" and not any(
+            s.get("support", workspace_evidence.LENDING[0]) == "supports"
+            for s in lending):
         claim.grounding_status = "partial"
+        coercions.note("were claimed as grounded on sources that only "
+                       "partly support the claim, so it is partial", claim.id)
 
 
 def _score_relevance(source: dict, scored: dict, corpus, claim,
@@ -758,7 +799,9 @@ def _apply_embeddings(run, claims, corpus, scorer, window_chars, max_windows,
     plan = []
     for claim in claims:
         if workspace_evidence.has_workspace(claim.grounding_sources):
-            # A mixed claim's text can quote its local evidence too.
+            # ROADMAP_v3 §139: a claim citing a workspace file is a claim
+            # about the project, often in the file's own words, and no
+            # part of the project goes to the embedding provider.
             continue
         query = claim_query_text(claim, claim_min_chars)
         if not query:
@@ -902,7 +945,7 @@ def score_grounding_sources(run, claims=None, corpus=None,
             if scored is not None:
                 rewritten.append(scored)
         claim.grounding_sources = rewritten
-        _check_independent_grounding(claim, corpus)
+        _hold_to_its_evidence(claim, coercions)
         scored_count += len(rewritten)
 
         if claim.grounding_status in ("grounded", "partial") and not rewritten:

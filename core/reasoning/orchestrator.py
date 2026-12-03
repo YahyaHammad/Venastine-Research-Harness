@@ -492,8 +492,11 @@ def _translate(pass_id: str, stream, corpus=None, streamed=None):
                 # collecting after the yield would make the corpus depend
                 # on a consumer continuing to read. `corpus.add` ignores
                 # every tool it does not recognise.
-                corpus.add(name, result, params=params)
+                corpus.add(name, result)
                 corpus.note_obtained(name, params)
+                # ROADMAP_v3 §139: a file the run writes is its own, and
+                # never evidence for a claim it makes.
+                corpus.workspace.note_written(name, params)
             elif corpus is not None:
                 # ROADMAP_v3 §113 (WT1). The record of what the run wanted
                 # and could not read, for the same reason and at the same
@@ -1176,6 +1179,15 @@ def _ground_and_score(run: PipelineRun, grounding_entries: list[dict], corpus,
                                  "claim_min_chars",
                                  "authority_adjustment_cap") if k in knobs})
     return applied
+
+
+def _workspace_started_at(point) -> float:
+    """When the run began, for its workspace files (ROADMAP_v3 §139): a file
+    changed after this is the run's own. A resumed run began when its first
+    attempt did, so what that attempt wrote is still its own."""
+    if point is not None and point.started_at is not None:
+        return point.started_at
+    return time.time()
 
 
 def _collect_sources(run: PipelineRun, corpus) -> None:
@@ -1888,6 +1900,7 @@ def stream_deep_research_pipeline(
     # evidence about that URL, and scoping the corpus to 3a would report
     # no captured text for it and fall back to the model's own number.
     corpus = SourceCorpus()
+    corpus.workspace.started_at = _workspace_started_at(point)
 
     # §45 (SQ2). Resolved ONCE, before Pass 0, so the warning about
     # running without one is the first thing the trace says rather than

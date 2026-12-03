@@ -164,19 +164,24 @@ def entries(corpus, claims) -> list[dict]:
     One entry per normalized URL: a fetch that failed and was never
     answered later, and any source a claim cites with less than its full
     text. Sorted by how many claims cite it, then by host, then by URL, so
-    the list is the same on every run with the same inputs."""
+    the list is the same on every run with the same inputs.
+
+    A WORKSPACE FILE IS NOT A SOURCE THE RUN COULD NOT OBTAIN (ROADMAP_v3
+    §139). It was "never fetched" under "(no host)", and the question after
+    Pass 3a asked the user to supply a file in their own workspace. One the
+    harness reads is left out; one it does not read -- a folder, a protected
+    file, one over the size limit -- is listed with why and with
+    `provenance: "workspace"`, and `listed` never asks about it: there is
+    nothing anyone could supply."""
     if corpus is None:
         return []
     cited = defaultdict(list)
     spelled = {}
-    local = set()
     for claim in claims or ():
         for source in getattr(claim, "grounding_sources", None) or ():
             url = source.get("url") if isinstance(source, dict) else None
-            if not isinstance(url, str):
-                continue
-            workspace = workspace_evidence.is_workspace_source(source)
-            if url.strip().startswith(SUPPLIED_PREFIX) and not workspace:
+            if not isinstance(url, str) or url.strip().startswith(
+                    SUPPLIED_PREFIX):
                 continue
             key = normalize_url(url)
             if not key:
@@ -184,40 +189,46 @@ def entries(corpus, claims) -> list[dict]:
             if claim.id not in cited[key]:
                 cited[key].append(claim.id)
             spelled.setdefault(key, url.strip())
-            if workspace:
-                local.add(key)
     out = []
     for key in set(corpus.failures) | set(cited):
-        if key in local:
-            captured = corpus.workspace_read(spelled[key])
-            if captured is not None and captured.complete:
-                continue
-            why = "no successful workspace read captured"
-            if captured is not None:
-                why = "workspace file read in part"
-            elif spelled[key].endswith(("/", "\\")):
-                why = "cite a specific workspace file"
-            out.append({
-                "url": spelled[key], "reading": "partial" if captured else "none",
-                "reason": why, "passes": [], "cited_by": cited[key],
-                "provenance": workspace_evidence.PROVENANCE,
-            })
+        failure = corpus.failures.get(key)
+        found = corpus.workspace.lookup(failure["url"] if failure
+                                        else spelled[key])
+        if found is not None:
+            if found.problem and cited.get(key):
+                out.append({
+                    "url": workspace_evidence.PREFIX + found.path,
+                    "reading": "none", "reason": found.problem,
+                    "passes": [], "cited_by": list(cited[key]),
+                    "provenance": workspace_evidence.PROVENANCE,
+                })
             continue
         reading = corpus.reading(key)
         if reading == "full":
             continue
-        failure = corpus.failures.get(key)
+        url = failure["url"] if failure else spelled[key]
         out.append({
-            "url": failure["url"] if failure else spelled[key],
+            "url": url,
             "reading": reading,
             "reason": (reason(failure["error"]) if failure
-                       else ("never fetched" if reading == "none"
-                             else READINGS[reading])),
+                       else _unfetched(url) if reading == "none"
+                       else READINGS[reading]),
             "passes": list(failure["passes"]) if failure else [],
             "cited_by": list(cited.get(key, ())),
         })
     out.sort(key=lambda e: (-len(e["cited_by"]), _host(e["url"]), e["url"]))
     return out
+
+
+#: ROADMAP_v3 §139. A cited string with no host that names no workspace file
+#: either: "never fetched" said the run could have fetched it.
+NOT_AN_ADDRESS = "not a web address, and no file by that name in the workspace"
+
+
+def _unfetched(url: str) -> str:
+    if "://" not in url and _host(url) == "(no host)":
+        return NOT_AN_ADDRESS
+    return "never fetched"
 
 
 def record(corpus, claims, asks, supplied) -> dict:

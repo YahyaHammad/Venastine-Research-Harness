@@ -56,6 +56,7 @@ from core.reasoning.pipeline_storage import (
     load_pipeline_run,
 )
 from core.reasoning.source_corpus import READ_TOOLS
+from core.reasoning.workspace_evidence import WRITING_TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +162,9 @@ class ResumePoint:
     # ROADMAP_v3 §113 (WT2): the run is a scout. Stopped before the end of
     # Pass 1, it goes on as one; stopped after it, its resume is the rest.
     scout: bool = False
+    # ROADMAP_v3 §139: when the run first started, in seconds since the
+    # epoch, so a file its failed attempt wrote is still the run's own.
+    started_at: Optional[float] = None
 
     def done(self, stage: str, round_no: int = 0) -> bool:
         """Whether `stage` (of `round_no`, for a loop stage) completed
@@ -284,6 +288,15 @@ def _stamp(when) -> Optional[str]:
     return when.isoformat(timespec="seconds")
 
 
+def _epoch(when) -> Optional[float]:
+    """A stored time as seconds since the epoch, read as UTC when naive."""
+    if not isinstance(when, datetime):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return when.timestamp()
+
+
 def rebuild_corpus(corpus, pass_threads) -> tuple:
     """Replay every stored result of the corpus's own tools, from every
     thread the run recorded, oldest thread first. Returns (added, skipped).
@@ -317,7 +330,7 @@ def rebuild_corpus(corpus, pass_threads) -> tuple:
             if row.get("role") != "tool":
                 continue
             name = names.get(row.get("tool_call_id"))
-            if name not in READ_TOOLS:
+            if name not in READ_TOOLS and name not in WRITING_TOOLS:
                 continue
             try:
                 result = ast.literal_eval(row.get("content") or "")
@@ -326,6 +339,12 @@ def rebuild_corpus(corpus, pass_threads) -> tuple:
                 skipped += 1
                 continue
             params = inputs.get(row.get("tool_call_id"))
+            if name in WRITING_TOOLS:
+                # ROADMAP_v3 §139. A file the failed attempt wrote is the
+                # run's own on the resume too, as it was in the live run.
+                if isinstance(result, dict) and "error" not in result:
+                    corpus.workspace.note_written(name, params)
+                continue
             if isinstance(result, dict) and "error" in result:
                 # ROADMAP_v3 §113 (WT1): the failures are the corpus's
                 # record too, and a resumed run's question and report
@@ -333,9 +352,8 @@ def rebuild_corpus(corpus, pass_threads) -> tuple:
                 corpus.note_failure(name, params, result,
                                     entry.get("pass") or "")
                 continue
-            added += corpus.add(
-                name, result, params=params,
-                retrieved_at=_stamp(times.get(row.get("tool_call_id"))))
+            added += corpus.add(name, result,
+                                retrieved_at=_stamp(times.get(row.get("tool_call_id"))))
             corpus.note_obtained(name, params)
     return added, skipped
 
@@ -517,9 +535,9 @@ def prepare(run_id) -> ResumePoint:
             f"run {uid} is {record['status']}; only a failed, abandoned or "
             f"scouted run can be resumed")
     point = record.get("resume") or {}
-    if point:
-        return _from_point(record, point)
-    return _from_trace(record)
+    resume = _from_point(record, point) if point else _from_trace(record)
+    resume.started_at = _epoch(record.get("started_at"))
+    return resume
 
 
 def describe(point: ResumePoint, provider_name: str, model: str) -> str:

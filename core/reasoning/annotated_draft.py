@@ -291,7 +291,7 @@ def _source_line(source: dict, titles: dict, unread=None) -> str:
     if not url:
         return title or "?"
     if workspace_evidence.is_workspace_source(source):
-        path = workspace_evidence.path_key(url).replace("`", "")
+        path = workspace_evidence.display_path(url).replace("`", "")
         label = f"`{path}` ({workspace_evidence.citation_label(source)})"
         if source.get("quote_verified") is True:
             excerpt = _one_line(source.get("quote")).replace("`", "")

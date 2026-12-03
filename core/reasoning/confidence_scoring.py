@@ -174,13 +174,14 @@ def source_quality(claim: Claim, scored: bool,
     sources = claim.grounding_sources
     if not isinstance(sources, list):
         return 0.0
-    mixed = workspace_evidence.has_workspace(sources)
     values = []
     for source in sources:
         if not isinstance(source, dict):
             continue
-        if mixed and (workspace_evidence.is_workspace_source(source)
-                      or source.get("independent_support") not in ("supports", "partial")):
+        # ROADMAP_v3 §139. A source that lends the claim nothing is not
+        # weighed: a workspace file that is context or the run's own, and
+        # a page Pass 3a said only gives context or contradicts the claim.
+        if not workspace_evidence.lends_support(source):
             continue
         # ROADMAP_v3 §117 (NF1): the boundary's definition of a number,
         # so a value that reached a source by some other path is skipped
@@ -253,8 +254,11 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
     unrecognised_type = None
     if claim_type not in CLAIM_TYPES:
         unrecognised_type, claim_type = claim_type, "factual"
+    # ROADMAP_v3 §139. Read off the sources, so a claim built by some path
+    # that did not run source_scoring's hold is scored by the same rule.
     workspace_only = (claim_type == "factual"
-                      and workspace_evidence.lacks_independent_support(claim.grounding_sources))
+                      and workspace_evidence.rests_on_context(
+                          claim.grounding_sources))
     if workspace_only:
         status = "ungrounded"
 
@@ -377,12 +381,8 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
             breakdown["source_count"] = len(claim.grounding_sources) \
                 if isinstance(claim.grounding_sources, list) else 0
             if workspace_evidence.has_workspace(claim.grounding_sources):
-                breakdown["independent_source_count"] = sum(
-                    isinstance(source, dict)
-                    and source.get("independent_support") in ("supports", "partial")
-                    and not workspace_evidence.is_workspace_source(source)
-                    for source in claim.grounding_sources
-                )
+                breakdown["lending_source_count"] = sum(map(
+                    workspace_evidence.lends_support, claim.grounding_sources))
     else:
         breakdown["capped_critic_component"] = capped_critic
     if ensemble_n > 0:
@@ -413,7 +413,7 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
     if unrecognised_type is not None:
         breakdown["unrecognised_type"] = unrecognised_type
     if workspace_only:
-        breakdown["workspace_evidence_only"] = True
+        breakdown["workspace_context_only"] = True
     return tier, breakdown
 
 
@@ -456,7 +456,7 @@ def _scored_status(claim: Claim):
     """The grounding status score_claim scored: one it coerced (B9) was
     scored as "ungrounded", and the breakdown says so."""
     breakdown = claim.score_breakdown or {}
-    if "unrecognised_grounding_status" in breakdown or breakdown.get("workspace_evidence_only"):
+    if "unrecognised_grounding_status" in breakdown or breakdown.get("workspace_context_only"):
         return "ungrounded"
     return claim.grounding_status
 

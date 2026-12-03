@@ -813,11 +813,11 @@ class TestThePassThread:
 class TestTheCorpusRebuild:
 
     def test_read_tools_are_exactly_the_tools_add_reads(self):
-        page = {"url": STRONG, "content": PAGE, "workspace_path": "source.md",
+        page = {"url": STRONG, "content": PAGE,
                 "results": [{"url": STRONG, "title": "T", "snippet": PAGE,
                              "summary": PAGE, "arxiv_id": "2101.00001"}]}
         for tool in READ_TOOLS:
-            assert SourceCorpus().add(tool, page, params={"path": "source.md"}) > 0, tool
+            assert SourceCorpus().add(tool, page) > 0, tool
         assert SourceCorpus().add("shell", page) == 0
 
     def test_an_unreadable_row_is_counted_and_others_still_land(

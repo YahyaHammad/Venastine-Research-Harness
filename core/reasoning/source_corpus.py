@@ -1,10 +1,12 @@
 """
 core/reasoning/source_corpus.py
 
-Source text and captured workspace reads, kept for the length of one run.
+What a claim was actually grounded IN, kept for the length of one run.
 
-Workspace reads stay separate from the exported corpus. They let the run
-verify a quote as a project observation, with no independent grounding credit.
+ROADMAP_v3 §139: and the workspace files a run's claims cite, which the
+corpus does not hold as documents. `workspace` reads a cited file when it
+is looked up, and its text is never written to `sources/` or embedded:
+see workspace_evidence.py.
 
 ROADMAP_v2 §45 (SQ2). Pass 3a's `sources` list has always been URLs and two
 model-invented floats. The text those URLs served reached the model, was
@@ -60,7 +62,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 
-from core.reasoning import workspace_evidence
+from core.reasoning.workspace_evidence import WorkspaceFiles
 from safety.policy_enforcement import redact_output_text
 
 logger = logging.getLogger(__name__)
@@ -77,7 +79,6 @@ logger = logging.getLogger(__name__)
 # text a similarity score is computed from.
 MAX_DOCUMENTS = 200
 MAX_DOCUMENT_CHARS = 20_000
-MAX_WORKSPACE_CHARS = 200_000
 
 # Below this, a "document" is a title and a fragment -- a web_search
 # snippet for a result nobody fetched. Kept, because a 300-char snippet is
@@ -231,7 +232,7 @@ def normalize_url(url: str) -> str:
 #: The tools whose results `SourceCorpus.add` reads. Named once for the
 #: resume's rebuild (ROADMAP_v3 §98, RS6), which skips every other tool's
 #: stored row before parsing it, and pinned against `add` by a test.
-READ_TOOLS = ("fetch_url", "arxiv_search", "web_search", "read")
+READ_TOOLS = ("fetch_url", "arxiv_search", "web_search")
 
 
 @dataclass
@@ -260,13 +261,14 @@ class SourceCorpus:
     # Normalized URLs a fetch was ASKED for and answered, which a redirect
     # stores under another key. A failure here is no longer wanted.
     resolved: set = field(default_factory=set)
-    workspace_reads: dict = field(default_factory=dict)
-    workspace_aliases: dict = field(default_factory=dict)
+    # ROADMAP_v3 §139. The workspace files claims cite, read by the harness
+    # when scoring looks one up, and the writing calls that make a file the
+    # run's own. The orchestrator sets its `started_at`.
+    workspace: WorkspaceFiles = field(default_factory=WorkspaceFiles)
 
     # -- ingest ----------------------------------------------------------
 
-    def add(self, tool_name: str, result, retrieved_at: str | None = None,
-            *, params=None) -> int:
+    def add(self, tool_name: str, result, retrieved_at: str | None = None) -> int:
         """Absorb one tool result. Returns how many documents it added or
         improved.
 
@@ -290,33 +292,7 @@ class SourceCorpus:
             return self._add_arxiv(result, retrieved_at)
         if tool_name == "web_search":
             return self._add_web_search(result, retrieved_at)
-        if tool_name == "read":
-            return self._add_workspace_read(result, params)
         return 0
-
-    def _add_workspace_read(self, result, params) -> int:
-        captured = workspace_evidence.capture(result, params)
-        if captured is None:
-            return 0
-        path, requested, text, complete = captured
-        key = workspace_evidence.path_key(path)
-        if key not in self.workspace_reads:
-            if len(self.workspace_reads) >= MAX_DOCUMENTS:
-                return 0
-            self.workspace_reads[key] = workspace_evidence.WorkspaceRead(path)
-        document = self.workspace_reads[key]
-        alias = workspace_evidence.path_key(requested)
-        if self.workspace_aliases.setdefault(alias, key) != key:
-            self.workspace_aliases[alias] = None
-        before = len(document.pages)
-        document.add(text, complete, MAX_WORKSPACE_CHARS)
-        return int(len(document.pages) > before)
-
-    def workspace_read(self, citation: str):
-        key = workspace_evidence.path_key(citation)
-        if not citation.startswith(workspace_evidence.PREFIX):
-            key = self.workspace_aliases.get(key, key)
-        return self.workspace_reads.get(key)
 
     def _add_fetch_url(self, result: dict, retrieved_at=None) -> int:
         # `url` is the URL that ANSWERED, after redirects -- which is what
@@ -488,8 +464,6 @@ class SourceCorpus:
         if tool_name != "fetch_url" or not isinstance(params, dict):
             return False
         url = params.get("url")
-        if workspace_evidence.looks_local(url):
-            return False
         key = normalize_url(url) if isinstance(url, str) else ""
         if not key:
             return False

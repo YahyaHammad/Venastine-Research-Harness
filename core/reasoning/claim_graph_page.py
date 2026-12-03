@@ -348,13 +348,14 @@ class _Source:
         self.url = url
         self.title = title
         self.unread = None
-        self.workspace = False
+        # ROADMAP_v3 §139: what a workspace file is, "" for any other source.
+        self.workspace = ""
         self.cited_by: list[int] = []
 
     @property
     def label(self) -> str:
         if self.workspace:
-            return workspace_evidence.path_key(self.url)
+            return workspace_evidence.display_path(self.url)
         if self.title:
             return _one_line(self.title)
         if self.url.startswith(wanted_sources.SUPPLIED_PREFIX):
@@ -363,7 +364,7 @@ class _Source:
 
     def sub(self) -> str:
         if self.workspace:
-            where = workspace_evidence.LABEL
+            where = self.workspace
         elif self.url.startswith(wanted_sources.SUPPLIED_PREFIX):
             where = "a file you supplied"
         else:
@@ -406,7 +407,7 @@ def _gather(run, claims):
             if key not in by_key:
                 source = _Source(url, title or titles.get(key))
                 source.unread = unread.get(key)
-                source.workspace = workspace_evidence.is_workspace_source(cited)
+                source.workspace = workspace_evidence.node_label(cited)
                 by_key[key] = len(sources)
                 sources.append(source)
             at = by_key[key]
@@ -524,7 +525,7 @@ def render(run) -> str:
         url = source.url or ""
         tip = " — ".join(part for part in (
             source.label, url if url != source.label else "",
-            workspace_evidence.LABEL if source.workspace else "",
+            source.workspace,
             f"not read: {_one_line(source.unread)}" if source.unread else "")
             if part)
         css = (" unread" if source.unread else "") + (" workspace" if source.workspace else "")
@@ -582,7 +583,7 @@ def render(run) -> str:
     data = {"claims": data_claims, "sources": [
         {"label": s.label, "url": link_target(s.url),
          "unread": _one_line(s.unread) if s.unread else None,
-         "workspace": workspace_evidence.LABEL if s.workspace else None,
+         "workspace": s.workspace or None,
          "cited_by": s.cited_by,
          "cited_ids": [_one_line(claims[i].id) for i in s.cited_by]}
         for s in sources]}
@@ -638,7 +639,7 @@ def _source_html(source) -> str:
     shown = (f'<a href="{_e(target)}" rel="noopener noreferrer">{label}</a>'
              if target else label)
     if source.workspace:
-        shown += f" ({_e(workspace_evidence.LABEL)})"
+        shown += f" ({_e(source.workspace)})"
     if source.unread:
         shown += (f' <span class="notread">(not read: '
                   f'{_e(_one_line(source.unread))})</span>')
