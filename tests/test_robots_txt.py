@@ -514,6 +514,38 @@ def test_a_refusal_is_a_source_the_user_may_supply():
         wanted_sources.ROBOTS_REASON
 
 
+def test_a_research_run_records_the_key_and_a_comparison_holds_to_it(
+        monkeypatch):
+    """Batch 315, from the rebase onto §115's settings record: the key
+    decides which pages a run can read, so two runs that differ in it read
+    different sources, and `--compare-runs` must refuse them as runs with
+    different settings rather than call their settings matching."""
+    from core.reasoning import run_settings, run_variance
+
+    def attempt():
+        return run_settings.capture(
+            model="example", provider="OPENAI", critic=("OPENAI", "example"),
+            effort=None, roster=[], scorer=None, source_scoring={},
+            confidence={}, scholar_enabled=False, authorization=None,
+            review_enabled=False, review=None, ask=None, unattended=True,
+            scout=False, resume_point=None, max_rounds=2, json_retries=2)
+
+    honoured = attempt()
+    monkeypatch.setattr(config, "RESPECT_ROBOTS_TXT", False)
+    ignored = attempt()
+    assert honoured["settings"]["source_policy"]["respect_robots_txt"] is True
+    assert ignored["settings"]["source_policy"]["respect_robots_txt"] is False
+
+    def run(number, settings):
+        return {"id": number, "settings_history": [settings]}
+
+    with pytest.raises(run_variance.ComparisonError, match="source_policy"):
+        run_variance._configuration([run(1, honoured), run(2, ignored)], True)
+    assert run_variance._configuration(
+        [run(1, ignored), run(2, attempt())], False) == \
+        "Matching settings recorded for every run."
+
+
 # ---------------------------------------------------------------------------
 # ---- Real httpx ----------------------------------------------------------------
 # ---------------------------------------------------------------------------

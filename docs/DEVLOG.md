@@ -35419,3 +35419,29 @@ and `--forget` removes that one account. Every fork was the owner's: the picker,
 - Against batch 313's commit, with names-only stand-ins for the new names, 25 of the 26 new tests fail; the one that passes is a control -- a version-1 file holding only a host id keeps it, which the old code did by reading its own format. The 34 older tests that read the file through the rewritten helpers fail there as well, and the 70 that were left alone pass.
 
 - Batch 314's commit as first made (`f871b84`): 11935 passed, 109 skipped, 1 failed in 2:48. The failure was real: `test_tui.py` holds every modal screen to a row in its tables, so that each is checked centred, bounded and styled, and `AccountPickerScreen` had none. It has two now, two accounts and thirty long ones, and both pass; the commit was amended for them (12053 tests). Its rerun found the second count those rows move, AGENTS.md's 3 sizes × 33 modal cases, now 35 (105 node ids), which `test_agents_md_states_the_real_modal_parametrisation` holds to the collected ids. Over the branch (batches 308-310, 313 and 314): ruff is clean; bandit finds 47 against the baseline and none new; gitleaks finds nothing; pip-audit finds no known vulnerability in requirements.txt, requirements-test.txt or the hosted bridge's.
+
+## Batch 315 -- the branch rebased onto main's §115, and a research run's settings hold `respect_robots_txt` (ROADMAP_v3 §136) (2026-12-03)
+
+**The rebase.** `licensing-privacy-review` was rebased from `e990ca8` onto main's `8fd6645`
+(0.3.36, PR #314: §115's ME1, settings kept with each research attempt and `--compare-runs`).
+PR #314 recorded its work as batches 311 and 312, numbers this branch had also used, so this
+branch's 311 (robots.txt, §136) and 312 (ChatGPT accounts, §137) are now 313 and 314,
+in their commits, their entries above and every document they touched; main's two entries keep
+their numbers. Each commit's documented test count gains main's 28, and so do the count rows of
+`tests/BREAKING_CHANGES.md`. The conflicts were the counts, the built lists, this file's tail and
+the embedder line in PRIVACY.md, which keeps both main's comparison sentences and §136's list
+of the models that read research content. The version keeps its base, 0.3.35, and its identity,
+as AGENTS.md says a rebase does.
+
+**The gap the rebase opened.** §115 refuses to compare runs whose recorded settings differ,
+and its source policy named the fetch limits and the scholarly lookup but not
+`respect_robots_txt`, which arrived on this branch: two runs, one honouring robots.txt and one
+not, read different pages and still compared as matching. `run_settings._SOURCE_POLICY` now holds
+it, recorded as `source_policy.respect_robots_txt`.
+
+**Verification.**
+- The rebased branch before this batch: 11972 passed, 109 skipped (12081 tests) in 2:57, once
+  `config.yaml` was LF again in this checkout; the rebase had written it CRLF, which fails
+  `test_a_crlf_checkout_stays_crlf` here and never in CI, as recorded before.
+- The new test fails on batch 314's code with `KeyError: 'respect_robots_txt'`, and passes. The
+  batch's one mutation, the key dropped from the tuple, is that revert.

@@ -43,6 +43,9 @@ _SOURCE_POLICY = (
     "DOMAIN_AUTHORITY_SUFFIXES", "SCHOLAR_TIMEOUT_S", "SCHOLAR_MAX_RETRIES",
     "SCHOLAR_RETRY_BASE_DELAY_S", "SCHOLAR_CACHE_TTL_S",
     "SCHOLAR_VENUE_CREDIT", "SCHOLAR_RETRACTED_AUTHORITY",
+    # Which pages fetch_url may read (ROADMAP_v3 §136), so two runs that
+    # differ in it read different sources.
+    "RESPECT_ROBOTS_TXT",
 )
 
 

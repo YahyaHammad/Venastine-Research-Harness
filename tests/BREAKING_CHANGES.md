@@ -100,6 +100,13 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## robots.txt in a research run's settings (batch 315, ROADMAP_v3 §136)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`run_settings.capture` records `source_policy.respect_robots_txt`** | none changed | A test comparing a whole settings snapshot sees the key. A snapshot recorded before it lacks it, and `_configuration` already refuses two snapshots whose `source_policy` differs |
+| **12082 tests** | the documented-count checks | The 1 new test. The rows below for batches 308-310, 313 and 314 count main's 28 tests from §115 since the rebase |
+
 ## Several ChatGPT accounts (batch 314, ROADMAP_v3 §137)
 
 | Change | Test | Fix |
@@ -111,7 +118,7 @@ other name.
 | **The sign-out wording** | `test_the_plan_is_signed_out_and_its_registration_kept`, `test_forget_drops_the_registration_too` | MA5. "The account stays saved"; with `--forget`, "removed from this install as well" |
 | **`AccountPickerScreen` is a modal screen** | `test_the_table_has_a_row_for_every_modal_screen` | MA3. A row in `_modal_cases()` and one in `_overflowing_modal_cases()` |
 | **`chatgpt_auth._window` is process state** | `test_every_memo_in_production_is_reset_or_exempt` | MA4. `reset_process_memos` sets it back to None |
-| **12053 tests** | the documented-count checks | The 26 new tests, and 8 from the picker's two modal rows |
+| **12081 tests** | the documented-count checks | The 26 new tests, and 8 from the picker's two modal rows |
 
 ## robots.txt, a published run, and who reads research content (batch 313, ROADMAP_v3 §136)
 
@@ -121,7 +128,7 @@ other name.
 | **`respect_robots_txt` is a required key** | `test_the_key_ships_on_and_is_not_an_authority_key`, `test_setting_every_leaf_to_its_own_value_changes_nothing` | RT2. A `config.yaml` without it fails validation at launch, as any missing key does; 182 settable scalars |
 | **A robots refusal has its own wanted-sources reason** | `test_a_refusal_is_a_source_the_user_may_supply` | RT1. `wanted_sources.reason` checks `REFUSAL_PREFIX` first, before the status and timeout words the quoted reason may contain |
 | **PRIVACY's "If you publish a report" is "If you publish a run"** | `test_publishing_advice_covers_the_whole_run_folder`, `test_the_privacy_links_inside_the_file_resolve` | RT4. A link to `#if-you-publish-a-report` no longer resolves |
-| **12019 tests** | the documented-count checks | The 53 new tests |
+| **12047 tests** | the documented-count checks | The 53 new tests |
 
 ## arXiv's pace (batch 310, ROADMAP_v3 §135)
 
@@ -130,7 +137,7 @@ other name.
 | **`_call_arxiv_api` takes arXiv's turn** | `test_request_pacing.py` | AP1. A test that reaches the real request (patching `httpx.stream`) waits three seconds between its own requests unless it stands in for `_pace._sleep`; the conftest's `isolate_request_pacing` keeps tests from waiting on each other |
 | **A hosted session gets `VENASTINE_PACE_DIR`** | `test_every_session_paces_through_the_deployments_directory`, `test_the_child_environment_carries_the_pace_directory_when_given` | AP3. `session_environment` takes `pace_dir=`; the supervisor passes `pace_dir()` |
 | **The sessions root keeps a `venastine-pace` directory** | `test_end_to_end` | AP3. "Nothing left" leaves `PACE_DIR_NAME` out; it holds request times, nothing a visitor typed |
-| **11966 tests** | the documented-count checks | The 19 new tests |
+| **11994 tests** | the documented-count checks | The 19 new tests |
 
 ## The hosted demo's own routes, font and privacy notice (batch 309, ROADMAP_v3 §134)
 
@@ -141,7 +148,7 @@ other name.
 | **A route added to the bridge** | `TestOnlyTheBridgeIsAnswered` | HG1. Put it in `Bridge.routes()`; the middleware holds that list, so nothing else changes. A route added to Gradio's server by hand is refused |
 | **A page's privacy text or link** | `test_the_landing_page_says_what_a_session_leaves_before_it_starts`, `test_the_privacy_link_lands_on_the_hosted_section` | HG3. Renaming PRIVACY.md's hosted heading moves `PRIVACY_URL`'s fragment and README's link with it |
 | **A session's folder deletion** | `test_a_directory_that_outlives_its_session_is_logged`, `test_what_the_sweep_cannot_remove_is_counted_not_named` | HG4. Delete through `remove_tree`, which answers whether the folder is gone |
-| **11947 tests** | the documented-count checks | The 13 new tests |
+| **11975 tests** | the documented-count checks | The 13 new tests |
 
 ## The dependency notices and the code of conduct (batch 308, ROADMAP_v3 §133)
 
@@ -152,7 +159,7 @@ other name.
 | **A dependency relicenses, or its metadata spells its license a new way** | `test_the_installed_package_declares_its_row_s_license[<table>:<package>]` | LN2. Read its license files; change the row, or add the spelling to `ALIASES` |
 | **`docs/CODE_OF_CONDUCT.md` is edited** | `TestTheCodeOfConductCarriesItsLicense` | LN4. Keep the 3.0 attribution, the CC BY-SA 4.0 line, the list of changes (add yours) and the private channel |
 | **`packaging>=24` is a declared test dependency** | `test_the_test_extra_is_the_same_list` | Keep requirements-test.txt and the `test` extra the same |
-| **11934 tests** | the documented-count checks | The 91 new tests |
+| **11962 tests** | the documented-count checks | The 91 new tests |
 
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 

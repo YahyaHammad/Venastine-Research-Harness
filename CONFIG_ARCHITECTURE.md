@@ -1199,6 +1199,11 @@ not part of RFC 9309 and is not read.
 Not an authority key: it decides which pages are fetched, not what may
 run or where content goes.
 
+A research run records it with the rest of its settings (ROADMAP_v3
+§115), under `source_policy` in `run_settings.json` and the database,
+since batch 315: two runs that differ in it read different pages, so
+`--compare-runs` refuses them as runs whose settings differ.
+
 ## Shell / sandbox (ROADMAP §7)
 
 ### `shell_binary`
