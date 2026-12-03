@@ -100,6 +100,15 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## PR #315's CI: a silent package's license file, and a standard library that changed (batch 317, ROADMAP_v3 §133 and §136)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The license check reads a package's license files where its metadata declares none** | `test_the_installed_package_declares_its_row_s_license` | LN2. `licenses_of(dist)`, the metadata or else the files; a file `LICENSE_TEXTS` cannot read still fails, naming the files |
+| **`mismatch`'s no-license reason names `LICENSE_TEXTS`** | `test_an_unknown_spelling_or_no_license_fails` | Still "declares no license", which the control reads |
+| **The robots test no longer asserts `urllib.robotparser`'s answer** | `test_the_longest_rule_wins_whatever_the_file_order` | RT1. Python 3.13.18 answers the RFC's way and 3.13.13 does not; the harness's own answers are asserted as before |
+| **12095 tests** | the documented-count checks | The 7 new controls |
+
 ## The passphrase prompt leaves no reader (batch 316, ROADMAP_v3 §138)
 
 | Change | Test | Fix |

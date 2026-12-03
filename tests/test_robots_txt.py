@@ -14,8 +14,6 @@ serves and reads back every URL that was asked.
 
 from __future__ import annotations
 
-import urllib.robotparser
-
 import pytest
 
 import config
@@ -125,16 +123,14 @@ def _allowed(text, path):
 # ---------------------------------------------------------------------------
 
 def test_the_longest_rule_wins_whatever_the_file_order():
-    """§2.2.2, and the reason the standard library is not used: it takes
-    the first rule that matches, so it refuses every page under /public/
-    here."""
+    """§2.2.2, and the reason the standard library is not used: its answer
+    here depends on the Python release. 3.13.13 and 3.14.4 take the first
+    rule that matches and refuse every page under /public/; 3.13.18, on CI,
+    takes the longest (batch 317, which removed the assertion that it
+    refuses). So the harness's answer is its own on every release."""
     text = "User-agent: *\nDisallow: /\nAllow: /public/\n"
     assert _allowed(text, "/public/paper.html")
     assert not _allowed(text, "/private/x")
-    stdlib = urllib.robotparser.RobotFileParser()
-    stdlib.parse(text.splitlines())
-    assert not stdlib.can_fetch(_robots.PRODUCT_TOKEN,
-                                "https://example.com/public/paper.html")
 
 
 def test_allow_wins_a_tie_in_either_order():

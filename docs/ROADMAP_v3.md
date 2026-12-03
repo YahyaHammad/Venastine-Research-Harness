@@ -3325,6 +3325,15 @@ one not, compared as runs with matching settings. **`core/reasoning/run_settings
 **`tests/test_robots_txt.py`**: one test (46), which fails on batch 314's code with a
 `KeyError`; its one mutation, the key dropped from the tuple, is that revert.
 
+### Corrected (batch 317)
+
+RT1's reason holds and its example does not, on every release. PR #315's CI runs Python 3.13.18,
+whose `urllib.robotparser` answers `Disallow: /` then `Allow: /public/` the RFC's way, while
+3.13.13 and 3.14.4, measured here, take the first matching rule. The standard library's reading
+changes with the patch release, which is the stronger reason for a matcher of the harness's own;
+`test_the_longest_rule_wins_whatever_the_file_order` no longer asserts what the standard library
+answers, and AGENTS.md, CONFIG_ARCHITECTURE.md and `_robots.py` say which releases do what.
+
 ### Gap register (§136)
 
 - **Each harness process reads robots.txt for itself**; two windows each ask a site once an hour.
@@ -3571,10 +3580,23 @@ all their own work, "Yes, all my own".
 
 A mutation pass made 28 mutations, one per claim, against a green control: a stale exact pin, a stale range, a declared package with no row, a row nothing declares, a contradicted license cell, a moved workflow pin, a tool with no row, two gitleaks versions, each helper the comparison rests on, and the code of conduct's license line, fill-in notes and NOTICE. All 28 were killed. Against `main` (`e990ca8`), 12 of the 91 new tests fail: the eight stale core rows the review named, and four of the code of conduct's five. The rest pass or skip there, because on `main` the test table, the extras, the hosted rows and the workflow pins already agreed, and a row whose pin is stale is skipped by the license check rather than read against the wrong wheel.
 
+### Built (batch 317)
+
+PR #315's CI failed LN2 on Python 3.11.18: setuptools 78.1.1 through 80.2.0 declare no license
+in their metadata (no expression, no `License` field, no classifier; read from PyPI), and that
+Python ships one, while the `LICENSE` it carries is MIT. Where the metadata declares nothing, the
+check now reads the license files the metadata names, from `licenses/` or the dist-info root, and
+recognises each by its own words (`LICENSE_TEXTS`). Checked on a real setuptools 79.0.1: the
+metadata alone fails as CI did, and the file reads as MIT. Seven controls in
+`TestALicenseReadFromItsFile` (98 tests), `licenses_of` among them, which the
+parametrized check reads. Eight mutations, all killed.
+
 ### Gap register (§133)
 
-- **LN2 reads metadata, not license files.** A wheel that adds a license file without changing
-  its metadata, as anthropic's `LICENSE-MIT` did, is not noticed.
+- **LN2 reads metadata first, and license files only where the metadata says nothing** (batch
+  317). A wheel that adds a license file without changing its metadata, as anthropic's
+  `LICENSE-MIT` did, is not noticed, and a file is recognised only by `LICENSE_TEXTS`' words
+  for MIT, Apache-2.0 and the two BSDs.
 - **Only installed rows are license-checked.** CI's test job installs neither the hosted, optional,
   build nor tooling packages, so their rows are checked only on a machine that has them. Read by
   hand on 2026-12-01: gradio 6.32.0, spaces 0.51.3, textual-serve 1.1.3 and websockets 17.3

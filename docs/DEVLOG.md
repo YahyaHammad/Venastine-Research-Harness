@@ -35465,3 +35465,31 @@ nothing and leaves the echo alone.
 - `TestThePassphrasePromptLeavesNoReaderBehind`, 6 tests: on batch 315's code 4 fail, the launch
   test among them with the pump parked as the TUI starts; the 2 that pass are controls.
 - A mutation pass made 6 mutations, one per claim, against a green control; all 6 were killed.
+
+## Batch 317 -- PR #315's CI: a package whose metadata names no license, and a standard library that changed its reading (ROADMAP_v3 §133, §136) (2026-12-03)
+
+PR #315's first CI run failed two tests, each on both the push and the pull-request runs, and
+neither failure was in the harness:
+
+- **`py313-info`**: `test_the_longest_rule_wins_whatever_the_file_order` asserted that
+  `urllib.robotparser` refuses `/public/paper.html` under `Disallow: /` then `Allow: /public/`.
+  CI's Python 3.13.18 allows it, the RFC's answer; 3.13.13 and WSL's 3.14.4, measured here,
+  still refuse. The assertion is gone, the harness's own answers stay asserted, and the documents
+  that said the standard library takes the first match now say which releases do.
+- **`pytest`** (Python 3.11.18): `test_the_installed_package_declares_its_row_s_license[build:setuptools]`
+  found no license declared. Read from PyPI, setuptools 78.1.1 through 80.2.0 carry no license
+  expression, `License` field or classifier, and that Python ships one; this machine has 83.0.0,
+  which declares MIT. Where the metadata says nothing, the check now reads the license files it
+  names and recognises them by their own words.
+
+**Verification.**
+- A real setuptools 79.0.1, installed into a scratch folder: the metadata alone gives CI's failure,
+  and its `licenses/LICENSE` reads as MIT, which the row says.
+- Seven controls for the file reading: an MIT file under `licenses/` and at the dist-info root,
+  three- and two-clause BSD told apart, a missing file and an unreadable one counting for
+  nothing, declared metadata deciding over a file, and `licenses_of`, which the parametrized
+  check reads, falling back only when the metadata is silent.
+- A mutation pass made 8 mutations against a green control: the metadata alone, the files over
+  the metadata, one location only (each way), no flattening of line breaks, three-clause BSD on
+  two-clause words, a missing file read anyway, and any file taken as the first license. All 8
+  were killed. The robots change removes an assertion and adds none, so it has no mutation.

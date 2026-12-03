@@ -1181,10 +1181,11 @@ may run. Text that is neither HTML nor a PDF keeps PG6's 64 KB.
 true (ROADMAP_v3 §136, RT2, the owner's choice: honour it, and let a key
 turn it off). Whether `fetch_url` asks a site's robots.txt before every
 request it sends there, redirect hops included, and refuses a page it
-disallows. Matching follows RFC 9309 rather than `urllib.robotparser`,
-which takes the first matching rule in file order where the RFC takes
-the longest, with Allow winning a tie: on `Disallow: /` then
-`Allow: /public/` the two disagree about every page under /public/. The
+disallows. Matching follows RFC 9309 -- the longest matching rule, with
+Allow winning a tie -- rather than `urllib.robotparser`, whose answer
+changes with the Python patch release: on `Disallow: /` then
+`Allow: /public/`, 3.13.13 and 3.14.4 take the first matching rule and
+refuse every page under /public/, and 3.13.18 takes the longest. The
 group is the one naming `venastine-research-harness`, the first word of
 the User-Agent the harness sends, else `*`.
 

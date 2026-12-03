@@ -6,11 +6,14 @@ honours a site's robots.txt before every request it sends there, and
 `respect_robots_txt: false` in config.yaml turns the check off.
 
 RFC 9309 IS FOLLOWED RATHER THAN `urllib.robotparser`, and the difference was
-read, not assumed: the standard library takes the FIRST rule in file order
-that matches a path, where RFC 9309 §2.2.2 takes the MOST SPECIFIC one (the
-longest pattern), with Allow winning a tie. On `Disallow: /` then
-`Allow: /public/` the two disagree about every page under /public/. The
-standard library also ignores `$` and treats `*` only at the end.
+read, not assumed: the standard library of Python 3.13.13 and 3.14.4 takes
+the FIRST rule in file order that matches a path, where RFC 9309 §2.2.2
+takes the MOST SPECIFIC one (the longest pattern), with Allow winning a tie.
+On `Disallow: /` then `Allow: /public/` the two disagree about every page
+under /public/. That standard library also ignores `$` and treats `*` only
+at the end. Python 3.13.18 answers that file the RFC's way (measured on CI,
+batch 317), so the standard library's reading changes with the patch
+release -- and a refusal has to mean the same thing on every one.
 
 WHAT THE RFC SAYS ABOUT A robots.txt THAT DID NOT ANSWER 2xx, and what this
 module does with each (§2.3.1):

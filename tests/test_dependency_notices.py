@@ -335,10 +335,51 @@ def declared_licenses(dist) -> list[str]:
     return found
 
 
+#: Each license's own words, for a package whose metadata declares none.
+#: Batch 317: setuptools 78.1.1-80.2.0 carry no expression, no `License`
+#: field and no classifier (read from PyPI), and CI's Python 3.11.18 ships
+#: one, so the check failed there while the license file said MIT. Every
+#: phrase must appear, whitespace aside; the first license that matches wins,
+#: so BSD-3-Clause, which holds BSD-2-Clause's words and more, comes first.
+LICENSE_TEXTS = (
+    ("MIT", ("Permission is hereby granted, free of charge, to any person "
+             "obtaining a copy",)),
+    ("Apache-2.0", ("Apache License", "Version 2.0, January 2004")),
+    ("BSD-3-Clause", ("Redistribution and use in source and binary forms",
+                      "Neither the name")),
+    ("BSD-2-Clause", ("Redistribution and use in source and binary forms",)),
+)
+
+
+def licenses_in_files(dist) -> list[str]:
+    """The SPDX id each license file the distribution names reads as, by
+    LICENSE_TEXTS; a file it cannot find or read is passed over. PEP 639
+    puts the files under `licenses/` in the dist-info; older wheels at its
+    root."""
+    found = []
+    for name in dist.metadata.get_all("License-File") or []:
+        text = dist.read_text(f"licenses/{name}") or dist.read_text(name)
+        if not text:
+            continue
+        flat = " ".join(text.split())
+        for spdx, phrases in LICENSE_TEXTS:
+            if all(phrase in flat for phrase in phrases):
+                found.append(spdx)
+                break
+    return found
+
+
+def licenses_of(dist) -> list[str]:
+    """The metadata's licenses; the license files' only where it names none
+    (batch 317)."""
+    return declared_licenses(dist) or licenses_in_files(dist)
+
+
 def mismatch(declared: list[str], expression: str) -> str | None:
     """Why a package's declared licenses disagree with its row, or None."""
     if not declared:
-        return "the metadata declares no license; read its license files"
+        return ("the metadata declares no license, and no license file it "
+                "names reads as one LICENSE_TEXTS knows; read its license files")
     ids = set(re.split(r"\s+(?:OR|AND)\s+", expression))
     for value in declared:
         if value == expression:
@@ -391,6 +432,83 @@ class TestTheLicenseComparison:
         assert row_expression("MIT, with separate vendor notices") == "MIT"
 
 
+# Wrapped inside the phrase LICENSE_TEXTS looks for, as license files are.
+_MIT = ("""MIT License
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation files
+(the "Software"), to deal in the Software without restriction.""")
+_BSD_2 = ("""Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:""")
+_BSD_3 = _BSD_2 + """
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products."""
+
+
+class TestALicenseReadFromItsFile:
+    """Batch 317. setuptools 78.1.1-80.2.0 declare no license in their
+    metadata, and CI's Python 3.11.18 ships one: the row's check failed there
+    while the file it ships says MIT. A package whose metadata is silent is
+    read from the license files it names instead."""
+
+    @staticmethod
+    def _dist(tmp_path, files, *, declared=(), named=("LICENSE",)):
+        from importlib.metadata import PathDistribution
+
+        info = tmp_path / "example-1.0.dist-info"
+        info.mkdir()
+        lines = ["Metadata-Version: 2.4", "Name: example", "Version: 1.0",
+                 *[f"License-File: {name}" for name in named],
+                 *[f"Classifier: License :: OSI Approved :: {value}"
+                   for value in declared]]
+        (info / "METADATA").write_text(
+            "".join(f"{line}\n" for line in lines), encoding="utf-8")
+        for relative, text in files.items():
+            path = info / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return PathDistribution(info)
+
+    def test_a_silent_package_s_mit_file_satisfies_an_mit_row(self, tmp_path):
+        dist = self._dist(tmp_path, {"licenses/LICENSE": _MIT})
+        assert declared_licenses(dist) == []
+        assert licenses_in_files(dist) == ["MIT"]
+        assert mismatch(licenses_in_files(dist), "MIT") is None
+        assert mismatch(licenses_in_files(dist), "Apache-2.0") is not None
+
+    def test_an_older_wheel_keeps_the_file_at_the_dist_info_root(self, tmp_path):
+        assert licenses_in_files(self._dist(tmp_path, {"LICENSE": _MIT})) == ["MIT"]
+
+    def test_three_clause_bsd_is_not_read_as_two(self, tmp_path):
+        both = self._dist(tmp_path, {"licenses/A": _BSD_3, "licenses/B": _BSD_2},
+                          named=("A", "B"))
+        assert licenses_in_files(both) == ["BSD-3-Clause", "BSD-2-Clause"]
+
+    def test_a_file_it_cannot_find_counts_for_nothing(self, tmp_path):
+        assert licenses_in_files(self._dist(tmp_path, {})) == []
+
+    def test_a_file_it_cannot_read_as_a_license_counts_for_nothing(
+            self, tmp_path):
+        unknown = self._dist(tmp_path, {"licenses/LICENSE": "All rights reserved."})
+        assert licenses_in_files(unknown) == []
+        assert "declares no license" in mismatch(licenses_in_files(unknown), "MIT")
+
+    def test_the_metadata_decides_where_it_says_anything(self, tmp_path):
+        """The files are a fallback: a package that declares Apache-2.0 and
+        ships an MIT file is still Apache-2.0 to the check."""
+        dist = self._dist(tmp_path, {"licenses/LICENSE": _MIT},
+                          declared=("Apache Software License",))
+        assert licenses_of(dist) == ["Apache Software License"]
+        assert mismatch(licenses_of(dist), "MIT") is not None
+
+    def test_the_check_falls_back_to_the_file_only_when_the_metadata_is_silent(
+            self, tmp_path):
+        """`licenses_of` is what the parametrized check reads."""
+        silent = self._dist(tmp_path, {"licenses/LICENSE": _MIT})
+        assert licenses_of(silent) == ["MIT"]
+        assert mismatch(licenses_of(silent), "MIT") is None
+
+
 def _license_rows() -> list[tuple[str, str, str, str]]:
     """(table, package, version cell, license cell) for every table whose
     rows have a license column, read once at collection."""
@@ -428,7 +546,7 @@ def test_the_installed_package_declares_its_row_s_license(
     dist, why_not = installed_at_row_version(package, version_cell)
     if dist is None:
         pytest.skip(why_not)
-    reason = mismatch(declared_licenses(dist), row_expression(license_cell))
+    reason = mismatch(licenses_of(dist), row_expression(license_cell))
     assert reason is None, f"{package} ({table}): {reason}"
 
 
