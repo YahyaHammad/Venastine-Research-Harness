@@ -1242,6 +1242,330 @@ class TestThePassphrasePromptLeavesNoReaderBehind:
         assert echo == ["off", "restored"]
 
 
+class _WatchedTerminal:
+    """A real pipe that claims to be a terminal and records which threads
+    read it (batch 320).
+
+    The write end stays open, as `_tty_pipe`'s does, so a reader that reads
+    past the last answer blocks there, the way a pump parks on a console.
+    What it adds is WHO read: the tests before it ask the one `_StdinReader`
+    whether it has a pump, which sees the two defects already met and no
+    reader of any other shape.
+    """
+
+    def __init__(self, text):
+        import threading
+
+        read_fd, self.write_fd = os.pipe()
+        os.write(self.write_fd, text.encode())
+        self._handle = os.fdopen(read_fd, "r", encoding="utf-8")
+        self._lock = threading.Lock()
+        self._in_read = {}
+        self.readers = set()
+
+    @contextlib.contextmanager
+    def _reading(self):
+        import threading
+
+        me = threading.get_ident()
+        with self._lock:
+            self.readers.add(me)
+            self._in_read[me] = self._in_read.get(me, 0) + 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._in_read[me] -= 1
+
+    def parked(self):
+        """The threads inside a read of this terminal right now."""
+        with self._lock:
+            return {ident for ident, count in self._in_read.items() if count}
+
+    def isatty(self):
+        return True
+
+    def readline(self):
+        with self._reading():
+            return self._handle.readline()
+
+    def __iter__(self):
+        while True:
+            line = self.readline()
+            if not line:
+                return
+            yield line
+
+    def close(self):
+        """End the terminal, so a reader still parked on it returns."""
+        os.close(self.write_fd)
+
+
+def _params(function) -> set:
+    return {arg.arg for arg in function.args.args + function.args.kwonlyargs}
+
+
+def _reader_methods():
+    """`_StdinReader`'s methods as written, and the ones that start its pump:
+    each calls `self._start()`, itself or through another of its methods."""
+    import ast
+    import inspect
+    import textwrap
+
+    import main
+
+    cls = ast.parse(textwrap.dedent(inspect.getsource(main._StdinReader))).body[0]
+    methods = {node.name: node for node in cls.body
+               if isinstance(node, ast.FunctionDef)}
+    calls = {name: {node.func.attr for node in ast.walk(method)
+                    if isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "self"}
+             for name, method in methods.items()}
+    starters = {"_start"}
+    grew = True
+    while grew:
+        grew = False
+        for name, called in calls.items():
+            if name not in starters and called & starters:
+                starters.add(name)
+                grew = True
+    starters.discard("_start")
+    return methods, starters
+
+
+#: Every read the reader offers that has no deadline, found from its
+#: signatures so a read added later is tested without being named here.
+_DEADLINE_FREE_READS = sorted(
+    name for name, method in _reader_methods()[0].items()
+    if not name.startswith("_")
+    and "prompt" in _params(method) and "timeout" not in _params(method))
+
+
+class TestNoPromptLeavesAReaderForTheTui:
+    """Batch 320, the owner's request after the same defect came back.
+
+    A thread left reading the terminal when the TUI takes it is a second
+    reader on one console, and it takes the keys. Batch 121 met it as the
+    trust prompt's `readline` starting the pump; batch 316 met it again as
+    the provider store's `readline_masked` doing the same, after §124 made
+    that read a launch prompt. Each fix came with a test of its own prompt,
+    and the second defect was in a method the first test never called.
+
+    So these hold the rule rather than the prompts:
+
+    - only a read with a deadline starts the pump, read off the class's
+      own source, and every read without one is driven, found from its
+      signature;
+    - a launch that asks every question a launch can ask before the TUI
+      leaves no thread in a read of the terminal, and no thread but the
+      launch's own ever read it;
+    - every caller of a read that starts the pump says why it never runs
+      before the TUI takes the terminal, and the launch checks that it
+      did not.
+    """
+
+    #: Every function in main.py that calls a read which starts the pump,
+    #: with why a `--tui` launch never reaches it before the handover. The
+    #: launch test below fails if one of them runs.
+    PUMP_STARTERS_OFF_THE_LAUNCH = {
+        "_quit_confirmed": "the CLI chat's quit question, asked in run_chat",
+        "_await_sessions": "the CLI chat's wait on its background sessions",
+        "build_attended_provider": (
+            "the CLI's channel for approvals and questions, built for "
+            "run_chat, a research run and --init, none of which a --tui "
+            "launch reaches"),
+        "_prompt_review_decision": (
+            "the CLI's review consent, for a research run, which --tui "
+            "refuses"),
+    }
+
+    def test_only_a_read_with_a_deadline_starts_the_pump(self):
+        """Batch 121 and batch 316 were each a read with no deadline that
+        started the pump anyway. A thread is needed only to give a read a
+        deadline; without one it can read on the calling thread and leave
+        nothing behind."""
+        methods, starters = _reader_methods()
+        with_deadline = {name for name, method in methods.items()
+                         if "timeout" in _params(method)}
+        assert starters, "no method starts the pump; this rule reads nothing"
+        assert starters <= with_deadline, (
+            f"{sorted(starters - with_deadline)} start the stdin pump with no "
+            f"deadline to need it for. The pump then stays parked in a read "
+            f"of the terminal, and if this read can run before the TUI takes "
+            f"it, the TUI loses keystrokes to it: batches 121 and 316. Read "
+            f"on the calling thread when no pump exists, as readline() does.")
+
+    def test_every_read_without_a_deadline_is_found(self):
+        """The parametrized test below is only as wide as its discovery."""
+        assert {"readline", "readline_masked"} <= set(_DEADLINE_FREE_READS)
+
+    @pytest.mark.parametrize("method", _DEADLINE_FREE_READS)
+    def test_a_read_without_a_deadline_reads_on_the_asking_thread(
+            self, method, monkeypatch):
+        import threading
+
+        import main
+
+        terminal = _WatchedTerminal("the answer\ntyped ahead\n")
+        monkeypatch.setattr(main.sys, "stdin", terminal)
+        monkeypatch.setattr(main, "_echo_off", lambda: (lambda: None))
+        reader = main._StdinReader()
+        try:
+            answer = getattr(reader, method)("Prompt: ")
+        finally:
+            terminal.close()
+        assert answer == "the answer"
+        assert terminal.readers == {threading.get_ident()}, (
+            f"{method}() had another thread read the terminal; a thread "
+            f"that reads once reads again, and parks there")
+
+    def test_every_caller_of_a_pump_starting_read_is_accounted_for(self):
+        """A new prompt is the other way back in. A read that starts the
+        pump, called from code a `--tui` launch runs before the handover,
+        is batch 316's defect without a new method."""
+        import ast
+
+        import main
+
+        _methods, starters = _reader_methods()
+        tree = ast.parse(open(main.__file__, encoding="utf-8").read())
+
+        def _is_reader_call(node):
+            return (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "_stdin_reader")
+
+        # The names main.py gives the one reader. A parameter that receives
+        # it is spelled the same way (`_prompt_review_decision(reader, ...)`).
+        names = {target.id for node in ast.walk(tree)
+                 if isinstance(node, ast.Assign) and _is_reader_call(node.value)
+                 for target in node.targets if isinstance(target, ast.Name)}
+        assert names, "main.py binds the reader to no name; the census is blind"
+
+        found = {}
+        for top in tree.body:
+            if isinstance(top, ast.ClassDef) and top.name == "_StdinReader":
+                continue
+            scope = getattr(top, "name", "<module>")
+            for node in ast.walk(top):
+                if not (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr in starters):
+                    continue
+                receiver = node.func.value
+                if _is_reader_call(receiver) or (
+                        isinstance(receiver, ast.Name) and receiver.id in names):
+                    found.setdefault(scope, []).append(node.lineno)
+
+        unexplained = {name: lines for name, lines in found.items()
+                       if name not in self.PUMP_STARTERS_OFF_THE_LAUNCH}
+        assert not unexplained, (
+            f"{unexplained} (function: lines) call a read that starts the "
+            f"stdin pump. If a --tui launch can reach it before the TUI takes "
+            f"the terminal, the pump stays parked there and the TUI loses "
+            f"keystrokes: batches 121 and 316. Ask with readline() or "
+            f"readline_masked() instead, or add it to "
+            f"PUMP_STARTERS_OFF_THE_LAUNCH with the reason it never runs then.")
+        gone = set(self.PUMP_STARTERS_OFF_THE_LAUNCH) - set(found)
+        assert not gone, f"{sorted(gone)} no longer start the pump; drop them"
+
+    def test_a_launch_that_asks_everything_leaves_the_terminal_to_the_tui(
+            self, tmp_path, monkeypatch, capsys):
+        """THE LAUNCH, WITH EVERY QUESTION IT CAN ASK BEFORE THE TUI: the
+        trust prompt for an untrusted project, the provider store's
+        passphrase, and a new user-level MCP server. Both earlier defects
+        fail here, each through a different prompt."""
+        import json
+        import threading
+
+        import credentials
+        import main
+        import provider_store
+        import tui.app
+        from core import workspace_trust
+
+        home = tmp_path / "home"
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        user_tier = home / ".config" / "venastine"
+        user_tier.mkdir(parents=True)
+        (user_tier / "mcp.json").write_text(json.dumps(
+            {"mcpServers": {"probe": {"command": "probe-server"}}}),
+            encoding="utf-8")
+        proj = tmp_path / "proj"
+        (proj / ".venastine").mkdir(parents=True)
+        (proj / ".venastine" / "settings.json").write_text(
+            '{"default_model": "m"}', encoding="utf-8")
+        monkeypatch.chdir(proj)
+
+        # Batch 121's launch test's stubs: what would touch a database or
+        # the network. setup_mcp is NOT stubbed, since its question is one
+        # of the three, and answering no connects nothing.
+        monkeypatch.setattr(main, "configure_logging", lambda *a, **k: None)
+        monkeypatch.setattr(main, "create_db_and_tables", lambda *a, **k: None)
+        monkeypatch.setattr(main, "_classify_legacy_threads",
+                            lambda *a, **k: None)
+        monkeypatch.setattr(main, "resolve_runtime_defaults",
+                            lambda *a, **k: ("ANTHROPIC", "m"))
+        monkeypatch.setattr(main, "teardown_mcp", lambda *a, **k: None)
+        monkeypatch.setattr(main, "_close_sessions", lambda *a, **k: None)
+        monkeypatch.setattr(main.config, "WORKSPACE_DIR_EXPLICIT", False)
+
+        # A provider store that opens by passphrase, as batch 316's test.
+        monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE", None)
+        monkeypatch.setattr(provider_store, "keystore_factory", lambda: None)
+        provider_store.create("correct horse battery")
+        provider_store.close_all()
+
+        ran = []
+        for name in self.PUMP_STARTERS_OFF_THE_LAUNCH:
+            monkeypatch.setattr(
+                main, name, lambda *a, _name=name, **k: ran.append(_name))
+
+        terminal = _WatchedTerminal("y\ncorrect horse battery\nn\n")
+        monkeypatch.setattr(main.sys, "stdin", terminal)
+        monkeypatch.setattr(main, "_echo_off", lambda: (lambda: None))
+        monkeypatch.setattr(main, "_STDIN_READER", None)
+        seen = {}
+
+        def _run(*args, **kwargs):
+            seen.update(parked=terminal.parked(),
+                        readers=set(terminal.readers),
+                        released=main._STDIN_READER._released,
+                        notices=list(kwargs.get("startup_notices") or ()))
+
+        monkeypatch.setattr(tui.app, "run", _run)
+        launcher = threading.get_ident()
+        try:
+            main.main(["--tui"])
+        finally:
+            terminal.close()
+            provider_store.close_all()
+
+        shown = capsys.readouterr().out
+        for prompt in ("Trust this project's .venastine/ content?",
+                       "Provider store passphrase:", "Connect to it?"):
+            assert prompt in shown, (
+                f"{prompt!r} was never asked, so this launch says nothing "
+                f"about what it leaves behind")
+        assert workspace_trust.is_trusted(str(proj))
+        assert seen, "the TUI was never started"
+        assert ran == [], (
+            f"{ran} ran during a --tui launch, and each starts the stdin pump; "
+            f"see PUMP_STARTERS_OFF_THE_LAUNCH")
+        assert seen["readers"] == {launcher}, (
+            "a thread other than the launch's own read the terminal before "
+            "the TUI took it: a second reader on one console, and it takes "
+            "the keys (batches 121 and 316)")
+        assert not seen["parked"], (
+            "a read of the terminal was still in progress as the TUI took it")
+        assert seen["released"] is True
+        assert not [line for line in seen["notices"]
+                    if "still reading this terminal" in line]
+
+
 class TestTheUserTierFileIsAnnouncedOnBothShells:
     """Batch 121, owner request. The file is only half the answer -- a file
     created in silence is as undiscoverable as no file -- so the path is

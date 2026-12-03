@@ -35541,3 +35541,29 @@ The owner chose to allow the event for `.github/workflows/release.yml` alone wit
 Actions policy, which is theirs to set (this token has no Administration permission), over moving
 the release to a push trigger. This batch records it in AGENTS.md and ROADMAP_v3 §91, and what
 the first release after the policy will do: cover PR #315 as well, by RC1.
+
+## Batch 320 -- the rule behind batches 121 and 316 held by tests, not their prompts (ROADMAP_v3 §138, TK3) (2026-12-03)
+
+The owner asked for a test that keeps lost keystrokes from coming back a third time. Both earlier
+defects were one shape: a read with no deadline started the stdin pump, the pump parked in a read
+of the terminal, and the TUI that took the terminal next shared it with that second reader. Batch
+121 found it in the trust prompt's `readline()`, batch 316 in the passphrase's `readline_masked()`,
+after §124 made that read a launch prompt. Each fix came with a test of its own prompt, so the
+second defect sat in a method the first test never called.
+
+`TestNoPromptLeavesAReaderForTheTui` holds the rule instead. Only a read with a deadline starts the
+pump, read off `_StdinReader`'s own source. Every read without one, found from its signature, is
+driven over a pipe that records which threads read it, and must read on the asking thread. Every
+function in `main.py` that calls a pump-starting read is listed with why a `--tui` launch never
+reaches it, so a new caller fails until it says. And one real launch asks every question a launch
+can ask before the TUI (the trust prompt, the provider store's passphrase, a new user-level MCP
+server) over that pipe: when the TUI starts, no thread but the launch's own has read the terminal,
+none is still reading it, and none of the listed functions ran. No production code changed.
+
+**Verification.**
+- 12 mutations, each run against one of the new tests: batch 121's defect and batch 316's, each
+  against the rule, the driven read and the launch; the trust prompt asked with a deadline, against
+  the list and the launch; a new deadline-free read that starts the pump, against the rule and the
+  driven read; the launch reaching a listed pump starter; and the handover removed. All 12 were
+  killed, the launch test each time on the thread it recorded reading.
+
