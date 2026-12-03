@@ -35567,3 +35567,30 @@ none is still reading it, and none of the listed functions ran. No production co
   driven read; the launch reaching a listed pump starter; and the handover removed. All 12 were
   killed, the launch test each time on the thread it recorded reading.
 
+## Batch 321 -- how many published tiers each confidence constant decides (ROADMAP_v3 §115, ME2) (2026-12-03)
+
+The researcher named Pass 5's hand-chosen constants the garden-of-forking-paths problem, and the
+feedback roadmap put a sweep of them among the first five things to build: pure code, no model call,
+and the first honest answer to which constants the output depends on. The owner chose the run
+selection (the named runs, or every completed run), the steps (-0.15 to +0.15 by 0.05 on the 0-1
+scale the constants share) and both shells.
+
+`--sweep-constants [run-id ...]` and `/research --sweep [run-id ...]` move each constant alone from
+the value its run recorded and re-score the published claims with `confidence_scoring.score_claim`
+itself. A claim is swept only if that function, given the recorded weights, returns the tier the run
+published; a tier the review set, and one the stored fields no longer reproduce, are counted and left
+out. Each cell counts the tiers that changed, up and down, and those that crossed into or out of LOW
+and UNVERIFIED, the tiers sent to revision, which is not replayed. A step a user could not set is
+skipped and said. `pipeline_storage.completed_run_ids` lists what a bare sweep reads.
+
+**Measured on a migrated copy of the owner's database.** Six completed runs, 278 claims: 209 swept
+and 69 left out, every one of the 69 published UNVERIFIED where the formula scores it LOW (raw 0.31
+to 0.54), the tier the revision loop forced on a claim that ran out of rounds before batch 280. So
+the self-check left out exactly the tiers the formula did not set. At ±0.05 the critic weight
+changed 51 tiers, the grounding weight 45, the flag penalty 41 and the MEDIUM threshold 36; the
+quality floor changed none at any step. The report now says what usually makes a tier unreproduced.
+
+**Verification.**
+- 31 tests in `tests/test_constant_sweep.py`, each stored claim scored by `score_claim` before it is
+  stored; one on real SQLite in `tests/test_storage_e2e.py`; the flag in the `--tui` census.
+- 22 mutations against a green control, one per claim, all killed.

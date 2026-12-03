@@ -58,7 +58,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
-- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2–ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, and keep settings at each start and resume)
+- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3 and ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, and count the published tiers each confidence constant decides)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
@@ -5281,8 +5281,8 @@ Pass 5); the 12 that pass there are the controls. The mutation result is in `DEV
 
 ## §115. Comparing research runs and keeping their settings
 
-**ME1 BUILT in batch 311.** The owner chose configured embeddings and asked
-the harness to retain every attempt's settings. ME2, ME3 and ME4 remain
+**ME1 BUILT in batch 311, ME2 in batch 321.** The owner chose configured embeddings and asked
+the harness to retain every attempt's settings. ME3 and ME4 remain
 proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
 
 Before this work, completed run records held the exact question, final claims
@@ -5328,11 +5328,45 @@ its own run and the distinct other runs it matched directly. Counts strictly
 below half the cohort are listed. Provider adjustments remain visible in the
 settings history and do not alter the configuration-equality check.
 
-### Design Decisions Record — §115 (ME1)
+### ME2: the confidence constants, swept (batch 321)
+
+The owner chose the runs a sweep reads, its steps and both shells (2026-12-03).
+
+`--sweep-constants [run-id ...]` and the TUI's `/research --sweep [run-id ...]` read the named
+completed runs, or every completed run when none is named, and move each of Pass 5's constants
+alone: the two weights, the flag penalty, the non-factual cap, the quality floor,
+`authority_full_credit`, the partial grounding weight and the three tier thresholds. Each moves by
+-0.15, -0.10, -0.05, +0.05, +0.10 and +0.15 from the value its run recorded, every other constant
+held; a run from before ME1 kept settings is read at the shipped values, and the report says how
+many. A step that would leave 0-1, make `authority_full_credit` 0, or put the thresholds out of order
+is skipped for that run, and the report says so.
+
+Every tier comes from `confidence_scoring.score_claim` itself. A claim is swept only if that
+function, given its run's recorded weights, returns the tier the run published: a tier the review
+set, and one the stored fields no longer reproduce, are counted and left out. Each cell counts the
+tiers that changed, raised and lowered, and those that crossed into or out of LOW and UNVERIFIED,
+the tiers gate D1 sends to revision. That revision is not replayed: the claims are re-scored as
+they were published. No model or embedder is called and nothing is written. The report ranks the
+constants by the tiers they changed at ±0.05.
+
+Measured on a migrated copy of the owner's database: six completed runs, 278 claims, 209 swept.
+The 69 left out were all published UNVERIFIED where the formula scores them LOW, the tier the
+revision loop forced on a claim that ran out of rounds before batch 280 (§105). At ±0.05 the
+critic weight changed 51 tiers, the grounding weight 45, the flag penalty 41 and the MEDIUM
+threshold 36; the quality floor changed none at any step.
+
+**What ME2 does not do.** It does not replay the revision loop, so a constant that would have
+sent a claim to revision, or kept it out, is counted as crossing the flag line and no further. It
+moves one constant at a time, so it says nothing about two moved together. And `grounded` and
+`ungrounded` keep their weights: the first is the scale itself, and an ungrounded factual claim is
+UNVERIFIED whatever its weight.
+
+### Design Decisions Record — §115 (ME1, ME2)
 
 | id | decision |
 |---|---|
 | **ME1** | Compare completed same-question, same-settings runs using the configured embedder, and retain the resolved settings and provider adjustments for each research attempt. |
+| **ME2** | Sweep each confidence constant alone over the published claims of the named completed runs, or of every completed run, by ±0.05, ±0.10 and ±0.15 from each run's recorded value, re-scored by Pass 5's own formula with a tier it does not reproduce left out; in both shells, with no model call. |
 
 ---
 

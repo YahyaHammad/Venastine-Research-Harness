@@ -6379,6 +6379,13 @@ def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> No
             return
         def inspect() -> str:
             return run_variance.settings_report(args[0])
+    elif option == "--sweep":
+        # ROADMAP_v3 §115 (ME2): no model and no embedder, so nothing to
+        # confirm and nothing that occupies the session.
+        from core.reasoning import constant_sweep
+
+        def inspect() -> str:
+            return constant_sweep.sweep(args or None)
     else:
         same_config = "--same-config" in args
         run_ids = [arg for arg in args if arg != "--same-config"]
@@ -6442,7 +6449,7 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
     is never stored (R12), so a resumed run is authorised afresh.
     """
     parts = args.split()
-    if parts and parts[0] in ("--compare", "--settings"):
+    if parts and parts[0] in ("--compare", "--settings", "--sweep"):
         if parts[0] == "--compare" and app.refuse_if_occupied("compare research runs"):
             return
         _inspect_research_run(app, parts[0], parts[1:])
@@ -6489,7 +6496,7 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
             "Usage: /research [--attended|--unattended] [--review|--no-review] "
             "[--grant[=a,b]] [--scout] <query>|--resume [run-id]|"
             "--compare [--same-config] [--min-similarity COSINE] <run-id> <run-id> [...]"
-            "|--settings <run-id>")
+            "|--settings <run-id>|--sweep [run-id ...]")
         return
     if app.refuse_if_occupied("start a research run"):
         return

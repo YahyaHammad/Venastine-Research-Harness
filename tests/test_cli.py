@@ -2804,6 +2804,9 @@ _REFUSED = {
     "--resume": ["--resume"],
     "--compare-runs": ["--compare-runs", "aaaa", "bbbb"],
     "--research-settings": ["--research-settings", "aaaa"],
+    # ROADMAP_v3 §115 (ME2). Named runs, so the argv is not mistaken for
+    # the bare spelling that reads every completed run.
+    "--sweep-constants": ["--sweep-constants", "aaaa"],
     "--same-config": ["--same-config"],
     "--allow-embedding": ["--allow-embedding"],
     "--min-similarity": ["--min-similarity", "0.9"],
