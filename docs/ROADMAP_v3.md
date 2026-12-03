@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed** - **(BUILT in batch 313)** (found by an outside licensing review and verified: `fetch_url` read no robots.txt; PRIVACY's publishing advice named `report.md` alone while `sources/` keeps whole pages and `supplied/` the user's files; PRIVACY said no other party sees the prompt while the critic, subagent, ensemble and decision models, and routers, can. The owner chose to honour robots.txt with a key that turns it off. RT1-RT4)
 - **§135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session** - **(BUILT in batch 310)** (found by an outside licensing review and verified: arXiv's API terms allow one request every three seconds and one connection at a time for all of a user's machines together; `arxiv_search` asked as fast as the model called it, retried at once, and every hosted session was its own process with nothing shared; README said the harness does not ignore rate limits. AP1-AP4)
 - **§134. The hosted demo: Gradio's own browser files refused, the font served from the deployment, and what a session leaves said before it starts** - **(BUILT in batch 309)** (found by an outside licensing and privacy review and verified: Gradio's server answered for its compiled frontend, ffmpeg.wasm's core, its favicon, theme and run-history page and FastAPI's docs, with no notices; the terminal loaded its font from Google Fonts, which saw every visitor's address; the landing page said nothing about privacy before a session started; a closed session's folder that failed to delete went unnoticed; and PRIVACY.md ended by saying there is no data controller beyond the user. HG1-HG4)
 - **§133. The dependency notices held to the manifests, the code of conduct under a stated license, and the license history recorded** - **(BUILT in batch 308)** (found by an outside licensing review and verified: eight rows of the core dependency table named versions requirements.txt had left, because nothing read the table; the code of conduct was adapted from Contributor Covenant 2.1, whose text states no license; and nothing recorded that the project's first 23 commits were MIT. The owner asked for tests that keep the packages used and the packages written about from drifting apart, and chose the Covenant 3.0 under CC BY-SA 4.0. LN1-LN6)
@@ -3101,6 +3102,83 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed
+
+**Found by an outside licensing review, verified against the code, and built in batch 313**
+(2026-12-03). One design fork reached the owner: whether to honour robots.txt at all. "Honour
+it, with a key": on by default, refusing what it disallows, and `respect_robots_txt: false`
+turns it off.
+
+### What was verified (2026-12-01)
+
+- **`fetch_url` read no robots.txt.** Its per-hop checks were the URL policy and the tool meter.
+  README and PRIVACY said fetched content "is subject to its origin's terms (including
+  `robots.txt`)", which left honouring it to the user.
+- **The publishing advice named `report.md` alone.** `persist_source_text` ships `true`, so
+  `output/<run_id>/sources/` keeps the text of every page a run retrieved, and `supplied/` the
+  user's own files, whole.
+- **PRIVACY said of the prompt and tool results "No other party sees them from this harness".**
+  `/critic` routes Passes 3a, 3b and 6b to a provider of the user's choosing, `/submodel` the
+  subagents, `ensemble_models` Pass 1 to every provider in a roster, and the `classified` shell
+  mode asks a decision model about each command. OpenRouter's privacy policy says it forwards a
+  request to the provider serving the model, which may keep it under its own terms. Only the
+  embedder was disclosed.
+
+### Decisions (RT1-RT4)
+
+- **RT1. `fetch_url` asks the site's robots.txt before every hop** (the owner's choice), after the
+  URL policy and before the request; a page served from the held copy sends nothing and asks
+  nothing. Matching is RFC 9309's, in `tools/builtin/_robots.py`, not `urllib.robotparser`,
+  which takes the first matching rule in file order where the RFC takes the longest, with Allow
+  winning a tie. The group is the one naming `venastine-research-harness`, the User-Agent's first
+  word, else `*`. A 4xx disallows nothing; a 5xx or no answer disallows the site, as the RFC says,
+  held for `ROBOTS_RETRY_S` (60 s); a read file is held `ROBOTS_TTL_S` (an hour) per scheme, host
+  and port. Five redirects are followed, each through the URL policy; 500 KiB is read and a rule
+  the limit cuts is dropped. The read goes through `_net_common.stream`, so the tool meter counts
+  and can refuse it. The refusal names robots.txt's address, the rule and the key, and
+  `wanted_sources` gives it its own reason, "refused by the site's robots.txt", so the run's
+  question can ask for the file.
+- **RT2. `respect_robots_txt: true`** in `config.yaml` turns it off when false (the owner's
+  choice). Not an authority key: it decides which pages are fetched, not what may run.
+- **RT3. PRIVACY's "What leaves your machine" names every model that reads research content**:
+  the critic and its passes, the subagent model, an ensemble roster, the decision model, the
+  embedder, and routers forwarding to whoever serves the model. `tests/test_privacy_recipients.py`
+  holds it to `core/pipeline_models.ROLES` and the critic's passes to the orchestrator's calls,
+  as `test_dependency_notices.py` holds the notices to the manifests.
+- **RT4. "If you publish a run"** (renamed from "a report") names `sources/` and `supplied/` and
+  the three different permissions -- to fetch, to send to a provider, to redistribute -- and
+  README's source-use paragraph says the same.
+
+### What §136 deliberately does not change
+
+- **Crawl-delay is not read.** It is not part of RFC 9309.
+- **The other tools.** `web_search`, `arxiv_search` (an API, under its terms, §135), OpenAlex and
+  MCP servers are services the harness calls, not pages it crawls.
+- **A site's other terms.** Nothing here can read a Terms of Service.
+
+### Built (batch 313)
+
+- **`tools/builtin/_robots.py`** (new): `rules_for`, `verdict`, `origin_of`, `site`, `refusal`,
+  `REFUSAL_PREFIX`, `PRODUCT_TOKEN`, `MAX_ROBOTS_BYTES`, `MAX_ROBOTS_REDIRECTS`, `ROBOTS_TTL_S`,
+  `ROBOTS_RETRY_S`. **`tools/builtin/fetch_url.py`**: the per-hop check. **`config_schema.py`** and
+  **`config.yaml`**: `respect_robots_txt`. **`core/reasoning/wanted_sources.py`**: `ROBOTS_REASON`.
+- **`tests/test_robots_txt.py`** (new, 45 tests) and **`tests/test_privacy_recipients.py`**
+  (new, 8 tests); the conftest's `robots_txt_not_asked`, which makes every robots.txt a 404
+  for the rest of the suite while the check itself still runs; the settable-scalar count, 182.
+- **PRIVACY.md**, **README.md** and **CONFIG_ARCHITECTURE.md**.
+
+A mutation pass made 33 mutations, one per claim, against a green control: the first matching rule winning, Disallow winning a tie, `$` and `*` read literally, the harness's own group not beating `*`, an empty Disallow disallowing everything, a 4xx disallowing the site and a 5xx or no answer disallowing nothing, a robots.txt redirect not followed or followed one hop short, a robots.txt hop skipping the URL policy, too many redirects disallowing, no read limit or a cut rule kept, no cache, an unread robots.txt held for the hour, a port taken for the same site, the refusal not naming the key, an unbounded quote, the read outside the tool meter, escapes and non-ASCII compared as written, another product token, a byte order mark or a comment read as text, robots.txt itself disallowable, fetch_url never asking, the key ignored, only the first hop asked, robots.txt asked before the URL policy, and a refusal classified by what it quotes. 32 were killed. The 33rd is equivalent: a rule before any user-agent line, if it is not skipped, forms a group naming no agent, which matches nothing. Two of the 32 survived the first pass, the read limit and the order against the URL policy, and the tests were made to see them: a rule wholly past 500 KiB, and which refusal a refused address gets. Against batch 310's commit, with a names-only `_robots` that refuses nothing and the docs as they were, 36 of the 53 new tests fail; the 17 that pass are controls -- the rules under which nothing is refused (a tie, no group, an empty Disallow, robots.txt itself, a 4xx, more than five redirects), the URL policy answering first, a held page asking nothing, names the shim supplies, the role-to-command map, the critic's passes read off the orchestrator, and PRIVACY's anchors. The first revert pass found a test passing for the wrong reason, a refused page that was never served; every refusal assertion now asks for robots.txt's own sentence.
+
+### Gap register (§136)
+
+- **Each harness process reads robots.txt for itself**; two windows each ask a site once an hour.
+- **A 429 for robots.txt disallows nothing**, as the RFC's 4xx rule says, though a site saying
+  "slow down" may mean it.
+- **A refusal stops grounding against that page**; the wanted-sources question is how the user
+  supplies it.
+
 ---
 
 ## §135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session

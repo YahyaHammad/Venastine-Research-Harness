@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 import config
 from safety.policy_enforcement import is_url_permitted, redact_output_text
-from tools.builtin import _net_common, _page_text
+from tools.builtin import _net_common, _page_text, _robots
 from tools.builtin._net_common import MAX_URL_CHARS, ThirdPartyText, TTLCache
 
 logger = logging.getLogger(__name__)
@@ -582,6 +582,15 @@ def run(params: dict) -> dict:
         refusal = is_url_permitted(url)
         if refusal:
             return {"error": refusal}
+
+        # ROADMAP_v3 §136 (RT1), the owner's choice: the site's robots.txt
+        # is asked before every hop, after the URL policy (so a refused host
+        # is not asked even for that) and before the request. A page served
+        # from the held copy above sends nothing, so asks nothing.
+        if config.RESPECT_ROBOTS_TXT:
+            refusal = _robots.refusal(url)
+            if refusal:
+                return {"error": refusal}
 
         try:
             # §31 (H7): streamed, so the headers are available before

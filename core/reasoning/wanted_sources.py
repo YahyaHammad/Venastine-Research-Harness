@@ -63,6 +63,7 @@ from urllib.parse import unquote, urlsplit
 import config
 from core.reasoning.source_corpus import arxiv_id_from_url, normalize_url
 from safety.policy_enforcement import redact_output_text
+from tools.builtin import _robots
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,10 @@ _STATUS_WORDS = {401: "refused access", 403: "refused access",
 MAYBE_WRONG = "the address may be wrong"
 NOT_FOUND = f"not found (HTTP 404): {MAYBE_WRONG}"
 NOT_FOUND_HEADING = f"Not found: {MAYBE_WRONG}"
+# ROADMAP_v3 §136: a page the site's robots.txt keeps this harness from is
+# exactly a file the user may have and supply.
+ROBOTS_REFUSAL = _robots.REFUSAL_PREFIX
+ROBOTS_REASON = "refused by the site's robots.txt"
 
 
 # ---------------------------------------------------------------------------
@@ -114,6 +119,10 @@ def reason(error: str) -> str:
     structured status would have to be added to every one of them."""
     text = error or ""
     low = text.lower()
+    # ROADMAP_v3 §136 (RT1): first, because the refusal quotes a stranger's
+    # rule and the reason it gives may say "timed out" or name a status.
+    if text.startswith(ROBOTS_REFUSAL):
+        return ROBOTS_REASON
     if low.startswith("could not read the pdf"):
         return "the PDF could not be read"
     if low.startswith("too many redirects"):

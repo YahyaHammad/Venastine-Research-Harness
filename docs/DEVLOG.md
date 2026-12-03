@@ -35382,3 +35382,22 @@ README's "does not ignore rate limits" now says what is kept and what cannot be.
 
 **Not done** (§135's gap register): two machines or two deployments are not paced together;
 `fetch_url` of arxiv.org pages is not paced by this.
+
+## Batch 313 -- fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed (ROADMAP_v3 §136, RT1-RT4) (2026-12-03)
+
+The outside review's last three documentation-and-fetching findings. `fetch_url` now reads a
+site's robots.txt before every request it sends there, by RFC 9309's rules rather than the
+standard library's first-match reading, and refuses what it disallows, naming the file, the rule
+and `respect_robots_txt: false`, which turns the check off (the owner's choice). A robots.txt
+that answers 4xx disallows nothing; one that answers 5xx, or not at all, keeps the site refused for
+a minute. PRIVACY.md no longer says nobody else sees the prompt: it names the critic, the subagent
+model, an ensemble roster, the decision model and the embedder, and says a router forwards to
+whoever serves the model. Its publishing section, now "If you publish a run", and README name
+`sources/` and `supplied/`, which keep whole documents. A new test holds PRIVACY's list to the
+model roles the code has.
+
+**Verification.**
+- A mutation pass made 33 mutations, one per claim, against a green control: the first matching rule winning, Disallow winning a tie, `$` and `*` read literally, the harness's own group not beating `*`, an empty Disallow disallowing everything, a 4xx disallowing the site and a 5xx or no answer disallowing nothing, a robots.txt redirect not followed or followed one hop short, a robots.txt hop skipping the URL policy, too many redirects disallowing, no read limit or a cut rule kept, no cache, an unread robots.txt held for the hour, a port taken for the same site, the refusal not naming the key, an unbounded quote, the read outside the tool meter, escapes and non-ASCII compared as written, another product token, a byte order mark or a comment read as text, robots.txt itself disallowable, fetch_url never asking, the key ignored, only the first hop asked, robots.txt asked before the URL policy, and a refusal classified by what it quotes. 32 were killed. The 33rd is equivalent: a rule before any user-agent line, if it is not skipped, forms a group naming no agent, which matches nothing. Two of the 32 survived the first pass, the read limit and the order against the URL policy, and the tests were made to see them: a rule wholly past 500 KiB, and which refusal a refused address gets.
+- Against batch 310's commit, with a names-only `_robots` that refuses nothing and the docs as they were, 36 of the 53 new tests fail; the 17 that pass are controls -- the rules under which nothing is refused (a tie, no group, an empty Disallow, robots.txt itself, a 4xx, more than five redirects), the URL policy answering first, a held page asking nothing, names the shim supplies, the role-to-command map, the critic's passes read off the orchestrator, and PRIVACY's anchors. The first revert pass found a test passing for the wrong reason, a refused page that was never served; every refusal assertion now asks for robots.txt's own sentence.
+
+- Batch 313's commit as first made (`8188e6e`): 11909 passed, 109 skipped, 1 failed in 3:02. The failure was real: `test_process_memos.py` refuses module-level state no autouse fixture is recorded as resetting, and `_robots`'s two caches were not recorded, though the conftest's `robots_txt_not_asked` clears both. `RESET_ELSEWHERE` now names them, and the commit was amended for it. Over the branch so far (batches 308-310 and 313): ruff is clean; bandit finds 47 against the baseline and none new.

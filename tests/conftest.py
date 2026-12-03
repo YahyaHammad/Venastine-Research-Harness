@@ -1071,6 +1071,29 @@ def clear_network_tool_caches():
 
 
 @pytest.fixture(autouse=True)
+def robots_txt_not_asked(monkeypatch):
+    """ROADMAP_v3 §136: every site's robots.txt reads as a 404, unless a
+    test puts `_robots._read` back (tests/test_robots_txt.py).
+
+    THE CHECK STILL RUNS -- `respect_robots_txt` stays at config.yaml's
+    `true` and every fetch_url test passes through `_robots.refusal` and its
+    cache. Only the network read is replaced, because each test that fakes
+    the transport fakes the pages it means, and a robots.txt request it did
+    not mean would land on its fake: a counted call, a redirect sequence
+    one hop off, a body served as robots.txt.
+    """
+    from tools.builtin import _robots
+
+    _robots.clear()
+    monkeypatch.setattr(
+        _robots, "_read",
+        lambda origin: _robots.Site(origin + "/robots.txt", _robots.ALLOW_ALL,
+                                    "the suite asks no robots.txt"))
+    yield
+    _robots.clear()
+
+
+@pytest.fixture(autouse=True)
 def isolated_network_ledger(tmp_path_factory, monkeypatch):
     """A fresh, TIMERLESS network ledger for every test (ROADMAP_v3 §53).
 

@@ -688,6 +688,15 @@ network_limit_mcp_mb: 0
 fetch_max_html_mb: 2
 fetch_max_pdf_mb: 32
 
+# Whether fetch_url asks a site's robots.txt before fetching from it, and
+# refuses a page it disallows for this harness (User-agent:
+# venastine-research-harness) or for every crawler (User-agent: *). The
+# refusal names the file and the rule. robots.txt is read once an hour per
+# site and counts against network_limit_tools_mb. One that cannot be read
+# (a server error, no answer) disallows the whole site for a minute, as RFC
+# 9309 says; one that is missing (a 404) disallows nothing.
+respect_robots_txt: true
+
 # ======================================================================
 # Shell and sandbox
 # ======================================================================

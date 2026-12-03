@@ -100,6 +100,16 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## robots.txt, a published run, and who reads research content (batch 313, ROADMAP_v3 §136)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url` asks robots.txt before each hop** | `test_robots_txt.py` | RT1. A test faking the transport would see a robots.txt request first; the conftest's autouse `robots_txt_not_asked` answers it as a 404 without a request, and a test that wants it puts `_robots._read` back |
+| **`respect_robots_txt` is a required key** | `test_the_key_ships_on_and_is_not_an_authority_key`, `test_setting_every_leaf_to_its_own_value_changes_nothing` | RT2. A `config.yaml` without it fails validation at launch, as any missing key does; 182 settable scalars |
+| **A robots refusal has its own wanted-sources reason** | `test_a_refusal_is_a_source_the_user_may_supply` | RT1. `wanted_sources.reason` checks `REFUSAL_PREFIX` first, before the status and timeout words the quoted reason may contain |
+| **PRIVACY's "If you publish a report" is "If you publish a run"** | `test_publishing_advice_covers_the_whole_run_folder`, `test_the_privacy_links_inside_the_file_resolve` | RT4. A link to `#if-you-publish-a-report` no longer resolves |
+| **12019 tests** | the documented-count checks | The 53 new tests |
+
 ## arXiv's pace (batch 310, ROADMAP_v3 §135)
 
 | Change | Test | Fix |

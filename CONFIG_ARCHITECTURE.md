@@ -1176,6 +1176,29 @@ it is read when the server states its size. It is parsed with pypdf in
 Neither is an authority key: each bounds how much is downloaded, not what
 may run. Text that is neither HTML nor a PDF keeps PG6's 64 KB.
 
+### `respect_robots_txt`
+
+true (ROADMAP_v3 §136, RT2, the owner's choice: honour it, and let a key
+turn it off). Whether `fetch_url` asks a site's robots.txt before every
+request it sends there, redirect hops included, and refuses a page it
+disallows. Matching follows RFC 9309 rather than `urllib.robotparser`,
+which takes the first matching rule in file order where the RFC takes
+the longest, with Allow winning a tie: on `Disallow: /` then
+`Allow: /public/` the two disagree about every page under /public/. The
+group is the one naming `venastine-research-harness`, the first word of
+the User-Agent the harness sends, else `*`.
+
+What the RFC says about a robots.txt that does not answer 2xx is
+followed as written: a 4xx (403 included) disallows nothing; a 5xx, or
+no answer at all, disallows the whole site, and that is held for a
+minute rather than the hour a read file is, so a passing outage passes;
+five redirects are followed and a sixth counts as no file. The read goes
+through the URL policy and the tool meter like any page. Crawl-delay is
+not part of RFC 9309 and is not read.
+
+Not an authority key: it decides which pages are fetched, not what may
+run or where content goes.
+
 ## Shell / sandbox (ROADMAP §7)
 
 ### `shell_binary`

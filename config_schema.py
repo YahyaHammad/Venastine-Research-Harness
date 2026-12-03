@@ -451,6 +451,8 @@ class HarnessConfig(_Model):
     # bound the download, not the memory.
     fetch_max_html_mb: PositiveNumber
     fetch_max_pdf_mb: PositiveNumber
+    # ROADMAP_v3 §136 (RT2), the owner's choice: on, and a key turns it off.
+    respect_robots_txt: StrictBool
 
     # -- Shell / sandbox ---------------------------------------------------
     shell_binary: str

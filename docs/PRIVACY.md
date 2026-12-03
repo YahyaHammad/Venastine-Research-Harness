@@ -39,13 +39,20 @@ The export is refreshed when a research attempt ends, including after a failure.
 
 Only explicit external calls you configured or the model chose:
 
-* **LLM provider** — the prompt + tool results are sent to the provider named in `providers.json` (e.g. `ANTHROPIC`, `OPENAI`, your OpenAI-compatible endpoint at `API_URL`). No other party sees them from this harness. Anything key-shaped in a tool result is redacted first; an object's key is a name and is not rewritten, so a credential a tool or MCP server returned *as* a key is sent with the result (ROADMAP_v3 §131).
+* **LLM provider** — the prompt + tool results are sent to the provider your session uses (an entry such as `ANTHROPIC`, `OPENAI`, or your OpenAI-compatible endpoint at `API_URL`). Anything key-shaped in a tool result is redacted first; an object's key is a name and is not rewritten, so a credential a tool or MCP server returned *as* a key is sent with the result (ROADMAP_v3 §131).
 * **Tool fetches** — `web_search` (via `ddgs` → DuckDuckGo/Brave/etc.), `fetch_url` (direct HTTP GET), `arxiv_search`, and any **MCP server** you listed in `mcp.json` (stdio `command` or http `url`/`headers`). Each is a real HTTP/process call; the target site/server sees the request.
+* **The other models you choose** (ROADMAP_v3 §136). Each of these is a further provider seeing research content, and each is chosen by you -- by a command or in `config.yaml`, never by a project's `settings.json`:
+  * the **critic** (`/critic`, or `critic_model`): Passes 3a, 3b and 6b of every research run, which is each claim, the sources it cites and what those passes fetch while checking it;
+  * the **subagent model** (`/submodel`): the task a spawned subagent is given and everything its tools return;
+  * an **ensemble** (`ensemble_mode` with `ensemble_models`): Pass 1's prompt, once for each provider in the roster;
+  * the **decision model** of the `classified` shell mode (`shell_classifier_*`): the command and the project path, never the agent's stated reason;
+  * the **embedder**, below.
+* **A router passes a request on.** A provider entry can be a router rather than the company that serves the model: OpenRouter, Hugging Face's Inference Providers, or an OpenAI-compatible gateway at `API_URL`. A router forwards what it receives to whichever company serves the model, chosen by you or by its own routing, and that company keeps and uses it under its own terms, which this harness neither sets nor sees. OpenRouter's privacy policy says so.
 * **Embedder** — if you set one with `/embedder`, each claim's text and windows of the pages a run fetched are sent to that provider to be turned into vectors. It is a second provider seeing your research content, which is why choosing it is a command rather than a `settings.json` key a cloned repository could set. With no embedder configured, nothing is sent and every run says so in its trace. When you compare stored runs, the input consists of redacted claim text with HTTP(S) URL queries and fragments removed. A different or unknown embedder provider, model or origin requires confirmation first. An interactive CLI or the TUI asks for it. In a non-interactive CLI, `--allow-embedding` supplies that permission.
 * **OpenAlex** (`api.openalex.org`) — **off by default**. When `SCHOLAR_LOOKUP` is on, the DOI or arXiv id of each cited paper is looked up to score its venue, citation standing and authors. What leaves is the identifier and the shape of the cohort query — never your claim text, never your query. No contact address is sent unless you set `SCHOLAR_MAILTO` yourself; the harness never derives one from your git config or environment. If you set `OPENALEX_API_KEY` (in the environment or `.env`), it is sent as an `Authorization` header, never in a URL, and only when `scholar_api_url` is `https://api.openalex.org`; a redirect to another host does not carry it (ROADMAP_v3 §107). A failed lookup's line in the run's trace names the status and the path, never the query string, so the contact address does not reach the trace either. This is the one call made outside the tool layer, so it does not appear in `granted_calls.json`.
 * Nothing else. There is no crash reporter, no update check, no hosted proxy.
 
-Fetched content is subject to its origin's terms (including `robots.txt` / ToS). See the grounding note in `README.md` — do not republish `report.md`/`report.pdf` with large verbatim excerpts without rights.
+Fetched content is subject to its origin's terms (including `robots.txt` / ToS). `fetch_url` reads a site's `robots.txt` before fetching from it and refuses what it disallows, unless `respect_robots_txt: false` is set in `config.yaml` (ROADMAP_v3 §136); a site's other terms are not something it can read. See [If you publish a run](#if-you-publish-a-run) for what a run folder holds.
 
 ## Retention and deletion
 
@@ -77,9 +84,11 @@ Everything above describes the harness on your machine. The hosted demo -- a Hug
 * **The code it runs is a commit of `main` that passed every CI check**, named in the page's footer (`build` and the commit). The Space is redeployed automatically once every check on a new commit has passed, and the Studio by hand with the same checks; whoever can merge to `main` decides what runs beside your sign-in (§79 HD9). The deploy itself holds a token for the Space and nothing of yours.
 * **Gradio's analytics are off.** The page is served by Gradio, which by default reports each start to huggingface.co and api.gradio.app; the demo sets `GRADIO_ANALYTICS_ENABLED=False` unless its operator turns them back on, and with it off none of those calls was made (measured 2026-10-22). ModelScope also mounts persistent storage into every Studio (`/mnt/workspace`, and `/tmp/gradio`); no session writes to either.
 
-## If you publish a report
+## If you publish a run
 
 `output/<run_id>/report.md` may quote third-party pages. Before publishing, verify you have the right to share those excerpts (fair-use / citation) and redact any private data that entered via a tool result or a prompted memory.
+
+A run folder holds more than its report (ROADMAP_v3 §136). `sources/` keeps the text of every page the run retrieved, whole, and `supplied/` the files you gave it, as you left them; the passes' files (`01_raw_response.md` onwards) may quote both. Three permissions are at stake, and they are different ones: a site's `robots.txt` and terms decide whether it may be fetched; the providers that read your research content (above) receive it under their own terms; and publishing a copy is redistribution, which neither of the first two grants. Leave `sources/` and `supplied/` out of anything you share, or set `persist_source_text: false` before the run, unless you hold the rights to those documents.
 
 ## Questions
 
