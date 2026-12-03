@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own** - **(BUILT in batch 314)** (found by an outside licensing review and verified: OpenAI's Sign in with ChatGPT guide asks for a registration per account, never overwritten, checked before it becomes active and kept when it signs out; the harness kept one per install, refused a second account, and dropped the registration to change account. The owner chose to build it: a picker, accounts named by email, `--forget` removing one, each window on its own. Supersedes CG12. MA1-MA5)
 - **§136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed** - **(BUILT in batch 313)** (found by an outside licensing review and verified: `fetch_url` read no robots.txt; PRIVACY's publishing advice named `report.md` alone while `sources/` keeps whole pages and `supplied/` the user's files; PRIVACY said no other party sees the prompt while the critic, subagent, ensemble and decision models, and routers, can. The owner chose to honour robots.txt with a key that turns it off. RT1-RT4)
 - **§135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session** - **(BUILT in batch 310)** (found by an outside licensing review and verified: arXiv's API terms allow one request every three seconds and one connection at a time for all of a user's machines together; `arxiv_search` asked as fast as the model called it, retried at once, and every hosted session was its own process with nothing shared; README said the harness does not ignore rate limits. AP1-AP4)
 - **§134. The hosted demo: Gradio's own browser files refused, the font served from the deployment, and what a session leaves said before it starts** - **(BUILT in batch 309)** (found by an outside licensing and privacy review and verified: Gradio's server answered for its compiled frontend, ffmpeg.wasm's core, its favicon, theme and run-history page and FastAPI's docs, with no notices; the terminal loaded its font from Google Fonts, which saw every visitor's address; the landing page said nothing about privacy before a session started; a closed session's folder that failed to delete went unnoticed; and PRIVACY.md ended by saying there is no data controller beyond the user. HG1-HG4)
@@ -3102,6 +3103,87 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own
+
+**Found by an outside licensing review, verified against OpenAI's guide, and built in batch 314**
+(2026-12-03). The owner chose to build it rather than keep one account per install, and answered
+four forks, each with the recommended choice: `/connect chatgpt` shows a picker; accounts are named
+by the email in OpenAI's ID token; `/disconnect chatgpt --forget` removes the one account; and each
+window keeps its own account.
+
+### What was verified (2026-12-01)
+
+- **OpenAI's Sign in with ChatGPT guide** asks an app that supports several accounts to keep each
+  account's registration -- its basic account information, its issued client id and its
+  credentials -- apart from every other, even under one email; never to overwrite one account's
+  credentials with another's; to complete and check the selected account's sign-in before making
+  it active; and to switch without signing every other account out. Switching back reuses that
+  account's client id and the host's `ext_agent_host_id`. Signing out stops requests, revokes the
+  refresh token and clears the local tokens, and keeps the account-to-client mapping and the host
+  id; revoking does not delete the registered client. A picker is optional, and shows the active
+  account when there is one.
+- **The harness kept one account per install** (§83, CG12): a callback naming another client id
+  was refused, and `/disconnect chatgpt --forget`, which dropped the registration, was the only way
+  to change account.
+
+### Decisions (MA1-MA5)
+
+- **MA1. `chatgpt_auth.json` is version 2**: `accounts`, keyed by OpenAI's account id (the ID
+  token's `sub`), each holding its client id, its email, whether the plan notice was shown and,
+  while signed in, its tokens; `active`; and the install's `host_id`. A version-1 file is read as
+  its one account, its tokens still usable and revocable under the client id they were issued to,
+  and written as version 2 at the next change.
+- **MA2. A registration per account.** `start()` registers another account, with
+  `dynamic_agent_client` and the app's name; `start(account=...)` signs a saved one in again with
+  its own client id, and `complete` refuses it -- nothing changed -- unless OpenAI answers with that
+  client id and an ID token for that account, revoking any tokens the refused exchange brought.
+  Another account's sign-in never touches the others. The same account answered with a new client
+  id takes it, and the sign-in it replaces is revoked under the old one.
+- **MA3. `/connect chatgpt` with an account saved opens a picker** (the owner's choice): each
+  account by its email -- kept in the 0600 file; the end of its id where OpenAI sent none -- signed
+  in, signed out or in use in this window, and "+ Add another account". Picking another signed-in
+  account switches at once; picking a signed-out one, or this window's own, signs in to that
+  account again, which is also how a sign-in that did not share the plan is asked again. The
+  header names the account by its email beside "Using ChatGPT plan" (the owner's choice).
+- **MA4. Each window keeps its account** (the owner's choice): `chatgpt_auth._window`. The file's
+  `active` is the last account chosen, where a new window starts; a switch never moves another
+  window's account.
+- **MA5. `/disconnect chatgpt` signs this window's account out and keeps its registration**, as the
+  guide asks; `--forget` removes that account from the install and leaves every other (the owner's
+  choice). CG12 is superseded.
+
+### What §137 deliberately does not change
+
+- **Local installs only** (CG1): a hosted deployment still cannot sign in to the plan.
+- **The CLI** has no `/connect`.
+- **OpenAI's record of the app**: `--forget` removes an account here; ChatGPT's connected-apps page
+  is where the app is removed at OpenAI.
+
+### Built (batch 314)
+
+- **`core/chatgpt_auth.py`**: `STORE_VERSION` 2, `_from_version_1`, `_window`, `_here`,
+  `start(account=)`, `use`, `accounts` and `Account`, `Status.email` and `Status.saved`,
+  `Completed.label`, `MAX_EMAIL_CHARS`; `complete`, `access_token`, `mark_notice_shown` and
+  `sign_out` on this window's account.
+- **`tui/screens.py`**: `AccountPickerScreen`, `NEW_ACCOUNT`; **`tui/app.py`**: `_connect_chatgpt`,
+  the header, the sign-in and sign-out wording; **`tui/app.tcss`**.
+- **`tests/test_chatgpt_auth.py`** (90 tests, 21 new) and **`tests/test_chatgpt_tui.py`**
+  (41, 5 new); the picker's rows in `test_tui.py`'s two modal tables; the conftest resets
+  `_window` between tests. PRIVACY.md's row and README.
+
+A mutation pass made 34 mutations, one per claim, against a green control: a version-1 file's session, notice or host id dropped, or the file not read; a window following the file's `active`, or a new window not starting on it; another account's sign-in sending this window's client id; an unsaved or a removed account's sign-in going ahead; a saved account accepting another client id or another account's ID token, or the tokens such an exchange brought left alive; another account's sign-in overwriting the saved ones; a sign-in not moving this window; the notice not kept per account; the email not kept, not cut, or cleared by a sign-in without one; a replaced sign-in revoked under the new client id; a refresh reading the file's account or writing outside it, and an ended one keeping the session; sign-out ending the file's account or dropping the registration, and `--forget` removing every account or leaving `active` on it; `use()` switching to a signed-out account or not moving where a new window starts; the status reading the file's account; and in the TUI the picker never shown, another signed-in account signed in again rather than switched to, this window's own switched to rather than signed in, a signed-out account signed in as a new one, and the header not naming the account. All 34 were killed. Against batch 313's commit, with names-only stand-ins for the new names, 25 of the 26 new tests fail; the one that passes is a control -- a version-1 file holding only a host id keeps it, which the old code did by reading its own format. The 34 older tests that read the file through the rewritten helpers fail there as well, and the 70 that were left alone pass.
+
+### Gap register (§137)
+
+- **An older build reads a version-2 file as signed out**, and its first sign-in -- its first
+  `/connect chatgpt`, which writes a host id -- replaces the file, every saved account's tokens
+  with it, unrevoked. Going back to an older build means `/disconnect chatgpt` for each account
+  first, so no live token is dropped unrevoked.
+- **An open window is not told of a switch made in another**, by design; its header names its own
+  account.
+
 ---
 
 ## §136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed
@@ -8346,7 +8428,7 @@ transport; the harness speaks HTTP to every provider and keeps doing so.
 | **CG9** | **`/disconnect <name>` removes any provider's stored credential; the owner's choice.** It deletes the entry from `providers.json` or from the session's overlay and forgets the cached client. For CHATGPT it first revokes the refresh token at OpenAI's revocation endpoint -- an empty 200 is success, a network error or a 5xx is retried with backoff -- and when revocation cannot be confirmed it clears the tokens anyway and says where to disconnect the app in ChatGPT. For every other provider the harness cannot revoke, so it says where the person can: the sign-in's page in `_REVOKE_PAGES`, or the preset's key page for a pasted key. Declined: a sign-out for ChatGPT alone |
 | **CG10** | **OpenAI's error table is followed code by code, and a passing failure never deletes a credential.** A usage limit (429) pauses plan requests, points at Manage usage and is never retried. An ineligible user (403) is told once, with no retry and no new sign-in. A 503 is retried with bounded backoff. An unsupported capability (400) names its `error.param` and is not resent unchanged. A refresh refused as unusable (`invalid_grant` and its kin) clears the tokens and asks for a new sign-in. A network failure or a 5xx leaves every stored token as it was |
 | **CG11** | **Slice 1 ships on its own; the owner's choice.** `/connect chatgpt` and `/disconnect` work before the plan can answer, so the token side can be tried live on the owner's account. `/model CHATGPT` refuses with one sentence saying the plan signs in and answers arrive with slice 2, and no `providers.json` entry is written until then. Declined: one batch with slice 2, and slice 1 hidden from `/connect` until slice 2. **Lifted in batch 188** with slice 2b: `/model CHATGPT` refuses only while signed out, saying how to sign in, and the entry is CG20's |
-| **CG12** | **One ChatGPT account per install, and it can be forgotten; the owner's choice.** `/disconnect chatgpt` signs out and keeps the registration -- the host id and the issued client id, which OpenAI says survive revocation -- so the next sign-in reuses it. `/disconnect chatgpt --forget` drops the registration too, so the next sign-in can be another account. A callback naming a client id other than the saved one is refused, as OpenAI's page says. The host id stays even then: it names the install, not an account. Declined: several accounts, switchable. **Amended in batch 185**, after the owner's live check found the two forms indistinguishable on screen: the confirmation and the result of BOTH now say what happens to the registration -- plain `/disconnect chatgpt` that it stays and the next sign-in reuses it without the notice, `--forget` that it is dropped and the next sign-in registers afresh, may be another account and shows the notice again -- from one function, `_registration_clause`, so the two moments cannot disagree |
+| **CG12** | **One ChatGPT account per install, and it can be forgotten; the owner's choice.** `/disconnect chatgpt` signs out and keeps the registration -- the host id and the issued client id, which OpenAI says survive revocation -- so the next sign-in reuses it. `/disconnect chatgpt --forget` drops the registration too, so the next sign-in can be another account. A callback naming a client id other than the saved one is refused, as OpenAI's page says. The host id stays even then: it names the install, not an account. Declined: several accounts, switchable. **Amended in batch 185**, after the owner's live check found the two forms indistinguishable on screen: the confirmation and the result of BOTH now say what happens to the registration -- plain `/disconnect chatgpt` that it stays and the next sign-in reuses it without the notice, `--forget` that it is dropped and the next sign-in registers afresh, may be another account and shows the notice again -- from one function, `_registration_clause`, so the two moments cannot disagree. **Superseded by §137 (batch 314)**, the owner's choice after an outside review read OpenAI's guide: a registration per account, a picker, sign-out keeping the registration, and `--forget` removing one account |
 | **CG13** | **`/disconnect` blanks a key and keeps the entry; the owner's choice.** `credentials.forget_key` empties `API_KEY` and leaves every other field -- the URL, both flags, `echoes_reasoning`, `accepts_images` -- exactly as `save_credentials` keeps them when a key is replaced, so a later `/connect` returns to the same entry. A session-only key (HD5) is dropped from the overlay and the file is never written. Declined: deleting the whole entry |
 | **CG14** | **`/disconnect` asks first; the owner's choice.** A `ConfirmScreen`, No focused, names what goes and where the provider's own revoke page is -- the sign-in's, the key page, or both -- because the harness forgets a key it cannot revoke and the key may not be recoverable. Declined: removing at once |
 | **CG15** | **The provider in use may be disconnected, and it is said; the owner's choice.** The confirmation and the result both say the next message needs `/model` or `/connect`; nothing switches behind the person's back. Declined: refusing until another provider is chosen, which would also block disconnecting the only one |

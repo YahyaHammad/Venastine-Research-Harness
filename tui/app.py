@@ -116,8 +116,10 @@ from tui import diffs, history, hosted_driver, meters, preferences, ravens, them
 from tui.commands import SlashCommand, bind
 from tui.commands import registry as commands
 from tui.screens import (
+    NEW_ACCOUNT,
     NEW_PROVIDER,
     PROVIDER_FLAGS,
+    AccountPickerScreen,
     AgentPickerScreen,
     ClaimsScreen,
     ConfirmScreen,
@@ -2077,12 +2079,15 @@ class VenastineApp(App):
             from core import chatgpt_auth
 
             state = chatgpt_auth.status()
+            # §137 (MA3, the owner's choice): whose plan, by its email.
+            who = f" | {state.email}" if state.email else ""
             if not state.signed_in:
                 pair += " | Signed out | use /connect or add API key"
             elif not state.plan_usage:
-                pair += " | Plan access not granted | use /connect or add API key"
+                pair += (f"{who} | Plan access not granted | use /connect or "
+                         f"add API key")
             else:
-                pair += f" | {_USING_PLAN}"
+                pair += f"{who} | {_USING_PLAN}"
         sub = model_connect.submodel_label()
         if sub:
             pair += f"{_SUBAGENTS_SEPARATOR}{sub}"
@@ -8711,7 +8716,7 @@ def _cmd_connect(app: "VenastineApp", args: str) -> None:
 
             err(chatgpt_auth.LOCAL_ONLY)
             return
-        _sign_in_chatgpt(app, preset)
+        _connect_chatgpt(app, preset)
         return
 
     if preset.sign_in in hosted.BRIDGE_SIGN_IN_NAMES and "--key" not in flags:
@@ -8875,6 +8880,9 @@ class _ChatgptSignIn:
         self.screen = None
         self.claimed = False
         self.stopped = threading.Event()
+        # The saved account it signs in to again, as the picker named it;
+        # empty for another account (§137, MA2).
+        self.label = ""
         self._lock = threading.Lock()
 
     def attach(self, sign_in) -> bool:
@@ -8893,8 +8901,67 @@ class _ChatgptSignIn:
                 self.sign_in.close()
 
 
-def _sign_in_chatgpt(app: "VenastineApp", preset) -> None:
-    """Sign in to the ChatGPT plan (§83 slice 1; CG5, CG8, CG11).
+def _connect_chatgpt(app: "VenastineApp", preset) -> None:
+    """`/connect chatgpt`: a first account signs in; with any saved, the
+    picker (ROADMAP_v3 §137, MA3, the owner's choice).
+
+    Picking another signed-in account switches this window to it at once,
+    and a new window starts on it too. Picking a signed-out one, or this
+    window's own, signs in to that account again -- which is how a sign-in
+    that did not share the plan is asked again -- and it becomes active
+    only once OpenAI's answer is checked. "Add another account" registers
+    one more. No other window's account changes (MA4).
+    """
+    from core import chatgpt_auth
+
+    try:
+        saved = chatgpt_auth.accounts()
+    except model_connect.ConnectError as exc:
+        app._transcript.write_error(str(exc))
+        return
+    if not saved:
+        _sign_in_chatgpt(app, preset)
+        return
+    by_id = {row.account: row for row in saved}
+
+    def state(row) -> str:
+        if row.signed_in and row.here:
+            return "in use in this window"
+        return "signed in" if row.signed_in else "signed out"
+
+    def chosen(value) -> None:
+        if value is None:
+            app._transcript.write_system("Nothing was changed.")
+            return
+        if value is NEW_ACCOUNT:
+            _sign_in_chatgpt(app, preset)
+            return
+        row = by_id.get(value)
+        if row is None:
+            return
+        if row.here or not row.signed_in:
+            _sign_in_chatgpt(app, preset, account=row.account,
+                             label=row.label)
+            return
+        try:
+            chatgpt_auth.use(row.account)
+        except model_connect.ConnectError as exc:
+            app._transcript.write_error(str(exc))
+            return
+        app._transcript.write_system(
+            f"This window now uses the ChatGPT plan as {row.label}, and a new "
+            f"window starts on it. Other open windows keep their account.")
+        app.refresh_status()
+
+    app.push_screen(AccountPickerScreen(
+        [(row.account, f"{row.label} — {state(row)}") for row in saved]),
+        chosen)
+
+
+def _sign_in_chatgpt(app: "VenastineApp", preset, *,
+                     account: "str | None" = None, label: str = "") -> None:
+    """Sign in to the ChatGPT plan (§83 slice 1; CG5, CG8, CG11), as a
+    saved `account` again, or as one more (§137, MA2).
 
     OpenAI's redirect comes back to a one-shot listener on 127.0.0.1, and
     the paste prompt is up from the start for a browser on another machine;
@@ -8906,13 +8973,14 @@ def _sign_in_chatgpt(app: "VenastineApp", preset) -> None:
     from core import chatgpt_auth
 
     wait = _ChatgptSignIn(app, preset)
+    wait.label = label
     app._connect_wait = wait
     app._transcript.write_system("Continue with ChatGPT: asking OpenAI where "
                                  "to sign in…")
 
     def work() -> None:
         try:
-            sign_in = chatgpt_auth.start()
+            sign_in = chatgpt_auth.start(account=account)
         except model_connect.ConnectError as exc:
             app.post_message(ChatgptAnswered(wait, str(exc)))
             return
@@ -8942,12 +9010,14 @@ def _chatgpt_prompt(app: "VenastineApp", wait: _ChatgptSignIn) -> None:
     if app._connect_wait is not wait:
         return
     url = wait.sign_in.url
+    who = (f" Sign in as {wait.label}: another account is refused here, and "
+           f"/connect chatgpt adds one." if wait.label else "")
     app._transcript.write_system(
         f"Continue with ChatGPT: {url} — approve sharing your ChatGPT plan "
         f"with \"{chatgpt_auth.AGENT_NAME}\", and this finishes by itself "
         f"when the page comes back. If your browser is on another machine, "
         f"paste the address it ended on instead. /connect cancel stops "
-        f"waiting.")
+        f"waiting.{who}")
     app._transcript.open_url(url)
     _chatgpt_ask_paste(app, wait)
 
@@ -9045,8 +9115,10 @@ def _finish_chatgpt(app: "VenastineApp", done) -> None:
         return
     if done.plan_usage:
         app._transcript.write_system(
-            "Connected the ChatGPT plan as CHATGPT. Choose a model: /model "
-            "CHATGPT <name>. /disconnect chatgpt signs out.")
+            f"Connected the ChatGPT plan as CHATGPT, signed in as "
+            f"{done.label}; this window uses it, and a new window starts on "
+            f"it. Choose a model: /model CHATGPT <name>. /disconnect chatgpt "
+            f"signs out, and /connect chatgpt picks or adds an account.")
     else:
         app._transcript.write_error(
             "OpenAI signed you in but did not share the ChatGPT plan, so "
@@ -9286,8 +9358,8 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
     provider = preset.provider if preset else names[0].upper()
     forget = "--forget" in flags
     if forget and provider != "CHATGPT":
-        err("--forget is for chatgpt only: it drops the ChatGPT plan's "
-            "registration.")
+        err("--forget is for chatgpt only: it removes a ChatGPT account from "
+            "this install.")
         return
     in_use = (" It is the provider this session is using, so the next "
               "message needs /model or /connect first."
@@ -9296,14 +9368,15 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
     if provider == "CHATGPT":
         state = chatgpt_auth.status()
         if not state.signed_in and not (forget and state.registered):
-            err("The ChatGPT plan is not signed in."
-                + (" Its registration stays; /disconnect chatgpt --forget "
-                   "drops it." if state.registered else ""))
+            err("The ChatGPT plan is not signed in in this window."
+                + (" Its account stays saved; /disconnect chatgpt --forget "
+                   "removes it." if state.registered else ""))
             return
+        whose = f" as {state.email}" if state.email else ""
         title = "Sign out of the ChatGPT plan?"
-        body = ("This revokes the sign-in at OpenAI and deletes its tokens "
-                f"from {chatgpt_auth.auth_path()}." if state.signed_in
-                else "There is no sign-in to revoke.")
+        body = (f"This revokes this window's sign-in{whose} at OpenAI and "
+                f"deletes its tokens from {chatgpt_auth.auth_path()}."
+                if state.signed_in else "There is no sign-in to revoke.")
         body += _registration_clause(forget)
         confirm = "Sign out"
     else:
@@ -9380,13 +9453,13 @@ def _registration_clause(forget: bool) -> str:
     what happens to the registration, not only the one that drops it.
     """
     if forget:
-        return (" This install's registration is dropped as well, so the "
-                "next /connect chatgpt registers afresh, may be another "
-                "ChatGPT account, and shows the first-sign-in notice again. "
+        return (" The account is removed from this install as well, so "
+                "signing in to it again registers it afresh and shows the "
+                "first-sign-in notice again; any other saved account stays. "
                 "OpenAI keeps its own record of the app either way.")
-    return (" This install's registration stays, so the next /connect "
-            "chatgpt reuses it, for the same account, without the "
-            "first-sign-in notice; --forget would drop it too.")
+    return (" The account stays saved, as OpenAI asks, so /connect chatgpt "
+            "lists it and signing in to it again reuses its registration, "
+            "without the first-sign-in notice; --forget would remove it too.")
 
 
 def _finish_disconnect(app: "VenastineApp", message: DisconnectFinished) -> None:

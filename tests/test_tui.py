@@ -3670,6 +3670,7 @@ def _modal_cases():
     branch composes the permission dialog, its populated branch the grant
     one."""
     from tui.screens import (
+        AccountPickerScreen,
         AgentPickerScreen,
         ClaimsScreen,
         ConfirmScreen,
@@ -3755,6 +3756,12 @@ def _modal_cases():
          lambda: ProviderPickerScreen(
              [("LOCAL", "LOCAL  --  http://localhost:1234/v1  --  no key")]),
          "#provider-picker-dialog"),
+        # ROADMAP_v3 §137 (MA3): /connect chatgpt's saved accounts.
+        ("account-picker",
+         lambda: AccountPickerScreen(
+             [("user-1", "researcher@example.com — in use in this window"),
+              ("user-2", "account ...user-2 — signed out")]),
+         "#account-picker-dialog"),
         ("provider-form-new", lambda: ProviderFormScreen(),
          "#permission-dialog"),
         ("provider-form-edit",
@@ -3936,6 +3943,7 @@ _SIGN_IN_URL = ("https://www.modelscope.ai/oauth/authorize?client_id="
 def _overflowing_modal_cases():
     """The same constructors, given enough to outgrow the dialog."""
     from tui.screens import (
+        AccountPickerScreen,
         ClaimsScreen,
         ConfirmScreen,
         GrantPickerScreen,
@@ -4011,6 +4019,12 @@ def _overflowing_modal_cases():
              [(f"P{i}", f"P{i}  --  https://{'x' * 90}.example/v1  --  "
                         f"key held") for i in range(30)]),
          "#provider-picker-dialog"),
+        # ROADMAP_v3 §137: thirty accounts, each at a long email.
+        ("account-picker-long",
+         lambda: AccountPickerScreen(
+             [(f"user-{i}", f"{'x' * 90}{i}@example.com — signed in")
+              for i in range(30)]),
+         "#account-picker-dialog"),
     ]
 
 

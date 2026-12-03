@@ -100,6 +100,19 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## Several ChatGPT accounts (batch 314, ROADMAP_v3 §137)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`chatgpt_auth.json` is version 2** | `TestAVersionOneFile`, `test_the_session_and_registration_are_stored` | MA1. `accounts` keyed by account id, and `active`; a test reading `data["session"]` or `data["registration"]` reads `data["accounts"][account]` |
+| **`start()` registers another account** | `test_a_later_sign_in_sends_the_saved_client_id`, `test_another_accounts_client_id_is_refused`, `test_a_later_callback_without_a_client_id_uses_the_saved_one` | MA2. `start(account=...)` signs a saved one in again; without it a sign-in is a new registration |
+| **`Completed` and `Status` gained fields** | `test_without_the_plan_scope_the_sign_in_is_kept_but_unused`, `test_it_follows_the_file` | MA3. `Completed.label`; `Status.email` and `Status.saved`, defaulted, so a positional `Status(...)` still builds |
+| **`/connect chatgpt` with an account saved opens the picker** | `test_the_notice_says_what_openai_asks_and_shows_once`, `test_signing_out_changes_the_header_through_restart_and_reconnect` | MA3. A TUI test that signs in again chooses in `AccountPickerScreen` first, as `_signed_in(pick=...)` does |
+| **The sign-out wording** | `test_the_plan_is_signed_out_and_its_registration_kept`, `test_forget_drops_the_registration_too` | MA5. "The account stays saved"; with `--forget`, "removed from this install as well" |
+| **`AccountPickerScreen` is a modal screen** | `test_the_table_has_a_row_for_every_modal_screen` | MA3. A row in `_modal_cases()` and one in `_overflowing_modal_cases()` |
+| **`chatgpt_auth._window` is process state** | `test_every_memo_in_production_is_reset_or_exempt` | MA4. `reset_process_memos` sets it back to None |
+| **12053 tests** | the documented-count checks | The 26 new tests, and 8 from the picker's two modal rows |
+
 ## robots.txt, a published run, and who reads research content (batch 313, ROADMAP_v3 §136)
 
 | Change | Test | Fix |

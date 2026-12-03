@@ -7,7 +7,8 @@ that closes itself, CG8's notice, the hosted and `--key` refusals, and
 entry a sign-in writes and `/disconnect` keeps (CG20), `/model CHATGPT` --
 refused only while signed out, CG11 lifted -- the header's "Using ChatGPT
 plan" and its Manage usage click (CG8, CG19), and a usage limit's line
-leading with Manage usage.
+leading with Manage usage. ROADMAP_v3 §137 (batch 314): `/connect chatgpt`'s
+account picker, the header naming the account, and sign-out keeping it.
 
 The sign-in is REAL from the TUI down: the real listener on 127.0.0.1, the
 real token file, real ID tokens checked by real PyJWT. Only OpenAI is fake,
@@ -27,6 +28,7 @@ import credentials
 from core import chatgpt_auth, connect
 from tests.conftest import settle
 from tests.test_chatgpt_auth import FakeOpenAI
+from tests.test_chatgpt_auth import _sign_in as _core_sign_in
 
 FAKE_OR_KEY = "sk-or-v1-" + "f9e8d7c6" * 8
 
@@ -73,14 +75,21 @@ def _open(url):
         return response.status
 
 
-async def _signed_in(app, pilot, openai, *, notice_due=True):
+async def _signed_in(app, pilot, openai, *, notice_due=True, pick=None):
     """Drive a whole sign-in through the listener and acknowledge the
-    notice, leaving the app idle."""
+    notice, leaving the app idle. With an account saved, the picker comes
+    first (§137): `pick` is what to choose there, the first row unless
+    named."""
     from tui.app import _cmd_connect
-    from tui.screens import NoticeScreen, SecretScreen
+    from tui.screens import AccountPickerScreen, NoticeScreen, SecretScreen
 
     _cmd_connect(app, "chatgpt")
-    assert await settle(pilot, lambda: isinstance(app.screen, SecretScreen))
+    assert await settle(pilot, lambda: isinstance(
+        app.screen, (SecretScreen, AccountPickerScreen)))
+    if isinstance(app.screen, AccountPickerScreen):
+        app.screen.dismiss(pick or app.screen._rows[0][0])
+        assert await settle(pilot, lambda: isinstance(app.screen,
+                                                      SecretScreen))
     assert await asyncio.to_thread(_open, _callback(app, openai)) == 200
     if notice_due:
         assert await settle(pilot, lambda: isinstance(app.screen, NoticeScreen))
@@ -132,8 +141,9 @@ class TestSigningIn:
             text = _text(app)
         data = json.loads(open(chatgpt_auth.auth_path(),
                                encoding="utf-8").read())
-        assert data["session"]["plan_usage"] is True
-        assert data["registration"]["notice_shown"] is True
+        entry = data["accounts"][openai.sub]
+        assert entry["session"]["plan_usage"] is True
+        assert entry["notice_shown"] is True
         assert "Connected the ChatGPT plan" in text
         assert not [v for v in openai.secrets if v in text], \
             "a token or the code reached the transcript"
@@ -142,7 +152,7 @@ class TestSigningIn:
     async def test_the_notice_says_what_openai_asks_and_shows_once(
             self, providers_file, openai):
         from tui.app import _cmd_connect
-        from tui.screens import NoticeScreen, SecretScreen
+        from tui.screens import AccountPickerScreen, NoticeScreen, SecretScreen
 
         app = _app()
         async with app.run_test() as pilot:
@@ -161,6 +171,9 @@ class TestSigningIn:
                                 and app.screen is not shown)
 
             _cmd_connect(app, "chatgpt")
+            assert await settle(pilot, lambda: isinstance(
+                app.screen, AccountPickerScreen))
+            app.screen.dismiss(openai.sub)
             assert await settle(pilot, lambda: isinstance(app.screen,
                                                           SecretScreen))
             await asyncio.to_thread(_open, _callback(app, openai))
@@ -460,6 +473,157 @@ class TestUsingThePlan:
         assert limit in errors
 
 
+def _two_accounts(openai):
+    """Two accounts saved through the core, the second in use: what two
+    sign-ins in this window would leave. Returns the first's client id."""
+    openai.email = "first@example.com"
+    _core_sign_in(openai)
+    first = openai.issued
+    openai.sub, openai.issued = "user-fake-2", "oaiapp_" + secrets.token_hex(12)
+    openai.email = "second@example.com"
+    _core_sign_in(openai)
+    return first
+
+
+class TestSeveralAccounts:
+    """ROADMAP_v3 §137 (MA3-MA5) in the TUI: the picker, the header naming
+    the account, and a switch that is this window's alone."""
+
+    @pytest.mark.asyncio
+    async def test_the_header_names_the_account_and_keeps_manage_usage(
+            self, providers_file, openai):
+        from tui.app import _cmd_model
+
+        openai.email = "first@example.com"
+        app = _app()
+        async with app.run_test(size=(160, 30)) as pilot:
+            await _signed_in(app, pilot, openai)
+            assert "signed in as first@example.com" in _text(app)
+            _cmd_model(app, "CHATGPT gpt-6.1-sol")
+            sub_title = app.sub_title
+            plain = app.format_title(app.title, app.sub_title).plain
+        assert sub_title == ("CHATGPT | gpt-6.1-sol | first@example.com | "
+                             "Using ChatGPT plan")
+        assert "Manage usage" in plain
+
+    @pytest.mark.asyncio
+    async def test_the_picker_lists_saved_accounts_and_adds_another(
+            self, providers_file, openai):
+        from tui.app import _cmd_connect
+        from tui.screens import (
+            NEW_ACCOUNT,
+            AccountPickerScreen,
+            NoticeScreen,
+            SecretScreen,
+        )
+
+        openai.email = "first@example.com"
+        app = _app()
+        async with app.run_test(size=(160, 30)) as pilot:
+            await _signed_in(app, pilot, openai)
+            _cmd_connect(app, "chatgpt")
+            assert await settle(pilot, lambda: isinstance(
+                app.screen, AccountPickerScreen))
+            rows = list(app.screen._rows)
+            labels = [str(item.query_one("Label").render())
+                      for item in app.screen.query("ListItem")]
+            openai.sub = "user-fake-2"
+            openai.issued = "oaiapp_" + secrets.token_hex(12)
+            openai.email = "second@example.com"
+            app.screen.dismiss(NEW_ACCOUNT)
+            assert await settle(pilot, lambda: isinstance(app.screen,
+                                                          SecretScreen))
+            url = app._connect_wait.sign_in.url
+            assert await asyncio.to_thread(_open,
+                                           _callback(app, openai)) == 200
+            assert await settle(pilot, lambda: isinstance(app.screen,
+                                                          NoticeScreen))
+            app.screen.dismiss(None)
+            assert await settle(pilot, lambda: "signed in as "
+                                "second@example.com" in _text(app))
+        assert rows == [("user-fake-1",
+                         "first@example.com — in use in this window")]
+        assert labels[-1] == "+ Add another account"
+        assert "client_id=dynamic_agent_client" in url
+        assert [(row.email, row.here) for row in chatgpt_auth.accounts()] == [
+            ("first@example.com", False), ("second@example.com", True)]
+
+    @pytest.mark.asyncio
+    async def test_picking_another_signed_in_account_switches_this_window(
+            self, providers_file, openai):
+        from tui.app import _cmd_connect
+        from tui.screens import AccountPickerScreen
+
+        _two_accounts(openai)
+        app = _app()
+        async with app.run_test(size=(160, 30)) as pilot:
+            _cmd_connect(app, "chatgpt")
+            assert await settle(pilot, lambda: isinstance(
+                app.screen, AccountPickerScreen))
+            rows = list(app.screen._rows)
+            app.screen.dismiss("user-fake-1")
+            assert await settle(pilot, lambda: "now uses the ChatGPT plan as "
+                                "first@example.com" in _text(app))
+            assert app._connect_wait is None, "a switch asked OpenAI"
+        assert rows == [
+            ("user-fake-1", "first@example.com — signed in"),
+            ("user-fake-2", "second@example.com — in use in this window")]
+        assert chatgpt_auth.status().email == "first@example.com"
+        assert json.loads(open(chatgpt_auth.auth_path(), encoding="utf-8")
+                          .read())["active"] == "user-fake-1"
+
+    @pytest.mark.asyncio
+    async def test_a_signed_out_account_signs_in_again_as_itself(
+            self, providers_file, openai):
+        from tui.app import _cmd_connect, _cmd_disconnect
+        from tui.screens import AccountPickerScreen, ConfirmScreen, SecretScreen
+
+        first = _two_accounts(openai)
+        chatgpt_auth.use("user-fake-1")
+        app = _app()
+        async with app.run_test(size=(160, 30)) as pilot:
+            _cmd_disconnect(app, "chatgpt")
+            assert await settle(pilot, lambda: isinstance(app.screen,
+                                                          ConfirmScreen))
+            body = app.screen._body
+            app.screen.dismiss(True)
+            assert await settle(pilot, lambda: "Signed out of the ChatGPT "
+                                "plan" in _text(app))
+            _cmd_connect(app, "chatgpt")
+            assert await settle(pilot, lambda: isinstance(
+                app.screen, AccountPickerScreen))
+            rows = list(app.screen._rows)
+            app.screen.dismiss("user-fake-1")
+            assert await settle(pilot, lambda: isinstance(app.screen,
+                                                          SecretScreen))
+            url = app._connect_wait.sign_in.url
+            text = _text(app)
+        assert "as first@example.com at OpenAI" in body
+        assert rows[0] == ("user-fake-1", "first@example.com — signed out")
+        assert f"client_id={first}" in url and "agent_name_hint" not in url
+        assert "Sign in as first@example.com" in text
+        assert chatgpt_auth.accounts()[1].signed_in, "the other was signed out"
+
+    @pytest.mark.asyncio
+    async def test_leaving_the_picker_changes_nothing(self, providers_file,
+                                                      openai):
+        from tui.app import _cmd_connect
+        from tui.screens import AccountPickerScreen
+
+        _two_accounts(openai)
+        before = open(chatgpt_auth.auth_path(), encoding="utf-8").read()
+        app = _app()
+        async with app.run_test() as pilot:
+            _cmd_connect(app, "chatgpt")
+            assert await settle(pilot, lambda: isinstance(
+                app.screen, AccountPickerScreen))
+            app.screen.dismiss(None)
+            assert await settle(pilot, lambda: "Nothing was changed."
+                                in _text(app))
+            assert app._connect_wait is None
+        assert open(chatgpt_auth.auth_path(), encoding="utf-8").read() == before
+
+
 class TestDisconnecting:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("forget", [False, True], ids=["keep", "forget"])
@@ -644,11 +808,11 @@ class TestDisconnecting:
             assert await settle(pilot, lambda: "Signed out of the ChatGPT "
                                 "plan" in _text(app))
             text = _text(app)
-        assert "revokes the sign-in at OpenAI" in body
+        assert "revokes this window's sign-in at OpenAI" in body
         for said in (body, text):
-            assert "registration stays" in said
-            assert "--forget would drop it too" in said
-            assert "registration is dropped" not in said
+            assert "The account stays saved" in said
+            assert "--forget would remove it too" in said
+            assert "removed from this install" not in said
         state = chatgpt_auth.status()
         assert not state.signed_in and state.registered
         # CG20: the keyless entry stays, as CG13 keeps a key's.
@@ -673,10 +837,10 @@ class TestDisconnecting:
                                 "plan" in _text(app))
             text = _text(app)
         for said in (body, text):
-            assert "registration is dropped as well" in said
-            assert "another ChatGPT account" in said
+            assert "removed from this install as well" in said
+            assert "any other saved account stays" in said
             assert "first-sign-in notice again" in said
-            assert "registration stays" not in said
+            assert "stays saved" not in said
         assert not chatgpt_auth.status().registered
 
     @pytest.mark.asyncio

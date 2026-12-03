@@ -1477,6 +1477,48 @@ class ProviderPickerScreen(ModalScreen[object]):
         self.dismiss(None)
 
 
+#: The account picker's last row: register another ChatGPT account.
+NEW_ACCOUNT = object()
+
+
+class AccountPickerScreen(ModalScreen[object]):
+    """Pick a saved ChatGPT account, or add another (ROADMAP_v3 §137, MA3).
+
+    Dismisses with an account id, NEW_ACCOUNT, or None. The rows are the
+    app's: `(account, label)`, where the label says whose it is and whether
+    it is signed in or in use in this window -- never a token.
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, rows: list):
+        super().__init__()
+        self._rows = list(rows)
+
+    def compose(self) -> ComposeResult:
+        items = [ListItem(Label(Text(label))) for _account, label in self._rows]
+        items.append(ListItem(Label(Text("+ Add another account")),
+                              classes="new-account"))
+        yield Vertical(
+            Label("Use which ChatGPT account?", id="account-picker-title"),
+            ListView(*items, id="account-picker-list"),
+            id="account-picker-dialog")
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        index = event.list_view.index
+        if index is None:
+            self.dismiss(None)
+        elif index == len(self._rows):
+            self.dismiss(NEW_ACCOUNT)
+        elif 0 <= index < len(self._rows):
+            self.dismiss(self._rows[index][0])
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 #: The flags a provider's form offers, with the words it offers them in.
 #: `is_v1_compatible` is not one: it says which wire a provider speaks, a
 #: custom name only works on the OpenAI-compatible one, and the three

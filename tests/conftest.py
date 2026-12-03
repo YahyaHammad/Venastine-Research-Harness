@@ -1158,6 +1158,9 @@ PROCESS_MEMOS = (
     # §83: an ineligible ChatGPT account hears the whole story once.
     ("core.client", ("_ineligible_explained",),
      _assign("_ineligible_explained", False)),
+    # §137 (MA4): the ChatGPT account this process -- this window -- uses.
+    # A test signing in an account must not hand the next test its choice.
+    ("core.chatgpt_auth", ("_window",), _assign("_window", None)),
     # Warn-once and log-once sets: a test asserting the first warning must
     # not depend on no earlier test on its worker having earned it.
     ("core.compaction", ("_context_window_warned", "_floor_warned",
