@@ -18,6 +18,7 @@ for `main.py --tui` that speaks the same framing, so a session's whole life
 
 import asyncio
 import hashlib
+import html
 import json
 import logging
 import os
@@ -537,6 +538,74 @@ class TestASession:
                                         "new_tab": True}]]
 
     @pytest.mark.asyncio
+    async def test_every_session_paces_through_the_deployments_directory(
+            self, tmp_path):
+        """ROADMAP_v3 §135 (AP3). Two sessions are handed the SAME pace
+        directory, outside both of their own folders, so arXiv's one request
+        every three seconds holds for the deployment, not per visitor; it
+        stays when they close, and no sweep takes it."""
+        sup = _supervisor(tmp_path, "pace")
+        seen = []
+        for _ in range(2):
+            sock = _FakeSocket()
+            task = asyncio.ensure_future(sup.open(sock, 100, 30))
+            assert await _until(lambda: b"|" in sock.screen().split(b"pace:")[-1])
+            session_root = next(iter(sup.sessions.values())).paths.root
+            seen.append(sock.screen().split(b"pace:")[1].split(b"|")[0].decode())
+            sock.inbox.put_nowait(None)
+            await asyncio.wait_for(task, 30)
+            assert not Path(seen[-1]).is_relative_to(session_root)
+        assert seen[0] == seen[1] == str(tmp_path / "sessions"
+                                         / supervisor.PACE_DIR_NAME)
+        assert Path(seen[0]).is_dir()
+        if os.name == "posix":
+            assert stat.S_IMODE(Path(seen[0]).stat().st_mode) == 0o700
+        assert supervisor.sweep_stale_sessions(tmp_path / "sessions") == 0
+        assert Path(seen[0]).is_dir()
+
+    def test_the_child_environment_carries_the_pace_directory_when_given(
+            self, tmp_path):
+        paths = supervisor.SessionPaths.under(tmp_path / "s")
+        plain = supervisor.session_environment({}, paths, "shared")
+        shared = str(tmp_path / supervisor.PACE_DIR_NAME)
+        paced = supervisor.session_environment({}, paths, "shared",
+                                               pace_dir=shared)
+        assert "VENASTINE_PACE_DIR" not in plain
+        assert set(paced) - set(plain) == {"VENASTINE_PACE_DIR"}
+        assert paced["VENASTINE_PACE_DIR"] == shared
+
+    @pytest.mark.asyncio
+    async def test_a_directory_that_outlives_its_session_is_logged(
+            self, tmp_path, monkeypatch, caplog):
+        """ROADMAP_v3 §134 (HG4). The landing page says a closed session's
+        folder is deleted; when it is not, the operator's log says so --
+        the count, never the path -- and the supervisor keeps the count."""
+        monkeypatch.setattr(supervisor, "remove_tree", lambda path: False)
+        sup = _supervisor(tmp_path)
+        sock = _FakeSocket()
+        task = asyncio.ensure_future(sup.open(sock, 100, 30))
+        assert await _until(lambda: b"hello" in sock.screen())
+        root = next(iter(sup.sessions.values())).paths.root
+        with caplog.at_level(logging.WARNING, logger=supervisor.__name__):
+            sock.inbox.put_nowait(None)
+            await asyncio.wait_for(task, 30)
+        assert sup.cleanup_failures == 1
+        assert "could not be fully deleted (1 since this server started)" \
+            in caplog.text
+        assert str(root) not in caplog.text and root.name not in caplog.text
+
+    def test_removing_a_tree_answers_whether_it_is_gone(self, tmp_path,
+                                                         monkeypatch):
+        gone = tmp_path / "gone"
+        (gone / "a").mkdir(parents=True)
+        (gone / "a" / "f").write_text("x", encoding="utf-8")
+        assert supervisor.remove_tree(gone) is True and not gone.exists()
+        stays = tmp_path / "stays"
+        stays.mkdir()
+        monkeypatch.setattr(shutil, "rmtree", lambda path, **kw: None)
+        assert supervisor.remove_tree(stays) is False
+
+    @pytest.mark.asyncio
     async def test_one_that_never_starts_says_why_in_the_log(self, tmp_path,
                                                             caplog):
         """Before any visitor typed anything, so the deployment's log may
@@ -656,6 +725,20 @@ class TestStaleSessionsAreSwept:
 
     def test_a_missing_root_sweeps_nothing(self, tmp_path):
         assert supervisor.sweep_stale_sessions(tmp_path / "absent") == 0
+
+    def test_what_the_sweep_cannot_remove_is_counted_not_named(
+            self, tmp_path, monkeypatch, caplog):
+        """§134 (HG4): a stale directory the sweep could not delete is not
+        counted as swept, and the log says how many were left."""
+        root = tmp_path / "tmp"
+        stuck = root / f"{supervisor.SESSION_PREFIX}stuck"
+        stuck.mkdir(parents=True)
+        monkeypatch.setattr(supervisor, "remove_tree", lambda path: False)
+        with caplog.at_level(logging.WARNING, logger=supervisor.__name__):
+            assert supervisor.sweep_stale_sessions(root) == 0
+        assert "1 stale session directories could not be fully deleted" \
+            in caplog.text
+        assert stuck.name not in caplog.text
 
     def test_building_a_bridge_sweeps_nothing(self, tmp_path, monkeypatch):
         """The suite builds bridges in parallel over one temporary
@@ -809,20 +892,23 @@ class TestTheRoutes:
 
         return TestClient(Starlette(routes=bridge.routes()))
 
-    def test_browser_copies_carry_notices_and_unused_assets_are_unreachable(
+    def test_browser_copies_carry_notices_and_the_unused_image_is_unreachable(
             self, tmp_path, monkeypatch):
         javascript = b"window.terminalLoaded = true;"
         css = b"/* upstream MIT notice */ .xterm {}"
-        for asset, data in (("js/textual.js", javascript), ("css/xterm.css", css)):
+        font = b"\x00\x01\x00\x00 a reviewed font"
+        italic = b"\x00\x01\x00\x00 a reviewed italic"
+        for asset, data in (("js/textual.js", javascript), ("css/xterm.css", css),
+                            ("fonts/RobotoMono-VariableFont_wght.ttf", font),
+                            ("fonts/RobotoMono-Italic-VariableFont_wght.ttf",
+                             italic)):
             path = tmp_path / asset
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             monkeypatch.setitem(web.BROWSER_ASSETS, asset,
                                 hashlib.sha256(data).hexdigest())
         # Files exist on disk: 404 must come from the public allowlist.
-        for asset in ("fonts/RobotoMono-VariableFont_wght.ttf",
-                      "fonts/RobotoMono-Italic-VariableFont_wght.ttf",
-                      "images/background.png", "js/new.js"):
+        for asset in ("images/background.png", "js/new.js"):
             path = tmp_path / asset
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"not public")
@@ -841,9 +927,20 @@ class TestTheRoutes:
             assert response.headers["x-content-type-options"] == "nosniff"
             assert 'rel="license"' in response.headers["link"]
             assert client.get("/venastine-static/css/xterm.css").content == css
-            for asset in ("fonts/RobotoMono-VariableFont_wght.ttf",
-                          "fonts/RobotoMono-Italic-VariableFont_wght.ttf",
-                          "images/background.png", "js/new.js", "js/textual.js.map"):
+            # §134 (HG2): the fonts, unmodified, each pointing at the notices
+            # that carry their copyright line and Apache-2.0.
+            for asset, data in (
+                    ("fonts/RobotoMono-VariableFont_wght.ttf", font),
+                    ("fonts/RobotoMono-Italic-VariableFont_wght.ttf", italic)):
+                response = client.get("/venastine-static/" + asset)
+                assert response.status_code == 200 and response.content == data
+                assert response.headers["content-type"] == "font/ttf"
+                assert 'rel="license"' in response.headers["link"]
+            for text in ("Copyright 2015 The Roboto Mono Project Authors",
+                         "Apache License", "Version 2.0, January 2004",
+                         "END OF TERMS AND CONDITIONS"):
+                assert text in notices.text
+            for asset in ("images/background.png", "js/new.js", "js/textual.js.map"):
                 assert client.get("/venastine-static/" + asset).status_code == 404
             assert '/venastine-static/NOTICE.txt' in client.get("/terminal").text
             # An upgraded or modified wheel must not silently reuse old notices.
@@ -851,6 +948,70 @@ class TestTheRoutes:
             assert client.get("/venastine-static/js/textual.js").status_code == 503
             (tmp_path / "css/xterm.css").write_bytes(b"different CSS")
             assert client.get("/venastine-static/css/xterm.css").status_code == 503
+            (tmp_path / "fonts/RobotoMono-VariableFont_wght.ttf").write_bytes(
+                b"another font")
+            assert client.get("/venastine-static/fonts/"
+                              "RobotoMono-VariableFont_wght.ttf").status_code == 503
+
+    def test_the_reviewed_font_hashes_are_the_wheels(self):
+        """The two hashes are the textual-serve 1.1.3 wheel's files, read on
+        2026-12-01 from the wheel whose SHA-256 the notices name; here they
+        are held to what browser-NOTICES says it covers."""
+        notices = web.BROWSER_NOTICES.read_text(encoding="utf-8")
+        assert "textual-serve 1.1.3" in notices
+        fonts = [asset for asset in web.BROWSER_ASSETS if asset.startswith("fonts/")]
+        assert len(fonts) == 2, fonts
+        for asset in fonts:
+            assert asset in notices, asset
+            assert re.fullmatch(r"[0-9a-f]{64}", web.BROWSER_ASSETS[asset])
+
+    def test_the_terminal_loads_nothing_from_another_site(self, tmp_path):
+        """§134 (HG2): no stylesheet, script or font from another origin --
+        Google Fonts saw every visitor's address -- and the font the page
+        names is the one the bridge serves."""
+        bridge = web.Bridge(_supervisor(tmp_path))
+        with self._client(bridge) as client:
+            page = client.get("/terminal").text
+        assert "fonts.googleapis" not in page and "fonts.gstatic" not in page
+        assert not re.search(r'<(?:link|script)[^>]+(?:href|src)="(?:https?:)?//',
+                             page)
+        assert not re.search(r"url\(\s*[\"']?(?:https?:)?//", page)
+        for asset in ("fonts/RobotoMono-VariableFont_wght.ttf",
+                      "fonts/RobotoMono-Italic-VariableFont_wght.ttf"):
+            assert f'url("{web.STATIC_PREFIX}/{asset}")' in page
+            assert asset in web.BROWSER_ASSETS
+        assert f'href="{web.PRIVACY_URL}"' in page
+
+    def test_the_landing_page_says_what_a_session_leaves_before_it_starts(
+            self, tmp_path):
+        """§134 (HG3): the privacy facts and the link to the full notice,
+        above the button, with this deployment's own limits."""
+        bridge = web.Bridge(_supervisor(tmp_path))
+        with self._client(bridge) as client:
+            page = client.get("/").text
+        facts = page.index('id="privacy"')
+        assert facts < page.index('class="start"')
+        assert f'href="{web.PRIVACY_URL}"' in page
+        assert "after 10 minutes idle, or 10 minutes after it started" in page
+        assert "counted in this server's memory for one" in page
+        assert "may pass it to the company hosting the model" in page
+        assert "$" not in page
+        private = web.Bridge(_supervisor(tmp_path), single_user_requested=True)
+        with self._client(private) as client:
+            page = html.unescape(client.get("/").text)
+        assert "kept in this deployment's own" in page
+        assert "deleted when the tab closes" not in page
+
+    def test_the_privacy_link_lands_on_the_hosted_section(self):
+        """The fragment is GitHub's slug of PRIVACY.md's heading, so a
+        renamed heading cannot leave the pages linking to nothing."""
+        privacy = (Path(__file__).resolve().parents[1] / "docs"
+                   / "PRIVACY.md").read_text(encoding="utf-8")
+        headings = re.findall(r"^## (.+)$", privacy, re.M)
+        slugs = {re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-")
+                 for h in headings}
+        assert web.PRIVACY_URL.rsplit("#", 1)[1] in slugs
+        assert web.PRIVACY_URL.split("#")[0].endswith("/docs/PRIVACY.md")
 
     def test_end_to_end(self, tmp_path):
         from starlette.websockets import WebSocketDisconnect
@@ -901,11 +1062,16 @@ class TestTheRoutes:
             # is still running -- which is why this waits inside the `with`.
             sessions = tmp_path / "sessions"
             deadline = time.monotonic() + 30
+            # §135 (AP3): the deployment's pace directory is not a session's
+            # and stays; it holds when a request last ran, nothing typed.
             while time.monotonic() < deadline and (
-                    bridge.supervisor.sessions or any(sessions.iterdir())):
+                    bridge.supervisor.sessions
+                    or any(p.name != supervisor.PACE_DIR_NAME
+                           for p in sessions.iterdir())):
                 time.sleep(0.05)
             left = sorted(str(p.relative_to(sessions))
-                          for p in sessions.rglob("*"))
+                          for p in sessions.rglob("*")
+                          if supervisor.PACE_DIR_NAME not in p.parts)
         assert bridge.supervisor.sessions == {}
         assert left == [], left
 
@@ -1025,6 +1191,116 @@ class TestTheRoutes:
             assert unlocked == [], status
             assert bridge._tickets == {}
             assert bridge.supervisor.sessions == {}
+
+
+class TestOnlyTheBridgeIsAnswered:
+    """ROADMAP_v3 §134 (HG1). Gradio's server adds its own routes when it
+    launches; the bridge's middleware answers 404 for all of them but its
+    API. The stand-ins below are the paths gradio 6.32.0 registers (read in
+    gradio/routes.py at that tag, and measured against a real launch), each
+    answering 200 so a 404 can only be the middleware's."""
+
+    GRADIOS = ("/assets/index-abc.js", "/static/img/logo.svg",
+               "/svelte/svelte.js", "/favicon.ico", "/theme.css",
+               "/manifest.json", "/docs", "/redoc", "/openapi.json",
+               "/custom_component/a/client/b/c.js", "/config",
+               "/gradio_api/runs", "/gradio_api/runs/records/x",
+               "/gradio_api/monitoring", "/gradio_api/monitoring/abc",
+               "/login", "/logout", "/no-such-page")
+
+    def _app(self, bridge):
+        from starlette.applications import Starlette
+        from starlette.middleware import Middleware
+        from starlette.responses import PlainTextResponse
+        from starlette.routing import Route, WebSocketRoute
+
+        async def gradios(request):
+            return PlainTextResponse("gradio's")
+
+        async def gradio_socket(websocket):
+            await websocket.accept()
+            await websocket.send_text("gradio's")
+            await websocket.close()
+
+        routes = bridge.routes()
+        # GET only, like most of Gradio's own: a POST to a bridge path then
+        # meets two partial matches and the router's own 405.
+        everything = [*routes, Route("/{anything:path}", gradios,
+                                     methods=["GET"]),
+                      WebSocketRoute("/{anything:path}", gradio_socket)]
+        return Starlette(routes=everything, middleware=[
+            Middleware(web.OnlyTheBridge, routes=routes)])
+
+    def _client(self, bridge):
+        from starlette.testclient import TestClient
+
+        return TestClient(self._app(bridge))
+
+    def test_gradios_frontend_and_pages_answer_404(self, tmp_path):
+        with self._client(web.Bridge(_supervisor(tmp_path))) as client:
+            for path in self.GRADIOS:
+                response = client.get(path)
+                assert response.status_code == 404, path
+                assert response.text == "Not found", path
+                assert response.headers["x-content-type-options"] == "nosniff"
+
+    def test_the_bridge_and_gradios_api_still_answer(self, tmp_path):
+        bridge = web.Bridge(_supervisor(tmp_path), static_dir=tmp_path)
+        with self._client(bridge) as client:
+            assert "Venastine" in client.get("/").text
+            assert client.get("/terminal").status_code == 200
+            assert client.get("/healthz").json()["ok"] is True
+            assert client.get("/venastine-static/NOTICE.txt").status_code == 200
+            for path in ("/gradio_api/info", "/gradio_api/call/status",
+                         "/gradio_api/queue/join", "/gradio_api/runsheet"):
+                assert client.get(path).text == "gradio's", path
+            # The router, not the middleware, answers a wrong method on a
+            # bridge path: the bridge's routes are matched as it matches them.
+            assert client.post("/healthz").status_code == 405
+
+    def test_a_sign_in_callback_path_is_the_bridges(self, tmp_path):
+        """Each callback is a bridge route, so it reaches the bridge, which
+        answers 404 itself while that sign-in is not offered. The bridge's
+        own 404 carries no headers; the middleware's carries nosniff, which
+        is how the two are told apart here."""
+        with self._client(web.Bridge(_supervisor(tmp_path))) as client:
+            for path in (*web.CALLBACK_PATHS, "/download/nope"):
+                response = client.get(path)
+                assert response.status_code == 404, path
+                assert "x-content-type-options" not in response.headers, path
+            assert client.get("/assets/x.js").headers[
+                "x-content-type-options"] == "nosniff"
+
+    def test_a_websocket_reaches_the_bridge_and_nothing_else(self, tmp_path):
+        from starlette.websockets import WebSocketDisconnect
+
+        with self._client(web.Bridge(_supervisor(tmp_path))) as client:
+            with pytest.raises(WebSocketDisconnect) as refused:
+                with client.websocket_connect("/gradio_ws/x") as ws:
+                    ws.receive_text()
+            assert refused.value.code == 1008
+            # The bridge's own route answers with its own refusal.
+            with pytest.raises(WebSocketDisconnect) as bridge_said:
+                with client.websocket_connect(
+                        "/ws/no-ticket",
+                        headers={"origin": "http://testserver"}) as ws:
+                    ws.receive_bytes()
+            assert bridge_said.value.code == 4401
+
+    def test_behind_a_root_path_the_same_rules_hold(self, tmp_path):
+        guard = web.OnlyTheBridge(None, web.Bridge(_supervisor(tmp_path)).routes())
+
+        def scope(path):
+            return {"type": "http", "method": "GET", "root_path": "/proxied",
+                    "path": "/proxied" + path, "headers": [],
+                    "query_string": b""}
+
+        assert guard.allows(scope("/gradio_api/info"))
+        assert not guard.allows(scope("/assets/x.js"))
+        assert not guard.allows(scope("/gradio_api/runs"))
+        assert guard.allows({"type": "http", "method": "GET", "path": "/",
+                             "root_path": "", "headers": [],
+                             "query_string": b""})
 
 
 # ---------------------------------------------------------------------------
@@ -1508,6 +1784,41 @@ class TestTheBridgeKeepsItsSecret:
 
         return app
 
+    def test_build_turns_off_fastapis_pages_and_refuses_gradios(
+            self, app_module, monkeypatch, tmp_path):
+        """§134 (HG1). With a stand-in for gradio, as the suite never
+        installs it: FastAPI's docs, ReDoc and schema off, the bridge's
+        routes on the router, and the middleware holding the SAME routes."""
+
+        class Server:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                self.router = SimpleNamespace(routes=[])
+                self.middleware = []
+
+            def api(self, name):
+                return lambda function: function
+
+            def add_middleware(self, cls, **kwargs):
+                self.middleware.append((cls, kwargs))
+
+            def on_event(self, name):
+                return lambda function: function
+
+        monkeypatch.setitem(sys.modules, "gradio", SimpleNamespace(Server=Server))
+        monkeypatch.setattr(web, "build_bridge", lambda **kw: web.Bridge(
+            _supervisor(tmp_path)))
+        server = app_module.build()
+        assert {key: server.kwargs.get(key, "unset") for key in
+                ("docs_url", "redoc_url", "openapi_url")} == {
+            "docs_url": None, "redoc_url": None, "openapi_url": None}
+        assert len(server.middleware) == 1
+        cls, kwargs = server.middleware[0]
+        assert cls is web.OnlyTheBridge
+        assert kwargs["routes"] == server.router.routes and server.router.routes
+        assert app_module.LAUNCH_OPTIONS == {
+            "run_history": False, "enable_monitoring": False, "pwa": False}
+
     def test_taking_them_removes_every_one(self, app_module):
         """The Studio's own app's secret too (batch 177): ModelScope's
         Studio OAuth injects it into the bridge's environment."""
@@ -1575,7 +1886,11 @@ class TestTheBridgeKeepsItsSecret:
 
         def build(python, confinement, secrets):
             events.append(("build", secrets, "SYSTEM" in os.environ))
-            return SimpleNamespace(launch=lambda **kw: events.append(("launch",)))
+            # §134 (HG1): Gradio's own pages are off at launch.
+            return SimpleNamespace(launch=lambda **kw: events.append(
+                ("launch",) if all(kw.get(key) == value for key, value
+                                   in app_module.LAUNCH_OPTIONS.items())
+                else ("launch with Gradio's pages", kw)))
 
         monkeypatch.setattr(app_module, "build", build)
         with caplog.at_level(logging.INFO, logger=app_module.__name__):

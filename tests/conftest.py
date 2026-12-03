@@ -710,6 +710,24 @@ def isolate_ui_preferences(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_request_pacing(tmp_path_factory, monkeypatch):
+    """A pace directory per test (ROADMAP_v3 §135, batch 310).
+
+    isolate_ui_preferences' argument, fourth instance: `arxiv_search` paces
+    through `~/.config/venastine/pace`, so without this a test reaching the
+    real request would write the suite's home (which fails it), and two
+    tests in one process would share a last-request time -- the second
+    waiting out three seconds the first left. Nothing is created until a
+    test actually paces.
+    """
+    from tools.builtin import _pace
+
+    path = tmp_path_factory.getbasetemp() / f"pace-{next(_ui_prefs_counter)}"
+    monkeypatch.setenv(_pace.PACE_DIR_ENV, str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def isolate_model_windows(tmp_path_factory, monkeypatch):
     """Point the remembered-context-window store somewhere disposable.
 
@@ -1053,6 +1071,29 @@ def clear_network_tool_caches():
 
 
 @pytest.fixture(autouse=True)
+def robots_txt_not_asked(monkeypatch):
+    """ROADMAP_v3 §136: every site's robots.txt reads as a 404, unless a
+    test puts `_robots._read` back (tests/test_robots_txt.py).
+
+    THE CHECK STILL RUNS -- `respect_robots_txt` stays at config.yaml's
+    `true` and every fetch_url test passes through `_robots.refusal` and its
+    cache. Only the network read is replaced, because each test that fakes
+    the transport fakes the pages it means, and a robots.txt request it did
+    not mean would land on its fake: a counted call, a redirect sequence
+    one hop off, a body served as robots.txt.
+    """
+    from tools.builtin import _robots
+
+    _robots.clear()
+    monkeypatch.setattr(
+        _robots, "_read",
+        lambda origin: _robots.Site(origin + "/robots.txt", _robots.ALLOW_ALL,
+                                    "the suite asks no robots.txt"))
+    yield
+    _robots.clear()
+
+
+@pytest.fixture(autouse=True)
 def isolated_network_ledger(tmp_path_factory, monkeypatch):
     """A fresh, TIMERLESS network ledger for every test (ROADMAP_v3 §53).
 
@@ -1117,6 +1158,9 @@ PROCESS_MEMOS = (
     # §83: an ineligible ChatGPT account hears the whole story once.
     ("core.client", ("_ineligible_explained",),
      _assign("_ineligible_explained", False)),
+    # §137 (MA4): the ChatGPT account this process -- this window -- uses.
+    # A test signing in an account must not hand the next test its choice.
+    ("core.chatgpt_auth", ("_window",), _assign("_window", None)),
     # Warn-once and log-once sets: a test asserting the first warning must
     # not depend on no earlier test on its worker having earned it.
     ("core.compaction", ("_context_window_warned", "_floor_warned",

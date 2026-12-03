@@ -1263,6 +1263,15 @@ class _StdinReader:
     point where this process stops being stdin's reader at all. ask()
     still starts one: a deadline cannot be imposed on a read that cannot
     be abandoned, and that is the whole reason the thread exists.
+
+    BATCH 316: readline_masked() IS A ONE-SHOT READ TOO. It has no
+    deadline either, and it started a pump anyway -- harmless while it
+    asked only mid-session, until ROADMAP_v3 §124 made it the provider
+    store's launch prompt. A passphrase store then left the pump parked
+    on the console as the TUI took it, and the owner's report is that
+    shape at its partial rate: most keystrokes lost, a few arriving after
+    many presses. It now reads inline when no pump exists, as readline()
+    does.
     """
 
     # N3. The end of stdin is invisible to a queue consumer: input()
@@ -1342,12 +1351,13 @@ class _StdinReader:
         out of ask(), both of which already route to a declining default.
 
         FALSE MEANS A PUMP IS STILL PARKED IN A READ, which cannot be
-        interrupted on any platform this runs on. Nothing can produce
-        that today: the only two prompts that run before the TUI go
-        through readline(), which no longer starts one. It is reported
-        rather than asserted because the symptom it would otherwise
-        produce is a UI that animates and ignores the keyboard, with
-        nothing anywhere saying why.
+        interrupted on any platform this runs on. Nothing should produce
+        that: the prompts that run before the TUI -- the trust prompt
+        through readline(), the provider store's passphrase through
+        readline_masked() -- start none (batch 316 for the second). It is
+        reported rather than asserted because the symptom it would
+        otherwise produce is a UI that animates and ignores the keyboard,
+        with nothing anywhere saying why.
         """
         self._released = True
         # The latch and the sentinel, for the same reason N3 published
@@ -1598,8 +1608,16 @@ class _StdinReader:
 
         So the READ is the ordinary one and only the ECHO changes,
         which is a property of the terminal rather than of whoever is
-        reading. The pump still delivers the line; the console simply
-        does not draw it on the way past.
+        reading. The console simply does not draw the line on the way
+        past.
+
+        AND THE ORDINARY READ IS readline()'s, pump or none (batch 316).
+        This method has no deadline, so with no pump it reads on the
+        calling thread and leaves nothing behind; a pump that exists is
+        the one reader, and the line comes through its queue. Starting a
+        pump here, as it did, left one parked on the terminal after the
+        provider store's launch prompt (ROADMAP_v3 §124), and the TUI
+        that took the terminal next lost most of its keystrokes to it.
 
         NOT A TTY MEANS NO ANSWER, deliberately. A redirected stdin has
         no echo to turn off, so a passphrase typed into one would land
@@ -1613,10 +1631,14 @@ class _StdinReader:
                 return None
         except (AttributeError, ValueError):
             return None
+        if self._released:
+            # Batch 121's handover, which this method did not honour: the
+            # terminal is the TUI's now, and nobody can answer here.
+            return None
         # §100: a secret is a question like any other, and the line typed
         # into it must not be a chat message -- `_read_lock` in __init__.
         with self._read_lock:
-            self._start()
+            # NO _start() HERE (batch 316): see readline().
             print(prompt, end="", flush=True)
             if self._ended():
                 print()
@@ -1628,7 +1650,13 @@ class _StdinReader:
                       "nothing was read]")
                 return None
             try:
-                line = self._lines.get()
+                if self._thread is None:
+                    try:
+                        line = self._read_inline()
+                    except EOFError:
+                        line = self._EOF
+                else:
+                    line = self._lines.get()
             finally:
                 restore()
                 # The newline the terminal did not echo on Enter.
@@ -4100,9 +4128,10 @@ def main(argv=None) -> int:
             # ENABLE_PROCESSED_INPUT and Ctrl+C is just another key event
             # in the queue the wrong reader is draining.
             #
-            # Nothing can refuse today -- both pre-TUI prompts go through
-            # readline(), which starts no pump -- and the warning exists
-            # because the alternative symptom is silence.
+            # Nothing should refuse -- the pre-TUI prompts, the trust
+            # prompt and the provider store's passphrase (batch 316),
+            # start no pump -- and the warning exists because the
+            # alternative symptom is silence.
             if not _release_terminal():
                 startup_notices.append(
                     "[warning] something else is still reading this "

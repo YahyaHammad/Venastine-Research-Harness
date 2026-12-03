@@ -35305,3 +35305,191 @@ records a remembered output ceiling when one applied.
 **Verification.** The focused Windows suite passed 658 tests with five
 platform skips. The matcher agreed with brute force on 21,141 small weighted
 graphs. Ruff and both Bandit checks passed.
+
+## Batch 308 -- The dependency notices held to the manifests, the Covenant 3.0, and the license history (ROADMAP_v3 §133, LN1-LN6) (2026-12-01)
+
+An outside agent's legal and licensing review listed ten findings against the harness. All ten
+were checked against the code and the pages they cite before anything changed; nine held and one
+(the ModelScope image) holds only if an image is ever supplied. This batch is the licensing half;
+batches 309, 310, 313 and 314 take the hosted demo, arXiv's pacing, robots.txt and what leaves the machine, and
+the ChatGPT sign-in's accounts.
+
+- **The drift test the owner asked for.** `tests/test_dependency_notices.py` (91 tests)
+  holds every table in THIRD_PARTY_NOTICES to the file that declares it, both ways, and each
+  installed package's declared license to its row. Eight core rows were stale since batch 234 and
+  are current; the licenses under them had not changed (read from the installed wheels), and
+  anthropic's row now says its wheel also ships `LICENSE-MIT`.
+- **The code of conduct is the Contributor Covenant 3.0, CC BY-SA 4.0**, the owner's choice over
+  2.1, whose text states no license (upstream #1583 still open). Downloaded from upstream commit
+  `8d00b918` with the owner's permission, adapted in three listed places, and marked CC BY-SA in
+  the file, NOTICE and README.
+- **The license history is recorded**: MIT for the 23 commits before `c6c7dc4`, all the
+  author's own (the owner's answer), no release under MIT.
+- **The image paragraph** says the project supplies source and ModelScope builds the image.
+- `packaging>=24` is declared for the test environment.
+
+**Verification.**
+- A mutation pass made 28 mutations, one per claim, against a green control: a stale exact pin, a stale range, a declared package with no row, a row nothing declares, a contradicted license cell, a moved workflow pin, a tool with no row, two gitleaks versions, each helper the comparison rests on, and the code of conduct's license line, fill-in notes and NOTICE. All 28 were killed.
+- Against `main` (`e990ca8`), 12 of the 91 new tests fail: the eight stale core rows the review named, and four of the code of conduct's five. The rest pass or skip there, because on `main` the test table, the extras, the hosted rows and the workflow pins already agreed, and a row whose pin is stale is skipped by the license check rather than read against the wrong wheel.
+
+**Not done** (§133's gap register): the license check reads metadata, not license files; rows
+whose packages CI does not install (hosted, optional, build, tooling) are license-checked only
+where installed.
+
+## Batch 309 -- The hosted demo: Gradio's own browser files refused, the font served from the deployment, and the privacy facts before a session (ROADMAP_v3 §134, HG1-HG4) (2026-12-01)
+
+The hosted half of the licensing review. The owner chose to refuse Gradio's frontend routes, to
+serve the wheel's font instead of Google Fonts, and facts only in the privacy notice, "also make
+sure to update privacy.md accordingly".
+
+- **HG1.** `OnlyTheBridge` answers 404 for everything that is not the bridge's or Gradio's API;
+  FastAPI's docs and Gradio's run history, monitoring and manifest are off at the source too.
+  Measured on a real gradio 6.32.0 launch, before and after: Gradio's frontend files, ffmpeg.wasm's
+  core, the favicon, theme, docs, schema, manifest, config and run-history page went from 200 to
+  404, and the bridge, the font and Gradio's API kept answering.
+- **HG2.** The terminal's Roboto Mono comes from the bridge, hash-checked, with its Apache-2.0
+  notice; in a browser the page loaded nothing from another origin.
+- **HG3.** The landing page states what a session leaves and who sees it, with the deployment's
+  own limits, and links PRIVACY.md's hosted section, which now says the same in full and no
+  longer ends by calling the user the only data controller.
+- **HG4.** A session folder that outlives its session is logged, counted, never named.
+
+**Verification.**
+- A mutation pass made 23 mutations, one per claim, against a green control -- the middleware letting everything through, missing the bridge's routes, passing Gradio's two pages, ignoring a root path or closing a refused websocket without 1008; FastAPI's docs on, the middleware never added, the run history on, the options never passed; the fonts not reviewed, sent without their license link or as CSS; Google Fonts kept or the face pointed elsewhere; the notices without the font's copyright; the landing page without its privacy section, with fixed limits or a link that misses the section; the terminal without its link; a removal that always reports success, a leftover never logged, a sweep counting what it could not remove, and a warning naming the directory. All 23 were killed.
+- Against batch 308's commit, with names-only shims that behave as the old code did (a pass-through middleware, an empty privacy address, a removal that reports success, no launch options), 13 of the 14 new tests fail; the one that passes is the control that the bridge's pages and Gradio's API answered before too. The font-hash test first passed there by checking an empty list, and now requires both fonts.
+- Measured on gradio 6.32.0 with spaces 0.51.3 and textual-serve 1.1.3 in a scratch environment, the bridge launched by `app.build` as a deployment does: on `main` the server answered 200 for `/assets/*.js` (one of the frontend's 973 files), `/static/ffmpeg/ffmpeg-core.js`, `/favicon.ico`, `/theme.css`, `/docs`, `/redoc`, `/openapi.json`, `/manifest.json`, `/config` and the `/gradio_api/runs` page; after this batch every one of them answers 404, while `/`, `/terminal`, `/healthz`, the notices, `textual.js`, the font, `/gradio_api/info`, `/gradio_api/startup-events` and a call to the `status` API still answer, and Gradio's own startup check passed. Neither run wrote a line for any of the 27 requests. In a browser, the terminal page loaded three resources, all from its own origin, and `document.fonts.check('16px "Roboto Mono"')` was true.
+
+**Not done** (§134's gap register): `/gradio_api/upload` and `/gradio_api/file=` stay reachable as
+part of Gradio's API; the font hashes were read from the wheel by hand; nothing was re-measured on
+a live Space or Studio.
+
+## Batch 310 -- arXiv asked once every three seconds, one at a time, across every window and every hosted session (ROADMAP_v3 §135, AP1-AP4) (2026-12-01)
+
+arXiv's API terms allow one request every three seconds and one connection at a time, for all of
+a user's machines together. `arxiv_search` asked as fast as the model called it and retried at
+once, and each hosted session was its own process. Now every request, retries included, takes a
+turn through `tools/builtin/_pace.py`: an OS lock held for the request and the last request's end
+time in a shared directory -- `~/.config/venastine/pace` on an install, and on a hosted deployment
+one directory the bridge hands every session. A turn not had in a minute is a result, not a hang.
+README's "does not ignore rate limits" now says what is kept and what cannot be.
+
+**Verification.**
+- A mutation pass made 12 mutations, one per claim, against a green control: the interval never waited, counted from a request's start, or waited in full after a clock was set back; no lock across processes; an unreadable time stopping the request; the default directory outside the user config; arXiv asked without a turn or at another interval; a busy turn escaping `run()`; a session not handed the deployment's directory, handed one the sweep removes, or one of its own. All 12 were killed.
+- Against batch 309's commit, with a names-only `_pace` that paces nothing, 13 of the 19 new tests fail; the 6 that pass are controls -- after the interval and with an unreadable time nothing waits, two services do not pace each other, a cached answer takes no turn, and the directory and the interval are names the shim supplies.
+- Full suites, on Windows with `AGENT_WORKSPACE` unset in the pinned venv. Batch 308's first commit: 11822 passed, 109 skipped, 3 failed in 27:17 -- one real, `test_dependency_notices.py` holding module-scoped fixtures beside its classes, which `test_storage_e2e.py`'s scheduling rule refuses, fixed by making them per-test before the commit was amended to `3b73bb6`; the other two, the eight concurrent sqlite writers and a compute-isolator clock, pass alone and are the load-timing kind batch 307 recorded. Batch 309's commit (`9d2c099`): 11838 passed, 109 skipped, in 13:34.
+
+- Batch 310's commit: 11857 passed, 109 skipped (11966), in 4:01. Over the branch so far (batches 308-310): ruff is clean; bandit, as CI runs it, finds 47 against the baseline and none new (the cross-process pacing test's subprocess carries `nosec`, as `test_chatgpt_auth.py`'s does); gitleaks finds nothing in the three commits.
+
+**Not done** (§135's gap register): two machines or two deployments are not paced together;
+`fetch_url` of arxiv.org pages is not paced by this.
+
+## Batch 313 -- fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed (ROADMAP_v3 §136, RT1-RT4) (2026-12-03)
+
+The outside review's last three documentation-and-fetching findings. `fetch_url` now reads a
+site's robots.txt before every request it sends there, by RFC 9309's rules rather than the
+standard library's first-match reading, and refuses what it disallows, naming the file, the rule
+and `respect_robots_txt: false`, which turns the check off (the owner's choice). A robots.txt
+that answers 4xx disallows nothing; one that answers 5xx, or not at all, keeps the site refused for
+a minute. PRIVACY.md no longer says nobody else sees the prompt: it names the critic, the subagent
+model, an ensemble roster, the decision model and the embedder, and says a router forwards to
+whoever serves the model. Its publishing section, now "If you publish a run", and README name
+`sources/` and `supplied/`, which keep whole documents. A new test holds PRIVACY's list to the
+model roles the code has.
+
+**Verification.**
+- A mutation pass made 33 mutations, one per claim, against a green control: the first matching rule winning, Disallow winning a tie, `$` and `*` read literally, the harness's own group not beating `*`, an empty Disallow disallowing everything, a 4xx disallowing the site and a 5xx or no answer disallowing nothing, a robots.txt redirect not followed or followed one hop short, a robots.txt hop skipping the URL policy, too many redirects disallowing, no read limit or a cut rule kept, no cache, an unread robots.txt held for the hour, a port taken for the same site, the refusal not naming the key, an unbounded quote, the read outside the tool meter, escapes and non-ASCII compared as written, another product token, a byte order mark or a comment read as text, robots.txt itself disallowable, fetch_url never asking, the key ignored, only the first hop asked, robots.txt asked before the URL policy, and a refusal classified by what it quotes. 32 were killed. The 33rd is equivalent: a rule before any user-agent line, if it is not skipped, forms a group naming no agent, which matches nothing. Two of the 32 survived the first pass, the read limit and the order against the URL policy, and the tests were made to see them: a rule wholly past 500 KiB, and which refusal a refused address gets.
+- Against batch 310's commit, with a names-only `_robots` that refuses nothing and the docs as they were, 36 of the 53 new tests fail; the 17 that pass are controls -- the rules under which nothing is refused (a tie, no group, an empty Disallow, robots.txt itself, a 4xx, more than five redirects), the URL policy answering first, a held page asking nothing, names the shim supplies, the role-to-command map, the critic's passes read off the orchestrator, and PRIVACY's anchors. The first revert pass found a test passing for the wrong reason, a refused page that was never served; every refusal assertion now asks for robots.txt's own sentence.
+
+- Batch 313's commit as first made (`8188e6e`): 11909 passed, 109 skipped, 1 failed in 3:02. The failure was real: `test_process_memos.py` refuses module-level state no autouse fixture is recorded as resetting, and `_robots`'s two caches were not recorded, though the conftest's `robots_txt_not_asked` clears both. `RESET_ELSEWHERE` now names them, and the commit was amended for it. Over the branch so far (batches 308-310 and 313): ruff is clean; bandit finds 47 against the baseline and none new.
+
+## Batch 314 -- several ChatGPT accounts on one install, each with its own registration, and each window on its own (ROADMAP_v3 §137, MA1-MA5) (2026-12-03)
+
+The outside review's last finding. OpenAI's Sign in with ChatGPT guide asks for a registration per
+account, never overwritten, checked before it becomes active, and kept when the account signs out;
+the harness kept one per install. `chatgpt_auth.json` is now version 2, with an entry per account,
+and a version-1 file is read as its one account. `/connect chatgpt` lists the saved accounts by
+email and can add another; picking a signed-in one switches at once, and a signed-out one signs in
+as itself and is refused if OpenAI answers for anyone else. Each window keeps its own account, and
+a new window starts on the last one chosen. `/disconnect chatgpt` keeps the account's registration,
+and `--forget` removes that one account. Every fork was the owner's: the picker, the email, what
+`--forget` removes, and the window rule.
+
+**Verification.**
+- A mutation pass made 34 mutations, one per claim, against a green control: a version-1 file's session, notice or host id dropped, or the file not read; a window following the file's `active`, or a new window not starting on it; another account's sign-in sending this window's client id; an unsaved or a removed account's sign-in going ahead; a saved account accepting another client id or another account's ID token, or the tokens such an exchange brought left alive; another account's sign-in overwriting the saved ones; a sign-in not moving this window; the notice not kept per account; the email not kept, not cut, or cleared by a sign-in without one; a replaced sign-in revoked under the new client id; a refresh reading the file's account or writing outside it, and an ended one keeping the session; sign-out ending the file's account or dropping the registration, and `--forget` removing every account or leaving `active` on it; `use()` switching to a signed-out account or not moving where a new window starts; the status reading the file's account; and in the TUI the picker never shown, another signed-in account signed in again rather than switched to, this window's own switched to rather than signed in, a signed-out account signed in as a new one, and the header not naming the account. All 34 were killed.
+- Against batch 313's commit, with names-only stand-ins for the new names, 25 of the 26 new tests fail; the one that passes is a control -- a version-1 file holding only a host id keeps it, which the old code did by reading its own format. The 34 older tests that read the file through the rewritten helpers fail there as well, and the 70 that were left alone pass.
+
+- Batch 314's commit as first made (`f871b84`): 11935 passed, 109 skipped, 1 failed in 2:48. The failure was real: `test_tui.py` holds every modal screen to a row in its tables, so that each is checked centred, bounded and styled, and `AccountPickerScreen` had none. It has two now, two accounts and thirty long ones, and both pass; the commit was amended for them (12053 tests). Its rerun found the second count those rows move, AGENTS.md's 3 sizes × 33 modal cases, now 35 (105 node ids), which `test_agents_md_states_the_real_modal_parametrisation` holds to the collected ids. Over the branch (batches 308-310, 313 and 314): ruff is clean; bandit finds 47 against the baseline and none new; gitleaks finds nothing; pip-audit finds no known vulnerability in requirements.txt, requirements-test.txt or the hosted bridge's.
+
+## Batch 315 -- the branch rebased onto main's §115, and a research run's settings hold `respect_robots_txt` (ROADMAP_v3 §136) (2026-12-03)
+
+**The rebase.** `licensing-privacy-review` was rebased from `e990ca8` onto main's `8fd6645`
+(0.3.36, PR #314: §115's ME1, settings kept with each research attempt and `--compare-runs`).
+PR #314 recorded its work as batches 311 and 312, numbers this branch had also used, so this
+branch's 311 (robots.txt, §136) and 312 (ChatGPT accounts, §137) are now 313 and 314,
+in their commits, their entries above and every document they touched; main's two entries keep
+their numbers. Each commit's documented test count gains main's 28, and so do the count rows of
+`tests/BREAKING_CHANGES.md`. The conflicts were the counts, the built lists, this file's tail and
+the embedder line in PRIVACY.md, which keeps both main's comparison sentences and §136's list
+of the models that read research content. The version keeps its base, 0.3.35, and its identity,
+as AGENTS.md says a rebase does.
+
+**The gap the rebase opened.** §115 refuses to compare runs whose recorded settings differ,
+and its source policy named the fetch limits and the scholarly lookup but not
+`respect_robots_txt`, which arrived on this branch: two runs, one honouring robots.txt and one
+not, read different pages and still compared as matching. `run_settings._SOURCE_POLICY` now holds
+it, recorded as `source_policy.respect_robots_txt`.
+
+**Verification.**
+- The rebased branch before this batch: 11972 passed, 109 skipped (12081 tests) in 2:57, once
+  `config.yaml` was LF again in this checkout; the rebase had written it CRLF, which fails
+  `test_a_crlf_checkout_stays_crlf` here and never in CI, as recorded before.
+- The new test fails on batch 314's code with `KeyError: 'respect_robots_txt'`, and passes. The
+  batch's one mutation, the key dropped from the tuple, is that revert.
+
+## Batch 316 -- the provider store's passphrase prompt leaves nothing reading the terminal (ROADMAP_v3 §138, TK1-TK2) (2026-12-03)
+
+The owner's report: with a provider store that opens by passphrase, the TUI ignored about nine
+keystrokes in ten after the prompt, and a key arrived only after many presses. Checked against the
+code first: `_StdinReader.readline_masked`, which §124 made the store's launch prompt, called
+`_start()`, so the pump read the passphrase and then parked in a read of the console the TUI took
+next. Batch 121 had removed the same second reader from `readline()`, and the launch's handover
+comment still said no pre-TUI prompt could start one. The masked read now reads on the calling
+thread when no pump exists, takes the queue's line when one does, and after the handover reads
+nothing and leaves the echo alone.
+
+**Verification.**
+- In a console of its own on this Windows 11 box, a passphrase typed into the real
+  `_store_passphrase_ask`, then 20 keys typed for a reader shaped like Textual's win32
+  `EventMonitor`: on batch 315's code the pump was alive, the handover returned False and 0 of 20
+  keys arrived; with batch 316 no pump, the handover True and 20 of 20.
+- `TestThePassphrasePromptLeavesNoReaderBehind`, 6 tests: on batch 315's code 4 fail, the launch
+  test among them with the pump parked as the TUI starts; the 2 that pass are controls.
+- A mutation pass made 6 mutations, one per claim, against a green control; all 6 were killed.
+
+## Batch 317 -- PR #315's CI: a package whose metadata names no license, and a standard library that changed its reading (ROADMAP_v3 §133, §136) (2026-12-03)
+
+PR #315's first CI run failed two tests, each on both the push and the pull-request runs, and
+neither failure was in the harness:
+
+- **`py313-info`**: `test_the_longest_rule_wins_whatever_the_file_order` asserted that
+  `urllib.robotparser` refuses `/public/paper.html` under `Disallow: /` then `Allow: /public/`.
+  CI's Python 3.13.18 allows it, the RFC's answer; 3.13.13 and WSL's 3.14.4, measured here,
+  still refuse. The assertion is gone, the harness's own answers stay asserted, and the documents
+  that said the standard library takes the first match now say which releases do.
+- **`pytest`** (Python 3.11.18): `test_the_installed_package_declares_its_row_s_license[build:setuptools]`
+  found no license declared. Read from PyPI, setuptools 78.1.1 through 80.2.0 carry no license
+  expression, `License` field or classifier, and that Python ships one; this machine has 83.0.0,
+  which declares MIT. Where the metadata says nothing, the check now reads the license files it
+  names and recognises them by their own words.
+
+**Verification.**
+- A real setuptools 79.0.1, installed into a scratch folder: the metadata alone gives CI's failure,
+  and its `licenses/LICENSE` reads as MIT, which the row says.
+- Seven controls for the file reading: an MIT file under `licenses/` and at the dist-info root,
+  three- and two-clause BSD told apart, a missing file and an unreadable one counting for
+  nothing, declared metadata deciding over a file, and `licenses_of`, which the parametrized
+  check reads, falling back only when the metadata is silent.
+- A mutation pass made 8 mutations against a green control: the metadata alone, the files over
+  the metadata, one location only (each way), no flattening of line breaks, three-clause BSD on
+  two-clause words, a missing file read anyway, and any file taken as the first license. All 8
+  were killed. The robots change removes an assertion and adds none, so it has no mutation.

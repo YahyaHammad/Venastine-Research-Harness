@@ -14,3 +14,7 @@ licenses. The hosted terminal delivers third-party JavaScript and CSS to
 visitors, with full browser notices in deploy/hosted/browser-NOTICES.txt and
 at /venastine-static/NOTICE.txt on the hosted service. See
 docs/THIRD_PARTY_NOTICES.md for dependency and distribution details.
+
+docs/CODE_OF_CONDUCT.md is adapted from the Contributor Covenant, version 3.0,
+stewarded by the Organization for Ethical Source, and is licensed under
+CC BY-SA 4.0 rather than the Apache License.

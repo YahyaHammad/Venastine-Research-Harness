@@ -329,8 +329,9 @@ class TestTheRoundTripIsLossless:
         # `wanted_sources_retry_parallel` (§113, WT9). 176 since batch
         # 288: `scholar_retry_base_delay_s` (ROADMAP_v3 §107, OA3).
         # 181 since batch 307: the four `sandbox_*` container flags
-        # (ROADMAP_v3 §132, CH5).
-        assert touched == 181, f"{touched} settable scalars, expected 181"
+        # (ROADMAP_v3 §132, CH5). 182 since batch 313:
+        # `respect_robots_txt` (ROADMAP_v3 §136, RT2).
+        assert touched == 182, f"{touched} settable scalars, expected 182"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

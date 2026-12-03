@@ -20,6 +20,15 @@ open a websocket to any host and sends the page's Origin with it; a session
 that is not the page's own would be someone else's tab spending this
 deployment. The allowed hosts are the deployment's own (`SPACE_HOST`,
 `VENASTINE_PUBLIC_URL`) and the host the request itself names.
+
+NOTHING ELSE IS ANSWERED (ROADMAP_v3 §134, HG1, batch 309). Gradio's server
+adds its own routes when it launches -- its compiled frontend under
+`/assets`, `/static` and `/svelte`, `/favicon.ico`, `/theme.css`, its run
+history and monitoring pages -- and FastAPI adds `/docs` and `/redoc`. No page
+here uses any of them, and each would hand a visitor a copy of Gradio's
+browser code without its notices. `OnlyTheBridge` answers 404 for every path
+that is not one of these routes or Gradio's API (`/gradio_api/`, less its two
+pages), whatever Gradio's version adds.
 """
 
 from __future__ import annotations
@@ -60,8 +69,28 @@ STATIC_PREFIX = "/venastine-static"
 BROWSER_ASSETS = {
     "js/textual.js": "c1e7f29ed0facdd331181d6262f92acfc1cf908569d9e013c16038142a23a470",
     "css/xterm.css": "0ea0e3c9dbc16c3b7736c1c60abb8ff843e9aa9d5adaa8b573dd6bebcf02cac5",
+    # §134 (HG2, batch 309), the owner's choice: the terminal's font from the
+    # wheel instead of Google Fonts, which saw every visitor's address. Both
+    # name tables say "Licensed under the Apache License, Version 2.0" and
+    # "Copyright 2015 The Roboto Mono Project Authors" (read 2026-12-01);
+    # browser-NOTICES carries that line and the license.
+    "fonts/RobotoMono-VariableFont_wght.ttf":
+        "173a14a0d6085072cb655a381aae7949612c0d76c1e7de780288b74939363fdb",
+    "fonts/RobotoMono-Italic-VariableFont_wght.ttf":
+        "c4050696226e9068f288af6d03cc473b3fd642fd5dd53316a0ee030fe366bbc9",
 }
+_MEDIA_TYPES = {".js": "application/javascript", ".css": "text/css",
+                ".ttf": "font/ttf"}
 BROWSER_NOTICES = PAGES / "browser-NOTICES.txt"
+# Gradio's API, which app.py's one `status` endpoint is served under, and its
+# two pages there, which load Gradio's frontend (HG1).
+# §134 (HG3): the hosted demo's privacy notice, linked from the landing page
+# before a session starts and from the terminal. The fragment is the slug of
+# PRIVACY.md's heading, which README.md links to as well.
+PRIVACY_URL = ("https://github.com/YahyaHammad/Venastine-Research-Harness/"
+               "blob/main/docs/PRIVACY.md#the-hosted-demo-roadmap_v3-79")
+GRADIO_API_PREFIX = "/gradio_api/"
+GRADIO_API_PAGES = ("/gradio_api/runs", "/gradio_api/monitoring")
 PROXY_SHAPES_LOGGED = 3
 
 _SECURITY_HEADERS = {
@@ -223,6 +252,50 @@ class _RateBook:
         return True
 
 
+class OnlyTheBridge:
+    """ASGI middleware: 404 for every request that neither the bridge's own
+    routes nor Gradio's API answer (ROADMAP_v3 §134, HG1).
+
+    AN ALLOWLIST, not a list of Gradio's paths to refuse: the routes Gradio
+    adds are its version's choice, and a refusal list would let through
+    whatever the next one adds. A bridge route is matched exactly as
+    Starlette's router matches it (`route.matches`), so a path the router
+    would hand the bridge is never refused here; Gradio's API is the one
+    prefix it keeps, less its run-history and monitoring pages, which load
+    Gradio's frontend. A refused websocket is closed with 1008 (policy).
+    """
+
+    def __init__(self, app, routes) -> None:
+        self.app = app
+        self.routes = list(routes)
+
+    def allows(self, scope) -> bool:
+        from starlette.routing import Match
+
+        if any(route.matches(scope)[0] != Match.NONE for route in self.routes):
+            return True
+        path = scope.get("path", "")
+        root = scope.get("root_path", "")
+        if root and path.startswith(root):
+            path = path[len(root):] or "/"
+        return path.startswith(GRADIO_API_PREFIX) and not any(
+            path == page or path.startswith(page + "/")
+            for page in GRADIO_API_PAGES)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] not in ("http", "websocket") or self.allows(scope):
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        from starlette.responses import Response
+
+        response = Response("Not found", status_code=404, media_type="text/plain",
+                            headers=_SECURITY_HEADERS)
+        await response(scope, receive, send)
+
+
 class Bridge:
     """Everything the routes need: the supervisor, the mode, the gate."""
 
@@ -327,10 +400,11 @@ class Bridge:
         return routes
 
     async def browser_asset(self, request):
-        """Only the two used assets, with notices accompanying every JS copy.
+        """Only the assets the terminal uses, with notices accompanying every
+        JS copy and a license link on every response.
 
-        The wheel also contains unused fonts and an image. Mounting its whole
-        directory would distribute those too, under separate license terms.
+        The wheel also contains an unused image. Mounting its whole directory
+        would distribute that too.
         """
         from starlette.responses import Response
 
@@ -351,11 +425,10 @@ class Bridge:
             # Full terms travel in the response itself, including when saved
             # independently of this page or the companion notice URL.
             data = b"/*!\n" + BROWSER_NOTICES.read_bytes() + b"\n*/\n" + data
-            media_type = "application/javascript"
-        else:
-            # xterm.css already retains its full upstream MIT notice.
-            media_type = "text/css"
-        return Response(data, media_type=media_type, headers=headers)
+        # xterm.css already retains its full upstream MIT notice, and each
+        # font carries its copyright and license in its own name table.
+        return Response(data, media_type=_MEDIA_TYPES[Path(asset).suffix],
+                        headers=headers)
 
     def _mode_words(self) -> dict:
         if self.single_user_requested:
@@ -368,7 +441,14 @@ class Bridge:
                 "keys_text": "Here /connect also takes a key for any other "
                              "provider, or put them all in this Space's "
                              "VENASTINE_PROVIDERS_JSON secret.",
+                "session_text": "What you make -- threads, files, keys you "
+                                "typed -- is kept in this deployment's own "
+                                "folder until its container restarts.",
             }
+        # §134 (HG3): what a shared session leaves, with this deployment's
+        # own limits rather than the defaults.
+        idle = max(1, self.supervisor.limits.idle_s // 60)
+        lifetime = max(1, self.supervisor.limits.lifetime_s // 60)
         # §79 HD12: the routes where a pasted key is the person's own
         # business, in the words tui/app.py's /connect uses.
         return {
@@ -376,6 +456,13 @@ class Bridge:
             "mode_text": "A temporary session in your browser. Nothing is kept "
                          "when you close the tab, and shell and file tools are "
                          "off here.",
+            "session_text": f"Your session -- its threads, its files and the "
+                            f"model's answers -- runs in a folder of its own "
+                            f"on this server, deleted when the tab closes, "
+                            f"after {idle} minutes idle, or {lifetime} "
+                            f"minutes after it started. A deletion that fails "
+                            f"is logged, and "
+                            f"the server's next start removes what is left.",
             "keys_text": "Other providers take a key only in a copy you own: a "
                          "key typed into a shared demo would be held by a "
                          "server you cannot inspect, behind a page anyone can "
@@ -441,7 +528,7 @@ class Bridge:
                   "" if site.name in self.supervisor.sign_ins else " hidden"
                   for site in SITES}
         return self._html(_page("landing.html", build=self.build, **hidden,
-                                **self._mode_words()))
+                                privacy=PRIVACY_URL, **self._mode_words()))
 
     def _notice(self, title: str, text: str, status: int):
         return self._html(_page("notice.html", title=title, text=text,
@@ -464,7 +551,8 @@ class Bridge:
             return self._notice("Too many sessions from here",
                                 "Wait a minute before starting another.", 429)
         return self._html(_page("terminal.html", ticket=ticket,
-                                static=STATIC_PREFIX, build=self.build))
+                                static=STATIC_PREFIX, privacy=PRIVACY_URL,
+                                build=self.build))
 
     def _callback_for(self, path):
         async def callback(request):

@@ -64,6 +64,12 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§138. The provider store's passphrase prompt leaves nothing reading the terminal** - **(BUILT in batch 316)** (owner report: with a provider store that opens by passphrase, the TUI ignored about nine keystrokes in ten. The masked read that asks for the passphrase started the stdin pump, which batch 121 had stopped `readline()` doing, so a reader stayed parked on the console beside Textual's and took the keys: measured in a console of its own, 0 of 20 typed keys reached a Textual-shaped reader. It reads on the calling thread now when no pump exists, and 20 of 20 arrive)
+- **§137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own** - **(BUILT in batch 314)** (found by an outside licensing review and verified: OpenAI's Sign in with ChatGPT guide asks for a registration per account, never overwritten, checked before it becomes active and kept when it signs out; the harness kept one per install, refused a second account, and dropped the registration to change account. The owner chose to build it: a picker, accounts named by email, `--forget` removing one, each window on its own. Supersedes CG12. MA1-MA5)
+- **§136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed** - **(BUILT in batch 313; the research settings record holds its key since batch 315)** (found by an outside licensing review and verified: `fetch_url` read no robots.txt; PRIVACY's publishing advice named `report.md` alone while `sources/` keeps whole pages and `supplied/` the user's files; PRIVACY said no other party sees the prompt while the critic, subagent, ensemble and decision models, and routers, can. The owner chose to honour robots.txt with a key that turns it off. RT1-RT4)
+- **§135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session** - **(BUILT in batch 310)** (found by an outside licensing review and verified: arXiv's API terms allow one request every three seconds and one connection at a time for all of a user's machines together; `arxiv_search` asked as fast as the model called it, retried at once, and every hosted session was its own process with nothing shared; README said the harness does not ignore rate limits. AP1-AP4)
+- **§134. The hosted demo: Gradio's own browser files refused, the font served from the deployment, and what a session leaves said before it starts** - **(BUILT in batch 309)** (found by an outside licensing and privacy review and verified: Gradio's server answered for its compiled frontend, ffmpeg.wasm's core, its favicon, theme and run-history page and FastAPI's docs, with no notices; the terminal loaded its font from Google Fonts, which saw every visitor's address; the landing page said nothing about privacy before a session started; a closed session's folder that failed to delete went unnoticed; and PRIVACY.md ended by saying there is no data controller beyond the user. HG1-HG4)
+- **§133. The dependency notices held to the manifests, the code of conduct under a stated license, and the license history recorded** - **(BUILT in batch 308)** (found by an outside licensing review and verified: eight rows of the core dependency table named versions requirements.txt had left, because nothing read the table; the code of conduct was adapted from Contributor Covenant 2.1, whose text states no license; and nothing recorded that the project's first 23 commits were MIT. The owner asked for tests that keep the packages used and the packages written about from drifting apart, and chose the Covenant 3.0 under CC BY-SA 4.0. LN1-LN6)
 - **§132. The container's own flags, and a `.venastine/` the container cannot read** - **(BUILT in batch 307)** (found by outside reviews and verified: the container ran as root with the runtime's default capabilities and nothing stopped a setuid program raising what ran it; and `.venastine/` was bound read-only, which stopped a write and not a read, so a line typed into an interactive shell could read the project's MCP servers and agents past the shell's token check. The owner chose a `config.yaml` key per flag, on by default only where nothing breaks, and the directory hidden. CH1-CH6)
 - **§131. Four boundary checks looser than they read: a line break, a workspace around the user config, an MCP tool and the metadata service, and the routes' "no shell"** - **(BUILT in batch 306)** (found by outside reviews and verified: a command on two lines classified INERT, and every whitespace but space and tab read two ways by the two tokenisers; a workspace containing `~/.config/venastine` mounted it readable into the container; an MCP tool's arguments could name `169.254.169.254`; five routes that hand the command to a shell said none reads it. SB1-SB4)
 - **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
@@ -3098,6 +3104,505 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §138. The provider store's passphrase prompt leaves nothing reading the terminal
+
+**Reported by the owner (2026-12-03) and built in batch 316.** With a provider store that opens by
+passphrase, the TUI ignored most keystrokes once the prompt was answered: about nine presses in
+ten did nothing, and a key arrived only after it was pressed again and again.
+
+### What the code did (main `8fd6645`, 0.3.36)
+
+- **`_StdinReader.readline_masked` started the pump.** §49's masked read (SS59) took its line from
+  the pump's queue, so it called `_start()`, as `ask()` does. Batch 121 had stopped `readline()`
+  doing that, because a pump left parked in a read of the terminal is a second reader beside
+  Textual's, and the parked read takes the keys. The masked read asked only mid-session then;
+  §124 (KS5, batch 298) made it the provider store's launch prompt, which runs before either
+  shell.
+- **So a passphrase store left the pump parked as the TUI took the console.** `_release_terminal()`
+  returned False, and the launch put "something else is still reading this terminal" among the
+  startup notices; nothing else said why.
+- **Measured in a console of its own** (`CREATE_NEW_CONSOLE`, Windows 11): after a typed
+  passphrase, a reader shaped like Textual's win32 `EventMonitor` (application mode,
+  `WaitForSingleObject`, `ReadConsoleInputW`) received 0 of 20 typed keys with the pump alive, and
+  20 of 20 with batch 316. The owner's rate is partial where this one is total; the defect is the
+  same second reader.
+
+### Decisions (TK1-TK2)
+
+| # | Decision |
+|---|---|
+| **TK1** | **`readline_masked()` reads on the calling thread when no pump exists**, as `readline()` does since batch 121: it has no deadline, so there is nothing a thread could be abandoned for. A pump that exists stays the one reader, and the masked line comes through its queue (#100). The echo is turned off and back on around either read |
+| **TK2** | **`readline_masked()` honours the handover.** After `release_terminal()` it answers None, reading nothing and leaving alone the echo of a terminal this process no longer owns; before, it turned the echo off on the TUI's console and then answered None |
+
+Both follow from batch 121's rule; no fork reached the owner.
+
+### What §138 deliberately does not change
+
+- **`ask()` still starts the pump**, for its deadline. None runs before the TUI.
+- **A pump that is parked cannot be retired.** `release_terminal()` still reports one, and the
+  launch still warns.
+
+### Built (batch 316)
+
+- **`main.py`**: `_StdinReader.readline_masked` (TK1, TK2), and the class docstring's, the
+  handover's and the launch's account of which prompts start no pump.
+- **`tests/test_cli.py`**: `TestThePassphrasePromptLeavesNoReaderBehind`, 6 tests, one through the
+  real launch with a real passphrase store over a pipe whose write end stays open, so a parked read
+  stays parked. On batch 315's code 4 fail; the 2 that pass are controls (a live pump still takes
+  the masked line, and a read that raises is no answer).
+
+A mutation pass made 6 mutations, one per claim, against a green control: the pump started again,
+the inline read taken with a pump alive, the handover ignored, an ended stdin answered as an empty
+passphrase, the echo not restored, and the inline read's end not caught. All 6 were killed.
+
+### Gap register (§138)
+
+- **The console measurement is Windows only.** On POSIX the same pump was a second reader of fd 0
+  beside Textual's selector; the test's pipe covers that path, not a real terminal.
+- **The real TUI was not driven by hand.** The probe reads the console the way Textual's monitor
+  does rather than running the app.
+
+---
+
+## §137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own
+
+**Found by an outside licensing review, verified against OpenAI's guide, and built in batch 314**
+(2026-12-03). The owner chose to build it rather than keep one account per install, and answered
+four forks, each with the recommended choice: `/connect chatgpt` shows a picker; accounts are named
+by the email in OpenAI's ID token; `/disconnect chatgpt --forget` removes the one account; and each
+window keeps its own account.
+
+### What was verified (2026-12-01)
+
+- **OpenAI's Sign in with ChatGPT guide** asks an app that supports several accounts to keep each
+  account's registration -- its basic account information, its issued client id and its
+  credentials -- apart from every other, even under one email; never to overwrite one account's
+  credentials with another's; to complete and check the selected account's sign-in before making
+  it active; and to switch without signing every other account out. Switching back reuses that
+  account's client id and the host's `ext_agent_host_id`. Signing out stops requests, revokes the
+  refresh token and clears the local tokens, and keeps the account-to-client mapping and the host
+  id; revoking does not delete the registered client. A picker is optional, and shows the active
+  account when there is one.
+- **The harness kept one account per install** (§83, CG12): a callback naming another client id
+  was refused, and `/disconnect chatgpt --forget`, which dropped the registration, was the only way
+  to change account.
+
+### Decisions (MA1-MA5)
+
+- **MA1. `chatgpt_auth.json` is version 2**: `accounts`, keyed by OpenAI's account id (the ID
+  token's `sub`), each holding its client id, its email, whether the plan notice was shown and,
+  while signed in, its tokens; `active`; and the install's `host_id`. A version-1 file is read as
+  its one account, its tokens still usable and revocable under the client id they were issued to,
+  and written as version 2 at the next change.
+- **MA2. A registration per account.** `start()` registers another account, with
+  `dynamic_agent_client` and the app's name; `start(account=...)` signs a saved one in again with
+  its own client id, and `complete` refuses it -- nothing changed -- unless OpenAI answers with that
+  client id and an ID token for that account, revoking any tokens the refused exchange brought.
+  Another account's sign-in never touches the others. The same account answered with a new client
+  id takes it, and the sign-in it replaces is revoked under the old one.
+- **MA3. `/connect chatgpt` with an account saved opens a picker** (the owner's choice): each
+  account by its email -- kept in the 0600 file; the end of its id where OpenAI sent none -- signed
+  in, signed out or in use in this window, and "+ Add another account". Picking another signed-in
+  account switches at once; picking a signed-out one, or this window's own, signs in to that
+  account again, which is also how a sign-in that did not share the plan is asked again. The
+  header names the account by its email beside "Using ChatGPT plan" (the owner's choice).
+- **MA4. Each window keeps its account** (the owner's choice): `chatgpt_auth._window`. The file's
+  `active` is the last account chosen, where a new window starts; a switch never moves another
+  window's account.
+- **MA5. `/disconnect chatgpt` signs this window's account out and keeps its registration**, as the
+  guide asks; `--forget` removes that account from the install and leaves every other (the owner's
+  choice). CG12 is superseded.
+
+### What §137 deliberately does not change
+
+- **Local installs only** (CG1): a hosted deployment still cannot sign in to the plan.
+- **The CLI** has no `/connect`.
+- **OpenAI's record of the app**: `--forget` removes an account here; ChatGPT's connected-apps page
+  is where the app is removed at OpenAI.
+
+### Built (batch 314)
+
+- **`core/chatgpt_auth.py`**: `STORE_VERSION` 2, `_from_version_1`, `_window`, `_here`,
+  `start(account=)`, `use`, `accounts` and `Account`, `Status.email` and `Status.saved`,
+  `Completed.label`, `MAX_EMAIL_CHARS`; `complete`, `access_token`, `mark_notice_shown` and
+  `sign_out` on this window's account.
+- **`tui/screens.py`**: `AccountPickerScreen`, `NEW_ACCOUNT`; **`tui/app.py`**: `_connect_chatgpt`,
+  the header, the sign-in and sign-out wording; **`tui/app.tcss`**.
+- **`tests/test_chatgpt_auth.py`** (90 tests, 21 new) and **`tests/test_chatgpt_tui.py`**
+  (41, 5 new); the picker's rows in `test_tui.py`'s two modal tables; the conftest resets
+  `_window` between tests. PRIVACY.md's row and README.
+
+A mutation pass made 34 mutations, one per claim, against a green control: a version-1 file's session, notice or host id dropped, or the file not read; a window following the file's `active`, or a new window not starting on it; another account's sign-in sending this window's client id; an unsaved or a removed account's sign-in going ahead; a saved account accepting another client id or another account's ID token, or the tokens such an exchange brought left alive; another account's sign-in overwriting the saved ones; a sign-in not moving this window; the notice not kept per account; the email not kept, not cut, or cleared by a sign-in without one; a replaced sign-in revoked under the new client id; a refresh reading the file's account or writing outside it, and an ended one keeping the session; sign-out ending the file's account or dropping the registration, and `--forget` removing every account or leaving `active` on it; `use()` switching to a signed-out account or not moving where a new window starts; the status reading the file's account; and in the TUI the picker never shown, another signed-in account signed in again rather than switched to, this window's own switched to rather than signed in, a signed-out account signed in as a new one, and the header not naming the account. All 34 were killed. Against batch 313's commit, with names-only stand-ins for the new names, 25 of the 26 new tests fail; the one that passes is a control -- a version-1 file holding only a host id keeps it, which the old code did by reading its own format. The 34 older tests that read the file through the rewritten helpers fail there as well, and the 70 that were left alone pass.
+
+### Gap register (§137)
+
+- **An older build reads a version-2 file as signed out**, and its first sign-in -- its first
+  `/connect chatgpt`, which writes a host id -- replaces the file, every saved account's tokens
+  with it, unrevoked. Going back to an older build means `/disconnect chatgpt` for each account
+  first, so no live token is dropped unrevoked.
+- **An open window is not told of a switch made in another**, by design; its header names its own
+  account.
+
+---
+
+## §136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed
+
+**Found by an outside licensing review, verified against the code, and built in batch 313**
+(2026-12-03). One design fork reached the owner: whether to honour robots.txt at all. "Honour
+it, with a key": on by default, refusing what it disallows, and `respect_robots_txt: false`
+turns it off.
+
+### What was verified (2026-12-01)
+
+- **`fetch_url` read no robots.txt.** Its per-hop checks were the URL policy and the tool meter.
+  README and PRIVACY said fetched content "is subject to its origin's terms (including
+  `robots.txt`)", which left honouring it to the user.
+- **The publishing advice named `report.md` alone.** `persist_source_text` ships `true`, so
+  `output/<run_id>/sources/` keeps the text of every page a run retrieved, and `supplied/` the
+  user's own files, whole.
+- **PRIVACY said of the prompt and tool results "No other party sees them from this harness".**
+  `/critic` routes Passes 3a, 3b and 6b to a provider of the user's choosing, `/submodel` the
+  subagents, `ensemble_models` Pass 1 to every provider in a roster, and the `classified` shell
+  mode asks a decision model about each command. OpenRouter's privacy policy says it forwards a
+  request to the provider serving the model, which may keep it under its own terms. Only the
+  embedder was disclosed.
+
+### Decisions (RT1-RT4)
+
+- **RT1. `fetch_url` asks the site's robots.txt before every hop** (the owner's choice), after the
+  URL policy and before the request; a page served from the held copy sends nothing and asks
+  nothing. Matching is RFC 9309's, in `tools/builtin/_robots.py`, not `urllib.robotparser`,
+  which takes the first matching rule in file order where the RFC takes the longest, with Allow
+  winning a tie. The group is the one naming `venastine-research-harness`, the User-Agent's first
+  word, else `*`. A 4xx disallows nothing; a 5xx or no answer disallows the site, as the RFC says,
+  held for `ROBOTS_RETRY_S` (60 s); a read file is held `ROBOTS_TTL_S` (an hour) per scheme, host
+  and port. Five redirects are followed, each through the URL policy; 500 KiB is read and a rule
+  the limit cuts is dropped. The read goes through `_net_common.stream`, so the tool meter counts
+  and can refuse it. The refusal names robots.txt's address, the rule and the key, and
+  `wanted_sources` gives it its own reason, "refused by the site's robots.txt", so the run's
+  question can ask for the file.
+- **RT2. `respect_robots_txt: true`** in `config.yaml` turns it off when false (the owner's
+  choice). Not an authority key: it decides which pages are fetched, not what may run.
+- **RT3. PRIVACY's "What leaves your machine" names every model that reads research content**:
+  the critic and its passes, the subagent model, an ensemble roster, the decision model, the
+  embedder, and routers forwarding to whoever serves the model. `tests/test_privacy_recipients.py`
+  holds it to `core/pipeline_models.ROLES` and the critic's passes to the orchestrator's calls,
+  as `test_dependency_notices.py` holds the notices to the manifests.
+- **RT4. "If you publish a run"** (renamed from "a report") names `sources/` and `supplied/` and
+  the three different permissions -- to fetch, to send to a provider, to redistribute -- and
+  README's source-use paragraph says the same.
+
+### What §136 deliberately does not change
+
+- **Crawl-delay is not read.** It is not part of RFC 9309.
+- **The other tools.** `web_search`, `arxiv_search` (an API, under its terms, §135), OpenAlex and
+  MCP servers are services the harness calls, not pages it crawls.
+- **A site's other terms.** Nothing here can read a Terms of Service.
+
+### Built (batch 313)
+
+- **`tools/builtin/_robots.py`** (new): `rules_for`, `verdict`, `origin_of`, `site`, `refusal`,
+  `REFUSAL_PREFIX`, `PRODUCT_TOKEN`, `MAX_ROBOTS_BYTES`, `MAX_ROBOTS_REDIRECTS`, `ROBOTS_TTL_S`,
+  `ROBOTS_RETRY_S`. **`tools/builtin/fetch_url.py`**: the per-hop check. **`config_schema.py`** and
+  **`config.yaml`**: `respect_robots_txt`. **`core/reasoning/wanted_sources.py`**: `ROBOTS_REASON`.
+- **`tests/test_robots_txt.py`** (new, 45 tests) and **`tests/test_privacy_recipients.py`**
+  (new, 8 tests); the conftest's `robots_txt_not_asked`, which makes every robots.txt a 404
+  for the rest of the suite while the check itself still runs; the settable-scalar count, 182.
+- **PRIVACY.md**, **README.md** and **CONFIG_ARCHITECTURE.md**.
+
+A mutation pass made 33 mutations, one per claim, against a green control: the first matching rule winning, Disallow winning a tie, `$` and `*` read literally, the harness's own group not beating `*`, an empty Disallow disallowing everything, a 4xx disallowing the site and a 5xx or no answer disallowing nothing, a robots.txt redirect not followed or followed one hop short, a robots.txt hop skipping the URL policy, too many redirects disallowing, no read limit or a cut rule kept, no cache, an unread robots.txt held for the hour, a port taken for the same site, the refusal not naming the key, an unbounded quote, the read outside the tool meter, escapes and non-ASCII compared as written, another product token, a byte order mark or a comment read as text, robots.txt itself disallowable, fetch_url never asking, the key ignored, only the first hop asked, robots.txt asked before the URL policy, and a refusal classified by what it quotes. 32 were killed. The 33rd is equivalent: a rule before any user-agent line, if it is not skipped, forms a group naming no agent, which matches nothing. Two of the 32 survived the first pass, the read limit and the order against the URL policy, and the tests were made to see them: a rule wholly past 500 KiB, and which refusal a refused address gets. Against batch 310's commit, with a names-only `_robots` that refuses nothing and the docs as they were, 36 of the 53 new tests fail; the 17 that pass are controls -- the rules under which nothing is refused (a tie, no group, an empty Disallow, robots.txt itself, a 4xx, more than five redirects), the URL policy answering first, a held page asking nothing, names the shim supplies, the role-to-command map, the critic's passes read off the orchestrator, and PRIVACY's anchors. The first revert pass found a test passing for the wrong reason, a refused page that was never served; every refusal assertion now asks for robots.txt's own sentence.
+
+### Built (batch 315)
+
+Found when this branch was rebased onto main's §115 (ME1, main's batches 311 and 312),
+which records each research attempt's settings and refuses to compare runs whose settings
+differ. Its source policy named the fetch limits and the scholarly lookup and not
+`respect_robots_txt`, so two runs that read different pages, one honouring robots.txt and
+one not, compared as runs with matching settings. **`core/reasoning/run_settings.py`**:
+`_SOURCE_POLICY` holds `RESPECT_ROBOTS_TXT`, recorded as `source_policy.respect_robots_txt`.
+**`tests/test_robots_txt.py`**: one test (46), which fails on batch 314's code with a
+`KeyError`; its one mutation, the key dropped from the tuple, is that revert.
+
+### Corrected (batch 317)
+
+RT1's reason holds and its example does not, on every release. PR #315's CI runs Python 3.13.18,
+whose `urllib.robotparser` answers `Disallow: /` then `Allow: /public/` the RFC's way, while
+3.13.13 and 3.14.4, measured here, take the first matching rule. The standard library's reading
+changes with the patch release, which is the stronger reason for a matcher of the harness's own;
+`test_the_longest_rule_wins_whatever_the_file_order` no longer asserts what the standard library
+answers, and AGENTS.md, CONFIG_ARCHITECTURE.md and `_robots.py` say which releases do what.
+
+### Gap register (§136)
+
+- **Each harness process reads robots.txt for itself**; two windows each ask a site once an hour.
+- **A 429 for robots.txt disallows nothing**, as the RFC's 4xx rule says, though a site saying
+  "slow down" may mean it.
+- **A refusal stops grounding against that page**; the wanted-sources question is how the user
+  supplies it.
+
+---
+
+## §135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session
+
+**Found by an outside licensing review, verified against the code and the terms, and built in
+batch 310** (2026-12-01). No design fork reached the owner: the interval is the terms' own figure,
+held as a constant rather than a key a user could lower.
+
+### What was verified (2026-12-01)
+
+- **arXiv's API terms of use** (https://info.arxiv.org/help/api/tou.html, read 2026-12-01): for the
+  legacy APIs, the arXiv API among them, one request every three seconds and a single connection
+  at a time, applied to all of the machines under a user's control together; the limits "may
+  change in the future".
+- **`arxiv_search` had no pacing.** Each uncached call went out at once, and its retry loop's
+  three attempts followed one another with no pause. The network budget (§53) counts bytes, not
+  time. Each hosted session is a process of its own with its own HOME and TMPDIR, so nothing could
+  have been shared between visitors even had one process paced.
+- **README overclaimed**: "the harness does not bypass paywalls or ignore rate limits".
+
+### Decisions (AP1-AP4)
+
+- **AP1. Every arXiv request takes arXiv's turn**, retries included: `tools/builtin/_pace.py`'s
+  `paced("arxiv", ARXIV_MIN_INTERVAL_S)` around `_call_arxiv_api`'s request. The turn is held for
+  the whole request, so it is the only connection, and starts three seconds after the last one
+  ENDED, the stricter reading; a cached answer takes no turn. The lock is the operating system's on
+  a sidecar file (as the ChatGPT token file's is), so a process that dies holding it releases it;
+  the last time is a file replaced whole, an unreadable one counts as none, and a clock set back
+  waits one interval at most.
+- **AP2. A turn not had within a minute is a result**, not a hang and not a retry: "arXiv is being
+  asked by another session or harness window ...; nothing was sent."
+- **AP3. Every session of a hosted deployment paces through one directory**: the bridge hands each
+  child `VENASTINE_PACE_DIR`, `venastine-pace` beside the sessions' folders, 0700, never swept. An
+  install paces through `~/.config/venastine/pace`, which every window of that user shares.
+- **AP4. README says what is and is not kept**: arXiv's limit across one machine's windows and one
+  deployment's sessions; not across two machines or two deployments, and no other site's limit.
+  The suite gives every test a pace directory of its own (`isolate_request_pacing`), so no test
+  waits on another's request or writes the suite's home.
+
+### What §135 deliberately does not change
+
+- **Not a `config.yaml` key.** The interval is the terms', and a key would let it be lowered.
+- **Other services.** `web_search`, `fetch_url`, OpenAlex (which waits out a `Retry-After`, §107)
+  and MCP servers are not paced here.
+
+### Built (batch 310)
+
+- **`tools/builtin/_pace.py`** (new): `paced`, `pace_dir`, `PaceBusy`, `PACE_DIR_ENV`,
+  `PACE_WAIT_S`. **`tools/builtin/arxiv.py`**: `ARXIV_MIN_INTERVAL_S`, the turn, the busy result.
+- **`deploy/hosted/supervisor.py`**: `PACE_DIR_NAME`, `Supervisor.pace_dir`, and
+  `session_environment(..., pace_dir=)`.
+- **`tests/test_request_pacing.py`** (new, 17 tests); two in `test_hosted_bridge.py` and its
+  end-to-end test leaving the pace directory out of "nothing left"; `_bridge_child.py`'s `pace`
+  mode; the conftest's `isolate_request_pacing`; README's sentence.
+
+A mutation pass made 12 mutations, one per claim, against a green control: the interval never waited, counted from a request's start, or waited in full after a clock was set back; no lock across processes; an unreadable time stopping the request; the default directory outside the user config; arXiv asked without a turn or at another interval; a busy turn escaping `run()`; a session not handed the deployment's directory, handed one the sweep removes, or one of its own. All 12 were killed. Against batch 309's commit, with a names-only `_pace` that paces nothing, 13 of the 19 new tests fail; the 6 that pass are controls -- after the interval and with an unreadable time nothing waits, two services do not pace each other, a cached answer takes no turn, and the directory and the interval are names the shim supplies.
+
+### Gap register (§135)
+
+- **Two machines, or two deployments, are not paced together.** The terms count all of a user's
+  machines; nothing here can see another one.
+- **`fetch_url` of an arxiv.org page or PDF is not paced** by this; arXiv's robots.txt governs
+  those once §136 reads it.
+- **The pace directory's 0700 is asserted on POSIX only**; the Windows run cannot check a mode.
+
+---
+
+## §134. The hosted demo: Gradio's own browser files refused, the font served from the deployment, and what a session leaves said before it starts
+
+**Found by an outside licensing and privacy review, verified against the code and measured against
+a real Gradio launch, and built in batch 309** (2026-12-01). The owner's answers: refuse Gradio's
+frontend routes rather than ship notices for them; serve the wheel's Roboto Mono instead of Google
+Fonts; and in the privacy notice, "facts only" -- no operator named -- "also make sure to update
+privacy.md accordingly".
+
+### What was verified (2026-12-01)
+
+- **Gradio served its own browser files.** `gr.Server.launch()` registers `/assets`, `/static` and
+  `/svelte` (its compiled frontend), `/favicon.ico`, `/theme.css`, `/manifest.json`, `/config`, its
+  run-history page at `/gradio_api/runs`, and FastAPI adds `/docs`, `/redoc` and `/openapi.json`.
+  No page of the bridge loads any of them, and none went out with a notice. Measured: Measured on gradio 6.32.0 with spaces 0.51.3 and textual-serve 1.1.3 in a scratch environment, the bridge launched by `app.build` as a deployment does: on `main` the server answered 200 for `/assets/*.js` (one of the frontend's 973 files), `/static/ffmpeg/ffmpeg-core.js`, `/favicon.ico`, `/theme.css`, `/docs`, `/redoc`, `/openapi.json`, `/manifest.json`, `/config` and the `/gradio_api/runs` page.
+- **The terminal loaded Roboto Mono from Google Fonts**, so each visitor's browser told Google its
+  address. The textual-serve wheel carries the same font, Apache-2.0 by its name tables, and the
+  bridge refused to serve it.
+- **The landing page had no privacy link** before a session started, and said nothing of the
+  per-address rate limit, the platform's logs or where a model request goes.
+- **A failed deletion was invisible**: `shutil.rmtree(..., ignore_errors=True)` in a session's stop
+  and in the start-up sweep, while the page and PRIVACY.md said the folder is deleted.
+- **PRIVACY.md ended** "There is no data controller beyond you", which describes an install and
+  not a deployment.
+
+### Decisions (HG1-HG4)
+
+- **HG1. Only the bridge's routes and Gradio's API answer.** `deploy/hosted/web.py`'s
+  `OnlyTheBridge` is an ASGI middleware holding the bridge's own routes: a request one of them
+  matches (as Starlette's router matches it, so a wrong method still reaches the router's 405) or
+  one under `/gradio_api/` other than its run-history and monitoring pages goes through; anything
+  else is a 404 with `nosniff`, and a websocket is closed with 1008. An allowlist, so a route a
+  later Gradio adds is refused without a change here. `app.py` also turns FastAPI's docs, ReDoc and
+  schema off at construction and Gradio's run history, monitoring and installable-app manifest off
+  at launch (`LAUNCH_OPTIONS`).
+- **HG2. The terminal's font is served by the bridge** (the owner's choice), both faces from the
+  wheel, hash-checked like the script and stylesheet, as `font/ttf` with a license link;
+  `browser-NOTICES.txt` carries their copyright line and the full Apache-2.0 text, and the page
+  declares them with `@font-face` and preloads the regular face. The page loads nothing from
+  another site.
+- **HG3. The landing page says what a session leaves before it starts**, above the button: the
+  session folder and this deployment's own idle and lifetime limits (or, single-user, that it is
+  kept until the container restarts), the address counted in memory for a minute and never
+  written, a model request going to the provider and perhaps on to the model's host, the
+  platform's own logs, nothing loaded from another site, and a link to PRIVACY.md's hosted section.
+  The terminal links it too. The link's fragment is held to the heading's slug.
+- **HG4. A session folder that outlives its session is said.** `remove_tree` answers whether the
+  directory is gone, not whether `rmtree` raised; a stop that leaves one logs a WARNING with a
+  running count and no path, and the start-up sweep counts what it could not remove apart from
+  what it swept. PRIVACY.md's hosted section now states these facts and the rest -- the rate
+  limit's use of the address, request logging off, the providers and routers a request may
+  reach, the platform -- and its closing line separates an install from a deployment without
+  naming an operator (the owner's "facts only").
+
+### What §134 deliberately does not change
+
+- **Gradio's API stays reachable**, as the owner chose: `/gradio_api/info`, the queue and `status`.
+  That includes `/gradio_api/upload` and `/gradio_api/file=`, which serve Gradio's own temporary
+  files; see the gap register.
+- **No operator, legal basis or rights contact is named.** The owner chose facts only.
+- **The platform's own pages** (huggingface.co framing the Space, ModelScope's Studio page) are
+  the platform's; the landing page says the platform keeps its own logs.
+
+### Built (batch 309)
+
+- **`deploy/hosted/web.py`**: `OnlyTheBridge`, `GRADIO_API_PREFIX`, `GRADIO_API_PAGES`,
+  `PRIVACY_URL`, the two fonts in `BROWSER_ASSETS` with a media type by suffix, and the landing
+  page's session sentence. **`app.py`**: `LAUNCH_OPTIONS`, FastAPI's pages off, the middleware.
+- **`deploy/hosted/supervisor.py`**: `remove_tree`, `Supervisor.cleanup_failures`, the stop's and
+  the sweep's warnings.
+- **`terminal.html`**, **`landing.html`**, **`browser-NOTICES.txt`**; **PRIVACY.md**'s hosted
+  section and closing line; **THIRD_PARTY_NOTICES**' browser-assets paragraph.
+- **`tests/test_hosted_bridge.py`**: 13 new tests, and the asset test and `main`'s launch event
+  changed (105 -> 118).
+
+A mutation pass made 23 mutations, one per claim, against a green control -- the middleware letting everything through, missing the bridge's routes, passing Gradio's two pages, ignoring a root path or closing a refused websocket without 1008; FastAPI's docs on, the middleware never added, the run history on, the options never passed; the fonts not reviewed, sent without their license link or as CSS; Google Fonts kept or the face pointed elsewhere; the notices without the font's copyright; the landing page without its privacy section, with fixed limits or a link that misses the section; the terminal without its link; a removal that always reports success, a leftover never logged, a sweep counting what it could not remove, and a warning naming the directory. All 23 were killed. Against batch 308's commit, with names-only shims that behave as the old code did (a pass-through middleware, an empty privacy address, a removal that reports success, no launch options), 13 of the 14 new tests fail; the one that passes is the control that the bridge's pages and Gradio's API answered before too. The font-hash test first passed there by checking an empty list, and now requires both fonts. Measured on gradio 6.32.0 with spaces 0.51.3 and textual-serve 1.1.3 in a scratch environment, the bridge launched by `app.build` as a deployment does: on `main` the server answered 200 for `/assets/*.js` (one of the frontend's 973 files), `/static/ffmpeg/ffmpeg-core.js`, `/favicon.ico`, `/theme.css`, `/docs`, `/redoc`, `/openapi.json`, `/manifest.json`, `/config` and the `/gradio_api/runs` page; after this batch every one of them answers 404, while `/`, `/terminal`, `/healthz`, the notices, `textual.js`, the font, `/gradio_api/info`, `/gradio_api/startup-events` and a call to the `status` API still answer, and Gradio's own startup check passed. Neither run wrote a line for any of the 27 requests. In a browser, the terminal page loaded three resources, all from its own origin, and `document.fonts.check('16px "Roboto Mono"')` was true.
+
+### Gap register (§134)
+
+- **`/gradio_api/upload` accepts a file from anyone** and `/gradio_api/file=` serves Gradio's
+  temporary files; both are Gradio's API, which the owner kept. Nothing of the bridge uses them.
+  Not measured for size or retention here.
+- **The font hashes were read from the wheel by hand** (2026-12-01); the suite does not install
+  textual-serve, so a wrong hash would show as a 503 in a deployment, not as a failed test.
+- **Not re-measured on a live Space or Studio.** The probe ran the bridge on the same gradio,
+  spaces and textual-serve versions, locally; a deploy is the owner's step.
+
+---
+
+## §133. The dependency notices held to the manifests, the code of conduct under a stated license, and the license history recorded
+
+**Found by an outside licensing review, verified against the code, and built in batch 308**
+(2026-12-01). The owner's answers: tests "that make sure the used packages and the ones written
+about are not drifting apart"; adopt the Contributor Covenant 3.0, CC BY-SA 4.0, keeping this
+project's reporting channel; and, asked whether the commits before the switch to Apache-2.0 were
+all their own work, "Yes, all my own".
+
+### What was verified (2026-12-01)
+
+- **Eight core rows were stale.** `docs/THIRD_PARTY_NOTICES.md` named anthropic 2.1.0, ddgs 9.16.0,
+  openai 3.36.0, google-genai 2.32.0, pydantic 2.14.1, `rich>=14.2`, `cryptography>=50.0.0` and
+  `PyJWT>=2.15.0`; requirements.txt says 2.5.0, 9.16.1, 3.45.0, 2.34.0, 2.14.2, `>=15.0.0`,
+  `>=50.0.2` and `>=2.15.1`. Every other table agreed with its manifest. Nothing read the tables:
+  `scripts/prepublish-check.mjs` checks that the file ships, and `test_demo_bundle.py` held only
+  gradio's and spaces' rows.
+- **No license changed underneath.** Each of the eight installed wheels declares the license its
+  row names. Reading the license files found one thing metadata does not say: anthropic 2.5.0
+  ships `LICENSE-MIT` beside its Apache-2.0 `LICENSE`, keeping MIT for every release made under it
+  and for outside contributions merged before 2.0.0.
+- **The Covenant 2.1 text states no license.** Its page and source name none; upstream issue #1583,
+  which asks, was open on 2026-12-01, with a proposal of 2026-11-18 to apply CC BY-SA 4.0 to the
+  2.x texts unanswered. Version 3.0 says in its own attribution that it is CC BY-SA 4.0.
+- **The license history was unrecorded.** `c6c7dc4` (2026-07-31) replaced MIT with Apache-2.0. The
+  23 commits before it are by the author under two names (the `SolenopsisCampo` account and Yahya
+  Hammad), and no tag or release was made under MIT.
+- **The ModelScope image is never supplied by the project.** A deploy uploads the generated
+  `Dockerfile`, the two hashed locks and source; ModelScope's builder pulls the base image and the
+  wheels and builds it there. No script or workflow exports or pushes an image.
+
+### Decisions (LN1-LN6)
+
+- **LN1. Every dependency table is held to the file that declares it, in both directions.** The
+  core table to `requirements.txt`; the test table to `requirements-test.txt` and pyproject's
+  `test` extra, with `execnet` the one named transitive; the optional table to pyproject's other
+  extras, extra by extra; the build row to `[build-system].requires`; the hosted rows whose
+  *Where* is `deploy/hosted/requirements.txt` to that file (gradio's and spaces' stay with
+  `test_demo_bundle.py`); the tooling table and pyyaml to every `name==version` a workflow
+  installs, and gitleaks to its download URL. Specifiers compare as sets, so `>=15.0.0,<16` is
+  `<16,>=15.0.0` and is not `>=14.2,<16`.
+- **LN2. Each installed package's declared license is held to its row.** The PEP 639 expression,
+  a one-line `License` field and the Trove license classifiers are read and mapped through an
+  alias table; a spelling the table does not know fails, so a relicense or a new spelling is read
+  by a person before the row is trusted. A row whose package is not installed, or is installed at
+  a version the row refuses, is skipped and says why.
+- **LN3. In CI no core or test row may skip**, since CI installs both requirement files exactly;
+  otherwise LN2 could be green there for having read nothing.
+- **LN4. The code of conduct is the Contributor Covenant 3.0, CC BY-SA 4.0** (the owner's choice).
+  Upstream's file, taken from commit `8d00b918` of `EthicalSource/contributor_covenant`, with its
+  page header removed, this project's reporting channel and its warning against the issue
+  tracker written where the original asks, and the editing note above the enforcement ladder
+  replaced by one sentence adopting the ladder. The file lists those changes and says it is
+  CC BY-SA 4.0, as share-alike requires; NOTICE, README, THIRD_PARTY_NOTICES, CONTRIBUTING and
+  ARCHITECTURE say the same.
+- **LN5. The license history is recorded** in THIRD_PARTY_NOTICES and README: MIT from the first
+  commit to `c6c7dc4`, the sole copyright holder's change, no release under MIT, and those 23
+  commits still MIT as published.
+- **LN6. The image paragraph says what is true now**: the project supplies source, ModelScope
+  builds the image, and an image copy supplied to anyone would still need the inventory, notices
+  and source arrangements the paragraph lists. No inventory gate is built, because no image is
+  distributed.
+- `packaging` is declared in `requirements-test.txt` and the `test` extra: LN1 compares
+  specifiers with it, and two test files already imported it undeclared.
+
+### What §133 deliberately does not change
+
+- **The npm prepublish gate** still checks only that the notices ship. Their content is checked
+  by the suite, which every merge to `main` runs before the release workflow publishes.
+- **The tables stay declared dependencies**, not a resolved transitive inventory; the file says so.
+- **No image inventory** (LN6).
+
+### Built (batch 308)
+
+- **`tests/test_dependency_notices.py`** (new, 91 tests).
+- **`docs/THIRD_PARTY_NOTICES.md`**: the eight rows, anthropic's two licenses, the `packaging` row,
+  the license history, the Covenant row and note, the image paragraph and the dates.
+- **`docs/CODE_OF_CONDUCT.md`**: the 3.0 text, adapted (LN4); **`NOTICE`**: its license.
+- **`requirements-test.txt`**, **`pyproject.toml`**: `packaging>=24`.
+- **README**, **CONTRIBUTING**, **ARCHITECTURE**: the Covenant's version and license, the license
+  history, and the rule that a pin moves with its row.
+
+A mutation pass made 28 mutations, one per claim, against a green control: a stale exact pin, a stale range, a declared package with no row, a row nothing declares, a contradicted license cell, a moved workflow pin, a tool with no row, two gitleaks versions, each helper the comparison rests on, and the code of conduct's license line, fill-in notes and NOTICE. All 28 were killed. Against `main` (`e990ca8`), 12 of the 91 new tests fail: the eight stale core rows the review named, and four of the code of conduct's five. The rest pass or skip there, because on `main` the test table, the extras, the hosted rows and the workflow pins already agreed, and a row whose pin is stale is skipped by the license check rather than read against the wrong wheel.
+
+### Built (batch 317)
+
+PR #315's CI failed LN2 on Python 3.11.18: setuptools 78.1.1 through 80.2.0 declare no license
+in their metadata (no expression, no `License` field, no classifier; read from PyPI), and that
+Python ships one, while the `LICENSE` it carries is MIT. Where the metadata declares nothing, the
+check now reads the license files the metadata names, from `licenses/` or the dist-info root, and
+recognises each by its own words (`LICENSE_TEXTS`). Checked on a real setuptools 79.0.1: the
+metadata alone fails as CI did, and the file reads as MIT. Seven controls in
+`TestALicenseReadFromItsFile` (98 tests), `licenses_of` among them, which the
+parametrized check reads. Eight mutations, all killed.
+
+### Gap register (§133)
+
+- **LN2 reads metadata first, and license files only where the metadata says nothing** (batch
+  317). A wheel that adds a license file without changing its metadata, as anthropic's
+  `LICENSE-MIT` did, is not noticed, and a file is recognised only by `LICENSE_TEXTS`' words
+  for MIT, Apache-2.0 and the two BSDs.
+- **Only installed rows are license-checked.** CI's test job installs neither the hosted, optional,
+  build nor tooling packages, so their rows are checked only on a machine that has them. Read by
+  hand on 2026-12-01: gradio 6.32.0, spaces 0.51.3, textual-serve 1.1.3 and websockets 17.3
+  declare the licenses their rows name.
+- **Upstream may yet license the 2.x texts** (#1583). Nothing here changes if it does.
+
 ---
 
 ## §132. The container's own flags, and a `.venastine/` the container cannot read
@@ -8017,7 +8522,7 @@ transport; the harness speaks HTTP to every provider and keeps doing so.
 | **CG9** | **`/disconnect <name>` removes any provider's stored credential; the owner's choice.** It deletes the entry from `providers.json` or from the session's overlay and forgets the cached client. For CHATGPT it first revokes the refresh token at OpenAI's revocation endpoint -- an empty 200 is success, a network error or a 5xx is retried with backoff -- and when revocation cannot be confirmed it clears the tokens anyway and says where to disconnect the app in ChatGPT. For every other provider the harness cannot revoke, so it says where the person can: the sign-in's page in `_REVOKE_PAGES`, or the preset's key page for a pasted key. Declined: a sign-out for ChatGPT alone |
 | **CG10** | **OpenAI's error table is followed code by code, and a passing failure never deletes a credential.** A usage limit (429) pauses plan requests, points at Manage usage and is never retried. An ineligible user (403) is told once, with no retry and no new sign-in. A 503 is retried with bounded backoff. An unsupported capability (400) names its `error.param` and is not resent unchanged. A refresh refused as unusable (`invalid_grant` and its kin) clears the tokens and asks for a new sign-in. A network failure or a 5xx leaves every stored token as it was |
 | **CG11** | **Slice 1 ships on its own; the owner's choice.** `/connect chatgpt` and `/disconnect` work before the plan can answer, so the token side can be tried live on the owner's account. `/model CHATGPT` refuses with one sentence saying the plan signs in and answers arrive with slice 2, and no `providers.json` entry is written until then. Declined: one batch with slice 2, and slice 1 hidden from `/connect` until slice 2. **Lifted in batch 188** with slice 2b: `/model CHATGPT` refuses only while signed out, saying how to sign in, and the entry is CG20's |
-| **CG12** | **One ChatGPT account per install, and it can be forgotten; the owner's choice.** `/disconnect chatgpt` signs out and keeps the registration -- the host id and the issued client id, which OpenAI says survive revocation -- so the next sign-in reuses it. `/disconnect chatgpt --forget` drops the registration too, so the next sign-in can be another account. A callback naming a client id other than the saved one is refused, as OpenAI's page says. The host id stays even then: it names the install, not an account. Declined: several accounts, switchable. **Amended in batch 185**, after the owner's live check found the two forms indistinguishable on screen: the confirmation and the result of BOTH now say what happens to the registration -- plain `/disconnect chatgpt` that it stays and the next sign-in reuses it without the notice, `--forget` that it is dropped and the next sign-in registers afresh, may be another account and shows the notice again -- from one function, `_registration_clause`, so the two moments cannot disagree |
+| **CG12** | **One ChatGPT account per install, and it can be forgotten; the owner's choice.** `/disconnect chatgpt` signs out and keeps the registration -- the host id and the issued client id, which OpenAI says survive revocation -- so the next sign-in reuses it. `/disconnect chatgpt --forget` drops the registration too, so the next sign-in can be another account. A callback naming a client id other than the saved one is refused, as OpenAI's page says. The host id stays even then: it names the install, not an account. Declined: several accounts, switchable. **Amended in batch 185**, after the owner's live check found the two forms indistinguishable on screen: the confirmation and the result of BOTH now say what happens to the registration -- plain `/disconnect chatgpt` that it stays and the next sign-in reuses it without the notice, `--forget` that it is dropped and the next sign-in registers afresh, may be another account and shows the notice again -- from one function, `_registration_clause`, so the two moments cannot disagree. **Superseded by §137 (batch 314)**, the owner's choice after an outside review read OpenAI's guide: a registration per account, a picker, sign-out keeping the registration, and `--forget` removing one account |
 | **CG13** | **`/disconnect` blanks a key and keeps the entry; the owner's choice.** `credentials.forget_key` empties `API_KEY` and leaves every other field -- the URL, both flags, `echoes_reasoning`, `accepts_images` -- exactly as `save_credentials` keeps them when a key is replaced, so a later `/connect` returns to the same entry. A session-only key (HD5) is dropped from the overlay and the file is never written. Declined: deleting the whole entry |
 | **CG14** | **`/disconnect` asks first; the owner's choice.** A `ConfirmScreen`, No focused, names what goes and where the provider's own revoke page is -- the sign-in's, the key page, or both -- because the harness forgets a key it cannot revoke and the key may not be recoverable. Declined: removing at once |
 | **CG15** | **The provider in use may be disconnected, and it is said; the owner's choice.** The confirmation and the result both say the next message needs `/model` or `/connect`; nothing switches behind the person's back. Declined: refusing until another provider is chosen, which would also block disconnecting the only one |

@@ -1,12 +1,27 @@
 # Third-Party Notices
 
 This project is licensed under the **Apache License 2.0** — see [LICENSE](../LICENSE) and [NOTICE](../NOTICE) (Copyright 2026 Yahya Hammad).
+The one exception is [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), adapted from the Contributor
+Covenant 3.0 and therefore licensed under CC BY-SA 4.0 (see *Non-code third-party material* below).
+
+> **License history.** The repository was published under the MIT License from its first commit
+> (2026-07-09) until commit `c6c7dc4` (2026-07-31), which replaced it with Apache-2.0. Every commit
+> before the change was written by the project's author, under either of the two names its history
+> shows (the `SolenopsisCampo` account and Yahya Hammad), and contained no code or text taken from
+> elsewhere, so the sole copyright holder made the change and nobody else's permission was needed.
+> No release or tag was made under MIT. Those 23 commits remain available under MIT as they were
+> published; everything from `c6c7dc4` on is Apache-2.0.
 
 The tables record the declared core, test, optional, build and hosted dependencies.
 Their project-level licenses are permissive; this is not a license assessment of
 all transitive packages or embedded native libraries. Declarations and the
 license corrections below were checked on 2026-11-07 against the manifests,
-PyPI release metadata and the relevant wheel license files.
+PyPI release metadata and the relevant wheel license files; the core table was
+re-checked on 2026-12-01 (batch 308) against the installed wheels' metadata and
+license files. Since then `tests/test_dependency_notices.py` holds every table's
+names and versions to the file that declares them, and each installed package's
+declared license to its row, so a pin that moves or a dependency that relicenses
+fails the suite until this file says so.
 
 > **Distribution scope.** Git source archives, the GitHub installers and npm
 > carry first-party source and notices; Python dependencies are fetched separately.
@@ -27,23 +42,23 @@ PyPI release metadata and the relevant wheel license files.
 
 | Package | Version (as pinned) | Primary License | Apache 2.0 Compatible | Source |
 |---|---|---|---|---|
-| anthropic | `==2.1.0` | Apache-2.0 (MIT through 0.x; 2.0 relicensed) | Yes | https://pypi.org/project/anthropic/ |
-| ddgs | `==9.16.0` | MIT | Yes | https://pypi.org/project/ddgs/ |
+| anthropic | `==2.5.0` | Apache-2.0 (relicensed from MIT at 2.0.0; the wheel also ships `LICENSE-MIT`, which still covers every release made under MIT and the outside contributions merged before the change) | Yes | https://pypi.org/project/anthropic/ |
+| ddgs | `==9.16.1` | MIT | Yes | https://pypi.org/project/ddgs/ |
 | httpx | `==0.28.1` | BSD-3-Clause | Yes | https://pypi.org/project/httpx/ |
-| openai | `==3.36.0` | Apache-2.0 | Yes | https://pypi.org/project/openai/ |
-| google-genai | `==2.32.0` | Apache-2.0 | Yes | https://pypi.org/project/google-genai/ |
-| pydantic | `==2.14.1` | MIT | Yes | https://pypi.org/project/pydantic/ |
+| openai | `==3.45.0` | Apache-2.0 | Yes | https://pypi.org/project/openai/ |
+| google-genai | `==2.34.0` | Apache-2.0 | Yes | https://pypi.org/project/google-genai/ |
+| pydantic | `==2.14.2` | MIT | Yes | https://pypi.org/project/pydantic/ |
 | sympy | `==1.14.0` | BSD-3-Clause | Yes | https://pypi.org/project/sympy/ |
 | sqlmodel | `==0.0.48` | MIT | Yes | https://pypi.org/project/sqlmodel/ |
 | python-dotenv | `==1.2.4` | BSD-3-Clause | Yes | https://pypi.org/project/python-dotenv/ |
 | pyyaml | `==6.0.3` | MIT | Yes | https://pypi.org/project/PyYAML/ |
 | ruamel.yaml | `==0.19.1` | MIT | Yes | https://pypi.org/project/ruamel.yaml/ |
 | textual | `==8.2.8` | MIT | Yes | https://pypi.org/project/textual/ |
-| rich | `>=14.2,<16` | MIT | Yes | https://pypi.org/project/rich/ |
+| rich | `>=15.0.0,<16` | MIT | Yes | https://pypi.org/project/rich/ |
 | mcp | `==2.3.0` | MIT | Yes | https://pypi.org/project/mcp/ |
 | google-re2 | `==1.1.20251105` | BSD-3-Clause | Yes | https://pypi.org/project/google-re2/ |
-| cryptography | `>=50.0.0,<52` | Apache-2.0 OR BSD-3-Clause | Yes | https://pypi.org/project/cryptography/ |
-| PyJWT | `>=2.15.0,<3` | MIT | Yes | https://pypi.org/project/PyJWT/ |
+| cryptography | `>=50.0.2,<52` | Apache-2.0 OR BSD-3-Clause | Yes | https://pypi.org/project/cryptography/ |
+| PyJWT | `>=2.15.1,<3` | MIT | Yes | https://pypi.org/project/PyJWT/ |
 | defusedxml | `==0.7.1` | PSF-2.0 | Yes | https://pypi.org/project/defusedxml/ |
 | pypdf | `==6.21.4` | BSD-3-Clause | Yes | https://pypi.org/project/pypdf/ |
 | keyring | `==25.7.0` | MIT | Yes | https://pypi.org/project/keyring/ |
@@ -73,6 +88,7 @@ the machine already has and ships none of its own.
 | pytest-asyncio | `>=1.0` | Apache-2.0 | Yes |
 | pytest-xdist | `>=3.6` | MIT | Yes |
 | starlette | `>=0.40` | BSD-3-Clause | Yes |
+| packaging | `>=24` | Apache-2.0 OR BSD-2-Clause | Yes |
 | execnet | transitive (via `pytest-xdist`) | MIT | Yes |
 
 `execnet` is listed although nothing declares it: it is `pytest-xdist`'s only dependency and the process that actually runs each worker, so a reader auditing what a `pip install -r requirements-test.txt` puts on the machine would otherwise have to go and find it. It belongs to the test environment rather than the default runtime.
@@ -116,15 +132,26 @@ packages on the server and sending their assets to browsers are distinct paths.
 
 ### Browser assets
 
-The bridge serves only `js/textual.js`, `css/xterm.css` and `NOTICE.txt` under
-`/venastine-static/`. It does not expose the wheel's unused Roboto Mono fonts
-or background image. The font name tables in Textual Serve 1.1.3 identify
-Apache-2.0; blocking those URLs avoids delivering unneeded font copies.
-The terminal's external Google Fonts stylesheet is a separate delivery by Google.
+The bridge serves only `js/textual.js`, `css/xterm.css`, the wheel's two
+Roboto Mono fonts and `NOTICE.txt` under `/venastine-static/`. It does not
+expose the wheel's background image. Since batch 309 (ROADMAP_v3 §134, HG2,
+the owner's choice) the terminal's font is the wheel's copy, served unmodified;
+before that the page loaded Roboto Mono from Google Fonts, which saw every
+visitor's address. Both fonts' name tables read "Copyright 2015 The Roboto Mono
+Project Authors" and "Licensed under the Apache License, Version 2.0" (read on
+2026-12-01); the browser notices carry that line and the full license text.
+
+**Gradio's own browser files are not served** (§134, HG1). Gradio's server
+registers its compiled frontend (`/assets`, `/static`, `/svelte`), its favicon
+and theme, its run-history and monitoring pages, and FastAPI's `/docs` and
+`/redoc`; none of the bridge's pages uses them. The bridge answers 404 for every
+path that is not its own or Gradio's API, and turns those pages and FastAPI's
+docs off at the source, so a visitor receives no Gradio frontend code and no
+notice for it is owed.
 
 The reviewed wheel SHA-256 is
 `207a472bc6604e725b1adab4ab8bf12f4c4dc25b04eea31e4d04731d8bf30f18`.
-The bridge checks the original JS and CSS hashes before serving them and adds
+The bridge checks the original JS, CSS and font hashes before serving them and adds
 [full browser notices](../deploy/hosted/browser-NOTICES.txt) to every JS response.
 The same text is available at `/venastine-static/NOTICE.txt` and linked from the
 terminal. The CSS retains its full MIT notice. Embedded components identified
@@ -136,8 +163,14 @@ component are not established. A changed asset hash requires a renewed review.
 ### Installed images and native components
 
 The ModelScope recipe installs the bridge and session packages into a
-Debian-based Python image. This review did not obtain the deployed image or
-establish its delivery terms. It therefore makes no claim of image compliance
+Debian-based Python image. **The project never supplies that image to anyone.**
+What a deploy uploads is source: the generated `Dockerfile`, the two hashed
+locks and the harness. ModelScope's own builder pulls the base image from
+Docker Hub and the wheels from PyPI and builds the image on its platform;
+visitors receive only web responses (and the browser assets above).
+`scripts/build_demo_bundle.py` and `scripts/deploy_demo.py` export no image,
+and nothing in CI pushes one. This review did not obtain the deployed image or
+establish ModelScope's terms for it. It therefore makes no claim of image compliance
 or violation. Before supplying an image copy, inspect its exact wheels and OS
 packages, preserve bundled LICENSE/NOTICE files, and satisfy applicable source
 availability and license requirements for MPL/LGPL/GPL-covered components.
@@ -178,21 +211,18 @@ What the repository *does* reproduce is third-party **text**:
 
 | Material | Where it lives | Origin | Licensing |
 |---|---|---|---|
-| **Contributor Covenant, v2.1** | `CODE_OF_CONDUCT.md` (adapted — contact details and enforcement channel are ours) | Authored 2014 by Coraline Ada Ehmke, with later collaborative contributions. https://www.contributor-covenant.org/version/2/1/code_of_conduct.html | **Not stated by upstream** for the document text — see the note below |
-| **Mozilla's CoC enforcement ladder** | Inspiration for the *Enforcement Guidelines* section of `CODE_OF_CONDUCT.md`, credited there per the Covenant's own boilerplate | https://github.com/mozilla/diversity | GitHub reports the repository as **MPL-2.0** |
+| **Contributor Covenant, v3.0** | `docs/CODE_OF_CONDUCT.md` (adapted: the reporting channel and the note above the enforcement ladder are ours, and the file lists every change) | Stewarded by the Organization for Ethical Source. https://www.contributor-covenant.org/version/3/0/ , taken from upstream commit `8d00b9180c88` of `EthicalSource/contributor_covenant` | **CC BY-SA 4.0**, stated in the text itself; so the adapted file is CC BY-SA 4.0 too, not Apache-2.0 |
+| **Mozilla's code of conduct team** | Credited in the Covenant's own attribution as the inspiration for its enforcement ladder; no Mozilla text is reproduced | https://github.com/mozilla/inclusion | Credit only |
 | **Apache License 2.0 text** | `LICENSE` | https://www.apache.org/licenses/LICENSE-2.0 | Reproduced verbatim, which is what the licence itself directs; the appendix boilerplate is filled in with this project's copyright |
 
-> **On the Covenant's licence.** Upstream does not publish an explicit licence for the Code of
-> Conduct *text*. Three sources were checked on 2026-08-27: the project's `LICENSE.md`
-> (`EthicalSource/contributor_covenant`) states the **Hippocratic License 3.0**, which covers the
-> site and its code; the contributor-covenant.org footer carries a copyright line and no licence
-> statement; and the raw `content/version/2/1/code_of_conduct.md` carries none either.
->
-> **No licence identifier is asserted here on the Covenant's behalf.** The attribution block kept
-> in `CODE_OF_CONDUCT.md` — naming the work, its version, its source URL, and the fact that it is
-> *adapted* — is verbatim the attribution upstream prescribes in its own boilerplate, and is the
-> best available evidence of what they ask adopters to provide. If you need certainty for a
-> compliance review, ask upstream rather than inferring from this file.
+> **Why 3.0 (batch 308).** Until batch 308 the file was adapted from version 2.1, whose text carries
+> no licence: the 2.1 page and its source name none, and upstream issue
+> [#1583](https://github.com/EthicalSource/contributor_covenant/issues/1583), which asks for one,
+> was still open on 2026-12-01 (a proposal of 2026-11-18 to apply CC BY-SA 4.0 to the 2.x texts had
+> no maintainer answer). The original author said there that the Covenant is under Creative Commons
+> and the website under the Hippocratic License 3.0, which covers the site and its code, not the
+> text. Version 3.0 states its licence in its own attribution, so the owner chose to adopt it. Its
+> share-alike term is why the adapted file carries CC BY-SA 4.0 and a list of what was changed.
 
 ## What this means
 
@@ -225,4 +255,5 @@ When a declaration changes, update its table row and review the actual delivery
 path. For a Textual Serve repin, inspect the bundle components and fonts, update
 browser notices and the reviewed asset hashes, and verify the served responses.
 
-*Last checked: 2026-11-07.*
+*Last checked: 2026-12-01 (the core table, the Contributor Covenant and the license history);
+2026-11-07 for everything else.*

@@ -29,6 +29,20 @@ two harness processes refreshing at once would each spend the same one. The
 lock is the operating system's (`fcntl.flock`, `msvcrt.locking`) on an
 empty sidecar file, so a process that dies holding it releases it.
 
+SEVERAL ACCOUNTS (ROADMAP_v3 §137, amending CG12; the owner's choices).
+OpenAI's Sign in with ChatGPT guide asks an app to keep a registration for
+each ChatGPT account -- its client id, its basic account information and
+its credentials, apart from every other account's, even under one email --
+never to overwrite one account's with another's, to finish and check an
+account's sign-in before it becomes active, and to keep the registration
+when the account signs out. So the file holds `accounts`, keyed by OpenAI's
+account id (the ID token's `sub`), each with its client id, its email and,
+while it is signed in, its tokens. A sign-in that registers a new account
+adds it beside the others; one for a saved account is refused unless
+OpenAI answers for that account. EACH PROCESS -- each harness window --
+keeps the account it is using until it switches (`_window`); the file's
+`active` is the last account chosen, which is where a new window starts.
+
 NOTHING HERE LOGS A TOKEN, A CODE OR A VERIFIER. Errors carry an HTTP status
 and OpenAI's error code, never a body.
 
@@ -82,7 +96,11 @@ LOCAL_ONLY = (
     "back to 127.0.0.1, which a hosted deployment is not.")
 
 AUTH_FILE = "chatgpt_auth.json"
-STORE_VERSION = 1
+# 2 since ROADMAP_v3 §137 (MA1): one entry per account. A version-1 file is
+# read as its one account, and written as version 2 at the next change.
+STORE_VERSION = 2
+# How long a stored email may be. RFC 5321's limit on a path.
+MAX_EMAIL_CHARS = 320
 # How long a sign-in waits for the browser to come back (CG5).
 SIGN_IN_WAIT_S = 600
 # Refresh this long before expiry at the latest, whatever
@@ -136,9 +154,65 @@ def auth_path() -> str:
 
 
 def _read() -> dict:
-    data = read_versioned(auth_path(), STORE_VERSION,
+    path = auth_path()
+    data = read_versioned(path, STORE_VERSION,
                           "treating the ChatGPT plan as signed out.")
-    return data or {"version": STORE_VERSION}
+    if data:
+        return data
+    old = read_versioned(path, 1)
+    return _from_version_1(old) if old else {"version": STORE_VERSION}
+
+
+def _from_version_1(old: dict) -> dict:
+    """A version-1 file's one registration and session as one account
+    (§137, MA1). Nothing is lost: the tokens stay usable and revocable under
+    the client id they were issued to. The email was never kept, so the
+    account is labelled by its id until it signs in again."""
+    data = {"version": STORE_VERSION}
+    for key in ("host_id", "endpoints"):
+        if old.get(key):
+            data[key] = old[key]
+    registration = old.get("registration") or {}
+    account = registration.get("account")
+    client_id = registration.get("client_id")
+    if account and client_id:
+        entry = {"client_id": client_id, "email": "",
+                 "notice_shown": bool(registration.get("notice_shown"))}
+        if old.get("session"):
+            entry["session"] = old["session"]
+        data["accounts"] = {account: entry}
+        data["active"] = account
+    return data
+
+
+# The account this process -- this harness window -- uses, once it has one
+# (§137, MA4, the owner's choice). Another window's switch never changes
+# it; only this window's own sign-in or switch does.
+_window: Optional[str] = None
+
+
+def _here(data: dict) -> Optional[str]:
+    """This window's account: the one it chose, else the file's `active`,
+    which it then keeps. A window with no account follows the file until
+    an account exists."""
+    global _window
+    if _window is None:
+        active = data.get("active")
+        if active and active in (data.get("accounts") or {}):
+            _window = active
+    return _window
+
+
+def _entry(data: dict) -> dict:
+    """This window's account's entry, or {} when it has none."""
+    account = _here(data)
+    if account is None:
+        return {}
+    return (data.get("accounts") or {}).get(account) or {}
+
+
+def _label(account: str, email: str) -> str:
+    return email or f"account ...{account[-6:]}"
 
 
 def _write(data: dict) -> None:
@@ -330,6 +404,9 @@ class SignIn:
     verifier: str = field(repr=False)
     endpoints: dict = field(repr=False)
     listener: _Listener = field(repr=False)
+    # The saved account this sign-in is for, or None for another account
+    # (§137, MA2).
+    account: Optional[str] = field(default=None, repr=False)
 
     def wait(self, timeout: float) -> Optional[dict]:
         """The callback's parameters, or None if none came in time."""
@@ -345,13 +422,16 @@ def _b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
-def start(*, get: Optional[Get] = None) -> SignIn:
+def start(*, account: Optional[str] = None,
+          get: Optional[Get] = None) -> SignIn:
     """Begin a sign-in: the URL to open, and the listener waiting for it.
 
-    The host id is made once per install and kept (CG6). A saved
-    registration's client id is sent when there is one; otherwise
-    `dynamic_agent_client` and the app's name, which is how OpenAI
-    registers the app during the first sign-in (CG12).
+    `account` is a saved account signing in again, and its client id is
+    sent. None registers another account: `dynamic_agent_client` and the
+    app's name, which is how OpenAI registers the app for an account during
+    its first sign-in (CG12 as §137 amends it, MA2). The host id is made
+    once per install and kept (CG6); it names the install, so every
+    account's sign-in sends the same one.
     """
     endpoints = discover(get)
     with _locked():
@@ -360,7 +440,14 @@ def start(*, get: Optional[Get] = None) -> SignIn:
             data["host_id"] = f"urn:uuid:{uuid.uuid4()}"
             _write(data)
         host_id = data["host_id"]
-        saved = (data.get("registration") or {}).get("client_id")
+        saved = None
+        if account is not None:
+            saved = ((data.get("accounts") or {}).get(account) or {}).get(
+                "client_id")
+            if not saved:
+                raise ChatGPTAuthError(
+                    "That ChatGPT account is not saved on this install; "
+                    "/connect chatgpt lists the ones that are.")
 
     verifier = _b64url(secrets.token_bytes(64))
     challenge = _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
@@ -384,7 +471,7 @@ def start(*, get: Optional[Get] = None) -> SignIn:
     })
     url = f"{endpoints['authorization_endpoint']}?{urlencode(query)}"
     return SignIn(url, redirect_uri, state, nonce, verifier, endpoints,
-                  listener)
+                  listener, account)
 
 
 def pasted_params(sign_in: SignIn, text: str) -> dict:
@@ -415,6 +502,8 @@ class Completed:
 
     plan_usage: bool
     notice_due: bool
+    # Who signed in, as the picker and the header name them (§137, MA3).
+    label: str = ""
 
 
 def verify_id_token(token: str, client_id: str, nonce: str, jwks_uri: str,
@@ -491,13 +580,16 @@ def complete(sign_in: SignIn, params: dict, *, post: Optional[Post] = None,
              now: Callable[[], float] = time.time) -> Completed:
     """Trade the callback's code for tokens, check them, and store them.
 
-    ONE ACCOUNT PER INSTALL (CG12): a saved registration's client id is
-    what the exchange uses, and a callback naming a different one -- a
-    different ChatGPT account -- is refused, as OpenAI's page says to.
-    `/disconnect chatgpt --forget` is how the install changes account.
+    A REGISTRATION PER ACCOUNT (CG12 as §137 amends it, MA2). A sign-in
+    for a saved account uses that account's client id, and is refused --
+    nothing changed -- unless OpenAI answers with that client id and an ID
+    token for that account, as OpenAI's guide says an account's sign-in
+    must be checked before it becomes active. A sign-in for another account
+    registers it beside the others and never touches theirs. Either way the
+    account becomes this window's, and the one a new window starts on.
 
     A sign-in that did not grant the plan scope is still kept, with
-    `plan_usage` false, and said so (CG6). A previous session's refresh
+    `plan_usage` false, and said so (CG6). The account's previous refresh
     token is revoked once the new one is stored, so a second sign-in does
     not leave a first one alive at OpenAI.
     """
@@ -515,13 +607,17 @@ def complete(sign_in: SignIn, params: dict, *, post: Optional[Post] = None,
         raise ChatGPTAuthError("OpenAI's answer carried no code; nothing was "
                                "connected.")
     issued = params.get("client_id") or ""
-    with _locked():
-        saved = (_read().get("registration") or {}).get("client_id")
-    if saved and issued and issued != saved:
-        raise ChatGPTAuthError(
-            "That sign-in was for a different ChatGPT account than this "
-            "install is registered to. /disconnect chatgpt --forget, then "
-            "/connect chatgpt, switches accounts.")
+    saved = None
+    if sign_in.account is not None:
+        with _locked():
+            entry = (_read().get("accounts") or {}).get(sign_in.account) or {}
+        saved = entry.get("client_id")
+        if not saved:
+            raise ChatGPTAuthError(
+                "That ChatGPT account was removed from this install while it "
+                "signed in; nothing was connected.")
+        if issued and issued != saved:
+            raise ChatGPTAuthError(_other_account(sign_in.account, entry))
     client_id = saved or issued
     if not client_id:
         raise ChatGPTAuthError("OpenAI's answer carried no client id; nothing "
@@ -543,39 +639,58 @@ def complete(sign_in: SignIn, params: dict, *, post: Optional[Post] = None,
             f"starts a fresh one.")
     claims = verify_id_token(body.get("id_token"), client_id, sign_in.nonce,
                              sign_in.endpoints["jwks_uri"], get=get)
+    account = claims["sub"]
+    if sign_in.account is not None and account != sign_in.account:
+        # Tokens for an account nobody chose: not kept, and not left alive.
+        _revoke(sign_in.endpoints["revocation_endpoint"], client_id,
+                body["refresh_token"], post, time.sleep, pauses=(0,))
+        raise ChatGPTAuthError(_other_account(sign_in.account, entry))
     granted = sorted(str(body.get("scope") or params.get("scope") or "")
                      .split())
     session = _session_from(body, granted, now())
-    account = claims["sub"]
+    email = str(claims.get("email") or "").strip()[:MAX_EMAIL_CHARS]
 
+    global _window
     with _locked():
         data = _read()
-        registration = data.get("registration") or {}
-        shown = (bool(registration.get("notice_shown"))
-                 and registration.get("account") == account)
-        previous = data.get("session") or {}
-        data["registration"] = {"client_id": client_id, "account": account,
-                                "notice_shown": shown}
+        accounts = data.setdefault("accounts", {})
+        before = accounts.get(account) or {}
+        shown = bool(before.get("notice_shown"))
+        previous = before.get("session") or {}
+        spent_with = before.get("client_id") or client_id
+        email = email or str(before.get("email") or "")
+        accounts[account] = {"client_id": client_id, "email": email,
+                             "notice_shown": shown, "session": session}
         data["endpoints"] = dict(sign_in.endpoints)
-        data["session"] = session
+        data["active"] = account
         _write(data)
-    logger.info("chatgpt: signed in; plan usage %s", session["plan_usage"])
+        _window = account
+    logger.info("chatgpt: signed in; plan usage %s; %d account(s) saved",
+                session["plan_usage"], len(accounts))
 
     old = previous.get("refresh_token")
     if old and old != session["refresh_token"]:
-        _revoke(sign_in.endpoints["revocation_endpoint"], client_id, old,
+        _revoke(sign_in.endpoints["revocation_endpoint"], spent_with, old,
                 post, time.sleep, pauses=(0,))
     return Completed(plan_usage=session["plan_usage"],
-                     notice_due=session["plan_usage"] and not shown)
+                     notice_due=session["plan_usage"] and not shown,
+                     label=_label(account, email))
+
+
+def _other_account(account: str, entry: dict) -> str:
+    return (f"That sign-in was for a different ChatGPT account than "
+            f"{_label(account, str(entry.get('email') or ''))}, so nothing "
+            f"changed. To add that account, /connect chatgpt and choose to "
+            f"add another.")
 
 
 def mark_notice_shown() -> None:
     """Record that CG8's one-time notice was shown to this account."""
     with _locked():
         data = _read()
-        registration = data.get("registration")
-        if registration:
-            registration["notice_shown"] = True
+        entry = _entry(data)
+        if entry:
+            entry["notice_shown"] = True
             _write(data)
 
 
@@ -608,7 +723,8 @@ def access_token(*, post: Optional[Post] = None,
     post = post or connect.post_form
     with _locked():
         data = _read()
-        session = data.get("session")
+        entry = _entry(data)
+        session = entry.get("session")
         if not session:
             raise SignedOut("The ChatGPT plan is not signed in. /connect "
                             "chatgpt signs in.")
@@ -620,7 +736,7 @@ def access_token(*, post: Optional[Post] = None,
                    and session["access_token"] == replacing))
         if not due:
             return session["access_token"]
-        client_id = (data.get("registration") or {}).get("client_id", "")
+        client_id = entry.get("client_id", "")
         try:
             status, body = post(data["endpoints"]["token_endpoint"], {
                 "grant_type": "refresh_token",
@@ -645,12 +761,12 @@ def access_token(*, post: Optional[Post] = None,
             if body.get("scope"):
                 renewed["scopes"] = sorted(str(body["scope"]).split())
                 renewed["plan_usage"] = PLAN_SCOPE in renewed["scopes"]
-            data["session"] = renewed
+            entry["session"] = renewed
             _write(data)
             return renewed["access_token"]
         error = str(body.get("error") or "")
         if error in UNUSABLE_REFRESH:
-            data.pop("session", None)
+            entry.pop("session", None)
             _write(data)
             logger.info("chatgpt: OpenAI ended the sign-in (%s)", error)
             raise SignedOut(f"OpenAI ended the ChatGPT plan's sign-in "
@@ -691,7 +807,8 @@ def _revoke(endpoint: str, client_id: str, token: str, post: Post,
 
 def sign_out(*, forget: bool = False, post: Optional[Post] = None,
              sleep: Callable[[float], None] = time.sleep) -> Optional[bool]:
-    """Revoke the refresh token, then forget the session (CG9, CG12).
+    """Sign this window's account out: revoke its refresh token, then
+    forget its tokens (CG9; §137, MA5).
 
     True when OpenAI confirmed the revocation, False when it could not be
     confirmed, None when there was no session to end. The local tokens are
@@ -699,29 +816,56 @@ def sign_out(*, forget: bool = False, post: Optional[Post] = None,
     retried forever -- and AFTER the attempt, so a process that dies
     mid-way still holds a token the next `/disconnect` can revoke.
 
-    `forget` also drops the registration, so the next sign-in registers
-    afresh and may be another account. The host id stays: it names this
-    install, not an account.
+    THE REGISTRATION STAYS, as OpenAI's guide asks: the account and its
+    client id, so signing in to it again reuses them. `forget` removes the
+    account from this install as well (the owner's choice); every other
+    account is untouched, and OpenAI keeps its record of the app either
+    way. The host id stays: it names this install, not an account.
     """
     post = post or connect.post_form
     with _locked():
         data = _read()
-        session = data.get("session")
+        account = _here(data)
+        accounts = data.get("accounts") or {}
+        entry = accounts.get(account) if account is not None else None
+        session = (entry or {}).get("session")
         confirmed = None
         if session:
-            registration = data.get("registration") or {}
             confirmed = _revoke(
                 (data.get("endpoints") or {}).get("revocation_endpoint", ""),
-                registration.get("client_id", ""), session["refresh_token"],
+                entry.get("client_id", ""), session["refresh_token"],
                 post, sleep)
-            data.pop("session", None)
-        if forget:
-            data.pop("registration", None)
-        if session or forget:
+            entry.pop("session", None)
+        dropped = bool(forget and entry is not None)
+        if dropped:
+            accounts.pop(account)
+            if data.get("active") == account:
+                data.pop("active", None)
+        if session or dropped:
             _write(data)
-    logger.info("chatgpt: signed out; revocation confirmed %s, registration "
-                "%s", confirmed, "dropped" if forget else "kept")
+    logger.info("chatgpt: signed out; revocation confirmed %s, account %s",
+                confirmed, "removed" if dropped else "kept")
     return confirmed
+
+
+def use(account: str) -> None:
+    """Make a saved, signed-in account this window's, and the one a new
+    window starts on (§137, MA3/MA4). One that is signed out signs in again
+    instead, `start(account=...)`, and becomes active only once that
+    sign-in is checked."""
+    global _window
+    with _locked():
+        data = _read()
+        entry = (data.get("accounts") or {}).get(account)
+        if not entry:
+            raise ChatGPTAuthError("That ChatGPT account is not saved on "
+                                   "this install.")
+        if not (entry.get("session") or {}).get("refresh_token"):
+            raise SignedOut("That ChatGPT account is signed out; signing in "
+                            "to it again makes it active.")
+        data["active"] = account
+        _write(data)
+        _window = account
 
 
 # ---------------------------------------------------------------------------
@@ -736,14 +880,49 @@ class Status:
     plan_usage: bool
     registered: bool
     expires_at: Optional[float]
+    # §137: whose, and how many accounts this install keeps.
+    email: str = ""
+    saved: int = 0
 
 
 def status() -> Status:
-    """A read without the lock: the file is only ever replaced whole."""
+    """This window's account. A read without the lock: the file is only
+    ever replaced whole."""
     data = _read()
-    session = data.get("session") or {}
+    entry = _entry(data)
+    session = entry.get("session") or {}
     return Status(signed_in=bool(session.get("refresh_token")),
                   plan_usage=bool(session.get("plan_usage")),
-                  registered=bool((data.get("registration") or {})
-                                  .get("client_id")),
-                  expires_at=session.get("expires_at"))
+                  registered=bool(entry.get("client_id")),
+                  expires_at=session.get("expires_at"),
+                  email=str(entry.get("email") or ""),
+                  saved=len(data.get("accounts") or {}))
+
+
+@dataclass(frozen=True)
+class Account:
+    """One saved account, as the picker lists it (§137, MA3)."""
+
+    account: str
+    email: str
+    signed_in: bool
+    plan_usage: bool
+    here: bool              # the account this window uses
+
+    @property
+    def label(self) -> str:
+        return _label(self.account, self.email)
+
+
+def accounts() -> list:
+    """Every account saved on this install, in the order they were added."""
+    data = _read()
+    here = _here(data)
+    rows = []
+    for account, entry in (data.get("accounts") or {}).items():
+        session = entry.get("session") or {}
+        rows.append(Account(account, str(entry.get("email") or ""),
+                            bool(session.get("refresh_token")),
+                            bool(session.get("plan_usage")),
+                            account == here))
+    return rows

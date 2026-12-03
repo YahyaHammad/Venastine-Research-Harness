@@ -122,6 +122,10 @@ RESET_ELSEWHERE = {
     ("tools/builtin/fetch_url.py", "_body_cache"):
         "clear_network_tool_caches",
     ("tools/builtin/web_search.py", "_cache"): "clear_network_tool_caches",
+    # ROADMAP_v3 §136: what each site's robots.txt said, cleared by the
+    # fixture that also stands in for reading it.
+    ("tools/builtin/_robots.py", "_read_cache"): "robots_txt_not_asked",
+    ("tools/builtin/_robots.py", "_unread_cache"): "robots_txt_not_asked",
     ("security/sandbox.py", "_runtime_probe"): "isolate_sandbox_probes",
     ("security/sandbox.py", "_wsl_probe"): "isolate_sandbox_probes",
     ("security/sandbox.py", "_ssh_probe"): "isolate_sandbox_probes",

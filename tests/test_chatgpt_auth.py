@@ -3,7 +3,9 @@ test_chatgpt_auth.py
 
 ROADMAP_v3 §83 slice 1: the ChatGPT plan's credential -- the sign-in, the
 token file and its lock, the refresh, and the sign-out (CG4-CG6, CG9, CG10,
-CG12).
+CG12). ROADMAP_v3 §137 (MA1-MA5, batch 314): a registration per ChatGPT
+account, each window keeping its own, and a version-1 file read as its one
+account.
 
 OpenAI is a FAKE TRANSPORT here, a `get` and a `post` that answer what
 slice 0 measured, for `test_connect.py`'s reason: the root conftest stubs
@@ -55,12 +57,15 @@ def _jwks(kid="key-1"):
 
 
 def _id_token(client_id, nonce, *, sub="user-fake-1", iss=ISSUER,
-              aud=None, exp_in=3600, kid="key-1", alg="RS256", key=None):
+              aud=None, exp_in=3600, kid="key-1", alg="RS256", key=None,
+              email=None):
     import jwt
 
     now = int(time.time())
     claims = {"iss": iss, "aud": aud or client_id, "sub": sub, "nonce": nonce,
               "iat": now, "exp": now + exp_in}
+    if email is not None:
+        claims["email"] = email
     return jwt.encode(claims, key or _rsa_key(), algorithm=alg,
                       headers={"kid": kid})
 
@@ -84,6 +89,7 @@ class FakeOpenAI:
         self.jwks = _jwks()
         self.issued = "oaiapp_" + secrets.token_hex(12)
         self.sub = "user-fake-1"
+        self.email = None
         self.requests = []
         self.token_answers = []     # scripted (status, body) for the token URL
         self.revoke_answers = []
@@ -102,8 +108,8 @@ class FakeOpenAI:
     def tokens(self, client_id, nonce, **extra):
         access = "at-" + secrets.token_urlsafe(24)
         refresh = "rt-" + secrets.token_urlsafe(24)
-        id_token = self.id_token_override or _id_token(client_id, nonce,
-                                                        sub=self.sub)
+        id_token = self.id_token_override or _id_token(
+            client_id, nonce, sub=self.sub, email=self.email)
         self.secrets |= {access, refresh, id_token}
         body = {"access_token": access, "refresh_token": refresh,
                 "id_token": id_token, "token_type": "Bearer",
@@ -158,8 +164,11 @@ def openai():
     return FakeOpenAI()
 
 
-def _sign_in(openai, **callback):
-    sign_in = chatgpt_auth.start(get=openai.get)
+def _sign_in(openai, account=None, **callback):
+    # `account` passed only when named, so the helper reads as it did before
+    # §137 for every test that does not name one.
+    sign_in = (chatgpt_auth.start(get=openai.get) if account is None
+               else chatgpt_auth.start(account=account, get=openai.get))
     try:
         params = openai.callback(sign_in, **callback)
         done = chatgpt_auth.complete(sign_in, params, post=openai.post,
@@ -172,6 +181,12 @@ def _sign_in(openai, **callback):
 def _stored():
     with open(chatgpt_auth.auth_path(), encoding="utf-8") as f:
         return json.load(f)
+
+
+def _entry(account=None):
+    """One account's entry in the file: this window's when unnamed."""
+    data = _stored()
+    return data["accounts"][account or data["active"]]
 
 
 def _query(url):
@@ -249,7 +264,7 @@ class TestStartingASignIn:
 
     def test_a_later_sign_in_sends_the_saved_client_id(self, home, openai):
         _sign_in(openai)
-        sign_in = chatgpt_auth.start(get=openai.get)
+        sign_in = chatgpt_auth.start(account=openai.sub, get=openai.get)
         sign_in.close()
         q = _query(sign_in.url)
         assert q["client_id"] == openai.issued
@@ -360,11 +375,12 @@ class TestCompletingASignIn:
     def test_the_session_and_registration_are_stored(self, home, openai):
         _, done = _sign_in(openai)
         data = _stored()
-        assert data["version"] == chatgpt_auth.STORE_VERSION
-        assert data["registration"] == {"client_id": openai.issued,
-                                        "account": openai.sub,
-                                        "notice_shown": False}
-        session = data["session"]
+        assert data["version"] == chatgpt_auth.STORE_VERSION == 2
+        assert data["active"] == openai.sub
+        entry = data["accounts"][openai.sub]
+        assert {k: v for k, v in entry.items() if k != "session"} == {
+            "client_id": openai.issued, "email": "", "notice_shown": False}
+        session = entry["session"]
         assert session["plan_usage"] is True and done.plan_usage
         assert abs(session["expires_at"] - (time.time() + 3600)) < 60
         assert session["earliest_refresh_at"] > time.time()
@@ -386,7 +402,7 @@ class TestCompletingASignIn:
             chatgpt_auth.complete(
                 sign_in, {"error": "access_denied", "state": sign_in.state},
                 post=openai.post, get=openai.get)
-        assert "session" not in _stored()
+        assert not _stored().get("accounts")
 
     def test_an_answer_with_another_state_is_refused(self, home, openai):
         sign_in = chatgpt_auth.start(get=openai.get)
@@ -400,41 +416,44 @@ class TestCompletingASignIn:
         openai.token_answers.append((400, {"error": "invalid_grant"}))
         with pytest.raises(chatgpt_auth.ChatGPTAuthError, match="invalid_grant"):
             _sign_in(openai)
-        assert "session" not in _stored()
+        assert not _stored().get("accounts")
 
     def test_another_accounts_client_id_is_refused(self, home, openai):
-        """CG12: one account per install, and OpenAI's page says to reject
-        a callback naming a client id other than the saved one."""
+        """CG12 as §137 amends it: a saved account's sign-in naming a
+        client id other than that account's is refused, as OpenAI's page
+        says, and nothing changes."""
         _sign_in(openai)
         saved = _stored()
         with pytest.raises(chatgpt_auth.ChatGPTAuthError,
                            match="different ChatGPT account"):
-            _sign_in(openai, client_id="oaiapp_" + secrets.token_hex(12))
+            _sign_in(openai, account=openai.sub,
+                     client_id="oaiapp_" + secrets.token_hex(12))
         assert _stored() == saved
 
     def test_a_later_callback_without_a_client_id_uses_the_saved_one(
             self, home, openai):
         _sign_in(openai)
-        _sign_in(openai, client_id=None)
-        assert _stored()["registration"]["client_id"] == openai.issued
+        _sign_in(openai, account=openai.sub, client_id=None)
+        assert _entry()["client_id"] == openai.issued
 
     def test_a_second_sign_in_revokes_the_firsts_refresh_token(self, home,
                                                                openai):
         _sign_in(openai)
-        first = _stored()["session"]["refresh_token"]
+        first = _entry()["session"]["refresh_token"]
         _sign_in(openai)
         revoked = [r[2]["token"] for r in openai.requests
                    if r[1] == _discovery()["revocation_endpoint"]]
         assert revoked == [first]
-        assert _stored()["session"]["refresh_token"] != first
+        assert _entry()["session"]["refresh_token"] != first
 
     def test_without_the_plan_scope_the_sign_in_is_kept_but_unused(
             self, home, openai):
         openai.scope = "openid profile email offline_access"
         _, done = _sign_in(openai)
-        assert done == chatgpt_auth.Completed(plan_usage=False,
-                                              notice_due=False)
-        assert _stored()["session"]["plan_usage"] is False
+        assert done == chatgpt_auth.Completed(
+            plan_usage=False, notice_due=False,
+            label="account ..." + openai.sub[-6:])
+        assert _entry()["session"]["plan_usage"] is False
 
     def test_the_notice_is_due_once_per_account(self, home, openai):
         """CG8: the first sign-in with plan usage, and not after."""
@@ -475,7 +494,7 @@ class TestTheIdToken:
                                                           token_for, why):
         with pytest.raises(chatgpt_auth.ChatGPTAuthError, match=why):
             self._complete_with(openai, lambda s: token_for(openai, s))
-        assert "session" not in _stored()
+        assert not _stored().get("accounts")
 
     def test_a_token_signed_by_another_key_is_refused(self, home, openai):
         from cryptography.hazmat.primitives.asymmetric import rsa
@@ -511,7 +530,7 @@ class TestTheIdToken:
 def _signed_in(openai, **session):
     _sign_in(openai)
     data = _stored()
-    data["session"].update(session)
+    data["accounts"][data["active"]]["session"].update(session)
     chatgpt_auth._write(data)
     openai.requests.clear()
 
@@ -520,7 +539,7 @@ class TestStayingSignedIn:
     def test_a_token_that_is_not_due_is_returned_without_a_request(
             self, home, openai):
         _signed_in(openai)
-        stored = _stored()["session"]["access_token"]
+        stored = _entry()["session"]["access_token"]
         assert chatgpt_auth.access_token(post=openai.post) == stored
         assert openai.requests == []
 
@@ -532,7 +551,7 @@ class TestStayingSignedIn:
     def test_a_due_token_is_refreshed_and_written_before_it_is_returned(
             self, home, openai, session):
         _signed_in(openai, **session)
-        old = _stored()["session"]
+        old = _entry()["session"]
         token = chatgpt_auth.access_token(post=openai.post)
         (_, url, body), = openai.requests
         assert url == _discovery()["token_endpoint"]
@@ -540,7 +559,7 @@ class TestStayingSignedIn:
                         "client_id": openai.issued,
                         "refresh_token": old["refresh_token"],
                         "resource": "https://api.openai.com/v1"}
-        new = _stored()["session"]
+        new = _entry()["session"]
         assert token == new["access_token"] != old["access_token"]
         assert new["refresh_token"] != old["refresh_token"]
         assert new["earliest_refresh_at"] > time.time()
@@ -552,8 +571,8 @@ class TestStayingSignedIn:
         openai.token_answers.append((400, {"error": code}))
         with pytest.raises(chatgpt_auth.SignedOut, match=code):
             chatgpt_auth.access_token(post=openai.post)
-        assert "session" not in _stored()
-        assert _stored()["registration"]["client_id"] == openai.issued
+        assert "session" not in _entry()
+        assert _entry()["client_id"] == openai.issued
 
     @pytest.mark.parametrize("answer", [
         (503, {}), (500, {"error": "server_error"}),
@@ -583,17 +602,17 @@ class TestStayingSignedIn:
         """Batch 188 (CG10): a 401 makes the refresh due, though neither
         `earliest_refresh_at` nor the expiry does."""
         _signed_in(openai)
-        refused = _stored()["session"]["access_token"]
+        refused = _entry()["session"]["access_token"]
         token = chatgpt_auth.access_token(post=openai.post, replacing=refused)
         assert len(openai.requests) == 1
-        assert token == _stored()["session"]["access_token"] != refused
+        assert token == _entry()["session"]["access_token"] != refused
 
     def test_a_token_already_replaced_is_returned_without_a_second_refresh(
             self, home, openai):
         """Two requests refused together spend ONE refresh between them: the
         second finds the file no longer holds the token it was refused with."""
         _signed_in(openai)
-        refused = _stored()["session"]["access_token"]
+        refused = _entry()["session"]["access_token"]
         first = chatgpt_auth.access_token(post=openai.post, replacing=refused)
         second = chatgpt_auth.access_token(post=openai.post, replacing=refused)
         assert second == first
@@ -610,7 +629,8 @@ _HOLDER = textwrap.dedent("""
         print("held", flush=True)
         time.sleep({hold})
         data = chatgpt_auth._read()
-        data["session"].update(access_token="at-from-the-other-process",
+        data["accounts"][data["active"]]["session"].update(
+                               access_token="at-from-the-other-process",
                                expires_at=time.time() + 3600,
                                earliest_refresh_at=time.time() + 3000)
         chatgpt_auth._write(data)
@@ -662,15 +682,16 @@ class TestSigningOut:
     def test_a_confirmed_revocation_keeps_the_registration(self, home,
                                                            openai):
         _signed_in(openai)
-        refresh = _stored()["session"]["refresh_token"]
+        refresh = _entry()["session"]["refresh_token"]
         assert chatgpt_auth.sign_out(post=openai.post) is True
         (_, url, body), = openai.requests
         assert url == _discovery()["revocation_endpoint"]
         assert body == {"token": refresh, "token_type_hint": "refresh_token",
                         "client_id": openai.issued}
-        data = _stored()
-        assert "session" not in data
-        assert data["registration"]["client_id"] == openai.issued
+        entry = _entry()
+        assert "session" not in entry
+        assert entry["client_id"] == openai.issued
+        assert _stored()["active"] == openai.sub
 
     def test_a_server_failure_is_retried(self, home, openai):
         _signed_in(openai)
@@ -691,7 +712,7 @@ class TestSigningOut:
         openai.revoke_answers = list(answers)
         assert chatgpt_auth.sign_out(post=openai.post,
                                      sleep=lambda s: None) is False
-        assert "session" not in _stored()
+        assert "session" not in _entry()
 
     def test_nothing_to_end_is_none_and_sends_nothing(self, home, openai):
         assert chatgpt_auth.sign_out(post=openai.post) is None
@@ -703,8 +724,331 @@ class TestSigningOut:
         host = _stored()["host_id"]
         chatgpt_auth.sign_out(forget=True, post=openai.post)
         data = _stored()
-        assert "registration" not in data and "session" not in data
+        assert data["accounts"] == {} and "active" not in data
         assert data["host_id"] == host
+
+
+# ---------------------------------------------------------------------------
+# ---- ROADMAP_v3 §137: several accounts ----------------------------------------
+# ---------------------------------------------------------------------------
+
+FIRST, SECOND = "user-fake-1", "user-fake-2"
+
+
+def _second(openai):
+    """OpenAI answering as another ChatGPT account, which registers a
+    client of its own."""
+    openai.sub, openai.issued = SECOND, "oaiapp_" + secrets.token_hex(12)
+
+
+def _two(openai):
+    """Two accounts signed in, the second in use in this window. Returns
+    the first's client id."""
+    _sign_in(openai)
+    first = openai.issued
+    _second(openai)
+    _sign_in(openai)
+    return first
+
+
+def _revoked(openai):
+    return [r[2] for r in openai.requests
+            if r[1] == _discovery()["revocation_endpoint"]]
+
+
+class TestSeveralAccounts:
+    """MA2-MA5: a registration per account, never overwritten, kept at
+    sign-out, and each window on its own account."""
+
+    def test_another_account_is_registered_beside_the_first(self, home,
+                                                             openai):
+        _sign_in(openai)
+        first = _entry(FIRST)
+        _second(openai)
+        sign_in = chatgpt_auth.start(get=openai.get)
+        sign_in.close()
+        q = _query(sign_in.url)
+        assert q["client_id"] == "dynamic_agent_client"
+        assert q["agent_name_hint"] == chatgpt_auth.AGENT_NAME
+        openai.requests.clear()
+        _sign_in(openai)
+        data = _stored()
+        assert data["accounts"][FIRST] == first, "the first was overwritten"
+        assert data["accounts"][SECOND]["client_id"] == openai.issued
+        assert data["accounts"][SECOND]["client_id"] != first["client_id"]
+        assert data["active"] == SECOND
+        assert _revoked(openai) == [], "the first account's sign-in was ended"
+
+    def test_a_saved_accounts_sign_in_sends_its_own_client_id(self, home,
+                                                              openai):
+        first = _two(openai)
+        sign_in = chatgpt_auth.start(account=FIRST, get=openai.get)
+        sign_in.close()
+        q = _query(sign_in.url)
+        assert q["client_id"] == first and "agent_name_hint" not in q
+        assert q["ext_agent_host_id"] == _stored()["host_id"]
+
+    def test_an_account_not_saved_cannot_be_signed_in_to_again(self, home,
+                                                                openai):
+        with pytest.raises(chatgpt_auth.ChatGPTAuthError, match="not saved"):
+            chatgpt_auth.start(account="user-nobody", get=openai.get)
+
+    def test_a_saved_accounts_sign_in_answered_for_another_is_refused(
+            self, home, openai):
+        """Checked before it is made active, as the guide asks: the ID token
+        names another account, so nothing is stored, and the tokens the
+        exchange brought are revoked rather than left alive."""
+        _sign_in(openai)
+        before = _stored()
+        openai.sub = SECOND
+        openai.requests.clear()
+        with pytest.raises(chatgpt_auth.ChatGPTAuthError,
+                           match="different ChatGPT account"):
+            _sign_in(openai, account=FIRST)
+        assert _stored() == before
+        (revoked,) = _revoked(openai)
+        assert revoked["token"] not in json.dumps(before)
+        assert revoked["client_id"] == before["accounts"][FIRST]["client_id"]
+
+    def test_signing_out_keeps_the_registration_and_the_other_account(
+            self, home, openai):
+        _two(openai)
+        other = _entry(FIRST)
+        refresh = _entry(SECOND)["session"]["refresh_token"]
+        openai.requests.clear()
+        assert chatgpt_auth.sign_out(post=openai.post) is True
+        (revoked,) = _revoked(openai)
+        assert revoked["token"] == refresh
+        assert revoked["client_id"] == openai.issued
+        data = _stored()
+        assert data["accounts"][FIRST] == other
+        mine = data["accounts"][SECOND]
+        assert "session" not in mine and mine["client_id"] == openai.issued
+        assert data["active"] == SECOND
+
+    def test_forget_removes_only_this_windows_account(self, home, openai):
+        _two(openai)
+        other = _entry(FIRST)
+        chatgpt_auth.sign_out(forget=True, post=openai.post)
+        data = _stored()
+        assert data["accounts"] == {FIRST: other}
+        assert "active" not in data
+        state = chatgpt_auth.status()
+        assert not state.registered and state.saved == 1
+
+    def test_use_switches_this_window_and_where_a_new_one_starts(self, home,
+                                                                  openai):
+        _two(openai)
+        chatgpt_auth.use(FIRST)
+        assert _stored()["active"] == FIRST
+        assert chatgpt_auth.access_token(post=openai.post) == \
+            _entry(FIRST)["session"]["access_token"]
+        assert [(row.account, row.here) for row in chatgpt_auth.accounts()] \
+            == [(FIRST, True), (SECOND, False)]
+
+    def test_use_refuses_a_signed_out_or_unknown_account(self, home, openai):
+        _two(openai)
+        chatgpt_auth.use(FIRST)
+        chatgpt_auth.sign_out(post=openai.post)
+        chatgpt_auth.use(SECOND)
+        with pytest.raises(chatgpt_auth.SignedOut, match="signed out"):
+            chatgpt_auth.use(FIRST)
+        with pytest.raises(chatgpt_auth.ChatGPTAuthError, match="not saved"):
+            chatgpt_auth.use("user-nobody")
+        assert _stored()["active"] == SECOND
+
+    def test_another_windows_switch_leaves_this_window_on_its_account(
+            self, home, openai):
+        """MA4, the owner's choice: the file's `active` moving -- another
+        window switching -- does not move this one."""
+        _two(openai)
+        chatgpt_auth.use(FIRST)
+        mine = _entry(FIRST)["session"]["access_token"]
+        data = _stored()
+        data["active"] = SECOND
+        chatgpt_auth._write(data)
+        assert chatgpt_auth.access_token(post=openai.post) == mine
+        assert [row.here for row in chatgpt_auth.accounts()] == [True, False]
+
+    def test_a_new_window_starts_on_the_last_account_chosen(self, home,
+                                                            openai,
+                                                            monkeypatch):
+        _two(openai)
+        chatgpt_auth.use(FIRST)
+        monkeypatch.setattr(chatgpt_auth, "_window", None)
+        assert [row.here for row in chatgpt_auth.accounts()] == [True, False]
+        data = _stored()
+        data["active"] = SECOND
+        chatgpt_auth._write(data)
+        monkeypatch.setattr(chatgpt_auth, "_window", None)
+        assert [row.here for row in chatgpt_auth.accounts()] == [False, True]
+
+    def test_a_refresh_and_its_end_touch_only_this_windows_account(
+            self, home, openai):
+        _two(openai)
+        other = _entry(FIRST)
+
+        def due():
+            data = _stored()
+            data["accounts"][SECOND]["session"]["earliest_refresh_at"] = (
+                time.time() - 1)
+            chatgpt_auth._write(data)
+
+        due()
+        openai.requests.clear()
+        chatgpt_auth.access_token(post=openai.post)
+        (_, _, body), = openai.requests
+        assert body["client_id"] == openai.issued
+        assert _entry(FIRST) == other
+        due()
+        openai.token_answers.append((400, {"error": "invalid_grant"}))
+        with pytest.raises(chatgpt_auth.SignedOut):
+            chatgpt_auth.access_token(post=openai.post)
+        assert _entry(FIRST) == other
+        assert "session" not in _entry(SECOND)
+
+    def test_the_email_is_kept_and_names_the_account(self, home, openai):
+        """MA3, the owner's choice: the email from OpenAI's ID token, kept
+        in the 0600 file; without one, the end of the account id."""
+        openai.email = "researcher@example.com"
+        _, done = _sign_in(openai)
+        assert done.label == "researcher@example.com"
+        assert _entry()["email"] == "researcher@example.com"
+        assert chatgpt_auth.status().email == "researcher@example.com"
+        _second(openai)
+        openai.email = None
+        _, done = _sign_in(openai)
+        assert done.label == "account ..." + SECOND[-6:]
+        assert [row.label for row in chatgpt_auth.accounts()] == [
+            "researcher@example.com", "account ..." + SECOND[-6:]]
+
+    def test_a_long_email_is_cut_and_a_missing_one_keeps_the_saved(
+            self, home, openai):
+        openai.email = "x" * 400 + "@example.com"
+        _sign_in(openai)
+        assert len(_entry()["email"]) == chatgpt_auth.MAX_EMAIL_CHARS
+        openai.email = "researcher@example.com"
+        _sign_in(openai, account=FIRST)
+        openai.email = None
+        _sign_in(openai, account=FIRST)
+        assert _entry()["email"] == "researcher@example.com"
+
+    def test_the_notice_is_due_for_each_new_account_and_not_again(
+            self, home, openai):
+        assert _sign_in(openai)[1].notice_due
+        chatgpt_auth.mark_notice_shown()
+        first = openai.issued
+        _second(openai)
+        assert _sign_in(openai)[1].notice_due
+        chatgpt_auth.mark_notice_shown()
+        openai.sub, openai.issued = FIRST, first
+        assert not _sign_in(openai, account=FIRST)[1].notice_due
+        assert all(entry["notice_shown"]
+                   for entry in _stored()["accounts"].values())
+
+
+    def test_signing_out_ends_this_windows_account_not_the_files(
+            self, home, openai):
+        """Another window chose the second; this one signs out its own."""
+        _two(openai)
+        chatgpt_auth.use(FIRST)
+        data = _stored()
+        data["active"] = SECOND
+        chatgpt_auth._write(data)
+        chatgpt_auth.sign_out(post=openai.post)
+        assert "session" not in _entry(FIRST)
+        assert "session" in _entry(SECOND)
+        assert not chatgpt_auth.status().signed_in
+
+    def test_an_account_registered_again_has_its_old_sign_in_revoked(
+            self, home, openai):
+        """The same account through "add another", answered with a new
+        client id: its entry takes the new one, and the sign-in it replaces
+        is revoked under the client id it was issued to."""
+        _sign_in(openai)
+        old_client = openai.issued
+        old_refresh = _entry()["session"]["refresh_token"]
+        openai.issued = "oaiapp_" + secrets.token_hex(12)
+        openai.requests.clear()
+        _sign_in(openai)
+        assert list(_stored()["accounts"]) == [FIRST]
+        assert _entry()["client_id"] == openai.issued
+        (revoked,) = _revoked(openai)
+        assert (revoked["token"], revoked["client_id"]) == (old_refresh,
+                                                            old_client)
+
+    def test_an_account_removed_while_it_signed_in_is_not_stored(
+            self, home, openai):
+        _sign_in(openai)
+        sign_in = chatgpt_auth.start(account=FIRST, get=openai.get)
+        sign_in.close()
+        chatgpt_auth.sign_out(forget=True, post=openai.post)
+        with pytest.raises(chatgpt_auth.ChatGPTAuthError, match="removed"):
+            chatgpt_auth.complete(sign_in, openai.callback(sign_in),
+                                  post=openai.post, get=openai.get)
+        assert _stored()["accounts"] == {}
+
+
+class TestAVersionOneFile:
+    """MA1: a file written before §137 is read as its one account, its
+    tokens still usable and revocable under the client id they were issued
+    to, and written as version 2 at the next change."""
+
+    @pytest.fixture
+    def old(self, home, openai, monkeypatch):
+        _sign_in(openai)
+        data = _stored()
+        entry = data["accounts"][openai.sub]
+        written = {"version": 1, "host_id": data["host_id"],
+                   "endpoints": data["endpoints"],
+                   "registration": {"client_id": entry["client_id"],
+                                    "account": openai.sub,
+                                    "notice_shown": True},
+                   "session": entry["session"]}
+        with open(chatgpt_auth.auth_path(), "w", encoding="utf-8") as f:
+            json.dump(written, f)
+        monkeypatch.setattr(chatgpt_auth, "_window", None)
+        openai.requests.clear()
+        return written
+
+    def test_its_account_is_signed_in(self, old, openai):
+        state = chatgpt_auth.status()
+        assert state.signed_in and state.registered and state.saved == 1
+        assert chatgpt_auth.access_token(post=openai.post) == \
+            old["session"]["access_token"]
+        (row,) = chatgpt_auth.accounts()
+        assert (row.account, row.here, row.label) == (
+            FIRST, True, "account ..." + FIRST[-6:])
+
+    def test_a_refresh_uses_its_client_id_and_writes_version_2(self, old,
+                                                               openai):
+        data = json.loads(json.dumps(old))
+        data["session"]["earliest_refresh_at"] = time.time() - 1
+        with open(chatgpt_auth.auth_path(), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        chatgpt_auth.access_token(post=openai.post)
+        (_, _, body), = openai.requests
+        assert body["client_id"] == old["registration"]["client_id"]
+        assert body["refresh_token"] == old["session"]["refresh_token"]
+        stored = _stored()
+        assert stored["version"] == 2 and stored["host_id"] == old["host_id"]
+        assert stored["accounts"][FIRST]["notice_shown"] is True
+        assert "registration" not in stored and "session" not in stored
+
+    def test_signing_out_revokes_it(self, old, openai):
+        assert chatgpt_auth.sign_out(post=openai.post) is True
+        (revoked,) = _revoked(openai)
+        assert revoked["token"] == old["session"]["refresh_token"]
+        assert revoked["client_id"] == old["registration"]["client_id"]
+
+    def test_a_file_with_only_a_host_id_keeps_it(self, home, openai,
+                                                 monkeypatch):
+        with open(chatgpt_auth.auth_path(), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "host_id": "urn:uuid:kept"}, f)
+        sign_in = chatgpt_auth.start(get=openai.get)
+        sign_in.close()
+        assert _query(sign_in.url)["ext_agent_host_id"] == "urn:uuid:kept"
+        assert not chatgpt_auth.status().registered
 
 
 class TestStatus:
@@ -716,7 +1060,7 @@ class TestStatus:
         assert now.signed_in and now.plan_usage and now.registered
         chatgpt_auth.sign_out(post=openai.post)
         assert chatgpt_auth.status() == chatgpt_auth.Status(False, False,
-                                                            True, None)
+                                                            True, None, "", 1)
 
     def test_connected_providers_names_the_plan_while_signed_in(self, home,
                                                                 openai):
@@ -736,7 +1080,8 @@ def test_no_token_code_or_verifier_reaches_the_log(home, openai, caplog):
     caplog.set_level("DEBUG")
     sign_in, _ = _sign_in(openai)
     data = _stored()
-    data["session"]["earliest_refresh_at"] = time.time() - 1
+    data["accounts"][data["active"]]["session"]["earliest_refresh_at"] = (
+        time.time() - 1)
     chatgpt_auth._write(data)
     chatgpt_auth.access_token(post=openai.post)
     chatgpt_auth.sign_out(post=openai.post)

@@ -21,6 +21,11 @@ import os
 
 import spaces
 
+# ROADMAP_v3 §134 (HG1): Gradio's pages that would load its frontend, off at
+# the source as well as refused by `OnlyTheBridge` -- the run history at
+# /gradio_api/runs, the monitoring dashboard and the installable-app manifest.
+LAUNCH_OPTIONS = {"run_history": False, "enable_monitoring": False, "pwa": False}
+
 
 @spaces.GPU(duration=1)
 def _zerogpu_placeholder() -> str:
@@ -39,19 +44,27 @@ def build(python=None, confinement: str = "",
     environment (HD13)."""
     import gradio as gr
 
-    from deploy.hosted.web import build_bridge
+    from deploy.hosted.web import OnlyTheBridge, build_bridge
 
     bridge = build_bridge(python=python, confinement=confinement,
                           sign_in_secrets=sign_in_secrets)
-    server = gr.Server(title="Venastine Research Harness")
+    # ROADMAP_v3 §134 (HG1): FastAPI's own pages off -- /docs and /redoc load
+    # Swagger UI and ReDoc from a CDN -- and its schema with them. Gradio's
+    # API keeps its own schema under /gradio_api/.
+    server = gr.Server(title="Venastine Research Harness", docs_url=None,
+                       redoc_url=None, openapi_url=None)
 
     @server.api(name="status")
     def status() -> str:
         """Whether the bridge is up, and how many sessions it has free."""
         return f"ok, {bridge.supervisor.capacity_left()} sessions free"
 
-    for route in bridge.routes():
+    routes = bridge.routes()
+    for route in routes:
         server.router.routes.append(route)
+    # Everything else Gradio serves -- its frontend build, favicon and theme
+    # -- answers 404 (HG1). Added before launch, as Starlette requires.
+    server.add_middleware(OnlyTheBridge, routes=routes)
 
     @server.on_event("shutdown")
     async def _stop_sessions() -> None:
@@ -139,6 +152,6 @@ def main() -> None:
     server = build(python, confinement, secrets)
     # `ssr_mode` is ignored on Hugging Face, where the deployment sets
     # GRADIO_SSR_MODE=false instead; it is passed for a local run.
-    server.launch(ssr_mode=False,
+    server.launch(ssr_mode=False, **LAUNCH_OPTIONS,
                   server_name=os.environ.get("GRADIO_SERVER_NAME", "0.0.0.0"),  # nosec B104 - the platform's proxy is the only thing in front of it
                   server_port=int(os.environ.get("GRADIO_SERVER_PORT", "7860")))

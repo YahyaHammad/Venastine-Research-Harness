@@ -100,6 +100,84 @@ other name.
 | **181 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
 | **A route comment's opening clause appears once** | `test_each_shell_route_names_its_shell` | Batch 306 wrote it twice on five lines |
 
+## PR #315's CI: a silent package's license file, and a standard library that changed (batch 317, ROADMAP_v3 §133 and §136)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The license check reads a package's license files where its metadata declares none** | `test_the_installed_package_declares_its_row_s_license` | LN2. `licenses_of(dist)`, the metadata or else the files; a file `LICENSE_TEXTS` cannot read still fails, naming the files |
+| **`mismatch`'s no-license reason names `LICENSE_TEXTS`** | `test_an_unknown_spelling_or_no_license_fails` | Still "declares no license", which the control reads |
+| **The robots test no longer asserts `urllib.robotparser`'s answer** | `test_the_longest_rule_wins_whatever_the_file_order` | RT1. Python 3.13.18 answers the RFC's way and 3.13.13 does not; the harness's own answers are asserted as before |
+| **12095 tests** | the documented-count checks | The 7 new controls |
+
+## The passphrase prompt leaves no reader (batch 316, ROADMAP_v3 §138)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`readline_masked` reads inline when no pump exists** | none changed | TK1. A test that expects a masked read to leave `_thread` set, or reads its answer from `_lines` with no pump, puts the line on `sys.stdin` instead, as `readline`'s tests do |
+| **`readline_masked` answers None after `release_terminal`, before `_echo_off`** | none changed | TK2. A stand-in `_echo_off` is not called after the handover |
+| **12088 tests** | the documented-count checks | The 6 new tests |
+
+## robots.txt in a research run's settings (batch 315, ROADMAP_v3 §136)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`run_settings.capture` records `source_policy.respect_robots_txt`** | none changed | A test comparing a whole settings snapshot sees the key. A snapshot recorded before it lacks it, and `_configuration` already refuses two snapshots whose `source_policy` differs |
+| **12082 tests** | the documented-count checks | The 1 new test. The rows below for batches 308-310, 313 and 314 count main's 28 tests from §115 since the rebase |
+
+## Several ChatGPT accounts (batch 314, ROADMAP_v3 §137)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`chatgpt_auth.json` is version 2** | `TestAVersionOneFile`, `test_the_session_and_registration_are_stored` | MA1. `accounts` keyed by account id, and `active`; a test reading `data["session"]` or `data["registration"]` reads `data["accounts"][account]` |
+| **`start()` registers another account** | `test_a_later_sign_in_sends_the_saved_client_id`, `test_another_accounts_client_id_is_refused`, `test_a_later_callback_without_a_client_id_uses_the_saved_one` | MA2. `start(account=...)` signs a saved one in again; without it a sign-in is a new registration |
+| **`Completed` and `Status` gained fields** | `test_without_the_plan_scope_the_sign_in_is_kept_but_unused`, `test_it_follows_the_file` | MA3. `Completed.label`; `Status.email` and `Status.saved`, defaulted, so a positional `Status(...)` still builds |
+| **`/connect chatgpt` with an account saved opens the picker** | `test_the_notice_says_what_openai_asks_and_shows_once`, `test_signing_out_changes_the_header_through_restart_and_reconnect` | MA3. A TUI test that signs in again chooses in `AccountPickerScreen` first, as `_signed_in(pick=...)` does |
+| **The sign-out wording** | `test_the_plan_is_signed_out_and_its_registration_kept`, `test_forget_drops_the_registration_too` | MA5. "The account stays saved"; with `--forget`, "removed from this install as well" |
+| **`AccountPickerScreen` is a modal screen** | `test_the_table_has_a_row_for_every_modal_screen` | MA3. A row in `_modal_cases()` and one in `_overflowing_modal_cases()` |
+| **`chatgpt_auth._window` is process state** | `test_every_memo_in_production_is_reset_or_exempt` | MA4. `reset_process_memos` sets it back to None |
+| **12081 tests** | the documented-count checks | The 26 new tests, and 8 from the picker's two modal rows |
+
+## robots.txt, a published run, and who reads research content (batch 313, ROADMAP_v3 §136)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url` asks robots.txt before each hop** | `test_robots_txt.py` | RT1. A test faking the transport would see a robots.txt request first; the conftest's autouse `robots_txt_not_asked` answers it as a 404 without a request, and a test that wants it puts `_robots._read` back |
+| **`respect_robots_txt` is a required key** | `test_the_key_ships_on_and_is_not_an_authority_key`, `test_setting_every_leaf_to_its_own_value_changes_nothing` | RT2. A `config.yaml` without it fails validation at launch, as any missing key does; 182 settable scalars |
+| **A robots refusal has its own wanted-sources reason** | `test_a_refusal_is_a_source_the_user_may_supply` | RT1. `wanted_sources.reason` checks `REFUSAL_PREFIX` first, before the status and timeout words the quoted reason may contain |
+| **PRIVACY's "If you publish a report" is "If you publish a run"** | `test_publishing_advice_covers_the_whole_run_folder`, `test_the_privacy_links_inside_the_file_resolve` | RT4. A link to `#if-you-publish-a-report` no longer resolves |
+| **12047 tests** | the documented-count checks | The 53 new tests |
+
+## arXiv's pace (batch 310, ROADMAP_v3 §135)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_call_arxiv_api` takes arXiv's turn** | `test_request_pacing.py` | AP1. A test that reaches the real request (patching `httpx.stream`) waits three seconds between its own requests unless it stands in for `_pace._sleep`; the conftest's `isolate_request_pacing` keeps tests from waiting on each other |
+| **A hosted session gets `VENASTINE_PACE_DIR`** | `test_every_session_paces_through_the_deployments_directory`, `test_the_child_environment_carries_the_pace_directory_when_given` | AP3. `session_environment` takes `pace_dir=`; the supervisor passes `pace_dir()` |
+| **The sessions root keeps a `venastine-pace` directory** | `test_end_to_end` | AP3. "Nothing left" leaves `PACE_DIR_NAME` out; it holds request times, nothing a visitor typed |
+| **11994 tests** | the documented-count checks | The 19 new tests |
+
+## The hosted demo's own routes, font and privacy notice (batch 309, ROADMAP_v3 §134)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The fonts are served** | `test_browser_copies_carry_notices_and_the_unused_image_is_unreachable` (was ~~`test_browser_copies_carry_notices_and_unused_assets_are_unreachable`~~, renamed) | HG2. The two Roboto Mono files answer 200 when their hash matches; only the image stays 404 |
+| **`app.main` launches with `LAUNCH_OPTIONS`** | `test_main_takes_them_first_and_hands_them_to_the_bridge` | HG1. A stand-in `launch` records the options; launching without them is an event of its own |
+| **A route added to the bridge** | `TestOnlyTheBridgeIsAnswered` | HG1. Put it in `Bridge.routes()`; the middleware holds that list, so nothing else changes. A route added to Gradio's server by hand is refused |
+| **A page's privacy text or link** | `test_the_landing_page_says_what_a_session_leaves_before_it_starts`, `test_the_privacy_link_lands_on_the_hosted_section` | HG3. Renaming PRIVACY.md's hosted heading moves `PRIVACY_URL`'s fragment and README's link with it |
+| **A session's folder deletion** | `test_a_directory_that_outlives_its_session_is_logged`, `test_what_the_sweep_cannot_remove_is_counted_not_named` | HG4. Delete through `remove_tree`, which answers whether the folder is gone |
+| **11975 tests** | the documented-count checks | The 13 new tests |
+
+## The dependency notices and the code of conduct (batch 308, ROADMAP_v3 §133)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A pin moves** in requirements.txt, requirements-test.txt, pyproject's extras or build backend, `deploy/hosted/requirements.txt`, or a workflow's `name==version` | `test_dependency_notices.py`'s table tests, by package | LN1. Change the row in `docs/THIRD_PARTY_NOTICES.md` in the same commit |
+| **A dependency is added or removed** in one of those files | `test_the_same_packages_in_both` in the table's class | LN1. Add or remove its row |
+| **A dependency relicenses, or its metadata spells its license a new way** | `test_the_installed_package_declares_its_row_s_license[<table>:<package>]` | LN2. Read its license files; change the row, or add the spelling to `ALIASES` |
+| **`docs/CODE_OF_CONDUCT.md` is edited** | `TestTheCodeOfConductCarriesItsLicense` | LN4. Keep the 3.0 attribution, the CC BY-SA 4.0 line, the list of changes (add yours) and the private channel |
+| **`packaging>=24` is a declared test dependency** | `test_the_test_extra_is_the_same_list` | Keep requirements-test.txt and the `test` extra the same |
+| **11962 tests** | the documented-count checks | The 91 new tests |
+
 ## Providers edited in the TUI (batch 299, ROADMAP_v3 §125)
 
 | Change | Test | Fix |
@@ -383,7 +461,7 @@ other name.
 
 | Change | Test | Fix |
 |---|---|---|
-| Serve a new Textual Serve bundle, remove its inline notices, or expose the wheel's fonts/images | `test_browser_copies_carry_notices_and_unused_assets_are_unreachable` | Review the exact JS/CSS bytes and embedded components, update the hashes and full license texts together, and keep public routes limited to the used assets and notices |
+| Serve a new Textual Serve bundle, remove its inline notices, or expose the wheel's image (the fonts are served since batch 309, §134) | `test_browser_copies_carry_notices_and_the_unused_image_is_unreachable` (was ~~`test_browser_copies_carry_notices_and_unused_assets_are_unreachable`~~, renamed in batch 309) | Review the exact JS/CSS bytes and embedded components, update the hashes and full license texts together, and keep public routes limited to the used assets and notices |
 
 ## anthropic 2.x and openai 3.x (batch 234)
 

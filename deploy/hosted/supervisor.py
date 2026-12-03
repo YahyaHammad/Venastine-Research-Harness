@@ -72,6 +72,9 @@ HOSTED_DRIVER = "tui.hosted_driver:HostedWebDriver"
 # A shared session's directory, under `session_root`. sweep_stale_sessions
 # removes leftovers by this prefix, so the two cannot drift apart.
 SESSION_PREFIX = "venastine-session-"
+# §135 (AP3): the directory every session paces its requests through. Not
+# prefixed, so the sweep leaves it: what it holds is when a request last ran.
+PACE_DIR_NAME = "venastine-pace"
 
 # HD13. What a session may ask of the bridge's ModelScope sign-ins: start one,
 # hand back the code its page showed, or stop waiting.
@@ -176,7 +179,8 @@ class SessionPaths:
 
 def session_environment(base_env, paths: SessionPaths, mode: str,
                         width: int = 80, height: int = 24,
-                        confinement: str = "", sign_ins: str = "") -> dict:
+                        confinement: str = "", sign_ins: str = "",
+                        pace_dir: str = "") -> dict:
     """The child's whole environment: an allowlist, never a copy (HD3).
 
     The deployment's secrets -- `HF_TOKEN`, `OAUTH_CLIENT_SECRET`, a
@@ -228,6 +232,11 @@ def session_environment(base_env, paths: SessionPaths, mode: str,
     # never what they need.
     if sign_ins:
         env["VENASTINE_BRIDGE_SIGN_IN"] = sign_ins
+    # ROADMAP_v3 §135 (AP3): ONE pace directory for every session of this
+    # deployment, outside each session's own folder, so arXiv's one request
+    # every three seconds holds for the deployment and not per visitor.
+    if pace_dir:
+        env["VENASTINE_PACE_DIR"] = pace_dir
     return env
 
 
@@ -285,7 +294,8 @@ class Session:
         sup = self.supervisor
         env = session_environment(sup.base_env, self.paths, sup.mode,
                                   width, height, sup.confinement,
-                                  ",".join(sorted(sup.sign_ins)))
+                                  ",".join(sorted(sup.sign_ins)),
+                                  pace_dir=str(sup.pace_dir()))
         command = sup.command or [sys.executable,
                                   str(HARNESS_ROOT / "main.py"), "--tui"]
         # STDERR GOES TO A FILE IN THE SESSION, not a pipe: a pipe nobody
@@ -595,8 +605,16 @@ class Session:
                     if d.session is self]:
             download = self.supervisor.downloads.pop(key)
             download.chunks.put_nowait(b"")
-        if not self.keep_dir:
-            shutil.rmtree(self.paths.root, ignore_errors=True)
+        if not self.keep_dir and not remove_tree(self.paths.root):
+            # ROADMAP_v3 §134 (HG4): a session's files outliving it is what
+            # the landing page and PRIVACY.md say does not happen, so it is
+            # said where the operator reads, and the next start's sweep
+            # removes what is left. The count, never the path.
+            self.supervisor.cleanup_failures += 1
+            logger.warning(
+                "a closed session's directory could not be fully deleted "
+                "(%d since this server started); the next start sweeps it",
+                self.supervisor.cleanup_failures)
 
     def _signal(self, sig) -> None:
         process = self.process
@@ -649,7 +667,7 @@ def sweep_stale_sessions(root: Optional[Path] = None,
         entries = list(os.scandir(root))
     except OSError:
         return 0
-    swept = 0
+    swept = left = 0
     for entry in entries:
         if not entry.name.startswith(SESSION_PREFIX) or entry.is_symlink():
             continue
@@ -663,11 +681,28 @@ def sweep_stale_sessions(root: Optional[Path] = None,
             continue
         if keep is not None and Path(entry.path).resolve() == keep:
             continue
-        shutil.rmtree(entry.path, ignore_errors=True)
-        swept += 1
+        if remove_tree(Path(entry.path)):
+            swept += 1
+        else:
+            left += 1
     if swept:
         logger.info("swept %d stale session directories", swept)
+    if left:
+        # HG4: what a visitor left that this sweep could not remove either.
+        logger.warning("%d stale session directories could not be fully "
+                       "deleted", left)
     return swept
+
+
+def remove_tree(path: Path) -> bool:
+    """Delete a session's directory; True when nothing of it is left.
+
+    `ignore_errors` still, so one undeletable file does not stop the rest
+    going, but the answer is whether the directory is GONE rather than
+    whether rmtree raised -- which is what a visitor was told (§134, HG4).
+    """
+    shutil.rmtree(path, ignore_errors=True)
+    return not os.path.lexists(path)
 
 
 class Supervisor:
@@ -702,9 +737,20 @@ class Supervisor:
         self.tick_s = tick_s
         self.sessions: dict = {}
         self.downloads: dict = {}
+        # §134 (HG4): closed sessions whose directory outlived them.
+        self.cleanup_failures = 0
 
     def capacity_left(self) -> int:
         return self.limits.max_sessions - len(self.sessions)
+
+    def pace_dir(self) -> Path:
+        """ROADMAP_v3 §135 (AP3): the one directory every session of this
+        deployment paces its requests through, beside the sessions' folders.
+        Its name has no SESSION_PREFIX, so no sweep removes it; 0700 on
+        first use, like the sessions'."""
+        path = self.session_root / PACE_DIR_NAME
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return path
 
     def _paths(self) -> tuple:
         if self.state_dir is not None:

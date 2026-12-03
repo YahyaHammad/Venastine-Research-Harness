@@ -636,6 +636,35 @@ ProviderPickerScreen {
     align: center middle;
 }
 
+/* ROADMAP_v3 §137 (MA3): /connect chatgpt's account picker, the provider
+   picker's shape: a row is an email and a state. */
+#account-picker-dialog {
+    width: 72;
+    height: auto;
+    max-height: 20;
+    padding: 1 2;
+    border: thick $accent;
+    background: $surface;
+}
+
+#account-picker-title {
+    text-style: bold;
+    padding-bottom: 1;
+}
+
+#account-picker-list {
+    height: auto;
+    max-height: 14;
+}
+
+#account-picker-list .new-account {
+    color: $accent;
+}
+
+AccountPickerScreen {
+    align: center middle;
+}
+
 /* §125 (PE2): one provider's form, inside #permission-dialog. Its fields
    are a ScrollBox bounded by `max-height`, never a definite height, so the
    Save, Delete and Cancel row stays inside the dialog (batch 49): a new

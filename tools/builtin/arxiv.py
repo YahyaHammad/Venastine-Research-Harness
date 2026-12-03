@@ -31,7 +31,7 @@ import httpx
 from defusedxml import DefusedXmlException
 from pydantic import BaseModel, Field, field_validator
 
-from tools.builtin import _net_common
+from tools.builtin import _net_common, _pace
 from tools.builtin._net_common import MAX_URL_CHARS, ThirdPartyText, TTLCache
 
 logger = logging.getLogger(__name__)
@@ -59,6 +59,15 @@ MAX_SUMMARY_CHARS = 600
 REQUEST_TIMEOUT_S = 10.0
 MAX_RETRIES = 2
 CACHE_TTL_S = 300
+
+# ROADMAP_v3 §135 (AP1, batch 310). arXiv's API terms of use, read on
+# 2026-12-01 (https://info.arxiv.org/help/api/tou.html): one request every
+# three seconds and a single connection at a time, for all of a user's
+# machines together. Every request -- each retry included -- takes its turn
+# through `_pace.paced("arxiv", ...)`, which every harness process on this
+# machine and every session of a hosted deployment share. The terms say the
+# limits may change; this is where to change it.
+ARXIV_MIN_INTERVAL_S = 3.0
 
 # ROADMAP_v2 §31 (H7), #55, applied to the second tool that had the defect.
 # `httpx.get(...).text` buffers the ENTIRE body before anything looks at it,
@@ -245,7 +254,11 @@ def _call_arxiv_api(search_query: str, max_results: int, sort_by: str,
     # ROADMAP_v3 §53: `httpx.stream`, admitted and counted against the tool
     # meter. A refusal raises through `run()`'s except clauses, which name
     # httpx's and the parser's errors only, to dispatch.
-    with _net_common.stream(
+    #
+    # §135 (AP1): inside arXiv's turn, held for the whole request so it is
+    # the only connection, and started three seconds after the last one
+    # ended in any process sharing the pace directory.
+    with _pace.paced("arxiv", ARXIV_MIN_INTERVAL_S), _net_common.stream(
         "GET",
         ARXIV_API_URL,
         params={
@@ -567,6 +580,18 @@ def run(params: dict) -> dict:
                     results = results[:parsed.max_results]
                 _cache.set(cache_key, (results, total))
                 break
+            except _pace.PaceBusy:
+                # §135 (AP2). NOT RETRIED: another session or window held
+                # arXiv's turn for a minute, and trying again at once would
+                # only queue behind it. Returned, like every dead end here.
+                logger.info("arxiv_search waited %.0f s for arXiv's turn "
+                            "and did not get it", _pace.PACE_WAIT_S)
+                return {
+                    "error": "arXiv is being asked by another session or "
+                             "harness window sharing this machine's limit "
+                             "(one request every three seconds, one at a "
+                             "time); nothing was sent. Try again in a minute."
+                }
             except _FeedTooLarge:
                 # NOT RETRIED, for the reason spelled out one clause down
                 # for a declared entity: a feed this large is this large

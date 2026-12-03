@@ -1176,6 +1176,35 @@ it is read when the server states its size. It is parsed with pypdf in
 Neither is an authority key: each bounds how much is downloaded, not what
 may run. Text that is neither HTML nor a PDF keeps PG6's 64 KB.
 
+### `respect_robots_txt`
+
+true (ROADMAP_v3 §136, RT2, the owner's choice: honour it, and let a key
+turn it off). Whether `fetch_url` asks a site's robots.txt before every
+request it sends there, redirect hops included, and refuses a page it
+disallows. Matching follows RFC 9309 -- the longest matching rule, with
+Allow winning a tie -- rather than `urllib.robotparser`, whose answer
+changes with the Python patch release: on `Disallow: /` then
+`Allow: /public/`, 3.13.13 and 3.14.4 take the first matching rule and
+refuse every page under /public/, and 3.13.18 takes the longest. The
+group is the one naming `venastine-research-harness`, the first word of
+the User-Agent the harness sends, else `*`.
+
+What the RFC says about a robots.txt that does not answer 2xx is
+followed as written: a 4xx (403 included) disallows nothing; a 5xx, or
+no answer at all, disallows the whole site, and that is held for a
+minute rather than the hour a read file is, so a passing outage passes;
+five redirects are followed and a sixth counts as no file. The read goes
+through the URL policy and the tool meter like any page. Crawl-delay is
+not part of RFC 9309 and is not read.
+
+Not an authority key: it decides which pages are fetched, not what may
+run or where content goes.
+
+A research run records it with the rest of its settings (ROADMAP_v3
+§115), under `source_policy` in `run_settings.json` and the database,
+since batch 315: two runs that differ in it read different pages, so
+`--compare-runs` refuses them as runs whose settings differ.
+
 ## Shell / sandbox (ROADMAP §7)
 
 ### `shell_binary`

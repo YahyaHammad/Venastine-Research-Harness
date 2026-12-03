@@ -12,6 +12,8 @@ packets each way (deploy/hosted/supervisor.py's docstring has the protocol).
         bridge said it completes, and asks for a ModelScope sign-in (HD13):
         typing `code:<handle>` hands the handle back, and each answer the
         bridge sends is printed as screen data
+    python tests/_bridge_child.py pace          -- echo, and prints the pace
+        directory its bridge handed it (ROADMAP_v3 §135, AP3)
 
 The leading underscore keeps pytest from collecting it.
 """
@@ -49,6 +51,9 @@ def main(mode: str) -> int:
     out.write(_packet(b"D", b"hello"))
     out.write(_meta({"type": "open_url", "url": "javascript:alert(1)"}))
     out.write(_meta({"type": "open_url", "url": "https://example.org/x"}))
+    if mode == "pace":
+        pace = os.environ.get("VENASTINE_PACE_DIR", "")
+        out.write(_packet(b"D", f"pace:{pace}|".encode()))
     if mode == "sign-in":
         offered = os.environ.get("VENASTINE_BRIDGE_SIGN_IN", "")
         out.write(_packet(b"D", f"offered:{offered}|".encode()))
