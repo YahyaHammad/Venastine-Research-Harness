@@ -33,6 +33,8 @@ Everything above is **local-only** by default, and three separate mechanisms kee
 Research settings history also holds the names and approval requirements of
 connected MCP tools and a SHA-256 digest of the embedding origin (scheme,
 host and port). The database and `run_settings.json` both carry these fields.
+
+The `read` tool records the workspace-relative path and whether the returned text covered the whole file in its tool result. Research checks quoted lines locally against those results and rebuilds that evidence from the saved tool transcript on resume. Claim records and artifacts can contain the file path, a quoted excerpt, and its verification result. The workspace capture is omitted from `sources/`. Research skips relevance embedding for claims citing workspace files. The normal `read` tool response still reaches the research model through the existing tool policy.
 The export is refreshed when a research attempt ends, including after a failure.
 
 ## What leaves your machine

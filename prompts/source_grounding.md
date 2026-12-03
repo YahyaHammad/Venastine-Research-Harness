@@ -4,6 +4,8 @@ You will receive a list of factual claims, and a deduplicated list of the unique
 
 For each unique entity in the deduplicated list, search for it ONCE using the tools available to you (web search, arxiv search, or fetching a specific URL, whichever fits the entity). Do not search once per claim — search once per unique entity, then apply what you find to every claim that referenced it. If the first search result is ambiguous or clearly insufficient, you may run one additional, more specific search for that same entity — but no more than two searches per entity.
 
+If a claim refers to a workspace file, use the `read` tool when it is available. Cite the exact path passed to `read` or the returned workspace path with the prefix `workspace:`. Quote one or more complete lines verbatim in `quote`. A quote can demonstrate what that file contains. The file's authorship and origin are unknown, so treat it as context for external factual claims. Use `support: "context"` for workspace citations. If `read` is unavailable, leave the local quote empty. For a claim with both workspace and external citations, mark each external source `"supports"`, `"partial"`, `"context"` or `"contradicts"` based on its own quoted passage, and base the grounding status on the external evidence alone. Fetch the external source when possible so the quote can be checked independently.
+
 Critical: derive your search query from the entity/subject itself, not from the claim's exact wording. If a claim says "the treaty was signed in 1947," search for the treaty's actual signing date as a topic — do not search for confirmation of that literal sentence. Searching for validation of your own starting point is how unverified claims end up looking "confirmed."
 
 For each claim, determine a grounding status:
@@ -21,6 +23,7 @@ Respond with ONLY this JSON structure — one entry per factual claim you were g
       {
         "url": "...",
         "quote": "...",
+        "support": "supports",
         "similarity_score": 0.0,
         "authority_adjustment": 0.0,
         "authority_reason": "..."

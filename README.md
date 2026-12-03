@@ -327,6 +327,8 @@ answers: `true`, `false` — meaning the run fetched this page and the quoted wo
 which is a fabricated citation — and `null`, meaning there was nothing to check against, which is
 not the same thing.
 
+**Workspace files document what the project contains.** Pass 3a and revalidation can cite files read through the normal `read` permissions. A verbatim quote of complete lines can be verified against the captured text. The annotated draft, claims view, and dependency graph label workspace files as having unverified origin because an agent or another process may have written or changed them. A factual claim supported only by workspace files is `UNVERIFIED`. A claim with mixed citations needs an independently checked supporting passage to earn grounding credit. The graph still shows the weakest premise for inspection.
+
 **Cited papers can be scored on their own standing.** With `scholar_lookup: true` in `config.yaml`,
 an arXiv or DOI URL is resolved against OpenAlex and scored on venue (peer-reviewed or preprint),
 citation standing, and author h-index. Citation standing is a percentile *within the paper's own
@@ -1170,7 +1172,7 @@ note that shell approval is governed solely by `shell_approval_mode` -- `tool_ap
 deliberately has no `shell` key, so an old file carrying one is refused at startup
 naming the key — see `tests/BREAKING_CHANGES.md` §24.
 
-Run the test suite with `pytest` — 12095 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
+Run the test suite with `pytest` — 12109 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
 
 ## Documentation
 

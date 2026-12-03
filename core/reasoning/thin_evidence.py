@@ -67,6 +67,8 @@ def _rounds(count: int) -> str:
 
 def reason(claim, weights: dict | None = None) -> str:
     """What held `claim` back, as the annotation says it."""
+    if (claim.score_breakdown or {}).get("workspace_evidence_only"):
+        return "workspace evidence without independent corroboration"
     key, detail = limiting_factor(claim, weights)
     phrase = REASONS[key][1]
     return f'{phrase} ("{_one_line(detail)}")' if detail else phrase
@@ -123,6 +125,8 @@ def section(claims, weights: dict | None = None) -> str:
                 lines.append(f'    - first stated as: "{first}"')
             if detail:
                 lines.append(f'    - {DETAIL_LABELS[key]}: "{_one_line(detail)}"')
+            if (claim.score_breakdown or {}).get("workspace_evidence_only"):
+                lines.append("    - workspace evidence without independent corroboration")
     return "\n".join(lines) + "\n"
 
 

@@ -11,6 +11,8 @@ Claim types:
 
 For each claim, identify the key entities or subjects it references (proper nouns, named systems, specific concepts) — this will be used later to batch fact-checking efficiently, so be precise and use consistent naming for the same entity across claims (e.g. always "the Treaty of Westphalia," not sometimes "the treaty" and sometimes "Westphalia").
 
+If the draft identifies a specific workspace file for a factual claim, include the exact path as an entity so the grounding pass can find it.
+
 For each claim, also list in `depends_on` the ids of the other claims in your list that it uses as premises: the claims that would have to be true for it to hold, as the raw response argues it. A synthesis or speculative claim usually rests on the factual claims it combines or extrapolates from; a claim that rests on no other claim in the list gets an empty list. Name only ids from your own list, never the claim's own id, and do not list a claim merely because it is about the same subject.
 
 Respond with ONLY this JSON structure — a flat list, one entry per claim:

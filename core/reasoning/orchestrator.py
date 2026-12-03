@@ -492,7 +492,7 @@ def _translate(pass_id: str, stream, corpus=None, streamed=None):
                 # collecting after the yield would make the corpus depend
                 # on a consumer continuing to read. `corpus.add` ignores
                 # every tool it does not recognise.
-                corpus.add(name, result)
+                corpus.add(name, result, params=params)
                 corpus.note_obtained(name, params)
             elif corpus is not None:
                 # ROADMAP_v3 §113 (WT1). The record of what the run wanted

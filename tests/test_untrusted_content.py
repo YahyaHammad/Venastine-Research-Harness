@@ -37,7 +37,7 @@ PASS_DIGESTS = {
     # claim now lists the claims it uses as premises in `depends_on`, and
     # the example shows one. The digest moving is the guard confirming the
     # change was seen.
-    "Pass 2": "4a3d040614c2f3ef",
+    "Pass 2": "71d677d1c1060cb0",
     # Batch 46 (§45, SQ2/SQ4) rewrote Pass 3a deliberately: a source now
     # carries the verbatim `quote` its similarity was scored from, and
     # `authority_score` is gone -- authority is computed from the domain
@@ -46,7 +46,7 @@ PASS_DIGESTS = {
     # `similarity_score` gained anchored bands so the no-embedder
     # fallback is consistent run to run. The digest moving is this guard
     # confirming the change was seen.
-    "Pass 3a": "1e90e3dc8a832e98",
+    "Pass 3a": "db993ded69902e97",
     # Batch 19 (#77/E13) reworded Pass 3b deliberately -- the critic now
     # receives every surviving candidate, and the prompt says so. The
     # digest moving is the guard confirming the change was seen.
@@ -64,8 +64,8 @@ PASS_DIGESTS = {
     # revision, which is the thing re-validation exists to catch.
     # Batch 232 (§90): a claim 6a only checked may come back unchanged and
     # is re-validated all the same.
-    "Pass 6b": "81f0e861f9f099af",
-    "Final synthesis": "80ef84e07a41a225",
+    "Pass 6b": "1381082227462760",
+    "Final synthesis": "4b8c09c625a0ecc6",
 }
 
 CORE_MARKERS = (

@@ -50,6 +50,11 @@ emphasised a different aspect. A finding must name an error.
    asserting from memory; if you do not, say plainly that the finding
    rests on your own knowledge.
 
+Workspace citations describe project files of unverified origin. Treat a
+verified workspace quote as an observation of the file's contents. Propose
+a wording correction if the report presents it as independent corroboration.
+Keep a factual claim unverified when its grounding lacks independent support.
+
 ## What does not count
 
 - Style, tone, ordering, length, or formatting.

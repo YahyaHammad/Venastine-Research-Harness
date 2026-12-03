@@ -333,8 +333,9 @@ def rebuild_corpus(corpus, pass_threads) -> tuple:
                 corpus.note_failure(name, params, result,
                                     entry.get("pass") or "")
                 continue
-            added += corpus.add(name, result,
-                                retrieved_at=_stamp(times.get(row.get("tool_call_id"))))
+            added += corpus.add(
+                name, result, params=params,
+                retrieved_at=_stamp(times.get(row.get("tool_call_id"))))
             corpus.note_obtained(name, params)
     return added, skipped
 

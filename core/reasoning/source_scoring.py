@@ -43,7 +43,9 @@ import math
 import re
 
 import config
+from core.reasoning import workspace_evidence
 from core.reasoning.payload_validation import finite_number
+from safety.policy_enforcement import redact_output_text
 
 logger = logging.getLogger(__name__)
 
@@ -223,11 +225,56 @@ def score_source(source: dict, claim, corpus, coercions: _Coercions,
         return None
     url = url.strip()
 
+    captured = corpus.workspace_read(url) if corpus is not None else None
+    supplied = url.startswith("supplied/")
+    confirmed_supplied = supplied and corpus is not None and corpus.get(url)
+    if not confirmed_supplied and (captured is not None or supplied or workspace_evidence.looks_local(url)):
+        quote = source.get("quote")
+        quote = redact_output_text(quote.strip("\r\n")) if isinstance(quote, str) else ""
+        return {
+            "url": workspace_evidence.PREFIX + captured.path if captured else url,
+            "provenance": workspace_evidence.PROVENANCE,
+            "quote": quote,
+            "quote_verified": captured.verify(quote) if captured else None,
+            "support": "context",
+            "authority_class": "workspace",
+            "authority_score": 0.0,
+        }
+
     scored = {"url": url}
+    support = source.get("support")
+    if support in ("supports", "partial", "context", "contradicts"):
+        scored["support"] = support
     _score_relevance(source, scored, corpus, claim, coercions)
     _score_authority(source, scored, claim, coercions, overrides,
                      authority_adjustment_cap)
     return scored
+
+
+def _check_independent_grounding(claim, corpus) -> None:
+    if not workspace_evidence.has_workspace(claim.grounding_sources):
+        return
+
+    best = "ungrounded"
+    for scored in claim.grounding_sources:
+        support = scored.get("support")
+        if support not in ("supports", "partial") or scored.get("quote_verified") is not True:
+            continue
+        if workspace_evidence.is_workspace_source(scored):
+            continue
+        document = corpus.get(scored["url"]) if corpus is not None else None
+        if document is None or document.tool == "web_search":
+            continue
+        scored["independent_support"] = support
+        if support == "supports":
+            best = "grounded"
+        elif best == "ungrounded":
+            best = "partial"
+
+    if best == "ungrounded" or claim.grounding_status == "ungrounded":
+        claim.grounding_status = "ungrounded"
+    elif best == "partial":
+        claim.grounding_status = "partial"
 
 
 def _score_relevance(source: dict, scored: dict, corpus, claim,
@@ -710,6 +757,9 @@ def _apply_embeddings(run, claims, corpus, scorer, window_chars, max_windows,
     """
     plan = []
     for claim in claims:
+        if workspace_evidence.has_workspace(claim.grounding_sources):
+            # A mixed claim's text can quote its local evidence too.
+            continue
         query = claim_query_text(claim, claim_min_chars)
         if not query:
             continue
@@ -781,6 +831,8 @@ def _apply_scholar(run, claims, scholar) -> None:
         for scored in claim.grounding_sources:
             if not scholar.usable:
                 break
+            if workspace_evidence.is_workspace_source(scored):
+                continue
             authority, signals = scholar.authority_for(scored["url"])
             if authority is None:
                 continue
@@ -850,6 +902,7 @@ def score_grounding_sources(run, claims=None, corpus=None,
             if scored is not None:
                 rewritten.append(scored)
         claim.grounding_sources = rewritten
+        _check_independent_grounding(claim, corpus)
         scored_count += len(rewritten)
 
         if claim.grounding_status in ("grounded", "partial") and not rewritten:

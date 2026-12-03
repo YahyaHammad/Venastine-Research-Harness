@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
 import config
+from core.reasoning import workspace_evidence
 from core.reasoning.source_corpus import arxiv_id_from_url, normalize_url
 from safety.policy_enforcement import redact_output_text
 from tools.builtin import _robots
@@ -168,11 +169,14 @@ def entries(corpus, claims) -> list[dict]:
         return []
     cited = defaultdict(list)
     spelled = {}
+    local = set()
     for claim in claims or ():
         for source in getattr(claim, "grounding_sources", None) or ():
             url = source.get("url") if isinstance(source, dict) else None
-            if not isinstance(url, str) or url.strip().startswith(
-                    SUPPLIED_PREFIX):
+            if not isinstance(url, str):
+                continue
+            workspace = workspace_evidence.is_workspace_source(source)
+            if url.strip().startswith(SUPPLIED_PREFIX) and not workspace:
                 continue
             key = normalize_url(url)
             if not key:
@@ -180,8 +184,25 @@ def entries(corpus, claims) -> list[dict]:
             if claim.id not in cited[key]:
                 cited[key].append(claim.id)
             spelled.setdefault(key, url.strip())
+            if workspace:
+                local.add(key)
     out = []
     for key in set(corpus.failures) | set(cited):
+        if key in local:
+            captured = corpus.workspace_read(spelled[key])
+            if captured is not None and captured.complete:
+                continue
+            why = "no successful workspace read captured"
+            if captured is not None:
+                why = "workspace file read in part"
+            elif spelled[key].endswith(("/", "\\")):
+                why = "cite a specific workspace file"
+            out.append({
+                "url": spelled[key], "reading": "partial" if captured else "none",
+                "reason": why, "passes": [], "cited_by": cited[key],
+                "provenance": workspace_evidence.PROVENANCE,
+            })
+            continue
         reading = corpus.reading(key)
         if reading == "full":
             continue
@@ -307,7 +328,8 @@ def listed(sources, point: str) -> list[dict]:
     obtained so far; after grounding, the sources claims cite."""
     sources = list(sources or ())
     if point == AFTER_GROUNDING:
-        return [s for s in sources if s.get("cited_by")]
+        return [s for s in sources if s.get("cited_by")
+                and s.get("provenance") != workspace_evidence.PROVENANCE]
     return sources
 
 

@@ -516,6 +516,15 @@ def read_run(params: dict) -> dict:
         "offset": parsed.offset,
         "truncated": truncated,
     }
+    if _inside(resolved):
+        result["workspace_path"] = os.path.relpath(resolved, WORKSPACE_ROOT).replace(os.sep, "/")
+        line_cut = lines_returned == 1 and content != all_lines[parsed.offset]
+        result["workspace_read_complete"] = (
+            parsed.offset == 0 and lines_returned == len(all_lines)
+            and not line_cut
+        )
+        if line_cut:
+            result["workspace_line_truncated"] = True
     if message:
         result["message"] = message
     return result
