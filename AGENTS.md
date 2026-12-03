@@ -193,6 +193,15 @@ would wait on the release commit forever. Until that secret exists a run
 only plans. So an agent no longer allocates a merge's version by hand:
 after a merge, check the run did it, and use `set` on `main` only for a
 `release:skip` merge or a run that refused.
+**`release.yml` needs an Actions policy that allows `pull_request_target`** (batch 319). GitHub
+began enforcing a default policy on 2026-12-02 that blocks that event in public repositories,
+and the merge of PR #315 on 2026-12-03 started a release run that failed at startup with no
+job: "GitHub restricts `pull_request_target` on public repositories by default". The owner's
+choice is a repository policy (Settings, Actions, Policies) allowing the event for
+`.github/workflows/release.yml` alone, which keeps §91 as built; the workflow already never
+checks out a pull request's head. A release run that fails at startup naming
+`pull_request_target` means the policy is missing; once it is back, the next merge's release
+covers the merge that was missed (§122, RC1), with that pull request's labels.
 `scripts/version.py` owns the npm-to-Python conversion; do not maintain
 another version mapping. The publish gate rejects branch builds before packing;
 clean releases still require exact file parity and an exactly matching tag.

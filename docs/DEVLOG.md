@@ -35526,3 +35526,18 @@ citation is; its capture, its shape rule and its three new `read` fields are gon
   grounds both claims, Codex's leaves both UNVERIFIED, this grounds the claim about the project on
   its file and not the claim resting on the run's own draft.
 - 82 tests in `test_workspace_evidence.py`; 27 mutations of the new code, all killed.
+
+## Batch 319 -- release.yml's trigger needs an Actions policy since GitHub's default for public repositories (ROADMAP_v3 §91) (2026-12-03)
+
+The owner reported that the merge of PR #315 did not start a release. It did: run 47114183513
+ended `startup_failure` with no job, and its annotation, read from the run's page because the API
+does not carry it, says GitHub restricts `pull_request_target` on public repositories by default.
+GitHub's documentation for the event: a default policy blocking it in public repositories, enforced
+from 2026-12-02. The workflow file had not changed since the run that released 0.3.36 on 2026-12-02
+before that enforcement reached this repository, and `release.yml` is the only workflow using the
+event, so the failure would recur on every merge.
+
+The owner chose to allow the event for `.github/workflows/release.yml` alone with a repository
+Actions policy, which is theirs to set (this token has no Administration permission), over moving
+the release to a push trigger. This batch records it in AGENTS.md and ROADMAP_v3 §91, and what
+the first release after the policy will do: cover PR #315 as well, by RC1.

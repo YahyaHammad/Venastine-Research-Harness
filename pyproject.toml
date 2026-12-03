@@ -18,7 +18,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "venastine-research-harness"
-version = "0.3.36b1+codex.pass.3a.workspace.citations.r31eb8e43a32b"
+version = "0.3.36b2+codex.pass.3a.workspace.citations.r31eb8e43a32b"
 description = "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline."
 readme = "README.md"
 # The same words as package.json's `keywords`, in the same order: what a

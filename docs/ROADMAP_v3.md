@@ -7445,6 +7445,29 @@ once under the labels of the later one.
 | **A89** | **npm publishes through trusted publishing (OIDC), and no token exists.** `publish.yml` runs Node 24 and pins npm 11.21.1, above npm's floor of 11.5.1 and Node 22.14.0. It holds no `NPM_TOKEN` or `NODE_AUTH_TOKEN`, and provenance comes without the flag. It is armed by the repository variable `NPM_TRUSTED_PUBLISHING=on`, set once the trusted publisher exists on npmjs.com for workflow `publish.yml`; until then every run rehearses, as the missing secret made it before. The owner's choice: rehearse until armed. Supersedes the `NPM_TOKEN` arming of batch 35 |
 | **A90** | **The decisions live in a script with tests; the workflow only runs it and pushes.** Labels and versions reach `scripts/release_after_merge.py` through `env:` and never inside `run:`, and its messages quote a label with `ascii()`, so neither a label nor a branch name is read as shell or as a workflow command. Its tests cover the version arithmetic, a commit and tag made in a real repository, and the workflow's shape: the trigger, checking out `main`, the environment, every write behind the arming, and the prepublish check before the push |
 
+### Corrected (batch 319): the trigger needs an Actions policy
+
+PR #315 merged on 2026-12-03 and `release` did not run: its run (47114183513) ended
+`startup_failure` with no job, on a workflow file unchanged since the run of 2026-12-02 that
+released 0.3.36. The run's one annotation: "GitHub restricts `pull_request_target` on public
+repositories by default. To allow the event trigger, configure an Actions policy." GitHub's
+default event policy for public repositories blocks that event, and its enforcement began on
+2026-12-02. `release.yml` is the only workflow here that uses it, so every merge would fail the
+same way.
+
+Not a transient failure, and not fixed in the workflow. Two ways out were put to the owner: allow
+the event for this workflow, or move the release to a `push` to `main` that reads every merge's
+labels from the API. The owner chose the first: a repository Actions policy, set in Settings, that
+allows `pull_request_target` for `.github/workflows/release.yml` alone. A88's reasons for the event
+stand (the environment's branch rule holds on `main`'s ref, and Dependabot's merges get the
+secrets), and the workflow already does what GitHub's guidance for the event asks: it checks out
+`main` only, never the pull request's head, and its values reach scripts through `env:`.
+
+The merge the blocked run missed is not lost. A release covers every merge since the newest release
+tag (RC1), so the first release after the policy exists covers PR #315 too, reading its labels from
+the API as they are then. Until that release `main` keeps the branch version it merged with,
+`0.3.35-b.8...`, which the planner reads as base 0.3.35 under the newer tag v0.3.36.
+
 ---
 
 ## §90. Disagreement routed to a check, not deducted
