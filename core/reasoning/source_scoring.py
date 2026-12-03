@@ -43,7 +43,9 @@ import math
 import re
 
 import config
+from core.reasoning import workspace_evidence
 from core.reasoning.payload_validation import finite_number
+from safety.policy_enforcement import redact_output_text
 
 logger = logging.getLogger(__name__)
 
@@ -223,11 +225,97 @@ def score_source(source: dict, claim, corpus, coercions: _Coercions,
         return None
     url = url.strip()
 
+    # ROADMAP_v3 §139. A file in the workspace, read by the harness and
+    # never looked up as a page. Before this it was a URL with no host and
+    # no text, "never fetched".
+    found = corpus.workspace.lookup(url) if corpus is not None else None
+    if found is not None:
+        return _score_workspace(source, found, claim, coercions)
+
     scored = {"url": url}
+    support = source.get("support")
+    if support in workspace_evidence.SUPPORTS:
+        scored["support"] = support
     _score_relevance(source, scored, corpus, claim, coercions)
     _score_authority(source, scored, claim, coercions, overrides,
                      authority_adjustment_cap)
     return scored
+
+
+def _score_workspace(source: dict, found, claim,
+                     coercions: _Coercions) -> dict:
+    """A cited workspace file, scored by the owner's rule (ROADMAP_v3 §139).
+
+    `evidence` is the whole of it: True only for a file that existed before
+    the run, read, holding the quote, and cited as support -- which Pass 3a
+    is told to do only for a claim about the project itself. Anything else
+    is context and lends the claim nothing: authority 0.0, and
+    `workspace_evidence.lends_support` says no.
+    """
+    quote = source.get("quote")
+    if quote is not None and not isinstance(quote, str):
+        coercions.note("had a non-string quote", claim.id)
+        quote = None
+    quote = redact_output_text((quote or "").strip())
+    support = source.get("support")
+    if support not in workspace_evidence.SUPPORTS:
+        # A workspace file Pass 3a did not say supports the claim is context:
+        # the conservative reading, where an external source's is "supports".
+        support = "context"
+    verified = (None if found.problem
+                else workspace_evidence.quote_in(quote, found.text))
+    evidence = (not found.written and not found.problem and verified is True
+                and support in workspace_evidence.LENDING)
+    scored = {
+        "url": workspace_evidence.PREFIX + found.path,
+        "provenance": workspace_evidence.PROVENANCE,
+        "quote": quote,
+        "quote_verified": verified,
+        "support": support,
+        "written_during_run": found.written,
+        "evidence": evidence,
+        "authority_class": "workspace",
+        "authority_method": "workspace",
+        "authority_score": (workspace_evidence.PROJECT_AUTHORITY if evidence
+                            else 0.0),
+    }
+    if found.problem:
+        scored["unread"] = found.problem
+    reported = _as_number(source.get("similarity_score"))
+    scored["similarity_score_llm"] = (None if reported is None
+                                      else _clamp(reported))
+    scored["similarity_score"] = scored["similarity_score_llm"] or 0.0
+    scored["similarity_method"] = "llm"
+    return scored
+
+
+def _hold_to_its_evidence(claim, coercions: _Coercions) -> None:
+    """A claim citing workspace files keeps the grounding its sources lend
+    it and no more (ROADMAP_v3 §139).
+
+    Only such a claim: one citing pages alone is graded as it always was.
+    Nothing lends it support -- every file is context, or the run's own, or
+    does not hold the quote, and no external source supports it -- and a
+    grounded or partial status becomes ungrounded. Only partial support, and
+    grounded becomes partial. The model's status is never raised."""
+    sources = claim.grounding_sources
+    if not workspace_evidence.has_workspace(sources):
+        return
+    lending = [s for s in sources if workspace_evidence.lends_support(s)]
+    was = claim.grounding_status
+    if was not in ("grounded", "partial"):
+        return
+    if not lending:
+        claim.grounding_status = "ungrounded"
+        coercions.note(f"were claimed as {was} on workspace files that are "
+                       f"not evidence for it, and no other source supports "
+                       f"it, so the claim is ungrounded", claim.id)
+    elif was == "grounded" and not any(
+            s.get("support", workspace_evidence.LENDING[0]) == "supports"
+            for s in lending):
+        claim.grounding_status = "partial"
+        coercions.note("were claimed as grounded on sources that only "
+                       "partly support the claim, so it is partial", claim.id)
 
 
 def _score_relevance(source: dict, scored: dict, corpus, claim,
@@ -710,6 +798,11 @@ def _apply_embeddings(run, claims, corpus, scorer, window_chars, max_windows,
     """
     plan = []
     for claim in claims:
+        if workspace_evidence.has_workspace(claim.grounding_sources):
+            # ROADMAP_v3 §139: a claim citing a workspace file is a claim
+            # about the project, often in the file's own words, and no
+            # part of the project goes to the embedding provider.
+            continue
         query = claim_query_text(claim, claim_min_chars)
         if not query:
             continue
@@ -781,6 +874,8 @@ def _apply_scholar(run, claims, scholar) -> None:
         for scored in claim.grounding_sources:
             if not scholar.usable:
                 break
+            if workspace_evidence.is_workspace_source(scored):
+                continue
             authority, signals = scholar.authority_for(scored["url"])
             if authority is None:
                 continue
@@ -850,6 +945,7 @@ def score_grounding_sources(run, claims=None, corpus=None,
             if scored is not None:
                 rewritten.append(scored)
         claim.grounding_sources = rewritten
+        _hold_to_its_evidence(claim, coercions)
         scored_count += len(rewritten)
 
         if claim.grounding_status in ("grounded", "partial") and not rewritten:

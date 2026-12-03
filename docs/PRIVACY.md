@@ -33,6 +33,8 @@ Everything above is **local-only** by default, and three separate mechanisms kee
 Research settings history also holds the names and approval requirements of
 connected MCP tools and a SHA-256 digest of the embedding origin (scheme,
 host and port). The database and `run_settings.json` both carry these fields.
+
+A research claim can cite a file in the workspace (ROADMAP_v3 §139). The harness reads that file itself, inside the workspace and under the `read` tool's rules (the protected `.venastine/` deny, the size limit), redacts it as a tool result is redacted, and compares the claim's quote with it on this machine. The text is held only while the run lasts: it is not written to `sources/`, and a claim that cites a workspace file is not sent to the embedding provider. Claim records and artifacts carry the file's path, the quote, and whether it was found. What the model itself read reached its provider as before, through the tool it used.
 The export is refreshed when a research attempt ends, including after a failure.
 
 ## What leaves your machine

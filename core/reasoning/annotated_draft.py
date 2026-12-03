@@ -36,7 +36,12 @@ import logging
 import re
 
 import config
-from core.reasoning import claim_graph, claim_graph_page, thin_evidence
+from core.reasoning import (
+    claim_graph,
+    claim_graph_page,
+    thin_evidence,
+    workspace_evidence,
+)
 from core.reasoning.confidence_scoring import FLAGGED_TIERS
 from core.reasoning.source_corpus import normalize_url
 
@@ -285,6 +290,15 @@ def _source_line(source: dict, titles: dict, unread=None) -> str:
     title = _one_line(source.get("title") or titles.get(url))
     if not url:
         return title or "?"
+    if workspace_evidence.is_workspace_source(source):
+        path = workspace_evidence.display_path(url).replace("`", "")
+        label = f"`{path}` ({workspace_evidence.citation_label(source)})"
+        if source.get("quote_verified") is True:
+            excerpt = _one_line(source.get("quote")).replace("`", "")
+            if len(excerpt) > 200:
+                excerpt = excerpt[:199].rstrip() + "…"
+            label += f" — `{excerpt}`"
+        return label
     # ROADMAP_v3 §113 (WT1): a source the run never read in full says so
     # where the claim cites it.
     why = (unread or {}).get(normalize_url(url))

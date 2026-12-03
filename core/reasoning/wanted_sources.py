@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
 import config
+from core.reasoning import workspace_evidence
 from core.reasoning.source_corpus import arxiv_id_from_url, normalize_url
 from safety.policy_enforcement import redact_output_text
 from tools.builtin import _robots
@@ -163,7 +164,15 @@ def entries(corpus, claims) -> list[dict]:
     One entry per normalized URL: a fetch that failed and was never
     answered later, and any source a claim cites with less than its full
     text. Sorted by how many claims cite it, then by host, then by URL, so
-    the list is the same on every run with the same inputs."""
+    the list is the same on every run with the same inputs.
+
+    A WORKSPACE FILE IS NOT A SOURCE THE RUN COULD NOT OBTAIN (ROADMAP_v3
+    §139). It was "never fetched" under "(no host)", and the question after
+    Pass 3a asked the user to supply a file in their own workspace. One the
+    harness reads is left out; one it does not read -- a folder, a protected
+    file, one over the size limit -- is listed with why and with
+    `provenance: "workspace"`, and `listed` never asks about it: there is
+    nothing anyone could supply."""
     if corpus is None:
         return []
     cited = defaultdict(list)
@@ -182,21 +191,44 @@ def entries(corpus, claims) -> list[dict]:
             spelled.setdefault(key, url.strip())
     out = []
     for key in set(corpus.failures) | set(cited):
+        failure = corpus.failures.get(key)
+        found = corpus.workspace.lookup(failure["url"] if failure
+                                        else spelled[key])
+        if found is not None:
+            if found.problem and cited.get(key):
+                out.append({
+                    "url": workspace_evidence.PREFIX + found.path,
+                    "reading": "none", "reason": found.problem,
+                    "passes": [], "cited_by": list(cited[key]),
+                    "provenance": workspace_evidence.PROVENANCE,
+                })
+            continue
         reading = corpus.reading(key)
         if reading == "full":
             continue
-        failure = corpus.failures.get(key)
+        url = failure["url"] if failure else spelled[key]
         out.append({
-            "url": failure["url"] if failure else spelled[key],
+            "url": url,
             "reading": reading,
             "reason": (reason(failure["error"]) if failure
-                       else ("never fetched" if reading == "none"
-                             else READINGS[reading])),
+                       else _unfetched(url) if reading == "none"
+                       else READINGS[reading]),
             "passes": list(failure["passes"]) if failure else [],
             "cited_by": list(cited.get(key, ())),
         })
     out.sort(key=lambda e: (-len(e["cited_by"]), _host(e["url"]), e["url"]))
     return out
+
+
+#: ROADMAP_v3 §139. A cited string with no host that names no workspace file
+#: either: "never fetched" said the run could have fetched it.
+NOT_AN_ADDRESS = "not a web address, and no file by that name in the workspace"
+
+
+def _unfetched(url: str) -> str:
+    if "://" not in url and _host(url) == "(no host)":
+        return NOT_AN_ADDRESS
+    return "never fetched"
 
 
 def record(corpus, claims, asks, supplied) -> dict:
@@ -307,7 +339,8 @@ def listed(sources, point: str) -> list[dict]:
     obtained so far; after grounding, the sources claims cite."""
     sources = list(sources or ())
     if point == AFTER_GROUNDING:
-        return [s for s in sources if s.get("cited_by")]
+        return [s for s in sources if s.get("cited_by")
+                and s.get("provenance") != workspace_evidence.PROVENANCE]
     return sources
 
 

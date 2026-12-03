@@ -50,6 +50,15 @@ emphasised a different aspect. A finding must name an error.
    asserting from memory; if you do not, say plainly that the finding
    rests on your own knowledge.
 
+A source with `provenance: "workspace"` is a file in the project. It can
+ground a claim about the project itself (its code, configuration, data or
+plan) and nothing else. If one is marked `evidence: true` for a claim about
+the outside world (a law, a price, a study, another product), propose the
+claim's tier as UNVERIFIED; if the report presents a project file as the
+authority for such a claim, propose a wording correction that attributes it
+to the file. A file marked `written_during_run` is this run's own writing
+and is never evidence for anything.
+
 ## What does not count
 
 - Style, tone, ordering, length, or formatting.

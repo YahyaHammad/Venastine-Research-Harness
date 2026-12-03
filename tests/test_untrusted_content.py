@@ -37,7 +37,9 @@ PASS_DIGESTS = {
     # claim now lists the claims it uses as premises in `depends_on`, and
     # the example shows one. The digest moving is the guard confirming the
     # change was seen.
-    "Pass 2": "4a3d040614c2f3ef",
+    # Batch 318 (§139): a factual claim that names a workspace file keeps
+    # its exact path among its entities, so Pass 3a can find the file.
+    "Pass 2": "71d677d1c1060cb0",
     # Batch 46 (§45, SQ2/SQ4) rewrote Pass 3a deliberately: a source now
     # carries the verbatim `quote` its similarity was scored from, and
     # `authority_score` is gone -- authority is computed from the domain
@@ -46,7 +48,10 @@ PASS_DIGESTS = {
     # `similarity_score` gained anchored bands so the no-embedder
     # fallback is consistent run to run. The digest moving is this guard
     # confirming the change was seen.
-    "Pass 3a": "1e90e3dc8a832e98",
+    # Batch 318 (ROADMAP_v3 §139): a workspace file grounds a claim about
+    # the project only, and every source says what it does for its claim
+    # in `support`.
+    "Pass 3a": "04a74f8ffaf99567",
     # Batch 19 (#77/E13) reworded Pass 3b deliberately -- the critic now
     # receives every surviving candidate, and the prompt says so. The
     # digest moving is the guard confirming the change was seen.
@@ -64,8 +69,11 @@ PASS_DIGESTS = {
     # revision, which is the thing re-validation exists to catch.
     # Batch 232 (§90): a claim 6a only checked may come back unchanged and
     # is re-validated all the same.
-    "Pass 6b": "81f0e861f9f099af",
-    "Final synthesis": "80ef84e07a41a225",
+    # Batch 318 (§139): 6b follows Pass 3a's workspace rules and sets
+    # `support` against the revised claim; the synthesis cites a workspace
+    # file for what the project contains and never for the world.
+    "Pass 6b": "6ed3aa05a066a37a",
+    "Final synthesis": "d9abaa4b7f873859",
 }
 
 CORE_MARKERS = (

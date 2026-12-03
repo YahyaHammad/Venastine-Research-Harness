@@ -41,7 +41,12 @@ import re
 import textwrap
 from urllib.parse import urlsplit
 
-from core.reasoning import claim_graph, thin_evidence, wanted_sources
+from core.reasoning import (
+    claim_graph,
+    thin_evidence,
+    wanted_sources,
+    workspace_evidence,
+)
 from core.reasoning.source_corpus import normalize_url
 
 FILENAME = "claim_graph.html"
@@ -100,11 +105,13 @@ svg text{fill:var(--fg);font-size:12px}
 .source rect{fill:var(--source-bg);stroke:var(--source)}
 .source.unread rect{stroke:var(--unverified);stroke-dasharray:5 3}
 .source.unread .sub{fill:var(--unverified)}
+.source.workspace rect{stroke:var(--muted);stroke-dasharray:2 4}
 .badge.weaker{fill:var(--weaker)}
 .badge.cycle{fill:var(--cycle)}
 .edge{fill:none;stroke:var(--line);stroke-width:1.4}
 .edge.premise{stroke:var(--muted)}
 .edge.unread{stroke:var(--unverified);stroke-dasharray:5 3}
+.edge.workspace{stroke:var(--muted);stroke-dasharray:2 4}
 .edge.other{stroke-dasharray:2 3}
 .edge.cycle{stroke:var(--cycle)}
 .edge.weaker{stroke:var(--weaker);stroke-width:2.2}
@@ -116,6 +123,7 @@ svg text{fill:var(--fg);font-size:12px}
 .k-source{background:var(--source-bg);border-color:var(--source)}
 .k-unread{background:var(--source-bg);border-color:var(--unverified);
 border-style:dashed}
+.k-workspace{border-color:var(--muted);border-top-style:dotted}
 .k-premise{border-color:var(--muted)}
 .k-weaker{border-color:var(--weaker)}
 .k-other{border-color:var(--muted);border-top-style:dotted}
@@ -196,6 +204,7 @@ _SCRIPT = """
     } else {
       li.textContent = s.label;
     }
+    if (s.workspace) { add(li, "span", " (" + s.workspace + ")"); }
     if (s.unread) { add(li, "span", " (not read: " + s.unread + ")").className = "notread"; }
   }
   function begin() {
@@ -339,10 +348,14 @@ class _Source:
         self.url = url
         self.title = title
         self.unread = None
+        # ROADMAP_v3 §139: what a workspace file is, "" for any other source.
+        self.workspace = ""
         self.cited_by: list[int] = []
 
     @property
     def label(self) -> str:
+        if self.workspace:
+            return workspace_evidence.display_path(self.url)
         if self.title:
             return _one_line(self.title)
         if self.url.startswith(wanted_sources.SUPPLIED_PREFIX):
@@ -350,7 +363,9 @@ class _Source:
         return self.url or "?"
 
     def sub(self) -> str:
-        if self.url.startswith(wanted_sources.SUPPLIED_PREFIX):
+        if self.workspace:
+            where = self.workspace
+        elif self.url.startswith(wanted_sources.SUPPLIED_PREFIX):
             where = "a file you supplied"
         else:
             where = _host(self.url) or _clip(self.url, 30)
@@ -392,6 +407,7 @@ def _gather(run, claims):
             if key not in by_key:
                 source = _Source(url, title or titles.get(key))
                 source.unread = unread.get(key)
+                source.workspace = workspace_evidence.node_label(cited)
                 by_key[key] = len(sources)
                 sources.append(source)
             at = by_key[key]
@@ -487,6 +503,8 @@ def render(run) -> str:
         node = graph[claim.id]
         for j in per_claim[at]:
             kind = "source unread" if sources[j].unread else "source"
+            if sources[j].workspace:
+                kind += " workspace"
             edges.append(curve(("s", j), ("n", at), kind, f"s{j}", f"n{at}"))
         for premise in node.premises:
             p_at = index_of[premise.id]
@@ -507,10 +525,12 @@ def render(run) -> str:
         url = source.url or ""
         tip = " — ".join(part for part in (
             source.label, url if url != source.label else "",
+            source.workspace,
             f"not read: {_one_line(source.unread)}" if source.unread else "")
             if part)
+        css = (" unread" if source.unread else "") + (" workspace" if source.workspace else "")
         shapes.append(
-            f'<g class="node source{" unread" if source.unread else ""}" '
+            f'<g class="node source{css}" '
             f'id="s{at}" data-i="{at}" data-kind="source" tabindex="0" '
             f'role="button" aria-label="{_e(tip)}" '
             f'transform="translate({x},{y})"><title>{_e(tip)}</title>'
@@ -563,6 +583,7 @@ def render(run) -> str:
     data = {"claims": data_claims, "sources": [
         {"label": s.label, "url": link_target(s.url),
          "unread": _one_line(s.unread) if s.unread else None,
+         "workspace": s.workspace or None,
          "cited_by": s.cited_by,
          "cited_ids": [_one_line(claims[i].id) for i in s.cited_by]}
         for s in sources]}
@@ -591,12 +612,14 @@ def _summary(claims, graph, sources) -> str:
     return line
 
 
-def _legend(claims, graph) -> str:
+def _legend(claims, graph, sources) -> str:
     items = [("k-high", "HIGH"), ("k-medium", "MEDIUM"), ("k-low", "LOW"),
              ("k-unverified", "UNVERIFIED"), ("k-none", "untiered"),
              ("k-source", "source"), ("k-unread", "source not read in full"),
              ("k-premise line", "rests on"),
              ("k-weaker line", "the way down to a weaker claim")]
+    if any(source.workspace for source in sources):
+        items.append(("k-workspace line", "workspace context"))
     if any(p.other_candidates for c in claims for p in graph[c.id].premises):
         items.append(("k-other line", "rests on another candidate's claim"))
     if any(graph[c.id].cycle for c in claims):
@@ -615,6 +638,8 @@ def _source_html(source) -> str:
     label = _e(source.label)
     shown = (f'<a href="{_e(target)}" rel="noopener noreferrer">{label}</a>'
              if target else label)
+    if source.workspace:
+        shown += f" ({_e(source.workspace)})"
     if source.unread:
         shown += (f' <span class="notread">(not read: '
                   f'{_e(_one_line(source.unread))})</span>')
@@ -672,7 +697,7 @@ def _page(run, claims, graph, sources, per_claim, uncited, width, height,
           "shown, never scored: no tier here was lowered for it. Click a "
           "claim to light everything it rests on, and, fainter, what rests "
           "on it; Escape clears.</p>"
-        + _legend(claims, graph)
+        + _legend(claims, graph, sources)
         + '<div id="panel" hidden></div>'
         + drawing + unread_list + table
         + f'<script type="application/json" id="graph-data">{_json(data)}'

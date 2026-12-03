@@ -3,6 +3,11 @@ core/reasoning/source_corpus.py
 
 What a claim was actually grounded IN, kept for the length of one run.
 
+ROADMAP_v3 §139: and the workspace files a run's claims cite, which the
+corpus does not hold as documents. `workspace` reads a cited file when it
+is looked up, and its text is never written to `sources/` or embedded:
+see workspace_evidence.py.
+
 ROADMAP_v2 §45 (SQ2). Pass 3a's `sources` list has always been URLs and two
 model-invented floats. The text those URLs served reached the model, was
 stringified into the pass thread, and was then unreachable: nothing in
@@ -57,6 +62,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 
+from core.reasoning.workspace_evidence import WorkspaceFiles
 from safety.policy_enforcement import redact_output_text
 
 logger = logging.getLogger(__name__)
@@ -255,6 +261,10 @@ class SourceCorpus:
     # Normalized URLs a fetch was ASKED for and answered, which a redirect
     # stores under another key. A failure here is no longer wanted.
     resolved: set = field(default_factory=set)
+    # ROADMAP_v3 §139. The workspace files claims cite, read by the harness
+    # when scoring looks one up, and the writing calls that make a file the
+    # run's own. The orchestrator sets its `started_at`.
+    workspace: WorkspaceFiles = field(default_factory=WorkspaceFiles)
 
     # -- ingest ----------------------------------------------------------
 

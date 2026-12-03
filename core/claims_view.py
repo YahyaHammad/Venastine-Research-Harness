@@ -17,7 +17,7 @@ and the partial picture assembled from PipelineEvents mid-run.
 
 from __future__ import annotations
 
-from core.reasoning import claim_graph
+from core.reasoning import claim_graph, workspace_evidence
 
 # Tier order for the claims view: worst first. A reader opening this is
 # looking for what NOT to trust, and burying the unverified claims under
@@ -106,10 +106,15 @@ def render_claims(claims: list) -> str:
             out.append("  entities: "
                        + ", ".join(as_display_list(claim["entities"])))
         if claim.get("grounding_status") or claim.get("grounding_sources"):
-            sources = len(as_display_list(claim.get("grounding_sources")
-                                          or ()))
+            cited = claim.get("grounding_sources") or ()
+            sources = len(as_display_list(cited))
             out.append(f"  grounding: {claim.get('grounding_status') or 'none'}"
                        f" ({sources} source{'s' if sources != 1 else ''})")
+            for source in cited if isinstance(cited, (list, tuple)) else ():
+                if isinstance(source, dict) and workspace_evidence.is_workspace_source(source):
+                    path = " ".join(str(source.get("url") or "").split())
+                    out.append(f"  {workspace_evidence.display_path(path)} "
+                               f"({workspace_evidence.citation_label(source)})")
         for field, label in (("fallacies", "fallacies"),
                              ("contradictions", "contradictions"),
                              ("assumption_flags", "assumptions")):

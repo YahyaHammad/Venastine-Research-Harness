@@ -17,6 +17,7 @@ flag it if you intended something different.
 
 from __future__ import annotations
 
+from core.reasoning import workspace_evidence
 from core.reasoning.base import (
     CLAIM_TYPES,
     GROUNDING_STATUSES,
@@ -177,6 +178,11 @@ def source_quality(claim: Claim, scored: bool,
     for source in sources:
         if not isinstance(source, dict):
             continue
+        # ROADMAP_v3 §139. A source that lends the claim nothing is not
+        # weighed: a workspace file that is context or the run's own, and
+        # a page Pass 3a said only gives context or contradicts the claim.
+        if not workspace_evidence.lends_support(source):
+            continue
         # ROADMAP_v3 §117 (NF1): the boundary's definition of a number,
         # so a value that reached a source by some other path is skipped
         # like a string. An integer too long for a float raised
@@ -248,6 +254,13 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
     unrecognised_type = None
     if claim_type not in CLAIM_TYPES:
         unrecognised_type, claim_type = claim_type, "factual"
+    # ROADMAP_v3 §139. Read off the sources, so a claim built by some path
+    # that did not run source_scoring's hold is scored by the same rule.
+    workspace_only = (claim_type == "factual"
+                      and workspace_evidence.rests_on_context(
+                          claim.grounding_sources))
+    if workspace_only:
+        status = "ungrounded"
 
     # §45 (SQ3). What the grounding is WORTH, not a fourth axis beside it.
     # None -- no scoring stage ran for this claim -- gives a multiplier of
@@ -367,6 +380,9 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
             breakdown["source_quality_multiplier"] = quality_multiplier
             breakdown["source_count"] = len(claim.grounding_sources) \
                 if isinstance(claim.grounding_sources, list) else 0
+            if workspace_evidence.has_workspace(claim.grounding_sources):
+                breakdown["lending_source_count"] = sum(map(
+                    workspace_evidence.lends_support, claim.grounding_sources))
     else:
         breakdown["capped_critic_component"] = capped_critic
     if ensemble_n > 0:
@@ -396,6 +412,8 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
         breakdown["unrecognised_grounding_status"] = unrecognised_status
     if unrecognised_type is not None:
         breakdown["unrecognised_type"] = unrecognised_type
+    if workspace_only:
+        breakdown["workspace_context_only"] = True
     return tier, breakdown
 
 
@@ -437,7 +455,8 @@ LIMIT_ORDER = (LIMIT_NO_SOURCE, LIMIT_PARTIAL, LIMIT_SOURCE_QUALITY,
 def _scored_status(claim: Claim):
     """The grounding status score_claim scored: one it coerced (B9) was
     scored as "ungrounded", and the breakdown says so."""
-    if "unrecognised_grounding_status" in (claim.score_breakdown or {}):
+    breakdown = claim.score_breakdown or {}
+    if "unrecognised_grounding_status" in breakdown or breakdown.get("workspace_context_only"):
         return "ungrounded"
     return claim.grounding_status
 

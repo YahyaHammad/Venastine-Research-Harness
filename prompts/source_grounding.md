@@ -4,6 +4,8 @@ You will receive a list of factual claims, and a deduplicated list of the unique
 
 For each unique entity in the deduplicated list, search for it ONCE using the tools available to you (web search, arxiv search, or fetching a specific URL, whichever fits the entity). Do not search once per claim — search once per unique entity, then apply what you find to every claim that referenced it. If the first search result is ambiguous or clearly insufficient, you may run one additional, more specific search for that same entity — but no more than two searches per entity.
 
+A claim about this project itself (its code, configuration, data or plan) can be grounded on the project's own files. Read the file, with `read` or the shell, cite it by its path in the workspace, and in `quote` copy the lines exactly as the file has them; the harness checks the quote against the file. Set its `support` to `"supports"` or `"partial"` only for a claim about what the project contains. For a claim about anything outside the project (a law, a standard, a price, a study, another product) a workspace file is context only: set its `support` to `"context"` and ground the claim on an external source, because a document in the project is not an authority on the world. A file written or changed during this research run never counts as evidence, so do not rely on the run's own notes or drafts. Mark every other source `"supports"`, `"partial"`, `"context"` or `"contradicts"` by what its own quoted passage does for the claim.
+
 Critical: derive your search query from the entity/subject itself, not from the claim's exact wording. If a claim says "the treaty was signed in 1947," search for the treaty's actual signing date as a topic — do not search for confirmation of that literal sentence. Searching for validation of your own starting point is how unverified claims end up looking "confirmed."
 
 For each claim, determine a grounding status:
@@ -21,6 +23,7 @@ Respond with ONLY this JSON structure — one entry per factual claim you were g
       {
         "url": "...",
         "quote": "...",
+        "support": "supports",
         "similarity_score": 0.0,
         "authority_adjustment": 0.0,
         "authority_reason": "..."

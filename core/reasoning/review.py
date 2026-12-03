@@ -50,7 +50,7 @@ from core import agent_activity, interaction, usage_view
 # already use -- two spellings of the same four strings is how a decoder and
 # its caller come to disagree about what "refine" is.
 from core.interaction import ACCEPT, REFINE, REJECT, REJECT_ALL
-from core.reasoning import thin_evidence
+from core.reasoning import thin_evidence, workspace_evidence
 from core.reasoning.confidence_scoring import FLAGGED_TIERS
 from core.reasoning.json_retry import parse_json_response, retry_until_json
 from storage import THREAD_KIND_SUBAGENT
@@ -250,6 +250,15 @@ def _record_granted_calls(run, response, authorization) -> None:
         authorization.granted_calls.append({"pass": "Review", **call})
 
 
+def _needs_independent_evidence(claim, tier: str) -> bool:
+    """ROADMAP_v3 §139. A factual claim that rests on workspace files that
+    are not evidence for it is ungrounded, and the review cannot tier it
+    above UNVERIFIED: the rule that scored it holds whoever proposes."""
+    return (tier in ("LOW", "MEDIUM", "HIGH")
+            and claim.type == "factual"
+            and workspace_evidence.rests_on_context(claim.grounding_sources))
+
+
 def _validated(raw, run) -> list:
     """Drops findings that could not be applied, before a human is asked
     about them.
@@ -265,7 +274,7 @@ def _validated(raw, run) -> list:
                 f"{type(raw).__name__}; treating as no findings.")
         return []
 
-    known = {c.id for c in run.claims}
+    known = {c.id: c for c in run.claims}
     # TWO counters, because they are two different things to know. A
     # duplicate is neither malformed nor unresolvable -- it is a
     # well-formed finding the reviewer raised twice -- and one number
@@ -324,6 +333,11 @@ def _validated(raw, run) -> list:
             continue
         if kind == "tier" and proposed not in VALID_TIERS:
             dropped += 1
+            continue
+        if kind == "tier" and _needs_independent_evidence(known[claim_id], proposed):
+            run.log(f"Review: a tier of {proposed} for {claim_id} was "
+                    f"dropped; its sources are workspace files that are "
+                    f"not evidence for it, so it stays UNVERIFIED.")
             continue
         # Two corrections to the same claim+kind: applying both would let
         # the last silently overwrite the first while the record says
@@ -639,7 +653,8 @@ def _apply_one(run, decision) -> bool:
         return True
 
     if kind == "tier":
-        if claim.confidence_tier == decision["proposed"]:
+        if (claim.confidence_tier == decision["proposed"]
+                or _needs_independent_evidence(claim, decision["proposed"])):
             return False
         claim.confidence_tier = decision["proposed"]
         # Pass 5's breakdown was computed from grounding and critic data

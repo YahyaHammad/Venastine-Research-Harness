@@ -35493,3 +35493,51 @@ neither failure was in the harness:
   the metadata, one location only (each way), no flattening of line breaks, three-clause BSD on
   two-clause words, a missing file read anyway, and any file taken as the first license. All 8
   were killed. The robots change removes an assertion and adds none, so it has no mutation.
+
+## Batch 318 -- a claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project (ROADMAP_v3 §139) (2026-12-03)
+
+The owner reported a run whose question after Pass 3a asked them to supply eighteen files from their
+own workspace, each "never fetched" under "(no host)", and asked for the cause traced before any fix.
+Codex had left a fix uncommitted in the branch's worktree; it was committed as found (7f24bb4),
+rebased onto main and reviewed.
+
+**The trace.** Pass 3a is not denied reads; a pass has the chat's tools. The corpus reads
+`fetch_url`, `arxiv_search` and `web_search` and nothing else, so a cited path had no text,
+`normalize_url` returned it unchanged, and `wanted_sources.entries` recorded it as a source never
+fetched. **The owner's run**, read from its threads: Pass 3a made 33 `shell` calls and no
+`read`; 63 of 87 workspace citations named files its own Pass 1 wrote; 33 of the 37 factual claims
+citing workspace files alone were scored LOW and grounded.
+
+**Codex's version** captured only `read` results (so none of that run's), took scheme-less addresses
+for files, matched whole lines only, and made every claim citing only workspace files UNVERIFIED,
+the owner's own code included. The owner chose "project facts only" (ROADMAP_v3 §139).
+
+**Built.** The harness reads a cited file itself under the read tool's rules (`file_ops.
+workspace_text`), decides a citation names a file by finding it, counts a file changed since the run
+began or named by a writing call as the run's own (the resume keeps the first start), checks the
+quote at word boundaries and through `grep -n` numbers, and scores a citation as evidence only for a
+pre-existing file holding the quote that Pass 3a cited as support. A claim citing workspace files
+keeps only the grounding its sources lend, in source scoring, Pass 5 and the review. A file the
+harness read is never a wanted source. Codex's displays stay, with labels that say what each
+citation is; its capture, its shape rule and its three new `read` fields are gone.
+
+**Verification.**
+- The owner's run shape through the whole pipeline on three versions: main asks for both files and
+  grounds both claims, Codex's leaves both UNVERIFIED, this grounds the claim about the project on
+  its file and not the claim resting on the run's own draft.
+- 82 tests in `test_workspace_evidence.py`; 27 mutations of the new code, all killed.
+
+## Batch 319 -- release.yml's trigger needs an Actions policy since GitHub's default for public repositories (ROADMAP_v3 §91) (2026-12-03)
+
+The owner reported that the merge of PR #315 did not start a release. It did: run 47114183513
+ended `startup_failure` with no job, and its annotation, read from the run's page because the API
+does not carry it, says GitHub restricts `pull_request_target` on public repositories by default.
+GitHub's documentation for the event: a default policy blocking it in public repositories, enforced
+from 2026-12-02. The workflow file had not changed since the run that released 0.3.36 on 2026-12-02
+before that enforcement reached this repository, and `release.yml` is the only workflow using the
+event, so the failure would recur on every merge.
+
+The owner chose to allow the event for `.github/workflows/release.yml` alone with a repository
+Actions policy, which is theirs to set (this token has no Administration permission), over moving
+the release to a push trigger. This batch records it in AGENTS.md and ROADMAP_v3 §91, and what
+the first release after the policy will do: cover PR #315 as well, by RC1.

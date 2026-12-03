@@ -521,6 +521,70 @@ def read_run(params: dict) -> dict:
     return result
 
 
+class NotInWorkspace(LookupError):
+    """The path names no file or folder inside the workspace."""
+
+
+class WorkspaceFileNotRead(ValueError):
+    """The path names something inside the workspace that is not read:
+    `path` is where it is, relative to the workspace, and `reason` why."""
+
+    def __init__(self, path: str, reason: str):
+        super().__init__(f"{path}: {reason}")
+        self.path = path
+        self.reason = reason
+
+
+def workspace_text(user_path: str) -> tuple[str, str]:
+    """(workspace-relative path, whole text) of the file *user_path* names,
+    for the research pipeline's own check of a quote (ROADMAP_v3 §139).
+
+    THE READ TOOL'S RULES, NOT ITS PERMISSION. A research claim that cites a
+    workspace file is checked against the file whatever tool the model read
+    it with -- in one of the owner's runs Pass 3a read every file it cited
+    with `shell`, and `read` is denied by default -- and the text goes
+    nowhere: it is compared with a quote on this machine and dropped. What
+    it may reach is what `read` may reach, and less: the same resolution
+    (`..`, links, the container's `/workspace/x`), the same protected deny,
+    the same size ceiling, and only INSIDE the workspace, where `read` would
+    ask about a path outside it and this has nobody to ask.
+
+    Raises NotInWorkspace when the path names nothing inside the workspace,
+    and WorkspaceFileNotRead, with the reason in a few words, for something
+    inside it that is not read: a folder, a protected file, one over the
+    ceiling, or a file the reader cannot open.
+    """
+    resolved = resolve_path(user_path)
+    if (resolved == WORKSPACE_ROOT or not _inside(resolved)
+            or not os.path.exists(resolved)):
+        raise NotInWorkspace(user_path)
+    relative = os.path.relpath(resolved, WORKSPACE_ROOT).replace(os.sep, "/")
+    if _protected_path_error(user_path) is not None:
+        raise WorkspaceFileNotRead(
+            relative, "a protected file the harness does not read")
+    if os.path.isdir(resolved):
+        raise WorkspaceFileNotRead(relative, "a folder, not a file")
+    if not os.path.isfile(resolved):
+        raise WorkspaceFileNotRead(relative, "not a regular file")
+    if os.path.getsize(resolved) > config.MAX_FILE_SIZE_BYTES:
+        raise WorkspaceFileNotRead(
+            relative, f"larger than the {config.MAX_FILE_SIZE_BYTES}-byte "
+                      f"limit `read` keeps")
+    try:
+        if os.path.splitext(resolved)[1].lower() in _RICH_EXTENSIONS:
+            return relative, _read_rich(resolved)
+        with open(resolved, encoding="utf-8", errors="replace") as handle:
+            return relative, handle.read()
+    except Exception as error:  # noqa: BLE001 -- a converter raises what it likes
+        # read_run's own breadth, for its reason: the optional reader's
+        # absence is a RuntimeError and a document it cannot parse raises
+        # whatever its converter raises. The citation stays, unchecked.
+        logger.info("workspace_text could not read %s", relative,
+                    exc_info=True)
+        raise WorkspaceFileNotRead(
+            relative, "a file the harness could not read") from error
+
+
 # ===========================================================================
 # ---- WRITE ----------------------------------------------------------------
 # ===========================================================================
