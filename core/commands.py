@@ -145,7 +145,7 @@ _SPECS = (
                 "[--attended] [--review|--no-review] [--grant[=a,b]] "
                 "<query>|--resume [run-id]|--compare [--same-config] "
                 "[--min-similarity COSINE] <run-id> <run-id> [...]"
-                "|--settings <run-id>",
+                "|--settings <run-id>|--sweep [run-id ...]",
                 absent={CLI: 'not yet; run venastine --mode research '
                              '"<query>".'}),
     CommandSpec("resume", "resume a thread by id, even an old one",

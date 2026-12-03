@@ -2290,6 +2290,29 @@ def test_every_stored_run_is_listed_on_real_sqlite(real_storage):
             _delete_run(run_id)
 
 
+def test_the_completed_runs_the_sweep_reads_on_real_sqlite(real_storage):
+    """ROADMAP_v3 §115 (ME2). `completed_run_ids`, what the constants sweep
+    reads when it is named no run, asked of real SQL: completed runs only,
+    oldest first, as ids a stored run can be loaded by."""
+    from core.reasoning.base import PipelineRun
+
+    pipeline_storage = _real_pipeline_storage()
+    run = PipelineRun(user_query="swept")
+    ids = []
+    try:
+        for status in ("complete", None, "failed", "complete"):
+            run_id = pipeline_storage.create_pipeline_run("swept")
+            ids.append(run_id)
+            pipeline_storage.update_pipeline_run(run_id, run, status=status)
+        listed = [run_id for run_id in pipeline_storage.completed_run_ids()
+                  if run_id in ids]
+        assert listed == [ids[0], ids[3]]
+        assert pipeline_storage.load_pipeline_run(listed[0])["status"] == "complete"
+    finally:
+        for run_id in ids:
+            _delete_run(run_id)
+
+
 def test_a_run_older_than_its_newer_columns_reads_them_as_empty(
         real_storage, tmp_path, monkeypatch):
     """#258, and what measuring it found. `load_pipeline_run` reads the two

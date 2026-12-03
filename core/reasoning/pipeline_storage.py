@@ -369,6 +369,19 @@ def list_pipeline_runs(limit: int = 50) -> list[dict]:
         ]
 
 
+def completed_run_ids() -> list[UUID]:
+    """Every completed run's id, oldest first (ROADMAP_v3 §115, ME2): what the
+    constants sweep reads when it is named no run. Unbounded, unlike the
+    pickers' lists, because the sweep is asked about every run."""
+    with Session(engine) as session:
+        statement = (
+            select(PipelineRunRecord.id)
+            .where(PipelineRunRecord.status == "complete")
+            .order_by(PipelineRunRecord.started_at)
+        )
+        return list(session.exec(statement).all())
+
+
 # ---------------------------------------------------------------------------
 # ---- One-time classification of pre-§27 threads ---------------------------
 # ---------------------------------------------------------------------------

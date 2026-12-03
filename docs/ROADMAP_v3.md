@@ -58,14 +58,14 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
-- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2–ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, and keep settings at each start and resume)
+- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3 and ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, and count the published tiers each confidence constant decides)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
 - **§139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project** - **(BUILT in batch 318)** (owner report: a run asked them to supply eighteen files from their own workspace, each "never fetched" under "(no host)". The corpus held only what fetch_url, arxiv_search and web_search returned, so a cited path had no text and the record of wanted sources took it for an address. Codex's uncommitted fix captured `read` results only; in the owner's run Pass 3a read every file it cited with `shell`, and 63 of its 87 workspace citations pointed at files its own Pass 1 wrote. The harness reads a cited file itself now; a file the run wrote or changed is never evidence; and, the owner's decision, a quote found in a file that was there before grounds a claim about the project and is context for a claim about the world)
-- **§138. The provider store's passphrase prompt leaves nothing reading the terminal** - **(BUILT in batch 316)** (owner report: with a provider store that opens by passphrase, the TUI ignored about nine keystrokes in ten. The masked read that asks for the passphrase started the stdin pump, which batch 121 had stopped `readline()` doing, so a reader stayed parked on the console beside Textual's and took the keys: measured in a console of its own, 0 of 20 typed keys reached a Textual-shaped reader. It reads on the calling thread now when no pump exists, and 20 of 20 arrive)
+- **§138. The provider store's passphrase prompt leaves nothing reading the terminal** - **(BUILT in batch 316; its guard, TK3, in batch 320)** (owner report: with a provider store that opens by passphrase, the TUI ignored about nine keystrokes in ten. The masked read that asks for the passphrase started the stdin pump, which batch 121 had stopped `readline()` doing, so a reader stayed parked on the console beside Textual's and took the keys: measured in a console of its own, 0 of 20 typed keys reached a Textual-shaped reader. It reads on the calling thread now when no pump exists, and 20 of 20 arrive. The same defect had come back once, so batch 320 tests the rule rather than the prompts: only a read with a deadline starts the pump, and every question a launch asks before the TUI leaves no reader behind)
 - **§137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own** - **(BUILT in batch 314)** (found by an outside licensing review and verified: OpenAI's Sign in with ChatGPT guide asks for a registration per account, never overwritten, checked before it becomes active and kept when it signs out; the harness kept one per install, refused a second account, and dropped the registration to change account. The owner chose to build it: a picker, accounts named by email, `--forget` removing one, each window on its own. Supersedes CG12. MA1-MA5)
 - **§136. fetch_url asks robots.txt first, a published run's other folders are named, and every model that reads research content is disclosed** - **(BUILT in batch 313; the research settings record holds its key since batch 315)** (found by an outside licensing review and verified: `fetch_url` read no robots.txt; PRIVACY's publishing advice named `report.md` alone while `sources/` keeps whole pages and `supplied/` the user's files; PRIVACY said no other party sees the prompt while the critic, subagent, ensemble and decision models, and routers, can. The owner chose to honour robots.txt with a key that turns it off. RT1-RT4)
 - **§135. arXiv asked once every three seconds, one request at a time, across every window and every hosted session** - **(BUILT in batch 310)** (found by an outside licensing review and verified: arXiv's API terms allow one request every three seconds and one connection at a time for all of a user's machines together; `arxiv_search` asked as fast as the model called it, retried at once, and every hosted session was its own process with nothing shared; README said the harness does not ignore rate limits. AP1-AP4)
@@ -3247,14 +3247,15 @@ ten did nothing, and a key arrived only after it was pressed again and again.
   20 of 20 with batch 316. The owner's rate is partial where this one is total; the defect is the
   same second reader.
 
-### Decisions (TK1-TK2)
+### Decisions (TK1-TK3)
 
 | # | Decision |
 |---|---|
 | **TK1** | **`readline_masked()` reads on the calling thread when no pump exists**, as `readline()` does since batch 121: it has no deadline, so there is nothing a thread could be abandoned for. A pump that exists stays the one reader, and the masked line comes through its queue (#100). The echo is turned off and back on around either read |
 | **TK2** | **`readline_masked()` honours the handover.** After `release_terminal()` it answers None, reading nothing and leaving alone the echo of a terminal this process no longer owns; before, it turned the echo off on the TUI's console and then answered None |
+| **TK3** | **The rule is tested, not the prompts** (batch 320, the owner's request after the defect came back). Only a read with a deadline starts the stdin pump, read off `_StdinReader`'s own source; every read without one, found from its signature, reads on the asking thread; every function in `main.py` that calls a pump-starting read says why a `--tui` launch never reaches it, and a new one fails until it does; and one launch asking every question it can before the TUI (the trust prompt, the passphrase, a new user-level MCP server) over a pipe that records its readers leaves no thread but the launch's own having read the terminal |
 
-Both follow from batch 121's rule; no fork reached the owner.
+TK1 and TK2 follow from batch 121's rule; no fork reached the owner. TK3 is the owner's request: batch 121 and batch 316 each came with a test of its own prompt, so the second defect was in a method the first test never called.
 
 ### What §138 deliberately does not change
 
@@ -3275,12 +3276,22 @@ A mutation pass made 6 mutations, one per claim, against a green control: the pu
 the inline read taken with a pump alive, the handover ignored, an ended stdin answered as an empty
 passphrase, the echo not restored, and the inline read's end not caught. All 6 were killed.
 
+### Built (batch 320)
+
+- **`tests/test_cli.py`**: `TestNoPromptLeavesAReaderForTheTui`, 6 tests (TK3). No production code changed.
+
+Twelve mutations, each run against one of its tests: batch 121's and batch 316's defects put back, a launch prompt asked with a deadline, a new deadline-free read that starts the pump, the launch reaching a listed pump starter, and the handover removed. All 12 were killed.
+
 ### Gap register (§138)
 
 - **The console measurement is Windows only.** On POSIX the same pump was a second reader of fd 0
   beside Textual's selector; the test's pipe covers that path, not a real terminal.
 - **The real TUI was not driven by hand.** The probe reads the console the way Textual's monitor
   does rather than running the app.
+- **TK3's list reads `main.py` alone, and its launch reaches the prompts it is set up for.** A
+  reader started in another module, or a prompt behind a condition the launch test does not meet,
+  is caught only if it uses `ask()` or `poll()` from `main.py`; a thread reading the console
+  through `msvcrt` or `getpass` would not pass through the recorded pipe.
 
 ---
 
@@ -5270,8 +5281,8 @@ Pass 5); the 12 that pass there are the controls. The mutation result is in `DEV
 
 ## §115. Comparing research runs and keeping their settings
 
-**ME1 BUILT in batch 311.** The owner chose configured embeddings and asked
-the harness to retain every attempt's settings. ME2, ME3 and ME4 remain
+**ME1 BUILT in batch 311, ME2 in batch 321.** The owner chose configured embeddings and asked
+the harness to retain every attempt's settings. ME3 and ME4 remain
 proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
 
 Before this work, completed run records held the exact question, final claims
@@ -5317,11 +5328,45 @@ its own run and the distinct other runs it matched directly. Counts strictly
 below half the cohort are listed. Provider adjustments remain visible in the
 settings history and do not alter the configuration-equality check.
 
-### Design Decisions Record — §115 (ME1)
+### ME2: the confidence constants, swept (batch 321)
+
+The owner chose the runs a sweep reads, its steps and both shells (2026-12-03).
+
+`--sweep-constants [run-id ...]` and the TUI's `/research --sweep [run-id ...]` read the named
+completed runs, or every completed run when none is named, and move each of Pass 5's constants
+alone: the two weights, the flag penalty, the non-factual cap, the quality floor,
+`authority_full_credit`, the partial grounding weight and the three tier thresholds. Each moves by
+-0.15, -0.10, -0.05, +0.05, +0.10 and +0.15 from the value its run recorded, every other constant
+held; a run from before ME1 kept settings is read at the shipped values, and the report says how
+many. A step that would leave 0-1, make `authority_full_credit` 0, or put the thresholds out of order
+is skipped for that run, and the report says so.
+
+Every tier comes from `confidence_scoring.score_claim` itself. A claim is swept only if that
+function, given its run's recorded weights, returns the tier the run published: a tier the review
+set, and one the stored fields no longer reproduce, are counted and left out. Each cell counts the
+tiers that changed, raised and lowered, and those that crossed into or out of LOW and UNVERIFIED,
+the tiers gate D1 sends to revision. That revision is not replayed: the claims are re-scored as
+they were published. No model or embedder is called and nothing is written. The report ranks the
+constants by the tiers they changed at ±0.05.
+
+Measured on a migrated copy of the owner's database: six completed runs, 278 claims, 209 swept.
+The 69 left out were all published UNVERIFIED where the formula scores them LOW, the tier the
+revision loop forced on a claim that ran out of rounds before batch 280 (§105). At ±0.05 the
+critic weight changed 51 tiers, the grounding weight 45, the flag penalty 41 and the MEDIUM
+threshold 36; the quality floor changed none at any step.
+
+**What ME2 does not do.** It does not replay the revision loop, so a constant that would have
+sent a claim to revision, or kept it out, is counted as crossing the flag line and no further. It
+moves one constant at a time, so it says nothing about two moved together. And `grounded` and
+`ungrounded` keep their weights: the first is the scale itself, and an ungrounded factual claim is
+UNVERIFIED whatever its weight.
+
+### Design Decisions Record — §115 (ME1, ME2)
 
 | id | decision |
 |---|---|
 | **ME1** | Compare completed same-question, same-settings runs using the configured embedder, and retain the resolved settings and provider adjustments for each research attempt. |
+| **ME2** | Sweep each confidence constant alone over the published claims of the named completed runs, or of every completed run, by ±0.05, ±0.10 and ±0.15 from each run's recorded value, re-scored by Pass 5's own formula with a tier it does not reproduce left out; in both shells, with no model call. |
 
 ---
 

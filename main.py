@@ -3069,6 +3069,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--research-settings", metavar="RUN_ID",
         help="Print the settings history of a stored research run and exit.",
     )
+    run_inspection.add_argument(
+        "--sweep-constants", nargs="*", metavar="RUN_ID",
+        help="Move each confidence constant alone over the claims of completed "
+             "research runs (every completed run if none is named) and count "
+             "the tiers that change; no model call.",
+    )
     parser.add_argument(
         "--same-config", action="store_true",
         help="With --compare-runs, confirm matching settings for runs with incomplete settings history.",
@@ -3578,7 +3584,7 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
 
     Before batch 278 the data command ran and `--tui` went unused without a
     word: `--tui --memories` printed the list and exited, which is the
-    silence the positional-query refusal below calls a defect. All five have
+    silence the positional-query refusal below calls a defect. Every one has
     a slash command, so the refusal can say what to type instead.
 
     Called straight after parse_args, unlike the other --tui refusals, and
@@ -3595,6 +3601,8 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
         refused, use = "--compare-runs", "use /research --compare inside the TUI"
     elif args.research_settings:
         refused, use = "--research-settings", "use /research --settings inside the TUI"
+    elif args.sweep_constants is not None:
+        refused, use = "--sweep-constants", "use /research --sweep inside the TUI"
     elif args.memories:
         refused, use = "--memories", "use /memories inside the TUI"
     elif args.forget:
@@ -3755,7 +3763,8 @@ def main(argv=None) -> int:
         parser.error("--allow-embedding requires --compare-runs.")
     if args.min_similarity is not None and not args.compare_runs:
         parser.error("--min-similarity requires --compare-runs.")
-    if (args.compare_runs or args.research_settings) and (
+    if (args.compare_runs or args.research_settings
+            or args.sweep_constants is not None) and (
         args.query or args.resume is not None or args.mode == "research"
         or args.memories or args.forget or args.secrets or args.summary is not None
         or args.init or args.project_config or args.scout
@@ -3880,12 +3889,19 @@ def main(argv=None) -> int:
     # and both guards are load-bearing for a second reason, which is why
     # the launcher must still never set the variable.
     settings = load_project_config(project_path, args.trust_project)
-    if args.compare_runs or args.research_settings:
+    if (args.compare_runs or args.research_settings
+            or args.sweep_constants is not None):
         from core.reasoning import run_variance
 
         try:
             if args.research_settings:
                 report = run_variance.settings_report(args.research_settings)
+            elif args.sweep_constants is not None:
+                # ROADMAP_v3 §115 (ME2). No model, no embedder: nothing to
+                # open or ask, so the provider store stays shut.
+                from core.reasoning import constant_sweep
+
+                report = constant_sweep.sweep(args.sweep_constants)
             else:
                 import credentials
 
