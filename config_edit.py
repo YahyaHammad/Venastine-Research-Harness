@@ -178,6 +178,25 @@ AUTHORITY_EFFECT = {
         "whether a command may change the container's own files. On, only "
         "the workspace and /tmp are writable: installs into the image and "
         "the home folder fail."),
+    # ROADMAP_v3 §140 (CD6). The drop and the floor ship on, so off is their
+    # weakening; the growth and file caps tighten, and each says what it
+    # stops.
+    "sandbox_drop_mknod_setfcap": (
+        "whether root in the container can make a device node or give a "
+        "program file capabilities in the workspace. Off lets a command "
+        "leave either for a Linux host to open or run with more privilege."),
+    "sandbox_min_free_disk_mb": (
+        "how little free space a disk a command writes to may be left "
+        "with before the harness stops the command. 0 lets a command fill "
+        "the disk, this harness's own database's included."),
+    "sandbox_max_disk_growth_mb": (
+        "how much of a disk one command may use before the harness stops "
+        "it. A command that downloads or installs more than this is "
+        "stopped part way; 0 sets no limit."),
+    "sandbox_max_file_mb": (
+        "how large one file a container or host-fallback command writes "
+        "may grow. A program writing a larger one is killed part way, its "
+        "file cut at the limit; 0 sets no limit."),
     "redact_tool_outputs": (
         "whether secrets are stripped from tool output before it reaches "
         "the model and the transcript."),

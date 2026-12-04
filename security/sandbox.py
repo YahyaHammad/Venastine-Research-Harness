@@ -76,7 +76,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import config
-from security import askpass, posture, protected_paths, secrets
+from security import askpass, disk_guard, posture, protected_paths, secrets
 from security.capability import (
     CONTAINED,
     UNAVAILABLE,
@@ -2604,6 +2604,14 @@ def _hardening_flags(runtime: str) -> list[str]:
         flags += ["--security-opt", "no-new-privileges"]
     if hardening.drop_capabilities:
         flags += ["--cap-drop", "ALL"]
+    elif hardening.drop_mknod_setfcap:
+        # ROADMAP_v3 §140 (CD1). Not beside ALL, which already drops both.
+        # Measured (Docker 29.7.2): with the runtime's default set, root
+        # made a block device node, mode 666, on the Windows bind and on an
+        # ext4 volume, and wrote `security.capability` onto a copy of
+        # python; with these two dropped both were refused, and §132's
+        # ordinary-workflow checks all passed.
+        flags += ["--cap-drop", "MKNOD", "--cap-drop", "SETFCAP"]
     if hardening.run_as_user:
         if runtime == PODMAN:
             flags.append("--userns=keep-id")
@@ -2765,6 +2773,12 @@ def _docker_argv(
         "--cpus", "1",
         "--pids-limit", str(config.SANDBOX_MAX_PIDS),
     ]
+    # ROADMAP_v3 §140 (CD5). Docker takes fsize in BYTES -- measured:
+    # `fsize=1048576` reads back as `ulimit -f` 1024, in kilobytes -- and a
+    # write past it is killed by SIGXFSZ, its file cut at the limit.
+    file_bytes = disk_guard.file_limit_bytes()
+    if file_bytes:
+        docker_args.extend(["--ulimit", f"fsize={file_bytes}"])
     if session_timeout_s is not None:
         docker_args.append("--sig-proxy=false")
     if prompt_token:
@@ -2789,6 +2803,10 @@ def _docker_argv(
     # frozen posture like the backends are.
     if not posture.current().allow_git_writes:
         docker_args.extend(protected_paths.git_readonly_mounts(workspace_real))
+        # ROADMAP_v3 §140 (CD2). And every nested repository's, under the
+        # same switch, within the search's bounds.
+        docker_args.extend(
+            protected_paths.nested_git_readonly_mounts(workspace_real))
 
     docker_args.extend(["-e", "PATH=/usr/bin:/bin:/usr/local/bin"])
     docker_args.append(config.SANDBOX_DOCKER_IMAGE)
@@ -2845,7 +2863,11 @@ def _run_docker(
     docker_args = _docker_argv(command, workspace_dir, network, argv,
                                runtime, container_name)
 
+    # ROADMAP_v3 §140 (CD3, CD4). Read before the command writes anything,
+    # and stopped the way the timeout below stops it: through the runtime.
+    guard = disk_guard.start(workspace_dir)
     proc = None
+    watch = None
     try:
         proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design, and `bash -c` in the container reads it unless it is INERT and runs as argv (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the container one-shot)
             docker_args,
@@ -2857,24 +2879,20 @@ def _run_docker(
             stdin=subprocess.DEVNULL,
             text=True,
         )
+        watch = disk_guard.Watch(
+            guard, lambda: _kill_container(runtime, container_name))
         stdout, stderr = proc.communicate(
             timeout=config.SANDBOX_TIMEOUT_SECONDS,
         )
-        return {
+        return disk_guard.note_stop({
             "stdout": stdout[:config.MAX_READ_CHARS],
             "stderr": stderr[:config.MAX_READ_CHARS],
             "return_code": proc.returncode,
-        }
+        }, watch.close())
     except subprocess.TimeoutExpired:
         # Kill the container explicitly — killing the CLI client
         # (proc.kill()) does NOT stop the container under the daemon.
-        try:
-            subprocess.run(  # nosec B603 - kills the container on timeout; runtime and container name are this module's
-                [runtime, "kill", container_name],
-                capture_output=True, timeout=10,
-            )
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            pass  # the runtime is gone or hung; the process kill below still runs
+        _kill_container(runtime, container_name)
         if proc is not None:
             proc.kill()
             proc.wait()
@@ -2891,6 +2909,21 @@ def _run_docker(
             f"The {runtime} CLI was not found. Install Docker or Podman, "
             "or set allow_insecure_sandbox_fallback: true in config.yaml."
         )
+    finally:
+        if watch is not None:
+            watch.close()
+
+
+def _kill_container(runtime: str, name: str) -> None:
+    """`<runtime> kill <name>`, best effort: the one-shot's timeout and its
+    disk bound (§140) stop a container the same way."""
+    try:
+        subprocess.run(  # nosec B603 - kills this module's own container; runtime and container name are this module's
+            [runtime, "kill", name],
+            capture_output=True, timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass  # the runtime is gone or hung; the caller's process kill still runs
 
 
 def _run_wsl(command: str, workspace_dir: str, argv: bool = False,
@@ -2921,15 +2954,21 @@ def _run_wsl(command: str, workspace_dir: str, argv: bool = False,
         secret = _sudo_secret(BACKEND_WSL)
     args = _wsl_argv(command, workspace_posix, argv_mode=argv,
                      as_root=as_root)
+    # ROADMAP_v3 §140 (CD3, CD4). The watcher is the harness's, outside the
+    # distro, so SS44's objection to an in-shell `ulimit` -- the command it
+    # bounds could remove it -- does not reach it. No file cap here, for
+    # exactly that objection.
+    guard = disk_guard.start(workspace_dir)
     # SS60's "an exception escaping any secret consumer" trigger. The SSH
     # route gets this from `askpass.serving`; this route has no listener,
     # so it says so itself.
     with secrets.guarded("a root command on WSL") if as_root \
             else contextlib.nullcontext():
-        return _run_wsl_process(args, secret)
+        return _run_wsl_process(args, secret, guard)
 
 
-def _run_wsl_process(args: list, secret) -> dict:
+def _run_wsl_process(args: list, secret,
+                     guard: Optional[disk_guard.DiskGuard] = None) -> dict:
     """The half of `_run_wsl` that owns the subprocess.
 
     Split out for `_run_ssh_process`'s reason: the window in which a
@@ -2938,6 +2977,7 @@ def _run_wsl_process(args: list, secret) -> dict:
     """
     as_root = secret is not None
     proc = None
+    watch = None
     try:
         proc = subprocess.Popen(  # nosec B603 - EXECUTION ROUTE: carries the model's command by design, and `bash -c` in the distribution reads it (ROADMAP_v3 §131, SB4): list form means only that Python adds no shell of its own. The bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (the WSL one-shot)
             args,
@@ -2960,17 +3000,20 @@ def _run_wsl_process(args: list, secret) -> dict:
             # worked, so wsl.exe does not need what is being taken away.
             env=_scrubbed_env(),
         )
+        # Killing wsl.exe ends its Linux side (`_run_wsl`'s docstring), so
+        # the disk bound stops a command the way the timeout does.
+        watch = disk_guard.Watch(guard, proc.kill)
         stdout, stderr = proc.communicate(
             input=(_sudo_password_line(secret)
                    if secret is not None else None),
             timeout=config.SANDBOX_TIMEOUT_SECONDS,
         )
         _note_sudo_auth_failure(stderr, BACKEND_WSL, secret is not None)
-        return {
+        return disk_guard.note_stop({
             "stdout": stdout[:config.MAX_READ_CHARS],
             "stderr": stderr[:config.MAX_READ_CHARS],
             "return_code": proc.returncode,
-        }
+        }, watch.close())
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
@@ -2987,6 +3030,9 @@ def _run_wsl_process(args: list, secret) -> dict:
         raise SandboxUnavailable(
             "wsl.exe was not found, so the WSL backend cannot run "
             "anything.") from None
+    finally:
+        if watch is not None:
+            watch.close()
 
 
 def _wsl_workspace_refusal(workspace_dir: str) -> str:
@@ -3159,11 +3205,16 @@ def _unix_resource_limits(
     import resource
 
     cpu = config.SANDBOX_CPU_SECONDS if cpu_seconds is None else int(cpu_seconds)
+    # ROADMAP_v3 §140 (CD5). Read here, in the parent, from the frozen
+    # posture; a hard limit the command cannot raise again.
+    file_bytes = disk_guard.file_limit_bytes()
 
     def _set_limits():
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
         mem_bytes = config.SANDBOX_MEMORY_MB * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
+        if file_bytes:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (file_bytes, file_bytes))
 
     return _set_limits
 
@@ -3195,6 +3246,9 @@ def _run_subprocess_fallback(
     # below, where an interrupt reclaims before it unwinds.
     group_kwargs = ({} if platform.system() == "Windows"
                     else {"start_new_session": True})
+    # ROADMAP_v3 §140 (CD3, CD4): the disk bounds reach the host fallback
+    # too, stopped by the same reclaim as its timeout.
+    guard = disk_guard.start(workspace_dir)
     try:
         proc = subprocess.Popen(
             [shell_binary, "-c", command],
@@ -3231,10 +3285,12 @@ def _run_subprocess_fallback(
             "return_code": -1,
         }
 
+    watch = disk_guard.Watch(guard, lambda: _reclaim_tree(proc))
     try:
         stdout, stderr = proc.communicate(
             timeout=config.SANDBOX_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
+        watch.close()
         # H7: the message below asserts the work stopped, so it has to
         # have stopped. `_reclaim_tree` is the session path's own
         # answer, shared rather than copied.
@@ -3262,14 +3318,15 @@ def _run_subprocess_fallback(
         # the terminal delivered did NOT reach it. Reclaiming before
         # the unwind is what keeps the group change from trading a
         # timeout orphan for an interrupt orphan.
+        watch.close()
         _reclaim_tree(proc)
         raise
 
-    return {
+    return disk_guard.note_stop({
         "stdout": (stdout or "")[:config.MAX_READ_CHARS],
         "stderr": (stderr or "")[:config.MAX_READ_CHARS],
         "return_code": proc.returncode,
-    }
+    }, watch.close())
 
 
 # ---------------------------------------------------------------------------
@@ -3775,6 +3832,10 @@ class SessionProcess:
     """
 
     ran_on = ""
+    # ROADMAP_v3 §140 (CD3, CD4). The disks this session started beside, or
+    # None: the session manager's supervisor reads it each poll and stops
+    # the session through `kill` when it says to. Set by `_watched`.
+    disk_watch: Optional[disk_guard.DiskGuard] = None
 
     def __init__(self, proc, *, tier: str, credentials=None,
                  auth_check=None) -> None:
@@ -4023,6 +4084,11 @@ def start_sandboxed(
     os.makedirs(workspace_dir, exist_ok=True)
     route = _route(profile, bool(docker_available), backend)
     sudo_secret = _sudo_secret(backend) if needs_root else None
+    # ROADMAP_v3 §140 (CD3, CD4). Every route that writes on this machine;
+    # not SSH's, whose disk is the remote's, and not a read.
+    guard = (disk_guard.start(workspace_dir)
+             if route in (ROUTE_WSL, ROUTE_CONTAINER, ROUTE_FALLBACK)
+             else None)
     try:
         if route == ROUTE_WSL:
             workspace_posix = _wsl_workspace(workspace_dir)
@@ -4041,11 +4107,11 @@ def start_sandboxed(
                 raise SandboxUnavailable(
                     "wsl.exe was not found, so the WSL backend cannot run "
                     "anything.") from None
-            return WslSessionProcess(
+            return _watched(WslSessionProcess(
                 proc, tier=profile.tier,
                 auth_check=_session_auth_check(
                     BACKEND_WSL, used_ssh_secrets=False,
-                    used_sudo_secret=sudo_secret is not None))
+                    used_sudo_secret=sudo_secret is not None)), guard)
         if route == ROUTE_SSH:
             args = _ssh_argv(
                 command,
@@ -4081,8 +4147,8 @@ def start_sandboxed(
                     f"The {runtime} CLI was not found. Install Docker or "
                     "Podman, or set allow_insecure_sandbox_fallback: true in "
                     "config.yaml.") from None
-            return DockerSessionProcess(proc, runtime=runtime, name=name,
-                                        tier=profile.tier)
+            return _watched(DockerSessionProcess(
+                proc, runtime=runtime, name=name, tier=profile.tier), guard)
         if route in (ROUTE_HOST_READ, ROUTE_INERT_HOST):
             proc = _popen_session(_inert_argv(command), cwd=workspace_dir,
                                   env=_scrubbed_env())
@@ -4094,7 +4160,8 @@ def start_sandboxed(
                 [shell_binary or detect_shell(), "-c", command],
                 cwd=workspace_dir, env=_scrubbed_env(),
                 preexec_fn=_unix_resource_limits(cpu_seconds=timeout_s))
-            return HostSessionProcess(proc, tier=profile.tier)
+            return _watched(HostSessionProcess(proc, tier=profile.tier),
+                            guard)
     except SandboxUnavailable:
         raise
     except OSError as e:
@@ -4178,6 +4245,7 @@ def start_interactive(
         "", workspace_dir, profile.network, False, runtime, name,
         session_timeout_s=int(timeout_s) + SESSION_TIMEOUT_MARGIN_S,
         prompt_token=prompt_token)
+    guard = disk_guard.start(workspace_dir)
     try:
         proc = _popen_session(args, stdin=subprocess.PIPE)
     except FileNotFoundError:
@@ -4187,8 +4255,15 @@ def start_interactive(
     except OSError as e:
         raise SandboxUnavailable(
             f"Could not open the shell: {e}") from None
-    return DockerSessionProcess(proc, runtime=runtime, name=name,
-                                tier=profile.tier)
+    return _watched(DockerSessionProcess(proc, runtime=runtime, name=name,
+                                         tier=profile.tier), guard)
+
+
+def _watched(process: SessionProcess,
+             guard: Optional[disk_guard.DiskGuard]) -> SessionProcess:
+    """*process* with the disk bound it started beside (ROADMAP_v3 §140)."""
+    process.disk_watch = guard
+    return process
 
 
 def kill_labelled_containers() -> list[str]:

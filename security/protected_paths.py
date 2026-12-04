@@ -610,6 +610,117 @@ def git_readonly_mounts(workspace_real: str) -> list[str]:
     return ["-v", f"{real}:/workspace/.git:ro"]
 
 
+# ---- Nested repositories (ROADMAP_v3 §140, CD2) -----------------------------
+#
+# The top `.git` alone left a vendored checkout's hooks writable -- measured,
+# `vendor/lib/.git/hooks/pre-commit` written from the container -- and git
+# runs them on the host the next time the user commits in that checkout. A
+# submodule was already covered: its `.git` is a file naming a directory
+# inside the top `.git`.
+#
+# BOUNDED, because this runs before every container command: repositories
+# whose folder is at most NESTED_GIT_DEPTH below the workspace, never
+# descending into the folders that hold installed packages rather than the
+# user's checkouts, and at most NESTED_GIT_SCAN_ENTRIES directory entries
+# read. Measured on this harness's own repository (batch 322) well inside
+# both. A repository the command itself clones did not exist when the
+# container started, so no mount can cover it.
+
+#: How deep below the workspace a nested repository's folder may be found.
+NESTED_GIT_DEPTH = 3
+#: The most nested `.git` mounts one container gets, in path order.
+MAX_NESTED_GIT_MOUNTS = 32
+#: The most directory entries the search reads before it stops.
+NESTED_GIT_SCAN_ENTRIES = 20_000
+#: Folders the search does not enter: installed packages, caches and
+#: build environments, where a `.git` is not the user's checkout, and the
+#: two folders other rules already cover.
+NESTED_GIT_SKIP = frozenset({
+    ".git", ".venastine", "node_modules", ".venv", "venv", "__pycache__",
+    ".tox", ".nox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    "site-packages", ".cache",
+})
+
+
+def nested_git_dirs(workspace_real: str) -> list[str]:
+    """The `.git` entries -- directories or worktree and submodule files --
+    of repositories nested inside *workspace_real*, as real paths, sorted.
+
+    Not the workspace's own (`git_readonly_mounts` mounts that), nothing
+    reached through a link, nothing whose real path leaves the workspace,
+    and nothing past the bounds above.
+    """
+    found: list[str] = []
+    budget = NESTED_GIT_SCAN_ENTRIES
+    level = [workspace_real]
+    for depth in range(1, NESTED_GIT_DEPTH + 1):
+        following: list[str] = []
+        for parent in level:
+            try:
+                with os.scandir(parent) as entries:
+                    children = []
+                    for entry in entries:
+                        budget -= 1
+                        if budget < 0:
+                            logger.warning(
+                                "Nested .git search stopped after %d "
+                                "entries; deeper repositories are not "
+                                "mounted read-only", NESTED_GIT_SCAN_ENTRIES)
+                            return sorted(found)
+                        # Not a link, and not a Windows junction, which
+                        # `is_dir(follow_symlinks=False)` reports as a
+                        # folder: either could lead the search out of the
+                        # workspace.
+                        if (entry.name.casefold() in _SKIP_FOLDED
+                                or not entry.is_dir(follow_symlinks=False)
+                                or _is_junction(entry)):
+                            continue
+                        children.append(entry.path)
+            except OSError:
+                continue
+            for child in children:
+                git = os.path.join(child, ".git")
+                if not os.path.islink(git) and os.path.exists(git):
+                    real = os.path.realpath(git)
+                    if _relation(real, workspace_real) == "inside":
+                        found.append(real)
+                following.append(child)
+        level = following
+    return sorted(found)
+
+
+_SKIP_FOLDED = frozenset(name.casefold() for name in NESTED_GIT_SKIP)
+
+
+def _is_junction(entry: os.DirEntry) -> bool:
+    """`DirEntry.is_junction`, which Python has had since 3.12."""
+    check = getattr(entry, "is_junction", None)
+    return bool(check()) if check is not None else False
+
+
+def nested_git_readonly_mounts(workspace_real: str) -> list[str]:
+    """Docker `-v` arguments binding each nested repository's `.git`
+    read-only at its place under /workspace, at most
+    MAX_NESTED_GIT_MOUNTS of them.
+
+    A path with a `:` in it is left out and logged: `-v` splits on the
+    colon, and a destination cut there would be a mount somewhere else.
+    """
+    args: list[str] = []
+    for real in nested_git_dirs(workspace_real):
+        if len(args) // 2 >= MAX_NESTED_GIT_MOUNTS:
+            logger.warning("More than %d nested repositories; the rest are "
+                           "not mounted read-only", MAX_NESTED_GIT_MOUNTS)
+            break
+        relative = os.path.relpath(real, workspace_real).replace(os.sep, "/")
+        if ":" in relative or ":" in os.path.splitdrive(real)[1]:
+            logger.warning("Not mounting %s read-only: its path has a colon",
+                           relative)
+            continue
+        args += ["-v", f"{real}:/workspace/{relative}:ro"]
+    return args
+
+
 def named_in_place(path: str) -> bool:
     """Whether *path* is the file or folder its name says, and not a link
     to one somewhere else (ROADMAP_v3 §129, AW2 and AW4).

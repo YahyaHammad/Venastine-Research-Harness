@@ -53,7 +53,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§103. A reader who scrolls up stays where they scrolled, and the transcript can be selected** - **(BUILT in batch 281)** (every write scrolled the transcript to the bottom, because `RichLog.auto_scroll` follows every write: a reader at row 5 was at the bottom again after five streamed rows, and the run and session viewers, which repaint whole, did the same on every new entry. A drag selected nothing, because `RichLog` implements none of the selection the pinned textual's screen supports. A transcript now follows only while its reader is at the bottom, follows again there or on any submit, and counts in its border what arrived below them; all four panes keep a scrolled-up reader's place through a repaint; and a drag selects the rows as drawn, copied with ctrl+c; SV1-SV4)
 - **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3 stay proposals in `ROADMAP_v3_researcher_feedback.md`, after §106)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
 - **§105. A claim that ran out of rounds keeps the tier it earned** - **(BUILT in batch 280)** (D2 overwrote the tier of every claim that ran out of revision rounds with UNVERIFIED, so a partly grounded claim scoring 0.45 (LOW) was published as one nothing supports beside a breakdown still saying 0.45. D2 keeps the tier 6b scored and records `loop_exhausted`; a flagged claim names its largest deduction; an exhausted claim publishes the revision 6b scored with what it was first stated as beside it; and every shell's report ends with a code-rendered "Where the evidence is thin" section, built after the review; XR1-XR4)
-- **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
+- **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 in batch 323)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk** - **(BUILT in batch 322)** (an outside security review, assuming shell on and commands approved without asking, found the container kept `MKNOD` and `SETFCAP`, mounted only the workspace's top `.git` read-only, and had no size limit of any kind; measured, a block-device node and a file capability could be left in the workspace, a vendored checkout's hook rewritten, and the disk filled at 1.4 GB/s, while Docker Desktop ignored `--storage-opt size`. Both capabilities are dropped and each nested repository's `.git` is read-only, by default; a free-space floor stops a command on any route on this machine at 1 GB free; a per-command growth cap and a per-file cap are there to turn on; CD1-CD6)
 - **§139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project** - **(BUILT in batch 318)** (owner report: a run asked them to supply eighteen files from their own workspace, each "never fetched" under "(no host)". The corpus held only what fetch_url, arxiv_search and web_search returned, so a cited path had no text and the record of wanted sources took it for an address. Codex's uncommitted fix captured `read` results only; in the owner's run Pass 3a read every file it cited with `shell`, and 63 of its 87 workspace citations pointed at files its own Pass 1 wrote. The harness reads a cited file itself now; a file the run wrote or changed is never evidence; and, the owner's decision, a quote found in a file that was there before grounds a claim about the project and is context for a claim about the world)
 - **§138. The provider store's passphrase prompt leaves nothing reading the terminal** - **(BUILT in batch 316; its guard, TK3, in batch 320)** (owner report: with a provider store that opens by passphrase, the TUI ignored about nine keystrokes in ten. The masked read that asks for the passphrase started the stdin pump, which batch 121 had stopped `readline()` doing, so a reader stayed parked on the console beside Textual's and took the keys: measured in a console of its own, 0 of 20 typed keys reached a Textual-shaped reader. It reads on the calling thread now when no pump exists, and 20 of 20 arrive. The same defect had come back once, so batch 320 tests the rule rather than the prompts: only a read with a deadline starts the pump, and every question a launch asks before the TUI leaves no reader behind)
 - **§137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own** - **(BUILT in batch 314)** (found by an outside licensing review and verified: OpenAI's Sign in with ChatGPT guide asks for a registration per account, never overwritten, checked before it becomes active and kept when it signs out; the harness kept one per install, refused a second account, and dropped the registration to change account. The owner chose to build it: a picker, accounts named by email, `--forget` removing one, each window on its own. Supersedes CG12. MA1-MA5)
@@ -3107,6 +3108,123 @@ leaked PID.
   `AGENTS.md` names by name.
 ---
 
+## §140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk
+
+**Found by an outside security review, verified against the code, measured against Docker, and built
+in batch 322** (2026-12-04). The review assumed the setup many users run despite the
+recommendations -- shell on and commands approved without asking -- and the owner asked for the same
+assumption here. The owner's rule: a measure that cannot break an existing setup ships on, and one
+that can ships off. Their answers: drop `MKNOD` and `SETFCAP` (over Docker's wider list); a
+free-space floor on, a per-file cap and a per-command growth cap off; and each nested repository's
+`.git` read-only, found by a bounded search.
+
+### What was verified (2026-12-04)
+
+Six findings, against `_docker_argv` and Docker Desktop 29.7.2 with `python:3.13-slim`:
+
+- **Root over the workspace (D1): true on a Linux host.** Container root changed an ext4 workspace's
+  owner to 0:0 and left a root-owned setuid copy of `/bin/sh` there. On a Windows host neither did
+  anything: the chown left the file writable from Windows, and NTFS has no setuid bit.
+  `--cap-drop ALL` does not stop the plant into a folder an earlier root command made; `--user`
+  does. Both are §132's opt-in keys (CH2, CH3), measured then to break a workflow, and stay off.
+- **The disk (D2): true.** The argv had no size limit of any kind. `fallocate` was refused on the
+  Windows bind ("Operation not supported") and instant on ext4; `dd` wrote 31 MB/s through the
+  Windows bind and 1.4 GB/s into the container's own layer, which is Docker Desktop's disk image;
+  `--storage-opt size=64M` was accepted and not enforced (128 MB went in). The review's "can corrupt
+  the harness's SQLite database" overstates it: a full disk makes SQLite's writes fail, and SQLite
+  rolls them back.
+- **Default capabilities (D3): true.** `mknod` made a block-device node (8:0, mode 666 allowed) on
+  the Windows bind and on ext4, and a `security.capability` attribute granting `CAP_SETUID` was
+  written onto a copy of python -- a file capability, the setuid plant's twin, which the review did
+  not name. The harness's own file tools refuse anything but a regular file, and `write` replaces a
+  path rather than opening it, so only a program the user runs could open such a node.
+- **Nested `.git` (D4): true.** `vendor/lib/.git/hooks/pre-commit` was written from the container.
+  `git_readonly_mounts`' docstring already named the limit; a submodule was covered, its git
+  directory being inside the top `.git`.
+- **D5 and D6 agree with the code** and were not re-measured.
+- **In the shipped configuration none of this runs unasked**: shell ships off, and under `tiered`
+  every one of these commands asks first.
+
+### Measured
+
+- **§132's ordinary-workflow checks**, nineteen of them (python, writing in the workspace, a
+  root-made file rewritten, /tmp, HOME, a venv in the workspace and one in /tmp running pip,
+  site-packages, pip's cache, chmod, chown, `timeout`, the `script` pty, a port below 1024, killing a
+  child, `apt-get update` and `install`, tar keeping an owner, `setpriv`): 19 of 19 with the
+  runtime's default set, with `MKNOD` and `SETFCAP` dropped, and with `SYS_CHROOT`, `AUDIT_WRITE`,
+  `SETPCAP` and `NET_RAW` dropped as well.
+- **`--ulimit fsize=1048576` reads back as `ulimit -f` 1024**, so Docker's unit is bytes, and a
+  `dd` past it ended "File size limit exceeded" with its file cut at 1 MiB.
+- **The host sees a bind write as it happens**: `shutil.disk_usage` fell 64 MB for a 64 MB write.
+- **Through the harness's own builder and routes, after the batch**: `mknod` and the file capability
+  refused; a nested hook write "Read-only file system" and the rest of that checkout writable; the
+  floor, set 150 MB under what was free, stopped a `dd` after 156 MB in 6.8 s, its file left at
+  161 MB; the growth cap at 100 MB stopped one at 103 MB; and 1 GB written into the container's own
+  layer moved the host drive's free space by 0 MB, because Docker Desktop's disk image had room
+  inside it.
+- **A venv in a Windows-bind workspace took 111 s with the drop and 124 s without it**: the bind,
+  not the flags, is what makes it slow, close to the 120 s one-shot timeout either way.
+
+### Decisions (CD1-CD6)
+
+| # | Decision |
+|---|---|
+| **CD1** | **`sandbox_drop_mknod_setfcap` ships on**: `--cap-drop MKNOD --cap-drop SETFCAP` on every container, and not beside `--cap-drop ALL`, which drops both. Off is on the startup banner and the TUI badge as `mknod/setfcap kept`, unless ALL is on |
+| **CD2** | **Every nested repository's `.git`, directory or file, is mounted read-only at its place**, under `allow_git_writes` like the top one: repositories at most three folders below the workspace, reached through no link or junction, not inside package and cache folders (`node_modules`, `.venv`, `venv`, `site-packages`, `__pycache__`, the tool caches and `.cache`), at most 20,000 entries read and 32 mounts, and a path with a colon left out |
+| **CD3** | **`sandbox_min_free_disk_mb` ships at 1024.** While a command runs, the harness reads the free space of the disks holding the workspace, the home folder and (Linux, macOS) `/` every 0.25 s, and stops it once one has less than that free -- or less than 1% of its inodes -- having lost more than 16 MB (1,000 inodes) since the command started. Every route on this machine: the container, the host fallback and WSL, one-shot and session; not SSH, whose disk is the remote's. 0 is on the badge as `no disk floor` |
+| **CD4** | **`sandbox_max_disk_growth_mb` ships off (0)**: on, a command is stopped once a watched disk has lost more than it since the command started |
+| **CD5** | **`sandbox_max_file_mb` ships off (0)**: on, `--ulimit fsize` in bytes for the container and RLIMIT_FSIZE for the host fallback on Linux and macOS; not WSL, where SS44's reason holds |
+| **CD6** | **The four are authority keys in the frozen posture**: `ContainerHardening.drop_mknod_setfcap` and one `DiskBounds`. A one-shot command the bounds stopped returns -1 with the reason as the last line of its stderr; a session is `killed`, and its wake says why with the figures |
+
+### What §140 deliberately does not change
+
+- **§132's three opt-in flags stay off.** `sandbox_run_as_user` is D1's fix, and it was measured to
+  break a workflow.
+- **No seccomp profile** (§132's line), so `fallocate` is not blocked.
+- **No quota.** Docker Desktop ignored `--storage-opt size`, and a filesystem quota is not the
+  harness's to set.
+
+### Built (batch 322)
+
+- **`security/disk_guard.py`** (new): `DiskGuard`, `start`, `Watch`, `note_stop`,
+  `file_limit_bytes`.
+- **`security/posture.py`**: `ContainerHardening.drop_mknod_setfcap`, `DiskBounds`,
+  `disk_bounds_from_config`, `Posture.disk_bounds`, and the two badge entries.
+- **`security/sandbox.py`**: the drop in `_hardening_flags`; `--ulimit fsize` and the nested mounts
+  in `_docker_argv`; the watch on the container, host-fallback and WSL one-shots; `_kill_container`;
+  `_watched` and `SessionProcess.disk_watch`; RLIMIT_FSIZE in `_unix_resource_limits`.
+- **`security/protected_paths.py`**: `nested_git_dirs`, `nested_git_readonly_mounts` and their
+  bounds.
+- **`core/shell_sessions.py`**: `KILL_DISK`, `kill_detail` and the supervisor's check;
+  **`core/session_wake.py`**: the wake's sentence.
+- **`config.yaml`, `config_schema.py`, `config_edit.py`**: the four keys, marked `AUTHORITY`.
+- **`tests/test_disk_and_device_bounds.py`** (new, 129 tests), and the golden argv, the
+  flags' defaults and the key counts in `test_session_backends.py`, `test_container_hardening.py`,
+  `test_posture.py` and `test_config_edit.py`.
+
+A mutation pass made 65 mutations, one per claim, against a green control, six of them run
+under WSL because the tests that kill them need a POSIX host. Three survived the first pass: a
+host read reading a disk baseline it never attaches, and the two link rules, which the
+resolved-path check also caught for a link out of the workspace. Each now has a test that kills it
+(a link that stays inside the workspace), and all 65 are killed. The new tests also pass under
+Linux.
+
+### Gap register (§140)
+
+- **A poll is not a quota.** `fallocate` on a Linux disk can take it to zero between two reads; the
+  command is stopped at the next one and its file stays.
+- **The watcher cannot tell a command's writes from another program's**, which matters most to the
+  growth cap.
+- **A disk the watcher is not told about**: a Linux Docker data root on a partition of its own; and
+  Docker Desktop's disk image, which takes writes into room it already has before it grows on the
+  host (measured: 1 GB in, 0 MB on the drive).
+- **A repository the command itself clones**, or one more than three folders down, past 20,000
+  entries or after the 32nd, is not mounted read-only.
+- **No file cap** on the host fallback under Windows (no rlimit there), on WSL or over SSH.
+- **Podman is unmeasured**, as in §132.
+
+---
+
 ## §139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project
 
 **Status: BUILT in batch 318.** The owner's report, with a screenshot of the question a run asks after
@@ -5908,7 +6026,7 @@ status listed newest first, the limit, and an old run reading `{}`. The mutation
 
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; OA1 and OA3 accepted by the owner and
 built in batch 288 (2026-11-26), with two decisions of the owner's the proposal did not have (OA4,
-OA5). OA2, a per-host pace, stays a proposal there.** The researcher turned on `scholar_lookup` and
+OA5). OA2, a per-host pace, was built in batch 323 (2026-12-04) with the owner's answers.** The researcher turned on `scholar_lookup` and
 asked whether the harness backs off, since some services block a client for a day without it. It
 did not: every failure was retried twice at once. Measuring that found a worse defect, which the
 proposal did not have: a cited DOI OpenAlex has no record of turned the lookup off for the rest of
@@ -5943,7 +6061,7 @@ stand-in that returns real httpx responses:
   `x-ratelimit-reset` counting down to midnight UTC. The documentation's two pages say $0.10 and
   $0.01 for keyless use; a free key's day is $1.
 
-### Decisions (OA1, OA3, OA4, OA5)
+### Decisions (OA1-OA5)
 
 | # | Decision |
 |---|---|
@@ -5956,10 +6074,12 @@ OA1 and OA3 are the proposal's in substance. The header and the one host (OA1), 
 pace's accounting and the reset line's source and wording (OA3), and OA4 and OA5 are the owner's
 choices (batch 288).
 
+| **OA2** | **Requests are paced per host across the whole run** (built in batch 323; the owner's answers). A request a tool sends starts no sooner than `network_host_min_interval_s` (1.0 s; 0 turns it off) after the last one to its host STARTED, across every pass, subagent, harness window and hosted session sharing the pace directory; the starts are spaced and the requests overlap. A host that documents a limit is paced at it whatever the key says: OpenAlex at 10 a second with no key and 30 with one, the keyed requests a pace of their own. `web_search` is one service. A turn not had within a minute is a result, not a retry. robots.txt's Crawl-delay is not read |
+
 ### What §107 deliberately does not change
 
-- **A per-host pace (OA2).** Nothing paces requests per host, across a run's passes or §100's background subagents.
-  It stays a proposal in `ROADMAP_v3_researcher_feedback.md`.
+- **robots.txt's Crawl-delay** (owner, batch 323). Not part of RFC 9309, and §136 does not read it;
+  a site's own figure does not lengthen its gap.
 - **The model's own `fetch_url` calls to `api.openalex.org`.** They stay keyless: the key is never
   placed in a URL the model chose. §112's citation tool is the proposal that replaces them.
 - **`scholar_lookup` off by default**, `scholar_max_retries` at 2, and `scholar_mailto`, still sent
@@ -6013,10 +6133,48 @@ and `_net_common.get` replaced:
 The rewritten 404 test keeps its name. `tests/conftest.py` removes an exported `OPENALEX_API_KEY`
 from every test. The mutation result is in `DEVLOG.md`.
 
+### Built (batch 323): OA2, a pace per host
+
+The owner's answers (2026-12-04): one second between the starts of two requests to any host with
+no documented limit; the starts are spaced and the requests overlap, so a slow page does not hold
+up the next one to its site (arXiv keeps §135's one-at-a-time rule); the gap is a key, and 0 turns
+it off; and robots.txt's Crawl-delay is still not read (§136).
+
+OpenAlex's limits were read again on 2026-12-04 (help.openalex.org, updated 2026-11-29): 10
+requests a second with no key, counted per address, and 30 with one, counted per key across every
+machine that uses it. Both are constants no key lowers, and keyed requests are a pace of their own.
+
+- **`tools/builtin/_pace.py`**: `take_turn`, `paced` with an empty body -- the turn is taken and let
+  go before the request, so the next start is spaced from this start.
+- **`tools/builtin/_net_common.py`**: `host_pace`, `DOCUMENTED_INTERVALS`, `KEYED_INTERVALS`,
+  `_pace_name` (a host's safe characters, a long one cut and told apart by a hash), `_take`,
+  `_host_turn` and `service_turn`; `get` and `stream` take their host's turn after the meter admits
+  them. So `fetch_url` (each redirect hop it follows, and each robots.txt), the scholarly lookup and
+  the model's own `fetch_url` to OpenAlex are paced per host; `web_search`, whose `ddgs` client
+  picks its own hosts, is one service.
+- **`fetch_url`, `_robots`, `web_search`**: a turn not had within `PACE_WAIT_S` (60 s) is a result,
+  "nothing was sent", not retried; robots.txt reads it as no answer.
+- **`config.yaml`, `config_schema.py`**: `network_host_min_interval_s`, 1.0, a `NonNegativeNumber`.
+- **`tests/conftest.py`**: `hosts_not_paced`, which stubs `_net_common._take` for every test but
+  the pacing tests, for `robots_txt_not_asked`'s reason.
+- **`tests/test_host_pacing.py`** (new, 34 tests).
+
+**Measured live** through `fetch_url` and a scratch pace directory: two fetches of one page made
+three requests (its robots.txt and the page twice) whose turns were taken 1.0 s apart, and three
+keyless OpenAlex lookups took `host-api.openalex.org` at 0.1 s. A mutation pass made 24
+mutations, one per claim, against a green control; all were killed. The pacing tests pass under
+Linux too, where the lock is `fcntl`'s.
+
 ### Gap register (§107)
 
-- **Nothing paces requests per host** (OA2 is not built): a run's passes and background subagents can still send OpenAlex a burst,
-  each waiting out its own 429.
+- **A redirect httpx follows by itself takes no turn**: the scholarly lookup's `follow_redirects=True`
+  hops. `fetch_url` follows its own, and each takes its host's turn.
+- **The starts are spaced, not the connections**: slow requests to one site can overlap, by the
+  owner's choice; only arXiv is one at a time.
+- **Two machines, or two deployments, are not paced together** (§135's gap). OpenAlex counts a key
+  across machines; the pace cannot.
+- **MCP servers and the model providers are not paced**; neither is a request a shell command sends.
+- **The pace directory keeps two small files per host ever asked**, and nothing sweeps them.
 - **A stop does not cut a wait short.** The backoff is about three seconds at the shipped figures, but
   a `Retry-After` can hold a scoring pass for up to a minute before a stop lands. §102's MW4 is the
   model calls'.

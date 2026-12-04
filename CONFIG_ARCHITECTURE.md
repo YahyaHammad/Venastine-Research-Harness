@@ -1205,6 +1205,23 @@ A research run records it with the rest of its settings (ROADMAP_v3
 since batch 315: two runs that differ in it read different pages, so
 `--compare-runs` refuses them as runs whose settings differ.
 
+### `network_host_min_interval_s`
+
+1.0 (ROADMAP_v3 §107, OA2, the owner's answers). The shortest gap, in
+seconds, between the starts of two requests a tool sends to one host:
+`fetch_url` (each redirect hop it follows, and each robots.txt), the
+scholarly lookup, and `web_search` as one service. Shared by every pass,
+subagent and harness window on this machine, and every session of a hosted
+deployment, through the pace directory §135 made. The starts are spaced and
+the requests overlap, so a slow page does not hold up the next one to its
+site. A host that documents a limit is paced at it whatever this says --
+OpenAlex at 10 a second with no key and 30 with `OPENALEX_API_KEY`, the
+keyed requests a pace of their own -- and arXiv keeps its own three seconds,
+one at a time. `0` turns it off for every other host. A turn not had within
+a minute is a result, "nothing was sent". robots.txt's Crawl-delay is not
+read (§136). Not an authority key: it decides how fast pages are asked for,
+not which.
+
 ## Shell / sandbox (ROADMAP §7)
 
 ### `shell_binary`
@@ -1557,6 +1574,45 @@ pip). The workspace stays writable. Ships `false`: HOME, `~/.cache` and the
 image's site-packages are read-only, so `pip install` into the image fails.
 Every container is `--rm` already, so what this stops is a command changing
 the image's own programs for the rest of its run.
+
+### `sandbox_drop_mknod_setfcap`
+
+ROADMAP_v3 §140 (CD1). `--cap-drop MKNOD --cap-drop SETFCAP`: root in the
+container cannot make a device node or give a program file capabilities.
+Measured with the runtime's default set, root made a block-device node,
+mode 666, and wrote a `CAP_SETUID` capability onto a copy of python, each in
+the workspace, where a Linux host could later open or run it. Ships `true`:
+§132's ordinary-workflow checks all passed with both dropped. Not added
+beside `sandbox_drop_capabilities`, which drops both. Off is on the startup
+banner and the TUI badge as `mknod/setfcap kept`.
+
+### `sandbox_min_free_disk_mb`
+
+ROADMAP_v3 §140 (CD3). While a command runs -- in the container, on the host
+fallback or in WSL, one-shot or session -- the harness reads the free space
+of the disks holding the workspace, your home folder and (Linux, macOS) `/`
+every 0.25 s, and stops the command once one has less than this many MB free,
+or less than 1% of its inodes, having lost more than 16 MB (1,000 inodes)
+since the command started; so a disk that was already low does not stop
+every command. Ships `1024`; `0` turns it off and is on the badge as
+`no disk floor`. A poll is not a quota: `fallocate` on a Linux disk can take
+it to zero between two reads.
+
+### `sandbox_max_disk_growth_mb`
+
+ROADMAP_v3 §140 (CD4). Stop a command once a watched disk has lost more than
+this many MB since it started. Ships `0` (off): a large download or install
+would be stopped part way, and another program writing to the same disk
+counts too.
+
+### `sandbox_max_file_mb`
+
+ROADMAP_v3 §140 (CD5). No single file a command writes may grow past this
+many MB: `--ulimit fsize`, which Docker takes in bytes, and RLIMIT_FSIZE for
+the host fallback on Linux and macOS. Measured, the writer is killed with
+"File size limit exceeded" and its file is cut at the limit. Ships `0`
+(off), because it stops a large download. Not WSL: a `ulimit` inside the
+distro is removable by the command it bounds (SS44).
 
 ### `shell_session_timeout_cap_s`
 

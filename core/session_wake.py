@@ -45,6 +45,7 @@ import config
 from core.shell_sessions import (
     EXITED,
     FAILED,
+    KILL_DISK,
     KILL_IDLE,
     KILL_MODEL,
     KILL_OPEN_FAILED,
@@ -163,6 +164,10 @@ def _what_happened(event: WakeEvent) -> str:
     if event.shape == TIMED_OUT:
         return f"was stopped at its {event.timeout_s}s timeout"
     if event.shape == KILLED:
+        if event.kill_reason == KILL_DISK:
+            # ROADMAP_v3 §140. The measurement is the reason, so it is said.
+            return ("was stopped by the harness: "
+                    + (event.kill_detail or "its disk ran low"))
         return _KILLED_BECAUSE.get(event.kill_reason, "was stopped")
     if event.shape == FAILED:
         return "could not start"

@@ -117,6 +117,22 @@ def _write_last(path: str, when: float) -> None:
     os.replace(temporary, path)
 
 
+def take_turn(name: str, interval_s: float,
+              wait_s: float | None = None) -> None:
+    """Take `name`'s turn and let it go at once (ROADMAP_v3 §107, OA2).
+
+    Returns no sooner than `interval_s` after the last turn under `name`
+    was taken, by any thread or process sharing the pace directory, and
+    holds nothing while the caller's request runs: the STARTS are spaced
+    and the requests overlap. `paced` holds the turn for the whole request,
+    which is arXiv's one-connection rule; this is the owner's choice for
+    every other host, so a page that takes thirty seconds does not hold up
+    the next request to its site. Raises PaceBusy as `paced` does.
+    """
+    with paced(name, interval_s, wait_s):
+        pass
+
+
 @contextmanager
 def paced(name: str, interval_s: float, wait_s: float | None = None):
     """Hold `name`'s turn for the body: no other thread or process sharing

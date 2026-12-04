@@ -34,9 +34,11 @@ from security.posture import ContainerHardening
 from tests.conftest import set_posture
 
 ALL_ON = ContainerHardening(no_new_privileges=True, drop_capabilities=True,
-                            run_as_user=True, read_only_root=True)
+                            run_as_user=True, read_only_root=True,
+                            drop_mknod_setfcap=True)
 ALL_OFF = ContainerHardening(no_new_privileges=False, drop_capabilities=False,
-                             run_as_user=False, read_only_root=False)
+                             run_as_user=False, read_only_root=False,
+                             drop_mknod_setfcap=False)
 
 KEYS = ("sandbox_no_new_privileges", "sandbox_drop_capabilities",
         "sandbox_run_as_user", "sandbox_read_only_root")
@@ -142,7 +144,9 @@ class TestDropCapabilities:
 
     def test_it_ships_off(self, tmp_path):
         assert config.SANDBOX_DROP_CAPABILITIES is False
-        assert "--cap-drop" not in _argv(tmp_path)
+        # Since ROADMAP_v3 §140 (CD1) two named capabilities are dropped
+        # by default; ALL is not.
+        assert not _has(_argv(tmp_path), "--cap-drop", "ALL")
 
     @pytest.mark.parametrize("runtime", [sandbox.DOCKER, sandbox.PODMAN])
     def test_on_drops_every_capability(self, tmp_path, monkeypatch, runtime):

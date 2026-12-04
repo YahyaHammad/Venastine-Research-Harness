@@ -112,6 +112,27 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## A pace per host (batch 323, ROADMAP_v3 §107, OA2)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_net_common.get` and `stream` take their host's turn** before the request | none changed | The conftest's autouse `hosts_not_paced` stubs `_net_common._take`, so no test waits; a test that means the pace puts the real `_take` back, as `tests/test_host_pacing.py` does |
+| **`web_search._call_ddgs` takes a `service-web_search` turn** | none changed | The same stub |
+| **A busy turn is `_pace.PaceBusy`**, returned as a result by `fetch_url` and `web_search` and read as no answer by robots.txt | none changed | A test faking `_take` to raise it gets that result, and nothing is sent |
+| **187 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `network_host_min_interval_s` |
+
+## A device node, a nested repository and the disk (batch 322, ROADMAP_v3 §140)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_docker_argv` adds `--cap-drop MKNOD --cap-drop SETFCAP`** after `no-new-privileges` | `test_the_golden_one_shot_argv`, `test_it_ships_off` (CH2), `test_all_off_adds_nothing` | CD1. A test comparing a whole argv adds the four items, or sets `ContainerHardening(drop_mknod_setfcap=False)` through `set_posture`; a test for "no `--cap-drop`" asks for no `--cap-drop ALL` |
+| **`ContainerHardening` has a fifth field, `drop_mknod_setfcap`, defaulted on** | `ALL_ON` / `ALL_OFF` in `test_container_hardening.py` | CD1. A constructor that means "all off" names it |
+| **`_docker_argv` mounts each nested repository's `.git` read-only** | none changed | CD2. A workspace fixture holding a nested `.git` sees one more `-v` per repository |
+| **`Posture` has a `disk_bounds` field**, defaulted to the shipped bounds | none changed | CD6. `set_posture(monkeypatch, disk_bounds=DiskBounds(...))` |
+| **Every one-shot on the container, host-fallback and WSL routes starts a disk watcher**, and a session carries `disk_watch` | none changed | CD3. A test that replaces `Popen` on those routes gets a thread that reads real disks and stops nothing unless a disk falls below the floor; `disk_guard.start` is the seam |
+| **30 authority keys** | `test_the_config_command_gates_every_posture_key` | CD6: the four keys, each with its `AUTHORITY_EFFECT` sentence |
+| **186 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | The four keys |
+
 ## PR #315's CI: a silent package's license file, and a standard library that changed (batch 317, ROADMAP_v3 §133 and §136)
 
 | Change | Test | Fix |
