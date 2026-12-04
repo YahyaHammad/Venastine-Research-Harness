@@ -35594,3 +35594,37 @@ quality floor changed none at any step. The report now says what usually makes a
 - 31 tests in `tests/test_constant_sweep.py`, each stored claim scored by `score_claim` before it is
   stored; one on real SQLite in `tests/test_storage_e2e.py`; the flag in the `--tui` census.
 - 22 mutations against a green control, one per claim, all killed.
+
+## Batch 322 -- a device node, a file capability, a nested repository's hooks and a full disk (ROADMAP_v3 §140, CD1-CD6) (2026-12-04)
+
+An outside security review of the sandbox, asked to assume the setup many users run despite the
+recommendations -- shell on and commands approved without asking -- reported six findings. Each was
+checked against `_docker_argv` and measured against Docker Desktop 29.7.2. Root over the workspace
+is real on a Linux host (an ext4 workspace chowned to 0:0, a root-owned setuid shell left in it) and
+inert on Windows; its fix is §132's `sandbox_run_as_user`, which stays off. The disk had no bound of
+any kind: 31 MB/s through the Windows bind, 1.4 GB/s into the container's own layer, `fallocate`
+instant on ext4, and `--storage-opt size` accepted and ignored. Root could make a block-device node
+and write a file capability, the setuid plant's twin the review did not name. A vendored checkout's
+hooks were writable. The owner's rule decided the defaults: on only what cannot break a setup.
+
+- **CD1**: `--cap-drop MKNOD --cap-drop SETFCAP`, on. §132's nineteen workflow checks passed with
+  them dropped, and with Docker's four further hardening drops as well; the owner chose the two.
+- **CD2**: each nested repository's `.git` read-only, found to three folders down within 20,000
+  entries and 32 mounts, under `allow_git_writes`.
+- **CD3-CD5**: `security/disk_guard.py`. A free-space floor (1024 MB, and 1% of inodes) on every
+  route on this machine, one-shot and session; a growth cap and a per-file cap, off.
+- **CD6**: the four keys are authority keys in the frozen posture.
+
+**Measured after the batch, through the harness's own routes**: `mknod` and the file capability
+refused; the nested hook "Read-only file system"; the floor stopped a writer 156 MB past it in
+6.8 s, the growth cap one at 103 MB of 100; a 1 GB write into the container's own layer did not
+move the host drive, since Docker Desktop's image had room -- recorded in the gap register. A venv
+in a Windows-bind workspace takes about two minutes with or without the drop.
+
+**Verification.**
+- 129 tests in `tests/test_disk_and_device_bounds.py`; all of them, and
+  `test_container_hardening.py`, pass under Linux (WSL) as well, the POSIX-only ones included.
+- 65 mutations against a green control, one per claim, six run under WSL. Three survived the first
+  pass -- a host read reading a baseline it never attaches, and both link rules, masked by the
+  resolved-path check for a link leaving the workspace -- and a test for each (a link that stays
+  inside) kills them now.

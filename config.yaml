@@ -938,6 +938,39 @@ sandbox_run_as_user: false
 # works.
 sandbox_read_only_root: false
 
+# AUTHORITY -- root in the container cannot make a device node or give a
+# program file capabilities (--cap-drop MKNOD --cap-drop SETFCAP;
+# ROADMAP_v3 §140). Either would sit in the workspace for a Linux host to
+# open or run with more privilege. Measured: nothing ordinary broke, so it
+# ships on, and the startup banner and the TUI badge say when it is off.
+# sandbox_drop_capabilities drops both already when it is on.
+sandbox_drop_mknod_setfcap: true
+
+# AUTHORITY -- the disk a command may use (ROADMAP_v3 §140), for every
+# command that runs on this machine: the container, the host fallback and
+# WSL, one-shot or session. The harness watches the disks holding the
+# workspace and your home folder (and / on Linux and macOS) while the
+# command runs, and stops it. 0 turns each off.
+#
+# This one: stop a command once a disk it is writing to has less than this
+# many MB free (or, on Linux and macOS, less than 1% of its inodes). It
+# acts only once the disk has lost space since the command started, so a
+# disk that was already low does not stop every command. Ships on.
+sandbox_min_free_disk_mb: 1024
+
+# AUTHORITY -- stop a command once it has used more than this many MB of a
+# disk since it started. Off: a large download or install would be stopped
+# part way. Another program writing to the same disk at the same time
+# counts too.
+sandbox_max_disk_growth_mb: 0
+
+# AUTHORITY -- no single file a command writes may grow past this many MB
+# (--ulimit fsize in the container, RLIMIT_FSIZE for the host fallback on
+# Linux and macOS). Measured: the writer is killed with "File size limit
+# exceeded" and its file is cut at the limit. Off: it stops a large
+# download.
+sandbox_max_file_mb: 0
+
 # Background and monitor shell sessions (ROADMAP_v3 §49, SS12-SS13).
 #
 # The longest a session may run. An agent asking for more is started with

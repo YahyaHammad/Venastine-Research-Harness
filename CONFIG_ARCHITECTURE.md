@@ -1558,6 +1558,45 @@ image's site-packages are read-only, so `pip install` into the image fails.
 Every container is `--rm` already, so what this stops is a command changing
 the image's own programs for the rest of its run.
 
+### `sandbox_drop_mknod_setfcap`
+
+ROADMAP_v3 §140 (CD1). `--cap-drop MKNOD --cap-drop SETFCAP`: root in the
+container cannot make a device node or give a program file capabilities.
+Measured with the runtime's default set, root made a block-device node,
+mode 666, and wrote a `CAP_SETUID` capability onto a copy of python, each in
+the workspace, where a Linux host could later open or run it. Ships `true`:
+§132's ordinary-workflow checks all passed with both dropped. Not added
+beside `sandbox_drop_capabilities`, which drops both. Off is on the startup
+banner and the TUI badge as `mknod/setfcap kept`.
+
+### `sandbox_min_free_disk_mb`
+
+ROADMAP_v3 §140 (CD3). While a command runs -- in the container, on the host
+fallback or in WSL, one-shot or session -- the harness reads the free space
+of the disks holding the workspace, your home folder and (Linux, macOS) `/`
+every 0.25 s, and stops the command once one has less than this many MB free,
+or less than 1% of its inodes, having lost more than 16 MB (1,000 inodes)
+since the command started; so a disk that was already low does not stop
+every command. Ships `1024`; `0` turns it off and is on the badge as
+`no disk floor`. A poll is not a quota: `fallocate` on a Linux disk can take
+it to zero between two reads.
+
+### `sandbox_max_disk_growth_mb`
+
+ROADMAP_v3 §140 (CD4). Stop a command once a watched disk has lost more than
+this many MB since it started. Ships `0` (off): a large download or install
+would be stopped part way, and another program writing to the same disk
+counts too.
+
+### `sandbox_max_file_mb`
+
+ROADMAP_v3 §140 (CD5). No single file a command writes may grow past this
+many MB: `--ulimit fsize`, which Docker takes in bytes, and RLIMIT_FSIZE for
+the host fallback on Linux and macOS. Measured, the writer is killed with
+"File size limit exceeded" and its file is cut at the limit. Ships `0`
+(off), because it stops a large download. Not WSL: a `ulimit` inside the
+distro is removable by the command it bounds (SS44).
+
 ### `shell_session_timeout_cap_s`
 
 ROADMAP_v3 §49 (SS12, SS13). The longest a background or monitor session

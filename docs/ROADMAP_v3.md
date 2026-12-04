@@ -64,6 +64,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk** - **(BUILT in batch 322)** (an outside security review, assuming shell on and commands approved without asking, found the container kept `MKNOD` and `SETFCAP`, mounted only the workspace's top `.git` read-only, and had no size limit of any kind; measured, a block-device node and a file capability could be left in the workspace, a vendored checkout's hook rewritten, and the disk filled at 1.4 GB/s, while Docker Desktop ignored `--storage-opt size`. Both capabilities are dropped and each nested repository's `.git` is read-only, by default; a free-space floor stops a command on any route on this machine at 1 GB free; a per-command growth cap and a per-file cap are there to turn on; CD1-CD6)
 - **§139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project** - **(BUILT in batch 318)** (owner report: a run asked them to supply eighteen files from their own workspace, each "never fetched" under "(no host)". The corpus held only what fetch_url, arxiv_search and web_search returned, so a cited path had no text and the record of wanted sources took it for an address. Codex's uncommitted fix captured `read` results only; in the owner's run Pass 3a read every file it cited with `shell`, and 63 of its 87 workspace citations pointed at files its own Pass 1 wrote. The harness reads a cited file itself now; a file the run wrote or changed is never evidence; and, the owner's decision, a quote found in a file that was there before grounds a claim about the project and is context for a claim about the world)
 - **§138. The provider store's passphrase prompt leaves nothing reading the terminal** - **(BUILT in batch 316; its guard, TK3, in batch 320)** (owner report: with a provider store that opens by passphrase, the TUI ignored about nine keystrokes in ten. The masked read that asks for the passphrase started the stdin pump, which batch 121 had stopped `readline()` doing, so a reader stayed parked on the console beside Textual's and took the keys: measured in a console of its own, 0 of 20 typed keys reached a Textual-shaped reader. It reads on the calling thread now when no pump exists, and 20 of 20 arrive. The same defect had come back once, so batch 320 tests the rule rather than the prompts: only a read with a deadline starts the pump, and every question a launch asks before the TUI leaves no reader behind)
 - **§137. Several ChatGPT accounts on one install, each with its own registration, and each window on its own** - **(BUILT in batch 314)** (found by an outside licensing review and verified: OpenAI's Sign in with ChatGPT guide asks for a registration per account, never overwritten, checked before it becomes active and kept when it signs out; the harness kept one per install, refused a second account, and dropped the registration to change account. The owner chose to build it: a picker, accounts named by email, `--forget` removing one, each window on its own. Supersedes CG12. MA1-MA5)
@@ -3105,6 +3106,123 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk
+
+**Found by an outside security review, verified against the code, measured against Docker, and built
+in batch 322** (2026-12-04). The review assumed the setup many users run despite the
+recommendations -- shell on and commands approved without asking -- and the owner asked for the same
+assumption here. The owner's rule: a measure that cannot break an existing setup ships on, and one
+that can ships off. Their answers: drop `MKNOD` and `SETFCAP` (over Docker's wider list); a
+free-space floor on, a per-file cap and a per-command growth cap off; and each nested repository's
+`.git` read-only, found by a bounded search.
+
+### What was verified (2026-12-04)
+
+Six findings, against `_docker_argv` and Docker Desktop 29.7.2 with `python:3.13-slim`:
+
+- **Root over the workspace (D1): true on a Linux host.** Container root changed an ext4 workspace's
+  owner to 0:0 and left a root-owned setuid copy of `/bin/sh` there. On a Windows host neither did
+  anything: the chown left the file writable from Windows, and NTFS has no setuid bit.
+  `--cap-drop ALL` does not stop the plant into a folder an earlier root command made; `--user`
+  does. Both are §132's opt-in keys (CH2, CH3), measured then to break a workflow, and stay off.
+- **The disk (D2): true.** The argv had no size limit of any kind. `fallocate` was refused on the
+  Windows bind ("Operation not supported") and instant on ext4; `dd` wrote 31 MB/s through the
+  Windows bind and 1.4 GB/s into the container's own layer, which is Docker Desktop's disk image;
+  `--storage-opt size=64M` was accepted and not enforced (128 MB went in). The review's "can corrupt
+  the harness's SQLite database" overstates it: a full disk makes SQLite's writes fail, and SQLite
+  rolls them back.
+- **Default capabilities (D3): true.** `mknod` made a block-device node (8:0, mode 666 allowed) on
+  the Windows bind and on ext4, and a `security.capability` attribute granting `CAP_SETUID` was
+  written onto a copy of python -- a file capability, the setuid plant's twin, which the review did
+  not name. The harness's own file tools refuse anything but a regular file, and `write` replaces a
+  path rather than opening it, so only a program the user runs could open such a node.
+- **Nested `.git` (D4): true.** `vendor/lib/.git/hooks/pre-commit` was written from the container.
+  `git_readonly_mounts`' docstring already named the limit; a submodule was covered, its git
+  directory being inside the top `.git`.
+- **D5 and D6 agree with the code** and were not re-measured.
+- **In the shipped configuration none of this runs unasked**: shell ships off, and under `tiered`
+  every one of these commands asks first.
+
+### Measured
+
+- **§132's ordinary-workflow checks**, nineteen of them (python, writing in the workspace, a
+  root-made file rewritten, /tmp, HOME, a venv in the workspace and one in /tmp running pip,
+  site-packages, pip's cache, chmod, chown, `timeout`, the `script` pty, a port below 1024, killing a
+  child, `apt-get update` and `install`, tar keeping an owner, `setpriv`): 19 of 19 with the
+  runtime's default set, with `MKNOD` and `SETFCAP` dropped, and with `SYS_CHROOT`, `AUDIT_WRITE`,
+  `SETPCAP` and `NET_RAW` dropped as well.
+- **`--ulimit fsize=1048576` reads back as `ulimit -f` 1024**, so Docker's unit is bytes, and a
+  `dd` past it ended "File size limit exceeded" with its file cut at 1 MiB.
+- **The host sees a bind write as it happens**: `shutil.disk_usage` fell 64 MB for a 64 MB write.
+- **Through the harness's own builder and routes, after the batch**: `mknod` and the file capability
+  refused; a nested hook write "Read-only file system" and the rest of that checkout writable; the
+  floor, set 150 MB under what was free, stopped a `dd` after 156 MB in 6.8 s, its file left at
+  161 MB; the growth cap at 100 MB stopped one at 103 MB; and 1 GB written into the container's own
+  layer moved the host drive's free space by 0 MB, because Docker Desktop's disk image had room
+  inside it.
+- **A venv in a Windows-bind workspace took 111 s with the drop and 124 s without it**: the bind,
+  not the flags, is what makes it slow, close to the 120 s one-shot timeout either way.
+
+### Decisions (CD1-CD6)
+
+| # | Decision |
+|---|---|
+| **CD1** | **`sandbox_drop_mknod_setfcap` ships on**: `--cap-drop MKNOD --cap-drop SETFCAP` on every container, and not beside `--cap-drop ALL`, which drops both. Off is on the startup banner and the TUI badge as `mknod/setfcap kept`, unless ALL is on |
+| **CD2** | **Every nested repository's `.git`, directory or file, is mounted read-only at its place**, under `allow_git_writes` like the top one: repositories at most three folders below the workspace, reached through no link or junction, not inside package and cache folders (`node_modules`, `.venv`, `venv`, `site-packages`, `__pycache__`, the tool caches and `.cache`), at most 20,000 entries read and 32 mounts, and a path with a colon left out |
+| **CD3** | **`sandbox_min_free_disk_mb` ships at 1024.** While a command runs, the harness reads the free space of the disks holding the workspace, the home folder and (Linux, macOS) `/` every 0.25 s, and stops it once one has less than that free -- or less than 1% of its inodes -- having lost more than 16 MB (1,000 inodes) since the command started. Every route on this machine: the container, the host fallback and WSL, one-shot and session; not SSH, whose disk is the remote's. 0 is on the badge as `no disk floor` |
+| **CD4** | **`sandbox_max_disk_growth_mb` ships off (0)**: on, a command is stopped once a watched disk has lost more than it since the command started |
+| **CD5** | **`sandbox_max_file_mb` ships off (0)**: on, `--ulimit fsize` in bytes for the container and RLIMIT_FSIZE for the host fallback on Linux and macOS; not WSL, where SS44's reason holds |
+| **CD6** | **The four are authority keys in the frozen posture**: `ContainerHardening.drop_mknod_setfcap` and one `DiskBounds`. A one-shot command the bounds stopped returns -1 with the reason as the last line of its stderr; a session is `killed`, and its wake says why with the figures |
+
+### What §140 deliberately does not change
+
+- **§132's three opt-in flags stay off.** `sandbox_run_as_user` is D1's fix, and it was measured to
+  break a workflow.
+- **No seccomp profile** (§132's line), so `fallocate` is not blocked.
+- **No quota.** Docker Desktop ignored `--storage-opt size`, and a filesystem quota is not the
+  harness's to set.
+
+### Built (batch 322)
+
+- **`security/disk_guard.py`** (new): `DiskGuard`, `start`, `Watch`, `note_stop`,
+  `file_limit_bytes`.
+- **`security/posture.py`**: `ContainerHardening.drop_mknod_setfcap`, `DiskBounds`,
+  `disk_bounds_from_config`, `Posture.disk_bounds`, and the two badge entries.
+- **`security/sandbox.py`**: the drop in `_hardening_flags`; `--ulimit fsize` and the nested mounts
+  in `_docker_argv`; the watch on the container, host-fallback and WSL one-shots; `_kill_container`;
+  `_watched` and `SessionProcess.disk_watch`; RLIMIT_FSIZE in `_unix_resource_limits`.
+- **`security/protected_paths.py`**: `nested_git_dirs`, `nested_git_readonly_mounts` and their
+  bounds.
+- **`core/shell_sessions.py`**: `KILL_DISK`, `kill_detail` and the supervisor's check;
+  **`core/session_wake.py`**: the wake's sentence.
+- **`config.yaml`, `config_schema.py`, `config_edit.py`**: the four keys, marked `AUTHORITY`.
+- **`tests/test_disk_and_device_bounds.py`** (new, 129 tests), and the golden argv, the
+  flags' defaults and the key counts in `test_session_backends.py`, `test_container_hardening.py`,
+  `test_posture.py` and `test_config_edit.py`.
+
+A mutation pass made 65 mutations, one per claim, against a green control, six of them run
+under WSL because the tests that kill them need a POSIX host. Three survived the first pass: a
+host read reading a disk baseline it never attaches, and the two link rules, which the
+resolved-path check also caught for a link out of the workspace. Each now has a test that kills it
+(a link that stays inside the workspace), and all 65 are killed. The new tests also pass under
+Linux.
+
+### Gap register (§140)
+
+- **A poll is not a quota.** `fallocate` on a Linux disk can take it to zero between two reads; the
+  command is stopped at the next one and its file stays.
+- **The watcher cannot tell a command's writes from another program's**, which matters most to the
+  growth cap.
+- **A disk the watcher is not told about**: a Linux Docker data root on a partition of its own; and
+  Docker Desktop's disk image, which takes writes into room it already has before it grows on the
+  host (measured: 1 GB in, 0 MB on the drive).
+- **A repository the command itself clones**, or one more than three folders down, past 20,000
+  entries or after the 32nd, is not mounted read-only.
+- **No file cap** on the host fallback under Windows (no rlimit there), on WSL or over SSH.
+- **Podman is unmeasured**, as in §132.
+
 ---
 
 ## §139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project

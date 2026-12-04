@@ -82,6 +82,8 @@ class TestTheOneShotArgvIsUnchangedButForTheProcessLabel:
             "--network", "none",
             # ROADMAP_v3 §132 (CH1): the one container flag that ships on.
             "--security-opt", "no-new-privileges",
+            # ROADMAP_v3 §140 (CD1): the second, and the two capabilities.
+            "--cap-drop", "MKNOD", "--cap-drop", "SETFCAP",
             *protected_paths.readonly_mounts(real),
             "-e", "PATH=/usr/bin:/bin:/usr/local/bin",
             config.SANDBOX_DOCKER_IMAGE, "bash", "-c", "echo hi"]

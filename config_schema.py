@@ -509,6 +509,14 @@ class HarnessConfig(_Model):
     sandbox_drop_capabilities: StrictBool
     sandbox_run_as_user: StrictBool
     sandbox_read_only_root: StrictBool
+    # ROADMAP_v3 §140 (CD1, CD3-CD6). AUTHORITY keys and in the frozen posture
+    # for the four above's reason: the capability drop decides what root in
+    # the container can leave in the workspace, and the disk bounds decide
+    # how much of this machine a command may use. Zero turns a bound off.
+    sandbox_drop_mknod_setfcap: StrictBool
+    sandbox_min_free_disk_mb: NonNegativeInt
+    sandbox_max_disk_growth_mb: NonNegativeInt
+    sandbox_max_file_mb: NonNegativeInt
     # ROADMAP_v3 §49 (SS12, SS13): background and monitor sessions. Resource
     # limits, like the four above -- NOT authority keys and not in the
     # frozen posture: none of them decides whether a command is asked about.
@@ -747,6 +755,11 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "sandbox_drop_capabilities",
     "sandbox_run_as_user",
     "sandbox_read_only_root",
+    # ROADMAP_v3 §140 (CD6): a capability drop and three disk bounds.
+    "sandbox_drop_mknod_setfcap",
+    "sandbox_min_free_disk_mb",
+    "sandbox_max_disk_growth_mb",
+    "sandbox_max_file_mb",
     "redact_tool_outputs",
     "ensemble_models",
     "critic_model",

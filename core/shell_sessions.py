@@ -117,6 +117,9 @@ KILL_OWNER_FAILED = "owner_failed"
 KILL_WAKE_LIMIT = "wake_limit"
 KILL_IDLE = "idle"
 KILL_OPEN_FAILED = "open_failed"
+# ROADMAP_v3 §140 (CD3, CD4). The session's disk bound stopped it; the
+# session's `kill_detail` says which disk and how far.
+KILL_DISK = "disk"
 
 
 class _AnyOwner:
@@ -477,6 +480,8 @@ class WakeEvent:
     ran_on: str = ""
     tier: str = ""
     kill_reason: str = ""
+    # §140. What a disk stop measured, said with the stop.
+    kill_detail: str = ""
     output_tail: str = ""
     output_truncated: bool = False
     # What a monitor was watching for, and the timeout it ran under -- so a
@@ -586,6 +591,7 @@ class _Session:
     tier: str = ""
     return_code: Optional[int] = None
     kill_reason: str = ""
+    kill_detail: str = ""
     timed_out: bool = False
     match_count: int = 0
     # Interactive only. `pty` strips escape sequences and takes the
@@ -1209,8 +1215,26 @@ class SessionManager:
         # pressure to close it.
         idle_s = (int(config.SHELL_SESSION_IDLE_TIMEOUT_S)
                   if session.kind == KIND_INTERACTIVE else 0)
+        # ROADMAP_v3 §140 (CD3, CD4). The disks the session started beside,
+        # read each poll -- at the disk watcher's own rate when it is
+        # faster -- and the session stopped through its `kill` when one
+        # says so, as its timeout stops it.
+        guard = getattr(process, "disk_watch", None)
+        poll_s = (min(self._poll_s, guard.poll_s)
+                  if guard is not None else self._poll_s)
         code = None
         while True:
+            if guard is not None:
+                reason = guard.check()
+                if reason is not None:
+                    with self._lock:
+                        if not session.kill_reason:
+                            session.kill_reason = KILL_DISK
+                            session.kill_detail = reason
+                    logger.warning("Stopping session %s: %s", session.id,
+                                   reason)
+                    process.kill()
+                    break
             remaining = deadline - self._clock()
             if idle_s:
                 idle_left = session.last_input_mono + idle_s - self._clock()
@@ -1227,7 +1251,7 @@ class SessionManager:
                         session.timed_out = True
                 process.kill()
                 break
-            code = process.wait(min(remaining, self._poll_s))
+            code = process.wait(min(remaining, poll_s))
             if code is not None:
                 break
         if code is None:
@@ -1382,7 +1406,8 @@ class SessionManager:
             return_code=session.return_code,
             elapsed_s=round(self._clock() - session.started_mono, 1),
             ran_on=session.ran_on, tier=session.tier,
-            kill_reason=session.kill_reason, pattern=session.pattern,
+            kill_reason=session.kill_reason,
+            kill_detail=session.kill_detail, pattern=session.pattern,
             timeout_s=session.timeout_s, agent=session.agent,
             child_thread=session.child_thread)
 

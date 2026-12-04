@@ -394,7 +394,10 @@ class TestNothingReachableChangesIt:
         # 26 since batch 307: the four `sandbox_*` container flags
         # (ROADMAP_v3 §132, CH5), which the posture holds as one
         # ContainerHardening.
-        assert len(keys) == 26
+        # 30 since batch 322: `sandbox_drop_mknod_setfcap` and the three
+        # disk bounds (ROADMAP_v3 §140, CD6), held as ContainerHardening
+        # and DiskBounds.
+        assert len(keys) == 30
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "

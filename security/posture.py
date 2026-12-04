@@ -158,8 +158,10 @@ class ContainerHardening:
     project's settings file must not be able to loosen it. Defaulted to the
     shipped values, which is what a constructor that names none gets.
 
-    Only `no_new_privileges` ships on. The other three were measured to break
-    an ordinary workflow (CH2-CH4), so they are the user's to turn on.
+    `no_new_privileges` and, since ROADMAP_v3 §140 (CD1), `drop_mknod_setfcap`
+    ship on: each was measured to break none of an ordinary workflow's
+    checks. The other three were measured to break one (CH2-CH4), so they
+    are the user's to turn on.
     """
 
     # `--security-opt no-new-privileges`: a setuid program cannot raise the
@@ -171,6 +173,12 @@ class ContainerHardening:
     run_as_user: bool = False
     # `--read-only`, with a writable /tmp: the image cannot be changed.
     read_only_root: bool = False
+    # `--cap-drop MKNOD --cap-drop SETFCAP` (§140, CD1): root in the
+    # container cannot make a device node or give a program file
+    # capabilities, the two things it could leave in the workspace for a
+    # Linux host to open or run with more privilege. `drop_capabilities`
+    # drops both already when it is on.
+    drop_mknod_setfcap: bool = True
 
 
 def hardening_from_config() -> ContainerHardening:
@@ -179,6 +187,40 @@ def hardening_from_config() -> ContainerHardening:
         drop_capabilities=bool(config.SANDBOX_DROP_CAPABILITIES),
         run_as_user=bool(config.SANDBOX_RUN_AS_USER),
         read_only_root=bool(config.SANDBOX_READ_ONLY_ROOT),
+        drop_mknod_setfcap=bool(config.SANDBOX_DROP_MKNOD_SETFCAP),
+    )
+
+
+@dataclass(frozen=True)
+class DiskBounds:
+    """How much of this machine's disk a command may use (ROADMAP_v3 §140,
+    CD3-CD5), as launch bound them.
+
+    Authority keys for `ContainerHardening`'s reason: each bounds what a
+    command the user did not watch can do to the machine, so nothing a
+    session can write may loosen one. Defaulted to the shipped values.
+
+    Only the floor ships on. It stops a command only while that command is
+    taking the last of a disk, which no ordinary workflow does; the other
+    two stop ordinary work (a large download, a big install), so they are
+    the user's to turn on. Zero turns each off.
+    """
+
+    # Stop a command once a disk it writes to has less than this free.
+    min_free_mb: int = 1024
+    # Stop a command once it has used more than this of a disk since it
+    # started.
+    max_growth_mb: int = 0
+    # No single file a container or host-fallback command writes may grow
+    # past this (`--ulimit fsize`, RLIMIT_FSIZE).
+    max_file_mb: int = 0
+
+
+def disk_bounds_from_config() -> DiskBounds:
+    return DiskBounds(
+        min_free_mb=int(config.SANDBOX_MIN_FREE_DISK_MB),
+        max_growth_mb=int(config.SANDBOX_MAX_DISK_GROWTH_MB),
+        max_file_mb=int(config.SANDBOX_MAX_FILE_MB),
     )
 
 
@@ -269,6 +311,9 @@ class Posture:
     # classifier's reason: the defaults ARE the shipped posture, and
     # `_from_config` always supplies it.
     container_hardening: ContainerHardening = ContainerHardening()
+    # ROADMAP_v3 §140 (CD6). How much disk a command may use. Defaulted for
+    # the same reason as the line above.
+    disk_bounds: DiskBounds = DiskBounds()
 
     def unsafe_reasons(self) -> list[tuple[str, str]]:
         """Every active posture that weakens the shipped defaults, as
@@ -414,6 +459,23 @@ class Posture:
                 "sandbox_no_new_privileges is off -- a setuid program in the "
                 "container can raise the privileges of the process that runs "
                 "it, so a command that runs as a user can become root"))
+        # ROADMAP_v3 §140 (CD1). The second flag that ships on. Not news
+        # when `drop_capabilities` is on, which drops both anyway.
+        hardening = self.container_hardening
+        if not (hardening.drop_mknod_setfcap or hardening.drop_capabilities):
+            reasons.append((
+                "mknod/setfcap kept",
+                "sandbox_drop_mknod_setfcap is off -- root in the container "
+                "can make a device node or give a program file capabilities "
+                "in the workspace, which on a Linux host a later open or run "
+                "there turns into more privilege"))
+        # §140 (CD3). The one disk bound that ships on.
+        if self.disk_bounds.min_free_mb <= 0:
+            reasons.append((
+                "no disk floor",
+                "sandbox_min_free_disk_mb is 0 -- a command can fill the "
+                "disk it writes to, this harness's own database's included, "
+                "and nothing stops it before its timeout"))
         if not self.redact_tool_outputs:
             reasons.append((
                 "no redaction",
@@ -453,6 +515,7 @@ def _from_config() -> Posture:
         redact_off_env=_redact_off_from_env(),
         shell_classifier=classifier_from_config(),
         container_hardening=hardening_from_config(),
+        disk_bounds=disk_bounds_from_config(),
     )
 
 
