@@ -1205,6 +1205,23 @@ A research run records it with the rest of its settings (ROADMAP_v3
 since batch 315: two runs that differ in it read different pages, so
 `--compare-runs` refuses them as runs whose settings differ.
 
+### `network_host_min_interval_s`
+
+1.0 (ROADMAP_v3 §107, OA2, the owner's answers). The shortest gap, in
+seconds, between the starts of two requests a tool sends to one host:
+`fetch_url` (each redirect hop it follows, and each robots.txt), the
+scholarly lookup, and `web_search` as one service. Shared by every pass,
+subagent and harness window on this machine, and every session of a hosted
+deployment, through the pace directory §135 made. The starts are spaced and
+the requests overlap, so a slow page does not hold up the next one to its
+site. A host that documents a limit is paced at it whatever this says --
+OpenAlex at 10 a second with no key and 30 with `OPENALEX_API_KEY`, the
+keyed requests a pace of their own -- and arXiv keeps its own three seconds,
+one at a time. `0` turns it off for every other host. A turn not had within
+a minute is a result, "nothing was sent". robots.txt's Crawl-delay is not
+read (§136). Not an authority key: it decides how fast pages are asked for,
+not which.
+
 ## Shell / sandbox (ROADMAP §7)
 
 ### `shell_binary`

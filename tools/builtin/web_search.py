@@ -12,7 +12,7 @@ from ddgs import DDGS
 from pydantic import BaseModel, Field, field_validator
 
 from safety.policy_enforcement import is_url_permitted
-from tools.builtin import _net_common
+from tools.builtin import _net_common, _pace
 from tools.builtin._net_common import (
     MAX_URL_CHARS,
     NetworkLimitReached,
@@ -153,6 +153,10 @@ def _call_ddgs(query: str, num_results: int, page: int = 1) -> list[dict]:
     # through primp, which has no hook, so this is the one tool whose figure
     # is not counted at the wire.
     _net_common.TOOLS.admit()
+    # ROADMAP_v3 §107 (OA2). One service, since `ddgs` picks its own hosts;
+    # every attempt takes its own turn. Raises `_pace.PaceBusy`, which
+    # `run` returns as a result.
+    _net_common.service_turn("web_search")
     try:
         with DDGS(timeout=REQUEST_TIMEOUT_S) as ddgs_client:
             return ddgs_client.text(query, max_results=num_results, page=page)
@@ -352,6 +356,13 @@ def run(params: dict) -> dict:
                 # is refused the same way. Raised on, for dispatch to turn
                 # into the result the model reads.
                 raise
+            except _pace.PaceBusy:
+                # OA2. Not retried, for fetch_url's reason.
+                return {"error": (
+                    "web_search is being asked by other requests from this "
+                    "machine -- another window, session or subagent -- and "
+                    f"its turn did not come within {_pace.PACE_WAIT_S:.0f} "
+                    "s; nothing was sent.")}
             except Exception as e: # Simpler to try again then elaborate on every error type
                 if _rate_limited(e):
                     # Retrying a rate limit at once is asking again into

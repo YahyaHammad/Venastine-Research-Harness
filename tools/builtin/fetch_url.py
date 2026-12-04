@@ -3,13 +3,14 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from typing import Optional
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, Field
 
 import config
 from safety.policy_enforcement import is_url_permitted, redact_output_text
-from tools.builtin import _net_common, _page_text, _robots
+from tools.builtin import _net_common, _pace, _page_text, _robots
 from tools.builtin._net_common import MAX_URL_CHARS, ThirdPartyText, TTLCache
 
 logger = logging.getLogger(__name__)
@@ -525,6 +526,21 @@ def _hold(requested: str, held: _Held) -> None:
         _body_cache.set(held.url, held)
 
 
+def _busy(url: str) -> str:
+    """What a request whose host never gave it a turn is told (OA2)."""
+    host = _hostname(url)
+    return (f"{host} is being asked by other requests from this machine -- "
+            f"another window, session or subagent -- and its turn did not "
+            f"come within {_pace.PACE_WAIT_S:.0f} s; nothing was sent.")
+
+
+def _hostname(url: str) -> str:
+    try:
+        return urlsplit(url).hostname or url
+    except ValueError:
+        return url
+
+
 def run(params: dict) -> dict:
     """Fetch one URL, checking policy BEFORE every request it issues.
 
@@ -619,6 +635,12 @@ def run(params: dict) -> dict:
                 kind, raw, more = _bounded_body(response, url)
         except _Refused as refused:
             return {"error": str(refused)}
+        except _pace.PaceBusy:
+            # ROADMAP_v3 §107 (OA2). Not retried: the turn went to other
+            # requests for a minute, and asking again at once only queues
+            # behind them. The hop's host, which after a redirect is not
+            # the one the model asked for.
+            return {"error": _busy(url)}
         except httpx.HTTPError as e:
             # Interpolated, NOT extra={}: the default formatter renders only
             # %(message)s, so every field passed via extra was silently

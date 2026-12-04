@@ -697,6 +697,16 @@ fetch_max_pdf_mb: 32
 # 9309 says; one that is missing (a 404) disallows nothing.
 respect_robots_txt: true
 
+# The shortest gap, in seconds, between the starts of two requests a tool
+# sends to one site (ROADMAP_v3 §107, OA2): fetch_url (each redirect hop
+# and each robots.txt included), the scholarly lookup and web_search, across
+# every pass, subagent and harness window on this machine. Requests to a
+# site may still overlap; only their starts are spaced. A site that
+# documents its own limit is paced at that limit whatever this says --
+# OpenAlex at 10 a second, 30 with OPENALEX_API_KEY -- and arXiv keeps its
+# own three seconds (§135). 0 turns it off for every other site.
+network_host_min_interval_s: 1.0
+
 # ======================================================================
 # Shell and sandbox
 # ======================================================================

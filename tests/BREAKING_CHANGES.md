@@ -112,6 +112,15 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## A pace per host (batch 323, ROADMAP_v3 §107, OA2)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_net_common.get` and `stream` take their host's turn** before the request | none changed | The conftest's autouse `hosts_not_paced` stubs `_net_common._take`, so no test waits; a test that means the pace puts the real `_take` back, as `tests/test_host_pacing.py` does |
+| **`web_search._call_ddgs` takes a `service-web_search` turn** | none changed | The same stub |
+| **A busy turn is `_pace.PaceBusy`**, returned as a result by `fetch_url` and `web_search` and read as no answer by robots.txt | none changed | A test faking `_take` to raise it gets that result, and nothing is sent |
+| **187 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `network_host_min_interval_s` |
+
 ## A device node, a nested repository and the disk (batch 322, ROADMAP_v3 §140)
 
 | Change | Test | Fix |

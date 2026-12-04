@@ -35628,3 +35628,26 @@ in a Windows-bind workspace takes about two minutes with or without the drop.
   pass -- a host read reading a baseline it never attaches, and both link rules, masked by the
   resolved-path check for a link leaving the workspace -- and a test for each (a link that stays
   inside) kills them now.
+
+## Batch 323 -- a pace per host, across the whole run (ROADMAP_v3 §107, OA2) (2026-12-04)
+
+Taken alongside batch 322 at the owner's request: the researcher feedback's OA2, the one §107
+decision batch 288 left a proposal. Nothing paced a tool's requests to one site -- a run's passes and
+§100's background subagents could send a burst, each waiting out its own 429 -- and only arXiv had
+a pace (§135). The owner's answers: one second between two starts to any site, starts spaced and
+requests overlapping, a key that 0 turns off, and Crawl-delay still unread.
+
+`_pace.take_turn` takes §135's turn and lets it go before the request; `_net_common.get` and
+`stream` take their host's after the meter admits them, so `fetch_url` (every hop and robots.txt),
+the scholarly lookup and the model's own OpenAlex requests are paced, across every pass, subagent,
+window and hosted session. OpenAlex is held at its documented 10 a second, read again on
+2026-12-04, and at 30 with a key, keyed requests counted apart as OpenAlex counts them. `web_search`
+is one service. A turn not had within a minute is a result that says nothing was sent.
+
+**Measured live**: two fetches of example.com made three requests whose turns were 1.0 s apart;
+three keyless OpenAlex lookups took their 0.1 s pace.
+
+**Verification.**
+- 34 tests in `tests/test_host_pacing.py`, passing under Linux too; the conftest's
+  `hosts_not_paced` keeps every other test from waiting.
+- 24 mutations against a green control, one per claim, all killed.

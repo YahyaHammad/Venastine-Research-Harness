@@ -1094,6 +1094,22 @@ def robots_txt_not_asked(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def hosts_not_paced(monkeypatch):
+    """ROADMAP_v3 §107 (OA2): no per-host or per-service turn is waited for,
+    unless a test puts `_net_common._take` back (tests/test_host_pacing.py).
+
+    `robots_txt_not_asked`'s reason, one layer down: each test fakes its
+    transport, and two requests to one host -- two redirect hops, two
+    scholarly lookups, a retry -- would otherwise wait out a real second
+    between them. Everything else about the request still runs: which pace
+    it would take is `host_pace`'s, which nothing here replaces.
+    """
+    from tools.builtin import _net_common
+
+    monkeypatch.setattr(_net_common, "_take", lambda name, interval_s: None)
+
+
+@pytest.fixture(autouse=True)
 def isolated_network_ledger(tmp_path_factory, monkeypatch):
     """A fresh, TIMERLESS network ledger for every test (ROADMAP_v3 §53).
 

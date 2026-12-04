@@ -453,6 +453,10 @@ class HarnessConfig(_Model):
     fetch_max_pdf_mb: PositiveNumber
     # ROADMAP_v3 §136 (RT2), the owner's choice: on, and a key turns it off.
     respect_robots_txt: StrictBool
+    # ROADMAP_v3 §107 (OA2), the owner's answers: one second, a key, and 0
+    # turns it off. Not authority: it decides how fast pages are asked for,
+    # not which.
+    network_host_min_interval_s: NonNegativeNumber
 
     # -- Shell / sandbox ---------------------------------------------------
     shell_binary: str

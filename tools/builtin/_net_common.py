@@ -42,19 +42,23 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
 from dataclasses import dataclass
 from functools import cache
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 import config
 from safety.policy_enforcement import redact_output_text
 from security import protected_paths
+from tools.builtin import _pace
 
 logger = logging.getLogger(__name__)
 
@@ -939,12 +943,99 @@ def exchange_bytes(response) -> int:
 # conftest). The module function is looked up per call, so a test's fake is
 # what runs.
 
+# ---- Each host's turn (ROADMAP_v3 §107, OA2) -------------------------------
+#
+# A tool request to a host waits its turn: it starts no sooner than the gap
+# after the last request to that host STARTED, across every pass, subagent,
+# harness window and hosted session sharing the pace directory (§135's
+# `_pace`). The starts are spaced and the requests overlap -- the owner's
+# choice over arXiv's one-at-a-time rule -- and the turn is taken after the
+# meter admits the request, so a refused one waits for nothing.
+#
+# Each redirect hop `fetch_url` follows is a request of its own and takes its
+# own host's turn; a hop httpx follows by itself (`follow_redirects=True`, the
+# scholarly lookup's) takes none. robots.txt's Crawl-delay is not read
+# (§136, the owner's answer).
+
+#: Hosts whose own documentation gives a per-second limit: the gap between
+#: two starts, a constant no key lowers (§135's rule for arXiv). OpenAlex,
+#: read 2026-12-04 (help.openalex.org, updated 2026-11-29): 10 requests a
+#: second with no key, counted per address.
+DOCUMENTED_INTERVALS = {"api.openalex.org": 1 / 10}
+#: With a key OpenAlex allows 30 a second and counts per KEY, across every
+#: machine using it, so keyed requests are a pace of their own.
+KEYED_INTERVALS = {"api.openalex.org": 1 / 30}
+
+_UNSAFE_NAME = re.compile(r"[^a-z0-9.-]")
+_MAX_NAME = 100
+
+
+def _pace_name(host: str, suffix: str = "") -> str:
+    """A file name for *host*'s turn: its own characters where they are
+    safe in every filesystem, and a long one cut and told apart by a hash
+    so two hosts sharing eighty characters do not share a turn."""
+    safe = _UNSAFE_NAME.sub("_", host)
+    name = f"host-{safe}{suffix}"
+    if len(name) > _MAX_NAME:
+        digest = hashlib.sha256(host.encode("utf-8")).hexdigest()[:16]
+        name = f"host-{safe[:_MAX_NAME - 30]}-{digest}{suffix}"
+    return name
+
+
+def host_pace(url: str, headers: Optional[dict] = None
+              ) -> Optional[tuple[str, float]]:
+    """(turn name, gap in seconds) for a request to *url*, or None when it
+    is not paced: no host, or an undocumented host with
+    `network_host_min_interval_s` at 0. *headers* say whether the request
+    carries a key, which is a count of its own where the host documents one
+    (OpenAlex)."""
+    try:
+        host = (urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        return None
+    if not host:
+        return None
+    keyed = any(str(name).lower() == "authorization"
+                for name in (headers or {}))
+    if keyed and host in KEYED_INTERVALS:
+        return _pace_name(host, "-key"), KEYED_INTERVALS[host]
+    if host in DOCUMENTED_INTERVALS:
+        return _pace_name(host), DOCUMENTED_INTERVALS[host]
+    gap = float(config.NETWORK_HOST_MIN_INTERVAL_S)
+    if gap <= 0:
+        return None
+    return _pace_name(host), gap
+
+
+def _take(name: str, interval_s: float) -> None:
+    """Every per-host and per-service turn goes through here, so the suite's
+    conftest can stand one stub in for all of them (`hosts_not_paced`)."""
+    _pace.take_turn(name, interval_s)
+
+
+def _host_turn(url: str, headers: Optional[dict] = None) -> None:
+    pace = host_pace(url, headers)
+    if pace is not None:
+        _take(*pace)
+
+
+def service_turn(service: str) -> None:
+    """The turn of a tool whose library picks its own hosts -- `web_search`,
+    whose `ddgs` client reaches several -- paced as one service at
+    `network_host_min_interval_s`."""
+    gap = float(config.NETWORK_HOST_MIN_INTERVAL_S)
+    if gap > 0:
+        _take(f"service-{service}", gap)
+
+
 @contextlib.contextmanager
 def stream(method: str, url: str, **kwargs):
-    """`httpx.stream`, admitted and counted against the tool meter."""
+    """`httpx.stream`, admitted and counted against the tool meter, after
+    its host's turn (OA2)."""
     import httpx
 
     TOOLS.admit()
+    _host_turn(url, kwargs.get("headers"))
     with httpx.stream(method, url, **kwargs) as response:
         try:
             yield response
@@ -954,10 +1045,12 @@ def stream(method: str, url: str, **kwargs):
 
 
 def get(url: str, **kwargs):
-    """`httpx.get`, admitted and counted against the tool meter."""
+    """`httpx.get`, admitted and counted against the tool meter, after its
+    host's turn (OA2)."""
     import httpx
 
     TOOLS.admit()
+    _host_turn(url, kwargs.get("headers"))
     response = httpx.get(url, **kwargs)
     if TOOLS.enabled():
         TOOLS.record(exchange_bytes(response))

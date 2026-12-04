@@ -46,7 +46,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from safety.policy_enforcement import is_url_permitted
-from tools.builtin import _net_common
+from tools.builtin import _net_common, _pace
 from tools.builtin._net_common import TTLCache
 
 logger = logging.getLogger(__name__)
@@ -286,6 +286,12 @@ def _read(origin: str) -> Site:
             return Site(asked, None,
                         f"it could not be reached: {type(e).__name__}"
                         + (f" {e}" if str(e) else ""))
+        except _pace.PaceBusy:
+            # ROADMAP_v3 §107 (OA2). Read as no answer, which RFC 9309
+            # makes a site refused for a minute: nothing was sent.
+            return Site(asked, None,
+                        f"its turn to be asked did not come within "
+                        f"{_pace.PACE_WAIT_S:.0f} s")
     return Site(asked, ALLOW_ALL,
                 f"more than {MAX_ROBOTS_REDIRECTS} redirects")
 

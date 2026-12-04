@@ -53,7 +53,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§103. A reader who scrolls up stays where they scrolled, and the transcript can be selected** - **(BUILT in batch 281)** (every write scrolled the transcript to the bottom, because `RichLog.auto_scroll` follows every write: a reader at row 5 was at the bottom again after five streamed rows, and the run and session viewers, which repaint whole, did the same on every new entry. A drag selected nothing, because `RichLog` implements none of the selection the pinned textual's screen supports. A transcript now follows only while its reader is at the bottom, follows again there or on any submit, and counts in its border what arrived below them; all four panes keep a scrolled-up reader's place through a repaint; and a drag selects the rows as drawn, copied with ctrl+c; SV1-SV4)
 - **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3 stay proposals in `ROADMAP_v3_researcher_feedback.md`, after §106)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
 - **§105. A claim that ran out of rounds keeps the tier it earned** - **(BUILT in batch 280)** (D2 overwrote the tier of every claim that ran out of revision rounds with UNVERIFIED, so a partly grounded claim scoring 0.45 (LOW) was published as one nothing supports beside a breakdown still saying 0.45. D2 keeps the tier 6b scored and records `loop_exhausted`; a flagged claim names its largest deduction; an exhausted claim publishes the revision 6b scored with what it was first stated as beside it; and every shell's report ends with a code-rendered "Where the evidence is thin" section, built after the review; XR1-XR4)
-- **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
+- **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 in batch 323)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
@@ -6026,7 +6026,7 @@ status listed newest first, the limit, and an old run reading `{}`. The mutation
 
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; OA1 and OA3 accepted by the owner and
 built in batch 288 (2026-11-26), with two decisions of the owner's the proposal did not have (OA4,
-OA5). OA2, a per-host pace, stays a proposal there.** The researcher turned on `scholar_lookup` and
+OA5). OA2, a per-host pace, was built in batch 323 (2026-12-04) with the owner's answers.** The researcher turned on `scholar_lookup` and
 asked whether the harness backs off, since some services block a client for a day without it. It
 did not: every failure was retried twice at once. Measuring that found a worse defect, which the
 proposal did not have: a cited DOI OpenAlex has no record of turned the lookup off for the rest of
@@ -6061,7 +6061,7 @@ stand-in that returns real httpx responses:
   `x-ratelimit-reset` counting down to midnight UTC. The documentation's two pages say $0.10 and
   $0.01 for keyless use; a free key's day is $1.
 
-### Decisions (OA1, OA3, OA4, OA5)
+### Decisions (OA1-OA5)
 
 | # | Decision |
 |---|---|
@@ -6074,10 +6074,12 @@ OA1 and OA3 are the proposal's in substance. The header and the one host (OA1), 
 pace's accounting and the reset line's source and wording (OA3), and OA4 and OA5 are the owner's
 choices (batch 288).
 
+| **OA2** | **Requests are paced per host across the whole run** (built in batch 323; the owner's answers). A request a tool sends starts no sooner than `network_host_min_interval_s` (1.0 s; 0 turns it off) after the last one to its host STARTED, across every pass, subagent, harness window and hosted session sharing the pace directory; the starts are spaced and the requests overlap. A host that documents a limit is paced at it whatever the key says: OpenAlex at 10 a second with no key and 30 with one, the keyed requests a pace of their own. `web_search` is one service. A turn not had within a minute is a result, not a retry. robots.txt's Crawl-delay is not read |
+
 ### What §107 deliberately does not change
 
-- **A per-host pace (OA2).** Nothing paces requests per host, across a run's passes or §100's background subagents.
-  It stays a proposal in `ROADMAP_v3_researcher_feedback.md`.
+- **robots.txt's Crawl-delay** (owner, batch 323). Not part of RFC 9309, and §136 does not read it;
+  a site's own figure does not lengthen its gap.
 - **The model's own `fetch_url` calls to `api.openalex.org`.** They stay keyless: the key is never
   placed in a URL the model chose. §112's citation tool is the proposal that replaces them.
 - **`scholar_lookup` off by default**, `scholar_max_retries` at 2, and `scholar_mailto`, still sent
@@ -6131,10 +6133,48 @@ and `_net_common.get` replaced:
 The rewritten 404 test keeps its name. `tests/conftest.py` removes an exported `OPENALEX_API_KEY`
 from every test. The mutation result is in `DEVLOG.md`.
 
+### Built (batch 323): OA2, a pace per host
+
+The owner's answers (2026-12-04): one second between the starts of two requests to any host with
+no documented limit; the starts are spaced and the requests overlap, so a slow page does not hold
+up the next one to its site (arXiv keeps §135's one-at-a-time rule); the gap is a key, and 0 turns
+it off; and robots.txt's Crawl-delay is still not read (§136).
+
+OpenAlex's limits were read again on 2026-12-04 (help.openalex.org, updated 2026-11-29): 10
+requests a second with no key, counted per address, and 30 with one, counted per key across every
+machine that uses it. Both are constants no key lowers, and keyed requests are a pace of their own.
+
+- **`tools/builtin/_pace.py`**: `take_turn`, `paced` with an empty body -- the turn is taken and let
+  go before the request, so the next start is spaced from this start.
+- **`tools/builtin/_net_common.py`**: `host_pace`, `DOCUMENTED_INTERVALS`, `KEYED_INTERVALS`,
+  `_pace_name` (a host's safe characters, a long one cut and told apart by a hash), `_take`,
+  `_host_turn` and `service_turn`; `get` and `stream` take their host's turn after the meter admits
+  them. So `fetch_url` (each redirect hop it follows, and each robots.txt), the scholarly lookup and
+  the model's own `fetch_url` to OpenAlex are paced per host; `web_search`, whose `ddgs` client
+  picks its own hosts, is one service.
+- **`fetch_url`, `_robots`, `web_search`**: a turn not had within `PACE_WAIT_S` (60 s) is a result,
+  "nothing was sent", not retried; robots.txt reads it as no answer.
+- **`config.yaml`, `config_schema.py`**: `network_host_min_interval_s`, 1.0, a `NonNegativeNumber`.
+- **`tests/conftest.py`**: `hosts_not_paced`, which stubs `_net_common._take` for every test but
+  the pacing tests, for `robots_txt_not_asked`'s reason.
+- **`tests/test_host_pacing.py`** (new, 34 tests).
+
+**Measured live** through `fetch_url` and a scratch pace directory: two fetches of one page made
+three requests (its robots.txt and the page twice) whose turns were taken 1.0 s apart, and three
+keyless OpenAlex lookups took `host-api.openalex.org` at 0.1 s. A mutation pass made 24
+mutations, one per claim, against a green control; all were killed. The pacing tests pass under
+Linux too, where the lock is `fcntl`'s.
+
 ### Gap register (§107)
 
-- **Nothing paces requests per host** (OA2 is not built): a run's passes and background subagents can still send OpenAlex a burst,
-  each waiting out its own 429.
+- **A redirect httpx follows by itself takes no turn**: the scholarly lookup's `follow_redirects=True`
+  hops. `fetch_url` follows its own, and each takes its host's turn.
+- **The starts are spaced, not the connections**: slow requests to one site can overlap, by the
+  owner's choice; only arXiv is one at a time.
+- **Two machines, or two deployments, are not paced together** (§135's gap). OpenAlex counts a key
+  across machines; the pace cannot.
+- **MCP servers and the model providers are not paced**; neither is a request a shell command sends.
+- **The pace directory keeps two small files per host ever asked**, and nothing sweeps them.
 - **A stop does not cut a wait short.** The backoff is about three seconds at the shipped figures, but
   a `Retry-After` can hold a scoring pass for up to a minute before a stop lands. §102's MW4 is the
   model calls'.
