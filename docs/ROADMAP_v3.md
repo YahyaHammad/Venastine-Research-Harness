@@ -60,6 +60,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3 and ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, and count the published tiers each confidence constant decides)
+- **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
@@ -5395,6 +5396,104 @@ Pass 5); the 12 that pass there are the controls. The mutation result is in `DEV
   arithmetic on what the harness measured, not on what a model sent, and `_clamp` still reads a
   NaN as its upper bound.
 - **No model has been seen sending one.** The cases are offline, from the review and from reading.
+
+---
+
+## §116. How to ask it a question
+
+**QA1, QA2 and QA4 BUILT in batch 325 (2026-12-05), each as the owner shaped it; QA3 stays a
+proposal in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#116-how-to-ask-it-a-question),
+gated on §115.** The researcher put this gap first: nothing said what questions the harness is good
+at, which models suit it, or what effort to choose. They had set the effort to `auto` with no idea
+what level was running.
+
+### What the code did (main `90d72c4`, 0.3.40)
+
+- **No page said how to ask.** README described the passes; nothing said what a question should
+  name, what the passes ask of a model, or what `auto` effort sends.
+- **`/research --help` started a research run whose question was "--help"** (measured with the TUI
+  handler and a recording stub; `-h` the same). The leading-flag splitter ends at the first token it
+  does not know, and the query begins there.
+- **The command registry's `/research` usage line had fallen behind**: it lacked `--unattended` and
+  `--scout`, which the TUI's own usage error named. `/help` printed the registry's line.
+- **Two sandbox errors ended "or set allow_insecure_sandbox_fallback: true in config.yaml"** with
+  nothing on what that does: the one-shot container route and the session route, when the
+  container CLI is missing. The third, for no runtime at all, said so in parentheses after the
+  advice. The setup advice the researcher was given had the same order.
+- **No run store on the owner's machine had a run that recorded its settings.** Two stores held 13
+  runs, all saved before §115's ME1 began recording them. A model table of the owner's own runs
+  would have had no rows, and a committed one would name providers and models in a tracked file.
+
+### The owner's answers (2026-12-05)
+
+- **The worked example is invented** for the guide, shown first weak and then strong, with a note
+  on what each part does. No material of the researcher's is used.
+- **The guide is `docs/ASKING.md`**, linked from README's research section and its documentation
+  list. `/research --help` and `-h` print the usage line, the guide in brief and its path, and start
+  no run; the CLI's `--mode` help names the path.
+- **The model table is built from this machine's runs, on request**: `--model-table` in the CLI,
+  `/research --models` in the TUI. Nothing about a model is committed.
+- **One row is one run setup**: the main model and effort a run started with, plus the critic when it
+  is a different model and the Pass 1 ensemble when there is one. Every figure is a whole-run figure,
+  so nothing is divided between the models of one run.
+- **A run whose attempts used different setups is left out and counted**, because its totals are
+  stored for the whole run and cannot be split by attempt. So is a run saved before runs recorded
+  their settings.
+- **Every message that names the fallback setting says first what it does**, in one sentence the
+  three messages share, held by a test. The guide's setup part says the same.
+
+### Design Decisions Record — §116
+
+| id | decision |
+|---|---|
+| **QA1** | **A question guide, `docs/ASKING.md`, with an invented worked example** (owner). It says what the harness is strongest and weakest at; that a question that works well names the decision the answer will serve, where the literature it should read begins and ends, and what kind of answer would count, each with the pass that uses it; that the draft tends to follow the question's structure; and, for choosing a model, what the passes ask of one (tools in Pass 1, JSON in eight passes, one long reply in Pass 3a, a critic on another model), how effort is chosen and what `auto` sends, and the context window. It names no model. `/research --help` and `-h`, among the leading flags only, print the registry's usage line, the guide's short form (`core/reasoning/question_guide.py`) and its absolute path, and start no run (owner); `-h` inside a question stays the question. The registry's usage line names every option `/research` reads and is the one the TUI's usage error prints. The CLI's `--mode` help names the path, and the npm package ships the file. Tests hold the guide's points, its JSON and critic passes, the shipped values it quotes and the settings it names to the code and the config |
+| **QA2** | **A model table generated from this machine's run store, never committed** (owner): `--model-table` and `/research --models`, read-only, nothing sent. **One row is one run setup** (owner): main provider, model and effort, the critic when it differs, the ensemble when there is one; `auto` or no effort reads "auto (no level sent)". Its figures are whole-run figures: runs, completed, the runs that stopped grouped by the stage they last completed, JSON corrections a run (trace lines ending on `json_retry.CORRECTIVE_TAIL`, the one copy the retry lines use), input and output tokens a run as the provider reported them (with "reported on N of M calls" when not every call reported, and over the runs that recorded totals), and the runs in which a provider adjusted the effort. **Left out and counted** (owner): a run whose attempts name different setups, a run saved before runs recorded their settings, a run still marked running, and a scouted run waiting to be resumed. Rows run busiest first. `pipeline_storage.runs_for_model_table` reads five columns of every run, oldest first |
+| **QA3** | **Two Pass 1 sentences on reading whole sources and searching rather than recalling** (proposed, gated on §115) |
+| **QA4** | **Every message that names `allow_insecure_sandbox_fallback: true` says first what it does**: that commands would run directly on this machine, as you, with no filesystem or network isolation (owner). One sentence, `sandbox.HOST_FALLBACK_ADVICE`, after `sandbox.CONTAINER_ADVICE`, in the one-shot, session and no-runtime messages; a test fails on any other string in shipped code that names the setting's `true` |
+
+### What it does not change
+
+No prompt changes: QA3's sentences wait on §115, because a sentence in Pass 1 changes every run.
+Scoring, tiers and the pipeline are untouched. The table reads the run store and writes nothing,
+and it ranks no model; it reports what the runs recorded.
+
+### Built (batch 325)
+
+- `docs/ASKING.md`, and `core/reasoning/question_guide.py` (`GUIDE`, `HELP_FLAGS`, `POINTS`,
+  `short_lines`).
+- `tui/app.py`: `research_usage`, `_asks_for_help`, `_research_help`, `/research --models` in
+  `_inspect_research_run`; `core/commands.py`'s usage line.
+- `core/reasoning/model_table.py` (`Setup`, `setup_of`, `corrections`, `stopped_where`, `table`),
+  `pipeline_storage.runs_for_model_table`, `json_retry.CORRECTIVE_TAIL`, `main.py`'s
+  `--model-table`, refused under `--tui` with the TUI's spelling.
+- `security/sandbox.py`: `HOST_FALLBACK_ADVICE` and `CONTAINER_ADVICE` in the three messages.
+
+### Measured after
+
+- In the TUI handler, `--help`, `-h`, `--attended -h` and `--grant --scout --help` print the usage
+  line and the guide in brief and start nothing; `what does -h do` and the bare word `help` start a
+  run on that question.
+- `main.py --model-table` on a backup copy of the owner's store printed no rows and "Left out: 11
+  runs saved before runs recorded their settings." Under `--tui` it is refused naming
+  `/research --models`, and with a query it is refused as run inspection.
+- On real SQLite, in a child process, a run stored through `create_pipeline_run`,
+  `update_pipeline_run` and `save_resume_point` came back in its row with its stop, its correction
+  and its tokens; a setup read from `run_settings.capture` itself is the one the table keys on.
+- **Mutations:** 58, one per claim, against a green control, all killed, each by the test written
+  for it: the setup and what is left out, every figure, the store reader, the retry lines' tail,
+  help and the usage line, the CLI flag, the three sandbox messages, and the guide held to the code.
+
+### Gaps
+
+- **The table cannot place runs from before batch 311**, when runs began recording their settings.
+  On the owner's machine that is every run so far, so the first rows arrive with the next runs.
+- **The effort is the level a run asked for.** A level the provider refused or changed is counted per
+  row, and `--research-settings` shows it per run; the table does not show which passes ran at what.
+- **The guide's account of what the harness is good at comes from one researcher's runs**, not a
+  graded case set; §115's ME4 would measure it. "The draft tends to follow the question's
+  structure" is observed, not enforced: Pass 1's prompt says nothing about structure.
+- **The table has no grade column**: §115's grades do not exist yet.
+- **The bare word `help` is still a question.** Only the flag spellings are help.
 
 ---
 

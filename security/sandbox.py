@@ -96,6 +96,21 @@ class SandboxUnavailable(Exception):
     fallback not enabled)."""
 
 
+#: ROADMAP_v3 §116 (QA4). What the host fallback does, said BEFORE the
+#: setting that turns it on, in every message that names that setting. Two
+#: of the three said only "or set allow_insecure_sandbox_fallback: true in
+#: config.yaml", which reads as the easy fix to a missing Docker; a new user
+#: should hear that commands would then run as them, unisolated, before
+#: they hear how to allow it. One sentence, so the three cannot drift.
+HOST_FALLBACK_ADVICE = (
+    "Without one, commands can only run directly on this machine, as you, "
+    "with no filesystem or network isolation; setting "
+    "allow_insecure_sandbox_fallback: true in config.yaml allows that.")
+
+#: The advice that comes first, in the same three messages.
+CONTAINER_ADVICE = "Install Docker or Podman to run commands in a container."
+
+
 # ---------------------------------------------------------------------------
 # ---- Shell detection ------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -2906,8 +2921,8 @@ def _run_docker(
             proc.kill()
             proc.wait()
         raise SandboxUnavailable(
-            f"The {runtime} CLI was not found. Install Docker or Podman, "
-            "or set allow_insecure_sandbox_fallback: true in config.yaml."
+            f"The {runtime} CLI was not found. {CONTAINER_ADVICE} "
+            f"{HOST_FALLBACK_ADVICE}"
         )
     finally:
         if watch is not None:
@@ -3515,11 +3530,7 @@ def _unavailable_message(backend: str = BACKEND_CONTAINER) -> str:
     return (
         "No container runtime can run the sandbox"
         + (f" ({reason})" if reason else "")
-        + " and allow_insecure_sandbox_fallback is false. Install Docker or "
-        "Podman for strong isolation, or set "
-        "allow_insecure_sandbox_fallback: true in config.yaml to use the "
-        "weaker subprocess fallback (no filesystem isolation, no network "
-        "restriction)."
+        + f". {CONTAINER_ADVICE} {HOST_FALLBACK_ADVICE}"
     )
 
 
@@ -4144,9 +4155,8 @@ def start_sandboxed(
                 proc = _popen_session(args)
             except FileNotFoundError:
                 raise SandboxUnavailable(
-                    f"The {runtime} CLI was not found. Install Docker or "
-                    "Podman, or set allow_insecure_sandbox_fallback: true in "
-                    "config.yaml.") from None
+                    f"The {runtime} CLI was not found. {CONTAINER_ADVICE} "
+                    f"{HOST_FALLBACK_ADVICE}") from None
             return _watched(DockerSessionProcess(
                 proc, runtime=runtime, name=name, tier=profile.tier), guard)
         if route in (ROUTE_HOST_READ, ROUTE_INERT_HOST):

@@ -35690,3 +35690,47 @@ ones, which stopped near character 7,300.
   now has a test that kills it, so all 71 are killed.
 - Full suite on the final commit: 12340 passed, 116 skipped (12456).
 - ruff clean; bandit nothing outside the baseline, its count check passing; gitleaks clean.
+
+## Batch 325 -- how to ask it a question (ROADMAP_v3 §116, QA1, QA2, QA4) (2026-12-05)
+
+The researcher feedback's §116, the owner's pick over §104's batching, §109 and §112. The researcher
+put this gap first: nothing said what questions the harness is good at, which models suit it, or what
+effort to choose. Measured first on main `90d72c4`: `/research --help` and `-h` in the TUI started a
+research run whose question was the flag, because the leading-flag splitter ends at the first token it
+does not know; the registry's `/research` usage line had lost `--unattended` and `--scout`; and two
+sandbox errors ended "or set allow_insecure_sandbox_fallback: true in config.yaml" with nothing on
+what that does. And no run store on the owner's machine held a run that recorded its settings: 13
+runs in two stores, all from before §115's ME1, so a table of the owner's runs would have had no rows.
+
+The owner's answers. QA1: the worked example is invented for the guide, weak then strong; the guide is
+`docs/ASKING.md`, linked from README; `/research --help` prints the usage line, the guide in brief and
+its path and starts nothing; the CLI's `--mode` help names the path. QA2: the table is not committed,
+since it would name providers and models in a tracked file; `--model-table` and `/research --models`
+build it from the runs on the machine. One row is one run setup, the main model and effort plus the
+critic when it differs and the ensemble when there is one, with whole-run figures; a run resumed on a
+different setup is left out and counted, as is a run saved before runs recorded their settings. QA4:
+every message that names the fallback setting says first what it does, in one shared sentence. QA3,
+the two Pass 1 sentences, stays behind §115.
+
+`core/reasoning/question_guide.py` holds the short form and the path; `research_usage()` prints the
+registry's line, which now names every option, so `/help`, the bare command's error and `--help` say
+one thing. `core/reasoning/model_table.py` reads `pipeline_storage.runs_for_model_table` (five columns,
+oldest first) and counts corrections by `json_retry.CORRECTIVE_TAIL`, the one copy both retry lines now
+interpolate. `sandbox.HOST_FALLBACK_ADVICE` follows `CONTAINER_ADVICE` in the one-shot, session and
+no-runtime messages.
+
+**Measured after.** In the TUI handler, `--help`, `-h`, `--attended -h` and `--grant --scout --help`
+print the usage and the guide and start nothing, and `what does -h do` and the bare word `help` start
+a run on that question. `main.py --model-table` on a backup copy of the owner's store printed no rows
+and "Left out: 11 runs saved before runs recorded their settings."; under `--tui` it is refused naming
+`/research --models`. On real SQLite in a child process, a run stored through the storage functions
+came back in its row with its stop, its correction and its tokens, and a setup read from
+`run_settings.capture` itself is the one the table keys on.
+
+**Verification.**
+- 68 tests in `tests/test_question_guide.py`, and `--model-table` added to `test_cli.py`'s table of
+  flags refused under `--tui`.
+- 58 mutations against a green control, one per claim, all killed, each by the test written for it.
+- Full suite on the commit: 12409 passed, 116 skipped (12525).
+- ruff clean; bandit nothing outside the baseline, its count check passing; gitleaks clean.
+- No workflow files changed.

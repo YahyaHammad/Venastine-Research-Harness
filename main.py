@@ -74,6 +74,7 @@ from core.loop import (
     stop_note,
 )
 from core.memory import INPUT_ESTIMATED
+from core.reasoning import question_guide
 from core.reasoning.authorization import GRANT_PICKER
 from core.replay import (
     EMPTY_REPLY_LINE,
@@ -2905,7 +2906,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=["chat", "research"],
         default="chat",
-        help="chat (default) or research (deep-research pipeline).",
+        # ROADMAP_v3 §116 (QA1): where the guide to asking is, named where
+        # a research run is chosen.
+        help="chat (default) or research (deep-research pipeline). How to "
+             f"ask it a question that works well: {question_guide.GUIDE}",
     )
     # Defaults are None so that after parsing we can tell an explicit
     # CLI choice from argparse fill-in; resolution happens in main via
@@ -3074,6 +3078,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Move each confidence constant alone over the claims of completed "
              "research runs (every completed run if none is named) and count "
              "the tiers that change; no model call.",
+    )
+    run_inspection.add_argument(
+        "--model-table", action="store_true",
+        help="Print how each research setup (model, effort, critic, "
+             "ensemble) has done in the runs stored on this machine, and "
+             "exit; nothing is sent.",
     )
     parser.add_argument(
         "--same-config", action="store_true",
@@ -3603,6 +3613,8 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
         refused, use = "--research-settings", "use /research --settings inside the TUI"
     elif args.sweep_constants is not None:
         refused, use = "--sweep-constants", "use /research --sweep inside the TUI"
+    elif args.model_table:
+        refused, use = "--model-table", "use /research --models inside the TUI"
     elif args.memories:
         refused, use = "--memories", "use /memories inside the TUI"
     elif args.forget:
@@ -3764,7 +3776,7 @@ def main(argv=None) -> int:
     if args.min_similarity is not None and not args.compare_runs:
         parser.error("--min-similarity requires --compare-runs.")
     if (args.compare_runs or args.research_settings
-            or args.sweep_constants is not None) and (
+            or args.sweep_constants is not None or args.model_table) and (
         args.query or args.resume is not None or args.mode == "research"
         or args.memories or args.forget or args.secrets or args.summary is not None
         or args.init or args.project_config or args.scout
@@ -3890,12 +3902,17 @@ def main(argv=None) -> int:
     # the launcher must still never set the variable.
     settings = load_project_config(project_path, args.trust_project)
     if (args.compare_runs or args.research_settings
-            or args.sweep_constants is not None):
+            or args.sweep_constants is not None or args.model_table):
         from core.reasoning import run_variance
 
         try:
             if args.research_settings:
                 report = run_variance.settings_report(args.research_settings)
+            elif args.model_table:
+                # ROADMAP_v3 §116 (QA2). The run store only, as the sweep.
+                from core.reasoning import model_table
+
+                report = model_table.table()
             elif args.sweep_constants is not None:
                 # ROADMAP_v3 §115 (ME2). No model, no embedder: nothing to
                 # open or ask, so the provider store stays shut.

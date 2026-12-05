@@ -6386,6 +6386,16 @@ def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> No
 
         def inspect() -> str:
             return constant_sweep.sweep(args or None)
+    elif option == "--models":
+        # ROADMAP_v3 §116 (QA2): the run store read, nothing sent, and no
+        # run id to take -- the table is every run on this machine.
+        if args:
+            app._transcript.write_error("Usage: /research --models")
+            return
+        from core.reasoning import model_table
+
+        def inspect() -> str:
+            return model_table.table()
     else:
         same_config = "--same-config" in args
         run_ids = [arg for arg in args if arg != "--same-config"]
@@ -6449,7 +6459,10 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
     is never stored (R12), so a resumed run is authorised afresh.
     """
     parts = args.split()
-    if parts and parts[0] in ("--compare", "--settings", "--sweep"):
+    if _asks_for_help(args):
+        _research_help(app)
+        return
+    if parts and parts[0] in ("--compare", "--settings", "--sweep", "--models"):
         if parts[0] == "--compare" and app.refuse_if_occupied("compare research runs"):
             return
         _inspect_research_run(app, parts[0], parts[1:])
@@ -6492,11 +6505,7 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
     app._research_attended = attended
     app._research_review = review
     if not query:
-        app._transcript.write_error(
-            "Usage: /research [--attended|--unattended] [--review|--no-review] "
-            "[--grant[=a,b]] [--scout] <query>|--resume [run-id]|"
-            "--compare [--same-config] [--min-similarity COSINE] <run-id> <run-id> [...]"
-            "|--settings <run-id>|--sweep [run-id ...]")
+        app._transcript.write_error(research_usage())
         return
     if app.refuse_if_occupied("start a research run"):
         return
@@ -6643,6 +6652,39 @@ def _modal_wait(timeout, wait_forever: bool):
 #: same run of tokens, so a flag written before or after another is found.
 _RESEARCH_FLAGS = ("--attended", "--unattended", "--review", "--no-review",
                    "--grant", "--grant-tools", "--scout")
+
+
+def research_usage() -> str:
+    """`/research`'s usage line, from the command registry, so `/help`, the
+    error for a bare `/research` and `/research --help` say one thing."""
+    from core.commands import lookup
+
+    return f"Usage: /research {lookup('research').usage}"
+
+
+def _asks_for_help(args: str) -> bool:
+    """Whether `--help` or `-h` is among the leading /research flags
+    (ROADMAP_v3 §116). Before this, either one ended the flags and began
+    the question, so `/research --help` started a run on "--help"
+    (measured). Leading tokens only, as for every flag here:
+    `/research what does -h do` stays a question."""
+    from core.reasoning.question_guide import HELP_FLAGS
+
+    for token in (args or "").split():
+        if token in HELP_FLAGS:
+            return True
+        if token.split("=", 1)[0] not in _RESEARCH_FLAGS:
+            return False
+    return False
+
+
+def _research_help(app) -> None:
+    """The usage line and the question guide in brief; no run starts."""
+    from core.reasoning.question_guide import short_lines
+
+    app._transcript.write_system(research_usage())
+    for line in short_lines():
+        app._transcript.write_system(line)
 
 
 def _split_flag(args: str, flag: str):
