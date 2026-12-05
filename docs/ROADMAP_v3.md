@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§141. Presets: hardened, permissive and the shipped default, picked before launch, and `custom` when the file differs** - **(BUILT in batch 327)** (the owner's request: the shipped configuration balances security against working with existing projects, and switching to a stricter or a looser one meant editing config.yaml by hand, key by key. `--preset hardened|permissive|default` or `/config preset` writes a fixed preset's values into the security and tool keys beside `preset:`, later launches keep it, and an edit to one of those keys makes the config `custom (from <preset>)`; hardened turns on every protection that ships off, permissive turns on read, write, edit and shell without the host fallback, and a drift guard makes every new protection a decision about hardened; CP1-CP10)
 - **§140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk** - **(BUILT in batch 322)** (an outside security review, assuming shell on and commands approved without asking, found the container kept `MKNOD` and `SETFCAP`, mounted only the workspace's top `.git` read-only, and had no size limit of any kind; measured, a block-device node and a file capability could be left in the workspace, a vendored checkout's hook rewritten, and the disk filled at 1.4 GB/s, while Docker Desktop ignored `--storage-opt size`. Both capabilities are dropped and each nested repository's `.git` is read-only, by default; a free-space floor stops a command on any route on this machine at 1 GB free; a per-command growth cap and a per-file cap are there to turn on; CD1-CD6)
 - **§139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project** - **(BUILT in batch 318)** (owner report: a run asked them to supply eighteen files from their own workspace, each "never fetched" under "(no host)". The corpus held only what fetch_url, arxiv_search and web_search returned, so a cited path had no text and the record of wanted sources took it for an address. Codex's uncommitted fix captured `read` results only; in the owner's run Pass 3a read every file it cited with `shell`, and 63 of its 87 workspace citations pointed at files its own Pass 1 wrote. The harness reads a cited file itself now; a file the run wrote or changed is never evidence; and, the owner's decision, a quote found in a file that was there before grounds a claim about the project and is context for a claim about the world)
 - **§138. The provider store's passphrase prompt leaves nothing reading the terminal** - **(BUILT in batch 316; its guard, TK3, in batch 320)** (owner report: with a provider store that opens by passphrase, the TUI ignored about nine keystrokes in ten. The masked read that asks for the passphrase started the stdin pump, which batch 121 had stopped `readline()` doing, so a reader stayed parked on the console beside Textual's and took the keys: measured in a console of its own, 0 of 20 typed keys reached a Textual-shaped reader. It reads on the calling thread now when no pump exists, and 20 of 20 arrive. The same defect had come back once, so batch 320 tests the rule rather than the prompts: only a read with a deadline starts the pump, and every question a launch asks before the TUI leaves no reader behind)
@@ -3108,6 +3109,90 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §141. Presets: hardened, permissive and the shipped default, picked before launch, and `custom` when the file differs
+
+**The owner's request, recorded and built in batch 327** (2026-12-05). The shipped configuration is a
+balance between security and working with existing projects. The owner asked for two more presets
+beside it, switched before launch without editing `config.yaml` each time: **hardened** turns on the
+security measures that ship off -- most of them recent, and few harnesses have them -- at the cost of
+breaking existing projects or needing a fresh setup; **permissive** turns on read, write, edit and
+shell, without the insecure host fallback, for casual users who would turn them on anyway. The
+default stays exactly what ships. Every decision below is the owner's answer to a question asked
+before building.
+
+### What was read before anything was designed
+
+- **Every key that ships off and would tighten something**: §132's `sandbox_drop_capabilities`,
+  `sandbox_run_as_user` and `sandbox_read_only_root` (CH2-CH4) and §140's
+  `sandbox_max_disk_growth_mb` and `sandbox_max_file_mb` (CD4, CD5) -- each measured to break an
+  ordinary workflow, which is why each ships off; `shell_approval_mode` at `tiered` rather than
+  `always`; `tool_approvals` `write` and `edit` false, because a write inside the workspace is
+  auto-approved. The rest of the posture already ships at its strict end: the four `allow_*` keys and
+  `auto_approve_sandbox_fallback` off, and `sandbox_no_new_privileges`,
+  `sandbox_drop_mknod_setfcap`, the disk floor and `redact_tool_outputs` on.
+- **Every tool knob that bears on read, write, edit and shell**: the nine `tool_permissions` entries
+  that ship false (`read`, `view_image`, `write`, `edit`, `shell` and the four that start or type
+  into a session), and `shell_approval_mode`, the shell's only approval switch.
+- **How config is read**: once, at import (UN1), from one location with no override variable; the
+  frozen posture has no environment input and no in-session command, by design; and
+  `posture.apply_cli()` was built for a launch flag that had never existed, so its ordering guard had
+  been dormant since batch 142 (S02-09).
+
+### Decisions (CP1-CP10)
+
+| # | Decision |
+|---|---|
+| **CP1** | **Three fixed presets -- `default`, `hardened` and `permissive` -- and `custom`, which is not a fourth preset but the file differing from one.** Each preset is a complete value for every key it covers and never changes in use; `default` is the shipped values exactly. `custom` is `config.yaml` taken literally, as the harness always ran it |
+| **CP2** | **A preset covers the security and tool keys and nothing else**: the fifteen frozen-posture keys (`shell_approval_mode`, the four `allow_*` keys, `auto_approve_sandbox_fallback`, the five `sandbox_*` container flags, the three disk bounds and `redact_tool_outputs`), the nine `tool_permissions` entries that ship false, and `tool_approvals` `write` and `edit`. The classifier's settings (who decides under `classified`, not whether anything is asked), the provider rosters (where research content goes), the other tool entries and every other key are outside, each authority key named in `config_schema.OUTSIDE_PRESETS` with its reason. Editing a key outside never makes a config custom |
+| **CP3** | **Picked with `--preset NAME` (CLI and `--tui`) or `/config preset NAME`, recorded in a `preset:` key, and written through.** Applying a preset WRITES its value into every key it covers, beside `preset: NAME`, in one validated document: the file always says what runs, and later launches keep it. `/config preset` asks first, listing every key it changes. `preset` is an authority key; `settings.json` refuses it by name (R12's rule: a cloned repo naming `permissive` would turn shell on), and there is no environment variable and no command that applies one to a running session |
+| **CP4** | **`preset:` records the BASE, and the state is worked out from the values.** A config is its base while every covered key holds the base's value, and `custom (from <base>)` once any does not -- an edit by hand or with `/config` detaches with nothing recording that it did. Applying a preset again puts every key back. An update fills a key the release ADDS to the presets with the base preset's value, so a hardened install is hardened about the new knob, and so is a custom one that started from hardened |
+| **CP5** | **Hardened**: `shell_approval_mode: always`; `sandbox_drop_capabilities`, `sandbox_run_as_user` and `sandbox_read_only_root` on; `sandbox_max_disk_growth_mb: 4096` and `sandbox_max_file_mb: 1024`; `tool_approvals` `write` and `edit` true. Everything else as it ships: the fallback, WSL, SSH and git writes off, the protections that ship on kept on, and the tools off |
+| **CP6** | **Permissive**: `read`, `view_image`, `write`, `edit`, `shell`, `shell_background`, `shell_monitor`, `shell_interactive` and `shell_input` on; `shell_approval_mode: contained`; `allow_git_writes: true`. `allow_insecure_sandbox_fallback` and `auto_approve_sandbox_fallback` stay off -- the one thing the request named -- and so do WSL and SSH; the container's flags, the disk bounds and redaction stay as they ship |
+| **CP7** | **Every launch names its preset**, on the startup-notice channel both shells write (not in a shared deployment): what hardened is known to break, with the preset's own figures; for custom, its base, the keys that differ and how to put them back. The TUI sidebar shows the preset above the posture badge, hidden for the shipped default; `/config preset` says the state and what each preset sets, and `/config <key>` says what its base sets for a covered key |
+| **CP8** | **Hardened refuses nothing; a failed command says which protection may explain it.** When a command fails -- a one-shot's non-zero exit, a session's non-zero exit or disk stop -- and its output carries a protection's signature (`Read-only file system`, `Permission denied`, `Operation not permitted`, `File size limit exceeded`, the growth cap's stop) while that protection is on and can reach where it ran, the result ends with a line naming the key, whether a preset set it, and how to relax it |
+| **CP9** | **`--preset` is written before anything reads the posture, and folds in through `posture.apply_cli`** -- the first flag that does, so UN2's ordering guard is live on a preset launch that changes anything. Below every `parser.error`, so a refused command line writes nothing. A `config.yaml` that cannot be written refuses the launch (exit 2) with nothing changed, rather than running a preset the file does not hold |
+| **CP10** | **The drift guard**: every authority key is a preset key or in `OUTSIDE_PRESETS` with a reason; every posture field maps to a preset key; every tool that ships off is a preset key; every preset sets exactly the covered keys; `default` equals the shipped file; hardened is never looser than default, and tightens every key that ships at its loose end unless `HARDENED_LEAVES_LOOSE` names it with a reason; permissive never turns on the host fallback, its auto-approve, WSL or SSH. A new protection that ships off cannot be added without a decision about hardened |
+
+### What §141 deliberately does not change
+
+- **The shipped values.** `default` is them, and `config.yaml` ships `preset: default`.
+- **UN1.** There is still one file, read once at import; a preset is values in that file, not a
+  second location, and the posture still has no environment input.
+- **The authority gate.** `/config preset` is behind the same confirmation as every authority key,
+  and lists each key it changes.
+- **The badge's rule (UN3).** `unsafe_reasons()` still describes every weakening, so permissive's
+  `contained` and `allow_git_writes` appear on the posture badge as they would if set by hand.
+
+### Built (batch 327)
+
+- **`config_schema.py`**: the `preset` key (`PresetName`), `PRESET_SCALARS`, `PRESET_TOOL_LEAVES`,
+  `PRESET_LEAVES`, `PRESETS`, `OUTSIDE_PRESETS`, `PRESET_DIRECTION`, `SHELL_MODE_STRICTNESS`,
+  `HARDENED_LEAVES_LOOSE`, `leaf_value`, `PresetState`, `preset_state`, `rebuild_tool_tables`;
+  `preset` in `HARNESS_AUTHORITY_KEYS`. **`config.yaml`**: the key and what each preset does.
+- **`config_edit.py`**: the write-through in `propose` (`Proposal.also`), `commit` stopping when any
+  covered key moved while the confirmation waited, the effect sentence, and `explain`'s preset lines.
+- **`config_update.py`**: `preset_fill` and the report's `preset` line.
+- **`core/presets.py`** (new): the launch line, the sidebar lines and the failure hints.
+- **`main.py`**: `--preset` and `_apply_preset`; **`security/posture.py`**: `config_fields`;
+  **`tools/builtin/shell.py`** and **`core/session_wake.py`**: the hints; **`core/config_loader.py`**:
+  the `settings.json` refusal; **`tui/`**: `PresetBadge` and the confirmation's list.
+- **`tests/test_config_presets.py`** (new), **`TestThePresetFlag`** in `test_cli.py` and
+  **`TestAnUpdateCarriesThePreset`** in `test_config_update.py`; `test_posture.py`'s dormant-guard
+  class became `TestTheOrderingGuardIsLiveOnAPresetLaunch`. Twelve mutations, one per claim, all
+  killed.
+
+### Gap register (§141)
+
+- **A preset whose value for a key it already covers changes in a later release** reaches nobody by
+  itself: the file holds the old value, so the config reads as `custom (from <base>)` naming the key,
+  and `--preset <base>` applies the new one. Only keys a release ADDS are filled (CP4).
+- **A checkout updated with `git pull`** has no merge step: a new covered key arrives at its shipped
+  value, and a hardened checkout reads as custom naming it, with the same remedy.
+- **A failure hint is a matched phrase**, so it says "may": `Permission denied` has other causes, and
+  a protection's failure worded differently by some program gets no line.
+
 ---
 
 ## §140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk

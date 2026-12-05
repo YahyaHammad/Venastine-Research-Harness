@@ -61,6 +61,7 @@ from core import (
     compaction,
     config_loader,
     live_runs,
+    presets,
     session_wake,
     shell_sessions,
     usage_view,
@@ -152,6 +153,7 @@ from tui.widgets import (
     GoalBanner,
     NetworkLine,
     PostureBadge,
+    PresetBadge,
     PromptInput,
     RavenPanel,
     ResearchProgress,
@@ -1441,6 +1443,10 @@ class VenastineApp(App):
                                  still_when_idle=hosted.is_hosted(),
                                  id="raven")
                 yield EffortRaven(id="effort-raven")
+                # ROADMAP_v3 §141 (CP7). The preset, directly above the
+                # posture badge it so often explains, and hidden for the
+                # shipped default the way that badge is.
+                yield PresetBadge(presets.badge_lines(), id="preset-badge")
                 # §40. Above the ravens' siblings and always in view: a
                 # posture is not a transient, so it does not belong in the
                 # transcript where it would scroll away.
@@ -8348,12 +8354,19 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
     # decision id, in a modal whose whole job is to say precisely what a
     # key permits. Only the first character is meant to move.
     effect = config_edit.AUTHORITY_EFFECT[key]
+    # ROADMAP_v3 §141 (CP3). A preset writes every key it covers with its
+    # own line, so the confirmation lists each one that moves: the person
+    # is told what they are turning on, key by key, as for any other.
+    also = "".join(
+        f"{name}: {config_edit.shown(before)} -> {config_edit.shown(after)}\n"
+        for name, before, after in proposal.also)
     body = (f"{effect[:1].upper() + effect[1:]}\n\n"
             f"{row.name}\n"
             f"  now:  {config_edit.shown(proposal.before)}\n"
             f"  after: {config_edit.shown(proposal.after)}\n\n"
-            f"No settings file, environment variable or tool call can "
-            f"change this. Writing it needs you.")
+            + (f"{also}\n" if also else "")
+            + "No settings file, environment variable or tool call can "
+              "change this. Writing it needs you.")
 
     def _decided(confirmed) -> None:
         if confirmed:
@@ -8407,7 +8420,10 @@ def _config_write(app: VenastineApp, proposal) -> None:
     app._transcript.write_system(
         f"config.yaml: {written.name} is now "
         f"{config_edit.shown(written.after)} "
-        f"(was {config_edit.shown(written.before)}).")
+        f"(was {config_edit.shown(written.before)})"
+        + (f", and {len(written.also)} key"
+           f"{'' if len(written.also) == 1 else 's'} it sets with it."
+           if written.also else "."))
     _config_offer_restart(app, written.name)
 
 

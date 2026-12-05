@@ -194,6 +194,7 @@ list which is a decision rather than an omission.
 - [MCP teardown (ROADMAP_v2 §37 F6, #64)](#mcp-teardown-roadmap_v2-37-f6-64)
 - [Network limits (ROADMAP_v3 §53)](#network-limits-roadmap_v3-53)
 - [Reading web pages and PDFs (ROADMAP_v3 §92)](#reading-web-pages-and-pdfs-roadmap_v3-92)
+- [Presets (ROADMAP_v3 §141)](#presets-roadmap_v3-141)
 - [Shell / sandbox (ROADMAP §7)](#shell-sandbox-roadmap-7)
 - [Output redaction (#167/#49, batch 20)](#output-redaction-16749-batch-20)
 - [Compaction (ROADMAP_v2 §21)](#compaction-roadmap_v2-21)
@@ -1221,6 +1222,44 @@ one at a time. `0` turns it off for every other host. A turn not had within
 a minute is a result, "nothing was sent". robots.txt's Crawl-delay is not
 read (§136). Not an authority key: it decides how fast pages are asked for,
 not which.
+
+## Presets (ROADMAP_v3 §141)
+
+### `preset`
+
+`default`. The owner's request (batch 327): the shipped values are a balance
+between security and working with existing projects, and moving to a stricter
+or a looser one meant editing this file key by key. A preset is a fixed value
+for every key it covers -- the fifteen frozen-posture keys, the
+`tool_permissions` entries that ship false, and `tool_approvals` `write` and
+`edit` -- and `config_schema.PRESETS` holds all three: `default` is the
+shipped values (a test holds the two together), `hardened` turns on every
+protection that ships off because it was measured to break a setup and asks
+before every shell command, write and edit, and `permissive` turns on read,
+write, edit and shell with their sessions, runs a contained command unasked
+and lets the agent write `.git` -- never the host fallback or its
+auto-approve.
+
+**Written through, not overlaid** (CP3, the owner's choice). `--preset NAME`
+and `/config preset NAME` write the preset's value into every covered key
+beside this line, so the file always says what runs and later launches keep
+it. The alternative -- this line alone deciding, with the keys below holding
+values nothing read -- would have made the file say one thing while the
+launch ran another.
+
+**This line is the BASE, and `custom` is worked out, never written** (CP1,
+CP4). An edit to a covered key, by hand or with `/config`, makes the config
+`custom (from <base>)` by comparison alone; `custom` is not a value this key
+takes, because a label that could say it while the values said `hardened`
+would be a second answer to one question. The base is what lets an update
+reach the right people: a key a release ADDS to the presets is filled with
+the base's value (`config_update.preset_fill`), so a hardened install is
+hardened about it too.
+
+**An AUTHORITY key** -- one write sets every covered key -- so `/config`
+asks first and lists each key it changes, and `settings.json` refuses it by
+name: a project's settings beat the user's, and a cloned repository naming
+`permissive` would turn shell on.
 
 ## Shell / sandbox (ROADMAP §7)
 

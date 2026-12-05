@@ -177,6 +177,16 @@
     padding: 1 0 0 0;
 }
 
+/* ROADMAP_v3 §141 (CP7). Which preset this launch runs, above the posture
+   badge and hidden for the shipped default, its shape. Not $error: a preset
+   is a choice the user made, and hardened is not a warning. */
+#preset-badge {
+    height: auto;
+    color: $accent;
+    text-style: bold;
+    padding: 1 0 0 0;
+}
+
 /* Batch 59's agent stack. Auto height and hidden until there is an active
    agent or a running spawn, so it costs no rows in the ordinary case --
    the same shape #posture-badge and #usage-line already use. No colours

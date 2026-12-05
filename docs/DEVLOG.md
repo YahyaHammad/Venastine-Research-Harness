@@ -35788,3 +35788,53 @@ path with a space ran and reported.
 - Full suite on the commit: 12575 passed, 116 skipped (12691).
 - ruff clean; bandit nothing outside the baseline, its count check passing; gitleaks clean.
 - No workflow files changed.
+
+## Batch 327 -- presets: hardened, permissive and the shipped default, and `custom` when the file differs (ROADMAP_v3 §141, CP1-CP10) (2026-12-05)
+
+The owner's request: two presets beside the shipped default, switched before launch without
+editing `config.yaml` each time -- `hardened`, the security measures that ship off, for users who
+take security seriously at the cost of existing projects or a fresh setup, and `permissive`, read,
+write, edit and shell on without the insecure fallback, for casual users. Asked before building, in
+two rounds; every answer is in §141's record. The one the owner wrote rather than picked is the
+model: three fixed presets, `custom` as `config.yaml` taken literally, an edit detaching from the
+preset it started from, and a relaunch keeping whatever was last set unless a preset is applied
+again. That became write-through with `preset:` as the base and the state worked out by comparison
+(CP3, CP4), which the second round confirmed.
+
+**What was inventoried first.** The five protections that ship off because each was measured to
+break an ordinary workflow (§132's three container flags, §140's two disk caps), the shell's
+approval mode, and the approvals for `write` and `edit`; the nine tool entries that ship off; and
+everything already at its strict end. Also that the posture has no environment input by design
+(UN1) and that `apply_cli`'s guard had been dormant since batch 142 for want of a flag.
+
+**Built.** `config_schema.py` holds the presets as data -- `PRESETS`, the covered keys
+(`PRESET_LEAVES`), `OUTSIDE_PRESETS` with a reason per authority key, the direction table, and
+`preset_state` -- because `config_update` reads them at merge time and must import nothing new.
+`config_edit.propose("preset", NAME)` places every covered value beside the line and validates the
+whole document; `commit` stops if any covered key moved while the confirmation waited (UC1's rule
+over the whole list). `main._apply_preset` writes it above `posture.apply_cli`, rebinds `config`'s
+covered keys, rebuilds the two tool tables and folds the posture fields in through
+`posture.config_fields()` -- the first launch flag to feed the guard, so it is live on a preset
+launch (`test_posture.py`'s batch-142 gate went red as designed, and the three places it names
+moved). `config_update.preset_fill` gives a key a release adds to the presets the base's value.
+`core/presets.py` (new) says the `[preset]` launch line, the sidebar lines and the failure hints,
+which `shell.run` and `session_wake` add to a failed command's result. `settings.json` refuses
+`preset` by name. In the TUI, `PresetBadge` sits above the posture badge, and `/config preset`'s
+confirmation lists each key it changes.
+
+**Measured after.** Through the real CLI on a throwaway copy of the harness, HOME and every state
+path redirected: `--preset hardened` wrote the file and the launch line named it; a plain relaunch
+was still hardened; `--preset permissive` was named and its `contained` and git-writes weakenings
+appeared on the posture banner, as they would if set by hand; `--preset default` restored the
+shipped values; a hand edit to `tool_permissions.shell` read as `custom (from hardened: 1 key
+differs -- tool_permissions.shell)` with the way back; and a read-only `config.yaml` refused
+`--preset` with exit 2, the file unchanged and no temp file left. Not measured live: the failure
+hints against a real container, which the tests drive through `shell.run` and the wake builder.
+
+**Verification.**
+- 61 tests in `tests/test_config_presets.py` (the drift guard first, with a class showing each
+  check failing on what it exists to catch), six in `test_cli.py`'s `TestThePresetFlag`, two in
+  `test_config_update.py`'s `TestAnUpdateCarriesThePreset`; `test_posture.py`'s dormant-guard class
+  became `TestTheOrderingGuardIsLiveOnAPresetLaunch`.
+- 12 mutations against a green control, one per claim. 11 were killed at once; the survivor -- the
+  merge not using the fill -- was a missing end-to-end test, and the one added for it kills it.

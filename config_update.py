@@ -210,6 +210,11 @@ class Report:
     #: Names this version adds, which arrive at their own defaults.
     added: list = dataclasses.field(default_factory=list)
     note: str = ""
+    #: ROADMAP_v3 §141 (CP4). `(name, value)` for each key this version adds
+    #: to the presets, set to the value of the preset `preset:` names rather
+    #: than the shipped one; and that preset.
+    preset_filled: list = dataclasses.field(default_factory=list)
+    preset_base: str = ""
 
     @property
     def quiet(self) -> bool:
@@ -223,7 +228,7 @@ class Report:
         if self.action in ("mirrored", "skipped"):
             return True
         if self.action in ("updated", "reinstalled"):
-            return not (self.restored or self.dropped)
+            return not (self.restored or self.dropped or self.preset_filled)
         return False
 
     def lines(self) -> list[str]:
@@ -257,9 +262,17 @@ class Report:
             out.append(f"  dropped : {len(self.dropped)}")
             for name, value, why in self.dropped:
                 out.append(f"    {name} = {_short(value)}   ({why})")
+        if self.preset_filled:
+            out.append(f"  preset  : {len(self.preset_filled)} new "
+                       f"setting(s) set as the {self.preset_base} preset "
+                       f"sets them")
+            for name, value in self.preset_filled:
+                out.append(f"    {name} = {_short(value)}   [AUTHORITY]")
         if self.added:
             out.append(f"  new     : {len(self.added)} setting(s) this "
-                       f"version adds, at their shipped defaults")
+                       f"version adds, at their shipped defaults"
+                       + (" unless the preset set them"
+                          if self.preset_filled else ""))
         if self.action == "reinstalled":
             # A re-extracted package and a deliberate revert to the defaults
             # look identical from here -- both leave config.yaml matching the
@@ -699,10 +712,17 @@ def _merge_into(state: str, live: str, was: str, now: str,
                    if os.path.exists(shipped_path) else None)
 
     wanted = deviations(mine, was_shipped)
+    preset_base, filled = preset_fill(mine, was_shipped, theirs)
+    wanted.update(filled)
     text, newline, kept, dropped, base = merge(wanted, live)
 
     old_leaves = leaves(was_shipped) if was_shipped is not None else {}
     new_leaves = leaves(theirs)
+    # A filled key is the preset's value, not one the user chose, so it is
+    # reported as such rather than among the settings that were kept.
+    preset_filled = [(name, value) for name, value, _ in kept
+                     if name in filled]
+    kept = [entry for entry in kept if entry[0] not in filled]
     overridden = [name for name, _, _ in kept
                   if name in old_leaves and old_leaves[name] != new_leaves.get(name)]
     added = [name for name in new_leaves if name not in old_leaves] \
@@ -710,7 +730,8 @@ def _merge_into(state: str, live: str, was: str, now: str,
 
     report = Report(action=action, detail=f"{was} -> {now}" if was != now
                     else now, restored=kept, dropped=dropped,
-                    overridden=overridden, added=added)
+                    overridden=overridden, added=added,
+                    preset_filled=preset_filled, preset_base=preset_base)
 
     # THE ORDER IS THE DESIGN (ROADMAP_v3 §119, MR1). A launch can stop at
     # any line below -- a full disk, a read-only file, a closed terminal --
@@ -748,6 +769,35 @@ def _merge_into(state: str, live: str, was: str, now: str,
         _forget(os.path.join(state, SEEN_FILE))
     _record_install(live)
     return report
+
+
+def preset_fill(mine: dict, was_shipped: Optional[dict],
+                theirs: dict) -> tuple[str, dict]:
+    """`(base, {name: value})`: the keys this version ADDS to the presets,
+    at the value of the preset the user's file names (ROADMAP_v3 §141, CP4).
+
+    A preset is written into the file, so after an update every key it
+    already covered carries the user's own value across like any other. A
+    key the release adds has no value of the user's to carry, and would
+    arrive at the shipped one -- which for a hardened install is the
+    protection off, the exact gap the drift guard exists to close. So it
+    arrives at the base preset's value instead.
+
+    Nothing for the adoption fallback (no record of the old shipped file,
+    so nothing can say which keys are new), for a file from before presets
+    existed (no `preset:` line), or for `default`, whose values ARE the
+    shipped ones.
+    """
+    import config_schema
+
+    base = mine.get(config_schema.PRESET_KEY)
+    if (was_shipped is None or base not in config_schema.PRESETS
+            or base == "default"):
+        return "", {}
+    old, new = leaves(was_shipped), leaves(theirs)
+    values = config_schema.PRESETS[base]
+    return base, {name: values[name] for name in config_schema.PRESET_LEAVES
+                  if name in new and name not in old}
 
 
 def _forget(path: str) -> None:

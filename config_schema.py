@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+from types import MappingProxyType
 from typing import Annotated, Any, Literal, Optional
 
 from pydantic import (
@@ -188,6 +189,10 @@ CompactionStrategy = Literal["rederive", "chain"]
 
 #: ROADMAP_v3 §110 (AD2): which file a research run's report.md is.
 ReportStyle = Literal["synthesis", "draft-first"]
+
+#: ROADMAP_v3 §141 (CP1): the base preset `preset:` records. `custom` is
+#: deliberately not one -- see the presets section at the end of this file.
+PresetName = Literal["default", "hardened", "permissive"]
 
 
 class _Model(BaseModel):
@@ -457,6 +462,12 @@ class HarnessConfig(_Model):
     # turns it off. Not authority: it decides how fast pages are asked for,
     # not which.
     network_host_min_interval_s: NonNegativeNumber
+
+    # -- Preset (ROADMAP_v3 §141) ------------------------------------------
+    # The BASE: the preset last applied, whose values the keys in
+    # PRESET_LEAVES held when it was written. An AUTHORITY key, since
+    # writing it writes every one of them (CP3).
+    preset: PresetName
 
     # -- Shell / sandbox ---------------------------------------------------
     shell_binary: str
@@ -735,6 +746,8 @@ DERIVED_VALUES = ("OUTPUT_DIR", "WORKSPACE_DIR_EXPLICIT")
 #: the user already chose -- the line `core/config_loader.py` draws between
 #: authority and cost.
 HARNESS_AUTHORITY_KEYS = frozenset({
+    # ROADMAP_v3 §141 (CP3): one write sets every key in PRESET_LEAVES.
+    "preset",
     "shell_approval_mode",
     # ROADMAP_v3 §56 (JV8): the decision model's endpoint, model, key name,
     # wait, failure action and thresholds. Each decides whether, or by
@@ -1093,3 +1106,295 @@ def tool_approvals_dataclass() -> type:
         ToolApprovals = _make_dataclass(
             "ToolApprovals", current().tool_approvals)
     return ToolApprovals
+
+
+# ---------------------------------------------------------------------------
+# ---- Presets (ROADMAP_v3 §141, CP1-CP10) ----------------------------------
+# ---------------------------------------------------------------------------
+#
+# THREE FIXED STATES OF THE SECURITY AND TOOL KEYS, AND `custom`, WHICH IS
+# NOT A FOURTH STATE BUT A DIFFERENCE FROM ONE OF THEM (CP1).
+#
+# A preset is a complete value for every name in `PRESET_LEAVES` and for
+# nothing else. `--preset NAME` and `/config preset NAME` WRITE those values
+# into config.yaml together with `preset: NAME` -- write-through, the owner's
+# choice (CP3) -- so the file always says what runs and no value is held
+# anywhere else. `preset:` records the BASE, the preset last applied. A
+# launch runs under that base while every preset key still holds the base's
+# value, and under `custom (from <base>)` once any does not: an edit to one,
+# by hand or with /config, detaches without anything recording that it did,
+# because the comparison IS the record (CP4).
+#
+# WHY A BASE AND NOT A `custom` LABEL. A release that adds a key to a preset
+# has to reach the people who chose that preset, and only the base says who
+# they are: `config_update` fills a NEW preset key with the base preset's
+# value, so a hardened install is hardened about the new knob after its next
+# update, and a custom install that started from hardened is too.
+#
+# WHY HERE. These are values of this file's keys, and `config_update` has to
+# read them at merge time without importing anything this module does not
+# already import; the drift guard in `tests/test_config_presets.py` holds
+# them against `HARNESS_AUTHORITY_KEYS` two screens up.
+
+#: The values `preset:` takes. `custom` is deliberately not one: it is what
+#: the file is when it differs from its base, and a label that could say
+#: `custom` while the values said `hardened` would be a second answer to one
+#: question.
+PRESET_NAMES = ("default", "hardened", "permissive")
+#: The key that records the base.
+PRESET_KEY = "preset"
+#: The state's name when the file differs from its base.
+CUSTOM = "custom"
+
+#: The top-level keys a preset sets (CP2): the frozen posture's own keys,
+#: `shell_approval_mode` among them. Where a command may run and what it may
+#: do there -- never WHO is asked (the classifier) or WHERE research content
+#: is sent (the rosters), which `OUTSIDE_PRESETS` names with its reasons.
+PRESET_SCALARS = (
+    "shell_approval_mode",
+    "allow_insecure_sandbox_fallback",
+    "auto_approve_sandbox_fallback",
+    "allow_wsl_backend",
+    "allow_ssh_backend",
+    "allow_git_writes",
+    "sandbox_no_new_privileges",
+    "sandbox_drop_capabilities",
+    "sandbox_run_as_user",
+    "sandbox_read_only_root",
+    "sandbox_drop_mknod_setfcap",
+    "sandbox_min_free_disk_mb",
+    "sandbox_max_disk_growth_mb",
+    "sandbox_max_file_mb",
+    "redact_tool_outputs",
+)
+
+#: The table entries a preset sets (CP2): every tool that ships off, which
+#: are the ones that read, write or run something on this machine, and the
+#: approval for the two that change a file.
+PRESET_TOOL_LEAVES = (
+    "tool_permissions.read",
+    "tool_permissions.view_image",
+    "tool_permissions.write",
+    "tool_permissions.edit",
+    "tool_permissions.shell",
+    "tool_permissions.shell_background",
+    "tool_permissions.shell_monitor",
+    "tool_permissions.shell_interactive",
+    "tool_permissions.shell_input",
+    "tool_approvals.write",
+    "tool_approvals.edit",
+)
+
+#: Every name a preset sets, in the address space `/config` uses.
+PRESET_LEAVES = PRESET_SCALARS + PRESET_TOOL_LEAVES
+
+#: Authority keys no preset touches, each with the reason (CP2). The drift
+#: guard fails on an authority key that is in neither this nor
+#: `PRESET_SCALARS`, so a new one has to be placed before it can ship.
+OUTSIDE_PRESETS = {
+    "shell_classifier_style": "who decides under `classified`, not whether "
+                              "anything is asked; a preset that reset it "
+                              "would erase a configured model",
+    "shell_classifier_url": "as shell_classifier_style",
+    "shell_classifier_model": "as shell_classifier_style",
+    "shell_classifier_credential": "as shell_classifier_style",
+    "shell_classifier_timeout_s": "as shell_classifier_style",
+    "shell_classifier_on_fail": "as shell_classifier_style",
+    "shell_classifier_min_containedness": "as shell_classifier_style",
+    "shell_classifier_max_risk": "as shell_classifier_style",
+    "shell_classifier_max_modification": "as shell_classifier_style",
+    "shell_classifier_max_network": "as shell_classifier_style",
+    "ensemble_models": "names the providers research content is sent to: "
+                       "a choice of provider, not of protection",
+    "critic_model": "as ensemble_models",
+    "embedder_model": "as ensemble_models",
+    "tool_permissions": "a table; its entries that ship off are "
+                        "PRESET_TOOL_LEAVES, and the rest ship on and stay",
+    "tool_approvals": "a table; write and edit are PRESET_TOOL_LEAVES",
+    "preset": "the base itself",
+}
+
+#: The shipped values, which ARE the default preset: a test holds every one
+#: against config.yaml as it ships.
+_DEFAULT_PRESET = {
+    "shell_approval_mode": "tiered",
+    "allow_insecure_sandbox_fallback": False,
+    "auto_approve_sandbox_fallback": False,
+    "allow_wsl_backend": False,
+    "allow_ssh_backend": False,
+    "allow_git_writes": False,
+    "sandbox_no_new_privileges": True,
+    "sandbox_drop_capabilities": False,
+    "sandbox_run_as_user": False,
+    "sandbox_read_only_root": False,
+    "sandbox_drop_mknod_setfcap": True,
+    "sandbox_min_free_disk_mb": 1024,
+    "sandbox_max_disk_growth_mb": 0,
+    "sandbox_max_file_mb": 0,
+    "redact_tool_outputs": True,
+    "tool_permissions.read": False,
+    "tool_permissions.view_image": False,
+    "tool_permissions.write": False,
+    "tool_permissions.edit": False,
+    "tool_permissions.shell": False,
+    "tool_permissions.shell_background": False,
+    "tool_permissions.shell_monitor": False,
+    "tool_permissions.shell_interactive": False,
+    "tool_permissions.shell_input": False,
+    "tool_approvals.write": False,
+    "tool_approvals.edit": False,
+}
+
+PRESETS = MappingProxyType({
+    "default": MappingProxyType(dict(_DEFAULT_PRESET)),
+    # CP5, the owner's list: every protection that ships off because it was
+    # measured to break an ordinary workflow, on; every shell command asks;
+    # a write or an edit asks. The tools stay off, as they ship.
+    "hardened": MappingProxyType({
+        **_DEFAULT_PRESET,
+        "shell_approval_mode": "always",
+        "sandbox_drop_capabilities": True,
+        "sandbox_run_as_user": True,
+        "sandbox_read_only_root": True,
+        "sandbox_max_disk_growth_mb": 4096,
+        "sandbox_max_file_mb": 1024,
+        "tool_approvals.write": True,
+        "tool_approvals.edit": True,
+    }),
+    # CP6, the owner's list: the tools a casual user turns on anyway, a
+    # contained command unasked, and a writable .git. The host fallback and
+    # its auto-approve stay off -- the one thing the request named -- and so
+    # do WSL and SSH, which are not sandboxes at all.
+    "permissive": MappingProxyType({
+        **_DEFAULT_PRESET,
+        "shell_approval_mode": "contained",
+        "allow_git_writes": True,
+        "tool_permissions.read": True,
+        "tool_permissions.view_image": True,
+        "tool_permissions.write": True,
+        "tool_permissions.edit": True,
+        "tool_permissions.shell": True,
+        "tool_permissions.shell_background": True,
+        "tool_permissions.shell_monitor": True,
+        "tool_permissions.shell_interactive": True,
+        "tool_permissions.shell_input": True,
+    }),
+})
+
+#: Which way each preset key tightens (CP10), read by the drift guard and by
+#: nothing that decides anything at run time.
+#:   "on"     true is the stricter value
+#:   "off"    false is the stricter value
+#:   "cap"    0 is off; a smaller positive number is stricter
+#:   "floor"  0 is off; a larger number is stricter
+#:   "mode"   SHELL_MODE_STRICTNESS, loosest first
+PRESET_DIRECTION = MappingProxyType({
+    "shell_approval_mode": "mode",
+    "allow_insecure_sandbox_fallback": "off",
+    "auto_approve_sandbox_fallback": "off",
+    "allow_wsl_backend": "off",
+    "allow_ssh_backend": "off",
+    "allow_git_writes": "off",
+    "sandbox_no_new_privileges": "on",
+    "sandbox_drop_capabilities": "on",
+    "sandbox_run_as_user": "on",
+    "sandbox_read_only_root": "on",
+    "sandbox_drop_mknod_setfcap": "on",
+    "sandbox_min_free_disk_mb": "floor",
+    "sandbox_max_disk_growth_mb": "cap",
+    "sandbox_max_file_mb": "cap",
+    "redact_tool_outputs": "on",
+    "tool_permissions.read": "off",
+    "tool_permissions.view_image": "off",
+    "tool_permissions.write": "off",
+    "tool_permissions.edit": "off",
+    "tool_permissions.shell": "off",
+    "tool_permissions.shell_background": "off",
+    "tool_permissions.shell_monitor": "off",
+    "tool_permissions.shell_interactive": "off",
+    "tool_permissions.shell_input": "off",
+    "tool_approvals.write": "on",
+    "tool_approvals.edit": "on",
+})
+
+#: `shell_approval_mode`'s values, loosest first. `classified` is tiered
+#: with a model allowed to say yes, so it sits below tiered; `contained`
+#: lets every confined command through, so below that.
+SHELL_MODE_STRICTNESS = ("never", "contained", "classified", "tiered",
+                         "always")
+
+#: Preset keys whose shipped value is the loose one and that hardened
+#: nevertheless leaves there, each with its reason. EMPTY: hardened turns on
+#: every protection that ships off. A key added here is a decision the drift
+#: guard makes someone write down.
+HARDENED_LEAVES_LOOSE: dict = {}
+
+
+def leaf_value(source: Any, name: str) -> Any:
+    """One preset name's value in a validated config or a raw document.
+
+    Both shapes, because the launch asks about the model it bound and
+    `config_update` about a document it has not validated yet.
+    """
+    if "." in name:
+        table, leaf = name.split(".", 1)
+        holder = (source.get(table) if isinstance(source, dict)
+                  else getattr(source, table, None))
+        if isinstance(holder, dict):
+            return holder.get(leaf)
+        return getattr(holder, leaf, None)
+    if isinstance(source, dict):
+        return source.get(name)
+    return getattr(source, name, None)
+
+
+@dataclasses.dataclass(frozen=True)
+class PresetState:
+    """Which preset a config is, worked out from its values (CP4)."""
+
+    base: str
+    #: The preset names whose value differs from the base's, in
+    #: `PRESET_LEAVES` order. Empty means the config IS its base.
+    differs: tuple = ()
+
+    @property
+    def name(self) -> str:
+        return CUSTOM if self.differs else self.base
+
+    def describe(self) -> str:
+        """`hardened`, or `custom (from hardened: 2 keys differ -- ...)`."""
+        if not self.differs:
+            return self.base
+        count = len(self.differs)
+        shown = ", ".join(self.differs[:4])
+        more = f", and {count - 4} more" if count > 4 else ""
+        noun = "key differs" if count == 1 else "keys differ"
+        return (f"{CUSTOM} (from {self.base}: {count} {noun} -- "
+                f"{shown}{more})")
+
+
+def preset_state(source: Any) -> PresetState:
+    """The state of a validated config or a raw document.
+
+    A label this version does not know reads as `default`, so a document
+    from before presets existed is `default` or `custom (from default)` --
+    which is what it was.
+    """
+    base = leaf_value(source, PRESET_KEY)
+    if base not in PRESETS:
+        base = "default"
+    values = PRESETS[base]
+    differs = tuple(name for name in PRESET_LEAVES
+                    if leaf_value(source, name) != values[name])
+    return PresetState(base=base, differs=differs)
+
+
+def rebuild_tool_tables() -> tuple:
+    """Build `ToolPermissions` and `ToolApprovals` again from the document
+    this process now holds. `main.py`'s `--preset` is the only caller: the
+    one moment in a launch when config.yaml changes under a process that has
+    already bound it, before anything has read a permission (CP9)."""
+    global ToolPermissions, ToolApprovals
+    ToolPermissions = None
+    ToolApprovals = None
+    return tool_permissions_dataclass(), tool_approvals_dataclass()
