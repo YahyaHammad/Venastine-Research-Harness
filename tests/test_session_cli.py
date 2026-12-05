@@ -814,6 +814,8 @@ class TestTheCommandsRefusedWhileItWaits:
                 handlers[node.args[1].id] = node.args[0].value
         methods = {"action_pick_thread": "threads",
                    "switch_to_thread": "resume",
+                   # `/research --study run` (ROADMAP_v3 §115, ME3).
+                   "_research_study": "research",
                    # A message, not a command: SS2 as amended.
                    "on_prompt_input_submitted": None}
         sites = set()

@@ -59,7 +59,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
-- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3 and ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, and count the published tiers each confidence constant decides)
+- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms and ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, and run a user's own case set under the pipeline and an agent on the same budget, graded blind)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
@@ -5499,9 +5499,9 @@ and it ranks no model; it reports what the runs recorded.
 
 ## §115. Comparing research runs and keeping their settings
 
-**ME1 BUILT in batch 311, ME2 in batch 321.** The owner chose configured embeddings and asked
-the harness to retain every attempt's settings. ME3 and ME4 remain
-proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
+**ME1 BUILT in batch 311, ME2 in batch 321, ME3's first part in batch 326.** The owner chose
+configured embeddings and asked the harness to retain every attempt's settings. ME3's knock-out
+arms and ME4 remain proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
 
 Before this work, completed run records held the exact question, final claims
 and tiers, and partial model information. They could not establish that two runs
@@ -5579,12 +5579,108 @@ moves one constant at a time, so it says nothing about two moved together. And `
 `ungrounded` keep their weights: the first is the scale itself, and an ungrounded factual claim is
 UNVERIFIED whatever its weight.
 
-### Design Decisions Record — §115 (ME1, ME2)
+### ME3: a study, run under arms and graded blind (batch 326)
+
+The owner asked for §114 next, then chose to build ME3 first: §114's FP4 holds the falsification
+pass behind §115, and ME1's comparison refuses runs whose settings differ, so it cannot set a run
+with a new pass against one without it. This first part is the runner, the agent baseline and
+blind grading; the arms that remove one pass at a time, and a model that grades, come later.
+
+**What the code did (main `cb08743`, 0.3.41).** Nothing could run a question set, nothing ran
+an agent baseline, and nothing could hide which answer came from where. Measured on the owner's
+completed runs, a research run's cost is dominated by its first two passes: in the one that
+recorded per-pass figures, Pass 0 and Pass 1 took 71 of its passes' 115 minutes and 24.8M of
+their 34.0M input tokens. One agent loop could be capped with `max_token_budget`, and
+hitting the cap stops it mid-step with `token_budget_exceeded`.
+
+**The owner's answers.**
+
+- **First part:** the runner, the agent baseline and blind grading.
+- **The case set:** the user's own file, outside the repository; the repository ships an
+  invented example (`docs/study-example.yaml`) and the format (`docs/STUDIES.md`).
+- **The budget:** the agent is capped at the tokens its case's pipeline run spent. Pushing it
+  to spend that budget is available, as the `agent-pushed` arm, and off by default.
+- **Blinding:** strip what code can find, and say the blinding is partial.
+- **The rubric:** a case file may set its own; the proposal's four are the default.
+- **The held-out half:** hidden until asked, and every showing recorded.
+- **Both shells.**
+
+**Built.**
+
+- **`core/reasoning/study.py`** reads the case file and keeps the study's record. An unknown key,
+  a repeated id, a scale answer YAML would read as a boolean, and an agent arm without
+  `pipeline` are refused by name. The record is `<stem>.study/state.json` beside the case file,
+  written whole and moved into place. A cell whose question has changed since it ran is refused.
+- **`core/reasoning/study_run.py`** runs every cell not yet complete, case by case, the
+  pipeline first, as PipelineEvents both shells already draw; a new kind, `study_cell`, tells a
+  shell a new run begins.
+  - A `pipeline` cell is an ordinary research run: unattended, nothing granted, no §20 review,
+    its files written, its id saved the moment it starts. A stopped one is resumed. One whose
+    resume is refused starts again and keeps the old id in `replaced`.
+  - An `agent` cell runs through the pass entry point under its own prompt,
+    `prompts/agent_baseline.md`: the injection defence with an instruction source of its own,
+    and not the preamble that tells a model it is one stage of a pipeline. It uses the main
+    provider, model and effort its pipeline run recorded, and its budget is that run's input and
+    output tokens as reported. Its own spend is counted by `usage_view`, the same way. A run on
+    two main models, or with no counts, is skipped with the reason.
+  - `agent-pushed` sends `prompts/agent_baseline_push.md` in the same thread after each answer.
+    It stops when the next round would not fit, when an answer comes back unchanged, when a round
+    does not finish (the answer before it is kept), or at `MAX_PUSH_ROUNDS` (10).
+  - Each agent cell records digests of the prompts it ran with.
+- **`core/reasoning/study_grading.py`** writes the packet, reads the grades back and reports.
+  - A packet has one folder per question and one file per answer under a random code, shuffled,
+    with codes new in every packet. Its README holds the rubric and each question's criteria, and
+    `grades.csv` is filled in. The key stays in state.json.
+  - A case goes in whole, once every arm has run, and a case graded in full is not sent again.
+  - `blind()` removes the two sections the harness appends to a report and `[TIER]` tags, and
+    runs on every arm. A pipeline cell's answer is its final report, whatever `report_style`
+    shows.
+  - A grades value off its scale, an unknown code, or a row whose case is not its code's
+    refuses the whole file, naming the row.
+  - Results by arm: rubric counts, a mean for a numeric scale, tokens a cell, and for the agent
+    arms the share of the budget spent and how each ended.
+- **Shells.** `--study run|status|packet|grades|results <case-file> [...]` and `--held-out` in
+  the CLI; `/research --study ...` in the TUI, where a quoted path is one argument and a shared
+  demo refuses. `run_research`'s event printer is now `_print_research_event`, which a study
+  prints through.
+
+**Measured after.**
+
+- **Through the real CLI, against a local stand-in model server**, with a scratch database and
+  home: two stored pipeline runs of 10,000 tokens each, last seen as started, were found
+  finished.
+  - Each agent cell sent the baseline prompt with no pipeline preamble and the same 16 tools.
+  - `agent` spent 3,500 tokens in one call. `agent-pushed` sent the follow-up in its own thread
+    and stopped after 7,000, the next round not fitting.
+  - The packet held no arm name, model or run id, and none of the stripped tags or sections.
+  - Grades were read back and reported by arm. The held-out half stayed hidden until asked, and
+    the results counted its two showings.
+- **The same run without a stored pipeline run** ran the real pipeline unattended against the
+  stand-in. It recorded the run as it started, failed at Pass 0 (the stand-in writes no JSON),
+  and was resumed by the next `--study run`.
+- **In the mounted TUI**, `/research --study run` on a path with a space ran the study, and
+  `/research --study status` reported it.
+
+**What ME3 does not do yet.**
+
+- **No knock-out arms.** The pipeline with one pass removed is the next part; §98's resume
+  points could make it cheap.
+- **No model grader.** The expert grades every answer.
+- **Blinding is partial.** Confidence a model wrote into its own prose stays, and an answer's
+  shape can still give its arm away.
+- **The match is on tokens, not time.** The cap is checked after each call, so an agent cell
+  can end one call past it. A pipeline run whose calls reported no counts gives a budget from
+  the calls that did, and the cell says so.
+- **Not run against a real provider.** The baseline prompt and the push follow-up are a first
+  choice, recorded by digest in every cell, not a tuned one.
+
+### Design Decisions Record — §115 (ME1, ME2, ME3)
 
 | id | decision |
 |---|---|
 | **ME1** | Compare completed same-question, same-settings runs using the configured embedder, and retain the resolved settings and provider adjustments for each research attempt. |
 | **ME2** | Sweep each confidence constant alone over the published claims of the named completed runs, or of every completed run, by ±0.05, ±0.10 and ±0.15 from each run's recorded value, re-scored by Pass 5's own formula with a tier it does not reproduce left out; in both shells, with no model call. |
+| **ME3** | Run the user's own case file, kept outside the repository, each case under the `pipeline` arm (an unattended research run, nothing granted, no review, resumed when stopped) and the `agent` arm (one agent loop with the same main model, effort and research tools, capped at the tokens that case's pipeline run spent, counted the same way); `agent-pushed`, asked to check and improve its answer while another round fits, is available and off by default. Grade blind from a packet of shuffled answers under random codes, the key kept in the study's record, with what code can find of the harness's own marks removed and the blinding called partial; a case file may set its own rubric, the proposal's four by default. The held-out half is shown only when asked, and every showing is recorded. Both shells. The arms that remove one pass, and a model grader, are not built. |
 
 ---
 

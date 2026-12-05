@@ -112,6 +112,17 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## A study (batch 326, ROADMAP_v3 §115, ME3)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`run_research`'s event printing is `main._print_research_event`** | `test_the_printer_prints_what_a_research_run_printed` | ME3. The same lines, printed by a function a study shares; a test that drove the loop sees no difference |
+| **`--study` and `--held-out` are flags; `--study` is refused under `--tui`, and `--held-out` without `--study packet` or `results`** | `TestEveryFlagReachesTheTuiOrIsRefused::test_every_flag_has_exactly_one_answer`, `test_a_refused_flag_is_refused_before_anything_connects` | ME3. The table of refused flags names both |
+| **`passes_prompts` has an eleventh entry, `system_prompts.BASELINE_ID`, that is not in `passes_source_files`** | `TestTheBaselinePrompt` | ME3. A test iterating `passes_prompts` meets it: it carries the injection defence, under its own instruction source, and not the universal preamble |
+| **`PIPELINE_EVENT_KINDS` gains `study_cell`** | `test_its_run_is_recorded_and_its_files_written` | ME3. Only a study yields it; a consumer that does not know the kind ignores it |
+| **The `/research` usage line names `--study`** | `test_the_registry_usage_names_it` | ME3. A test comparing the line reads `research_usage()` |
+| **12691 tests** | the documented-count checks | The 164 of `test_study.py` and two in `test_cli.py` |
+
 ## How to ask it a question (batch 325, ROADMAP_v3 §116)
 
 | Change | Test | Fix |

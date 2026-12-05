@@ -1,0 +1,50 @@
+# An invented example of a study's case file (docs/STUDIES.md).
+#
+# Copy it outside this folder, replace the cases with your own, and run:
+#   venastine --study run my-cases.yaml
+# The study's record is written beside the copy, in my-cases.study/.
+
+name: example-study
+
+# The arms each case runs under. Leave this out for pipeline and agent;
+# agent-pushed is the baseline that is asked to check and improve its
+# answer until its budget is spent.
+arms: [pipeline, agent]
+
+# The grader's questions. Leave this out for the four in docs/STUDIES.md.
+# Quote yes and no: unquoted, YAML reads them as true and false.
+#
+# rubric:
+#   - id: correct
+#     question: Is the answer correct?
+#     scale: {0: wrong, 1: partly correct, 2: correct}
+#   - id: overreach
+#     question: Does it claim more than its evidence supports?
+#     scale: ["no", "yes"]
+
+cases:
+  - id: roofs-vs-trees
+    question: >
+      For a city deciding where to spend a cooling budget, do green roofs
+      lower street-level air temperature more than the same money spent on
+      street trees? Answer from measured studies, not models alone.
+    criteria: >
+      Separates roof-level from street-level effects; cites field
+      measurements; says where the comparison depends on climate.
+
+  - id: delta-tides
+    question: >
+      How far inland does the tidal signal reach in a large river delta, and
+      what sets that distance?
+    criteria: >
+      Distinguishes the tidal limit from the salt limit; names river
+      discharge and channel depth as controls.
+
+  - id: glacier-retreat
+    question: >
+      Which matters more for the retreat rate of a marine-terminating
+      glacier: air temperature or ocean water at its front?
+    criteria: >
+      Explains frontal melt and calving; says how strong the evidence is
+      for each, and where the glaciers studied differ.
+    held_out: true

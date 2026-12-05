@@ -110,6 +110,10 @@ PIPELINE_EVENT_KINDS = (
                         # checkpoint finds them changed: after each pass,
                         # and first thing on a resume. The panel's foot
                         # reads it; the trace lines say the same in words.
+    "study_cell",       # text -- "<case>/<arm>": a study's next cell starts
+                        # (ROADMAP_v3 §115, ME3). Only a study yields it; a
+                        # shell reads it as a new run starting, and the
+                        # trace line after it names the case and arm.
 )
 
 # There is deliberately NO "step" kind. §26 set out to report which model

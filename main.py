@@ -2685,6 +2685,53 @@ class _ModelWait:
             self._thread.join(timeout=self.POLL_S + 1)
 
 
+def _print_research_event(event) -> None:
+    """Print one PipelineEvent as the CLI shows a research run: shared by
+    `run_research` and a study's cells (ROADMAP_v3 §115, ME3), so a study
+    prints exactly as the runs it is made of. The kinds the caller reads
+    for itself -- the run's id and the finished run -- print nothing
+    here, nor does a study's `study_cell`, whose trace line follows it."""
+    if event.kind == "pass_start":
+        print(f"-> {ansi.for_display(event.pass_id)}", flush=True)
+    elif event.kind == "pass_complete" and event.ok is False:
+        # E14/#115, L6's both-shells rule. Deliberately prints
+        # nothing: the CLI's narrative for this failure is the
+        # trace_line below ("ensemble candidate on X failed --
+        # skipped"), which arrives beside it, and a second line
+        # would say everything twice. This event's capability is
+        # the TUI sidebar resolving its row; the branch exists so
+        # that is a decision rather than an omission.
+        pass
+    elif event.kind == "stage":
+        # Same column as a pass, different marker: a stage that
+        # made no model call is done the moment it is announced,
+        # so an arrow promising something is starting would be
+        # wrong.
+        print(f".. {ansi.for_display(event.pass_id)}", flush=True)
+    elif event.kind == "tool_call":
+        detail = (f"  {ansi.for_display(event.text)}"
+                  if event.text else "")
+        print(f"     > {ansi.for_display(event.tool)}{detail}",
+              flush=True)
+    elif event.kind == "tool_result" and not event.ok:
+        # Successful results print nothing: one line per call is
+        # already the volume, and "it worked" is what the absence
+        # of a failure line says.
+        print(f"     x {ansi.for_display(event.tool)}  "
+              f"{ansi.for_display(event.text)}", flush=True)
+    elif event.kind == "pass_activity":
+        # For the passes that call no tools at all -- Pass 1 and
+        # final synthesis -- this is the only sign of life
+        # between the start line and the end line, and those are
+        # the two longest passes in the run.
+        #
+        # §108 (PW1): with the pass's thinking beside it, its own
+        # figure, so a pass that only thinks is not silent.
+        print(_activity_line(event), flush=True)
+    elif event.kind == "trace_line":
+        print(f"- {ansi.for_display(event.text)}", flush=True)
+
+
 def run_research(
     query: str,
     provider_name: str,
@@ -2771,46 +2818,8 @@ def run_research(
             # here, a tool name can be a server's, and `event.text` is a
             # trace
             # line, a tool argument digest or a tool's own error.
-            if event.kind == "pass_start":
-                print(f"-> {ansi.for_display(event.pass_id)}", flush=True)
-            elif event.kind == "pass_complete" and event.ok is False:
-                # E14/#115, L6's both-shells rule. Deliberately prints
-                # nothing: the CLI's narrative for this failure is the
-                # trace_line below ("ensemble candidate on X failed --
-                # skipped"), which arrives beside it, and a second line
-                # would say everything twice. This event's capability is
-                # the TUI sidebar resolving its row; the branch exists so
-                # that is a decision rather than an omission.
-                pass
-            elif event.kind == "stage":
-                # Same column as a pass, different marker: a stage that
-                # made no model call is done the moment it is announced,
-                # so an arrow promising something is starting would be
-                # wrong.
-                print(f".. {ansi.for_display(event.pass_id)}", flush=True)
-            elif event.kind == "tool_call":
-                detail = (f"  {ansi.for_display(event.text)}"
-                          if event.text else "")
-                print(f"     > {ansi.for_display(event.tool)}{detail}",
-                      flush=True)
-            elif event.kind == "tool_result" and not event.ok:
-                # Successful results print nothing: one line per call is
-                # already the volume, and "it worked" is what the absence
-                # of a failure line says.
-                print(f"     x {ansi.for_display(event.tool)}  "
-                      f"{ansi.for_display(event.text)}", flush=True)
-            elif event.kind == "pass_activity":
-                # For the passes that call no tools at all -- Pass 1 and
-                # final synthesis -- this is the only sign of life
-                # between the start line and the end line, and those are
-                # the two longest passes in the run.
-                #
-                # §108 (PW1): with the pass's thinking beside it, its own
-                # figure, so a pass that only thinks is not silent.
-                print(_activity_line(event), flush=True)
-            elif event.kind == "trace_line":
-                print(f"- {ansi.for_display(event.text)}", flush=True)
-            elif event.kind == "run_started":
+            _print_research_event(event)
+            if event.kind == "run_started":
                 # §98. Kept, not printed: the id is what the failure line
                 # below needs, and a completed run prints it at the end.
                 run_id = event.text
@@ -2860,6 +2869,61 @@ def run_research(
         print(f"\n[run id: {run.run_id}]")
     if output_dir:
         print(f"Full artifacts written to: {output_dir}")
+
+
+def run_study_data(arguments, held_out: bool = False) -> int:
+    """`--study status|packet|grades|results` (ROADMAP_v3 §115, ME3): the
+    study's record, and for a pipeline cell the run store. 0, or 1 with the
+    reason on stderr."""
+    from core.reasoning import study
+
+    try:
+        report = study.act(arguments, held_out=held_out)
+    except study.StudyError as e:
+        print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
+        return 1
+    print("\n".join(ansi.for_display(line) for line in report.splitlines()))
+    return 0
+
+
+def run_study(case_file: str, provider_name: str, model: str, *,
+              ensemble_mode=None, ensemble_n=None, effort=None) -> int:
+    """`--study run <case-file>` (ROADMAP_v3 §115, ME3): every cell not yet
+    complete, printed as a research run prints. A cell that fails stops the
+    study, and the same command goes on from it."""
+    from core.reasoning import study, study_run
+
+    try:
+        st = study.load(case_file)
+    except study.StudyError as e:
+        print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
+        return 1
+    print(f"Running study {ansi.for_display(st.name)} from "
+          f"{ansi.for_display(str(st.path))}")
+    print(f"Provider: {provider_name} | Model: {model} | "
+          f"Effort: {effort or 'auto'} (agent cells use their pipeline "
+          "run's)\n")
+    waiting = _ModelWait()
+    waiting.start()
+    try:
+        for event in study_run.run(st, provider_name=provider_name,
+                                   model=model, effort=effort,
+                                   ensemble_mode=ensemble_mode,
+                                   ensemble_n=ensemble_n):
+            _print_research_event(event)
+    except study.StudyError as e:
+        print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        logger.exception("Study failed")
+        print(f"\nThe study stopped: {ansi.for_display(e)}")
+        print("Its record keeps every finished cell, and a stopped pipeline "
+              "cell resumes where it stopped. Go on with: venastine --study "
+              f"run {ansi.for_display(case_file)}")
+        return 1
+    finally:
+        waiting.stop()
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -3084,6 +3148,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print how each research setup (model, effort, critic, "
              "ensemble) has done in the runs stored on this machine, and "
              "exit; nothing is sent.",
+    )
+    # ROADMAP_v3 §115 (ME3). A study: the user's case file, each case run
+    # under the pipeline and the agent baseline(s), graded blind. One flag
+    # with an action, as --secrets takes one: `run` makes model calls, the
+    # other four read and write the study's record only.
+    parser.add_argument(
+        "--study", nargs="+", metavar="ARG",
+        help="Run or grade a study (docs/STUDIES.md) and exit: "
+             "run <case-file> | status <case-file> | packet <case-file> | "
+             "grades <case-file> <grades.csv> | results <case-file>.",
+    )
+    parser.add_argument(
+        "--held-out", action="store_true",
+        help="With --study packet or results, include the cases the case "
+             "file holds out; each such showing is recorded.",
     )
     parser.add_argument(
         "--same-config", action="store_true",
@@ -3588,6 +3667,30 @@ def _classify_legacy_threads() -> None:
         connection.close()
 
 
+def _check_study_args(parser, args) -> None:
+    """`--study`'s action and its arguments, and what it cannot be given
+    with (ROADMAP_v3 §115, ME3). An argument error, so it exits as
+    argparse's own do, before anything is set up."""
+    from core.reasoning import study
+
+    if args.held_out and not (args.study and args.study[0] in ("packet", "results")):
+        parser.error("--held-out goes with --study packet or --study results.")
+    if not args.study:
+        return
+    action, rest = args.study[0], args.study[1:]
+    wanted = study.ACTIONS.get(action)
+    if wanted is None:
+        parser.error(f"--study takes one of: {', '.join(study.ACTIONS)}.")
+    if len(rest) != len(wanted):
+        parser.error(f"Usage: --study {action} {' '.join(wanted)}")
+    if (args.query or args.resume is not None or args.mode == "research"
+            or args.scout or args.compare_runs or args.research_settings
+            or args.sweep_constants is not None or args.model_table
+            or args.memories or args.forget or args.secrets
+            or args.summary is not None or args.init or args.project_config):
+        parser.error("--study takes a case file and runs by itself.")
+
+
 def _refuse_a_data_command_under_tui(parser, args) -> None:
     """`--tui` with a command that runs instead of a shell is refused, naming
     the slash command that does what was asked (ROADMAP_v3 §101, LF5).
@@ -3615,6 +3718,8 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
         refused, use = "--sweep-constants", "use /research --sweep inside the TUI"
     elif args.model_table:
         refused, use = "--model-table", "use /research --models inside the TUI"
+    elif args.study:
+        refused, use = "--study", "use /research --study inside the TUI"
     elif args.memories:
         refused, use = "--memories", "use /memories inside the TUI"
     elif args.forget:
@@ -3775,6 +3880,7 @@ def main(argv=None) -> int:
         parser.error("--allow-embedding requires --compare-runs.")
     if args.min_similarity is not None and not args.compare_runs:
         parser.error("--min-similarity requires --compare-runs.")
+    _check_study_args(parser, args)
     if (args.compare_runs or args.research_settings
             or args.sweep_constants is not None or args.model_table) and (
         args.query or args.resume is not None or args.mode == "research"
@@ -3939,6 +4045,10 @@ def main(argv=None) -> int:
             return 1
         print("\n".join(ansi.for_display(line) for line in report.splitlines()))
         return 0
+    if args.study and args.study[0] != "run":
+        # ROADMAP_v3 §115 (ME3). The study's record and the run store only:
+        # nothing is sent, so the provider store stays shut.
+        return run_study_data(args.study, held_out=args.held_out)
     provider, model = resolve_runtime_defaults(args, settings)
     effort = resolve_effort(args, settings)
 
@@ -4186,6 +4296,13 @@ def main(argv=None) -> int:
                               effort_pinned=args.effort is not None,
                               thread_id=args.thread,
                               refs=args.ref)
+        elif args.study:
+            # ROADMAP_v3 §115 (ME3). After setup_mcp for the reason below,
+            # though a study cell grants nothing and so reaches no gated tool.
+            return run_study(args.study[1], provider, model,
+                             ensemble_mode=settings.get("ensemble_mode"),
+                             ensemble_n=settings.get("ensemble_n"),
+                             effort=effort)
         elif args.mode == "research":
             # AFTER setup_mcp: the tools a grant can cover are named at
             # connection time, so asking any earlier would offer a list

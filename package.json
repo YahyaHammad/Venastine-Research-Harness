@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.3.41",
+  "version": "0.3.41-b.1.study.rf6b8002bc88d",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",
@@ -312,6 +312,8 @@
     "docs/SECURITY.md",
     "docs/PRIVACY.md",
     "docs/ASKING.md",
+    "docs/STUDIES.md",
+    "docs/study-example.yaml",
     "providers.json.example",
     ".env.example",
     "!**/__pycache__",
