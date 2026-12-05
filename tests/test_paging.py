@@ -51,6 +51,11 @@ from tools.builtin._net_common import MAX_URL_CHARS
 URL = "https://example.com/doc"
 BLOCKED = "https://blocked.example/page"
 
+# ROADMAP_v3 §106. One document whose every position is distinct, for the
+# overlap tests: two pages of ONE fetch agree where they overlap, and since
+# batch 324 two that disagree there are two versions of the page.
+DOCUMENT = "".join(f"<{i:06d}>" for i in range(5000))
+
 
 @pytest.fixture(autouse=True)
 def _blocklist(monkeypatch):
@@ -427,13 +432,28 @@ class TestTheCorpusHoldsWhatTheModelRead:
 
     def test_a_page_that_overlaps_contributes_only_its_tail(self):
         corpus = SourceCorpus()
+        corpus.add("fetch_url", {"url": URL, "content": DOCUMENT[:5000],
+                                 "offset": 0, "truncated": True})
+        corpus.add("fetch_url", {"url": URL, "content": DOCUMENT[3000:8000],
+                                 "offset": 3000, "truncated": True})
+
+        held = corpus.text_for(URL)
+        assert len(held) == 8000
+        assert held == DOCUMENT[:8000]
+
+    def test_a_page_that_disagrees_where_it_overlaps_is_another_version(self):
+        """ROADMAP_v3 §106 (SO3). Two pages of one fetch agree where they
+        overlap; two that do not are the page as it was and as it is now,
+        and both were read, so both are kept -- neither is spliced onto the
+        other."""
+        corpus = SourceCorpus()
         corpus.add("fetch_url", self._page(0, "A"))
         corpus.add("fetch_url", {"url": URL, "content": "C" * 5000,
                                  "offset": 3000})
 
-        held = corpus.text_for(URL)
-        assert len(held) == 8000
-        assert held == "A" * 5000 + "C" * 3000
+        document = corpus.get(URL)
+        assert document.texts() == ["A" * 5000, "C" * 5000]
+        assert document.text == "C" * 5000
 
     def test_one_url_is_still_one_document(self):
         corpus = SourceCorpus()
@@ -445,8 +465,8 @@ class TestTheCorpusHoldsWhatTheModelRead:
 
     def test_the_document_bound_still_bites(self):
         corpus = SourceCorpus()
-        for i in range(6):
-            corpus.add("fetch_url", self._page(i * 5000, chr(ord("A") + i)))
+        for i in range(MAX_DOCUMENT_CHARS // 5000 + 2):
+            corpus.add("fetch_url", self._page(i * 5000, chr(ord("A") + i % 26)))
 
         assert len(corpus.text_for(URL)) == MAX_DOCUMENT_CHARS
 
@@ -455,11 +475,12 @@ class TestTheCorpusHoldsWhatTheModelRead:
         that could not fit must not be reported as absorbed, or the count
         says the corpus grew when it did not."""
         corpus = SourceCorpus()
-        for i in range(4):
-            corpus.add("fetch_url", self._page(i * 5000, chr(ord("A") + i)))
+        pages = MAX_DOCUMENT_CHARS // 5000
+        for i in range(pages):
+            corpus.add("fetch_url", self._page(i * 5000, chr(ord("A") + i % 26)))
         assert len(corpus.text_for(URL)) == MAX_DOCUMENT_CHARS
 
-        assert corpus.add("fetch_url", self._page(20000, "Z")) == 0
+        assert corpus.add("fetch_url", self._page(pages * 5000, "Z")) == 0
 
     def test_a_whitespace_only_continuation_adds_nothing(self):
         corpus = SourceCorpus()
@@ -501,13 +522,16 @@ class TestTheCorpusHoldsWhatTheModelRead:
         the source states once.
         """
         corpus = SourceCorpus()
-        corpus.add("fetch_url", self._page(5000, "B"))
+        corpus.add("fetch_url", {"url": URL, "offset": 5000,
+                                 "content": DOCUMENT[5000:10000],
+                                 "truncated": True})
         corpus.add("fetch_url", {"url": URL, "offset": 8000,
-                                 "content": "C" * 5000})
+                                 "content": DOCUMENT[8000:13000],
+                                 "truncated": True})
 
         held = corpus.text_for(URL)
         assert len(held) == 8000, "the overlapping 2000 characters were doubled"
-        assert held == "B" * 5000 + "C" * 3000
+        assert held == DOCUMENT[5000:13000]
 
     def test_a_page_cannot_continue_a_different_tool_s_text(self):
         """A fetched page 2 does not follow a 300-character search snippet,

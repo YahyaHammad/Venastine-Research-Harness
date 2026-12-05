@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -123,6 +124,18 @@ class FetchURLParams(BaseModel):
             "Number of characters to skip before reading (0-based). Use the "
             "offset named in a truncated result's message to read the next "
             "page of a long document."
+        ),
+    )
+    # ROADMAP_v3 §106 (SO3), the owner's choice: a research run reads a page
+    # it already fetched from its own copy, and this is how a pass asks for
+    # the live page instead.
+    fresh: bool = Field(
+        False,
+        description=(
+            "Fetch the page from the site again. Inside a research run, a "
+            "page the run already fetched is read from the run's copy and "
+            "nothing is sent; pass true when the page may have changed since "
+            "then, or when the copy is an error or bot-check page."
         ),
     )
 
@@ -541,7 +554,76 @@ def _hostname(url: str) -> str:
         return url
 
 
-def run(params: dict) -> dict:
+# ---- The research run's copy (ROADMAP_v3 §106) -----------------------------
+
+def _age(retrieved_at: str) -> str:
+    """How long ago an ISO time was, as `45s`, `12m` or `2h10m`; "" when it
+    cannot be read."""
+    try:
+        then = datetime.fromisoformat(retrieved_at)
+    except (TypeError, ValueError):
+        return ""
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
+    seconds = max(0, int((datetime.now(UTC) - then).total_seconds()))
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes}m"
+    return f"{minutes // 60}h{minutes % 60:02d}m"
+
+
+def _meta(held: _Held) -> dict:
+    """What serving a page of `held` again needs beyond its text."""
+    return {"url": held.url, "kind": held.kind, "links": dict(held.links),
+            "pages": held.pages, "read_limit": held.read_limit,
+            "no_text": held.no_text}
+
+
+def _from_copy(copy, want: int) -> dict:
+    """A page of the research run's copy, said to be one (§106, SO3).
+
+    The page is cut exactly as a fetched page is -- `_held_page` over the
+    held part -- so its offsets, `truncated` and next-page message are the
+    ones the model already pages by. What it adds is that nothing was sent,
+    how old the copy is, and how to fetch the page again: a status page or
+    a leaderboard may have changed since, and a first fetch may have been
+    a bot-check page (the owner's concern, and why `fresh` exists)."""
+    meta = copy.meta
+    held = _Held(url=copy.url, text=copy.text, start=copy.start,
+                 total=copy.total, more=copy.more,
+                 kind=meta.get("kind") or "text",
+                 read_limit=meta.get("read_limit") or MAX_CONTENT_BYTES,
+                 digest=copy.digest,
+                 links=dict(meta.get("links") or {}),
+                 title=copy.title or None, pages=meta.get("pages"),
+                 no_text=bool(meta.get("no_text")))
+    result = _held_page(held, want)
+    age = _age(copy.retrieved_at)
+    when = f", fetched {age} ago" if age else ""
+    note = (f"Read from this research run's copy of the page{when}; nothing "
+            f"was sent. Pass fresh: true to fetch it again if it may have "
+            f"changed since.")
+    result["from_run_copy"] = True
+    result["message"] = (f"{result['message']} {note}"
+                         if result.get("message") else note)
+    return result
+
+
+def _fresh_note(state: str) -> str:
+    """What a `fresh` fetch found, against the run's copy."""
+    if state == "changed":
+        return ("Fetched again from the site: the page changed since this "
+                "run's copy. Both versions are kept, and a quote from either "
+                "is checked against the one it came from.")
+    if state == "same":
+        return ("Fetched again from the site: the page is unchanged since "
+                "this run's copy.")
+    return ""
+
+
+def run(params: dict, parent_run=None) -> dict:
     """Fetch one URL, checking policy BEFORE every request it issues.
 
     Redirects are followed manually (#53, #54). The version this replaced
@@ -584,13 +666,27 @@ def run(params: dict) -> dict:
     # offset 0 never reads the cache: a fresh read of a page is a fresh
     # read, which is what every caller that passes no offset already
     # expects and what makes the held copy current for the pages after it.
+    #
+    # ROADMAP_v3 §106 (SO3), the owner's choice, AND ITS ONE EXCEPTION: in
+    # a research run (`parent_run.corpus`), a page the run already holds is
+    # read from the run's copy, offset 0 included, so every pass reads the
+    # bytes the scoring checks and none downloads the paper again. The
+    # policy check above it still runs first. `fresh: true` skips the copy
+    # and this cache both.
+    corpus = getattr(parent_run, "corpus", None)
+    copy = (corpus.copy_at(parsed.url, want)
+            if corpus is not None and not parsed.fresh else None)
     earlier: Optional[_Held] = None
-    if want:
+    if copy is not None or (want and not parsed.fresh):
         refusal = is_url_permitted(parsed.url)
         if refusal:
             return {"error": refusal}
+    if copy is not None:
+        return _from_copy(copy, want)
+    if want:
         earlier = _cached(parsed.url)
-        if earlier is not None and earlier.covers(want):
+        if (not parsed.fresh and earlier is not None
+                and earlier.covers(want)):
             return _held_page(earlier, want)
 
     url = parsed.url
@@ -668,10 +764,27 @@ def run(params: dict) -> dict:
         changed = (earlier is not None and bool(earlier.digest)
                    and earlier.digest != held.digest)
 
+        # ROADMAP_v3 §106 (SO1), the owner's choice: the run's corpus takes
+        # the WHOLE text this fetch holds, now, whether or not the model
+        # pages through it, so a quote from any part of it can be checked.
+        state = ""
+        if corpus is not None:
+            state = corpus.hold(held.url, held.text, start=held.start,
+                                total=held.total, more=held.more,
+                                digest=held.digest, title=held.title or "",
+                                meta=_meta(held), requested=parsed.url)
+            # A `fresh` fetch says what it found in a line of its own.
+            changed = changed or (state == "changed" and not parsed.fresh)
+
         # `truncated` is still true when EITHER bound bit: more characters
         # were decoded than are returned, or the byte cap stopped the read
         # with the server still sending. A silently short page is how a
         # grounding pass concludes a source does not say something.
-        return _held_page(held, want, changed)
+        result = _held_page(held, want, changed)
+        note = _fresh_note(state) if parsed.fresh else ""
+        if note:
+            result["message"] = (f"{result['message']} {note}"
+                                 if result.get("message") else note)
+        return result
 
     return {"error": f"Too many redirects (more than {MAX_REDIRECTS}): {parsed.url}"}

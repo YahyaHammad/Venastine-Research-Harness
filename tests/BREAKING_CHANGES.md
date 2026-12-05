@@ -112,6 +112,20 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## A source read once per run (batch 324, ROADMAP_v3 §106)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`MAX_DOCUMENT_CHARS` is 200,000, for one version** | `test_the_document_bound_still_bites`, `test_a_page_past_the_bound_reports_that_it_added_nothing` | SO1. They page to the bound by `MAX_DOCUMENT_CHARS // 5000` |
+| **Two pages that disagree where they overlap are two versions** | `test_a_page_that_overlaps_contributes_only_its_tail`, `test_a_document_that_starts_late_computes_its_overlap_correctly` | SO7. Their pages are slices of one `DOCUMENT` now; `test_a_page_that_disagrees_where_it_overlaps_is_another_version` keeps the old fixture's case and says what it is |
+| **Held parts that do not meet are joined by `GAP`** | none changed | SO7. A test that reads a page at 0 and one at 40,000 sees `[...]` between them |
+| **`quote_verified` is None for a quote not found in a partly held source** | none changed | SO5. A fetch_url result with no `truncated` and no `chars_available` is a whole document, so a fixture's `false` stands; a snippet, an abstract, or a `truncated: true` page with no length is partial |
+| **`fetch_url.run(params, parent_run=None)` and a `fresh` parameter** | none changed | SO3. A `registry.dispatch` double on the §113 retries receives `parent_run`; one spelling its keywords needs `**kwargs` |
+| **`RunAuthorization.corpus`, `RunInfo.corpus`, `_run_steps(corpus=)`; a pipeline given no bundle makes an empty one** | none changed | SO1. `_authorization_kwargs` returns a `corpus` key |
+| **`SourceDocument` gains `versions`, `total`, `complete`, `lost`; its artifact `complete`, `total_chars`, `earlier_versions`** | none changed | SO5/SO6. Read with `.get` |
+| **`source_passages(query=)` chooses windows; `chunk_text(max_windows=None)` is all of them** | none changed | SO2. A source of 24 windows or fewer gets the same windows |
+| **12456 tests** | the documented-count checks | The 76 of `test_source_read_once.py` and one in `test_paging.py` |
+
 ## A pace per host (batch 323, ROADMAP_v3 §107, OA2)
 
 | Change | Test | Fix |

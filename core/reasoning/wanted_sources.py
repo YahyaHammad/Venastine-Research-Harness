@@ -589,6 +589,13 @@ class Supplied:
         return record
 
 
+def held_whole(document: Supplied) -> bool:
+    """Whether the harness holds all of a supplied file (ROADMAP_v3 §106):
+    its text was not cut at SUPPLIED_CHARS. A quote not found in a file held
+    whole is a quote the file does not contain."""
+    return len(document.text) >= document.total
+
+
 def _limit(suffix: str) -> int:
     megabytes = (config.FETCH_MAX_PDF_MB if suffix in PDF_SUFFIXES
                  else config.FETCH_MAX_HTML_MB)

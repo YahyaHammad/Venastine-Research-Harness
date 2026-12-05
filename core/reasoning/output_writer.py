@@ -406,11 +406,23 @@ def _write_sources(run: PipelineRun, output_dir: str) -> None:
         index = []
         for document in documents:
             entry = {k: v for k, v in document.items() if k != "text"}
+            # ROADMAP_v3 §106 (SO3): a page that changed during the run is
+            # held in every version read, and each is written like the
+            # newest, under its own hash, the index naming them.
+            earlier = document.get("earlier_versions") or []
+            if earlier:
+                entry["earlier_versions"] = [
+                    {k: v for k, v in version.items() if k != "text"}
+                    for version in earlier]
             index.append(entry)
             if keep_text:
                 _write_text(os.path.join(sources_dir,
                                          f"{document['sha256']}.txt"),
                             document.get("text", ""))
+                for version in earlier:
+                    _write_text(os.path.join(sources_dir,
+                                             f"{version['sha256']}.txt"),
+                                version.get("text", ""))
         index_payload = {"persisted_text": bool(keep_text), "sources": index}
         _write_text(os.path.join(sources_dir, "index.json"),
                     json.dumps(index_payload, indent=2))

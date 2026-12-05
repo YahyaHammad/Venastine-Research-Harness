@@ -490,6 +490,9 @@ def _authorization_kwargs(authorization) -> dict:
         # authorization fact -- the tool reaches exactly these and nothing
         # else -- and on the bundle so a pass's retries carry it too.
         "supplied": authorization.supplied or None,
+        # ROADMAP_v3 §106 (SO1, SO3): the run's corpus, which fetch_url
+        # holds each fetch in and serves the run's copy of a page from.
+        "corpus": getattr(authorization, "corpus", None),
     }
 
 
@@ -1923,6 +1926,7 @@ class RunAgentLoop:
         activity=None,
         cancel=None,
         supplied=None,
+        corpus=None,
     ):
         """Generator yielding LoopEvent objects as the loop progresses.
 
@@ -2043,7 +2047,9 @@ class RunAgentLoop:
             images=_images_deliverable(provider_name, memory),
             # ROADMAP_v3 §113 (WT3): the files the user supplied for this
             # research run, which read_source pages through.
-            supplied=supplied)
+            supplied=supplied,
+            # ROADMAP_v3 §106: the research run's corpus, for fetch_url.
+            corpus=corpus)
         headless = response_channel is None
         # The BUDGET is deliberately not consulted here. Advertisement is
         # decided once per step; R6 makes exhaustion fall back to asking

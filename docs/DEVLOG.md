@@ -35651,3 +35651,42 @@ three keyless OpenAlex lookups took their 0.1 s pace.
 - 34 tests in `tests/test_host_pacing.py`, passing under Linux too; the conftest's
   `hosts_not_paced` keeps every other test from waiting.
 - 24 mutations against a green control, one per claim, all killed.
+
+## Batch 324 -- a source read once per run, and checked against all of itself (ROADMAP_v3 §106, SO1-SO3, SO5-SO7) (2026-12-05)
+
+The researcher feedback's §106, the owner's pick of the four sections left unbuilt. Measured first
+on main `8c06b6d`: an 80,000-character paper read page by page to its end was held to its first
+20,000 characters, so genuine quotes at characters 40,000 and 70,000 read `quote_verified: false`,
+the fabricated-citation signal; the 24 similarity windows ended near character 8,900; and every pass
+downloaded the paper again. Measuring found a defect the proposal did not have: pages read 0, 40,000,
+5,000 dropped the third outright and spliced the second on after page 1.
+
+The owner's answers: the corpus takes the whole text a fetch held (SO1); windows are chosen from
+it (SO2); `false` only when the run holds the whole source, None otherwise (SO5). For SO3 they asked
+whether a run copy breaks a page that changes in real time, and whether `read_source(url)` would
+avoid it. It would keep `fetch_url` live but make the saving depend on the model's choice, and it
+would not settle what the corpus holds of a changed page. Built instead: `fetch_url` in a research
+pass serves the run's copy, saying how old it is and that nothing was sent; `fresh: true` fetches
+live and says whether the page changed; a changed page is kept beside the earlier version (SO6).
+
+`SourceCorpus` holds each version's parts by position (SO7), so a page read out of order lands where
+it sits and a gap is marked, never spliced; `hold` takes `fetch_url`'s whole held window from inside
+the tool, which reaches the run's corpus through `RunInfo.corpus` on the authorization bundle, as
+`read_source` reaches the supplied files; `copy_at` serves it again, after the URL policy.
+`choose_windows` ranks every window by the claim's words, weighted by rarity, and keeps 24 in
+document order. The §113 retries are handed the corpus too. SO4, the prompt sentence, stays behind
+§115.
+
+**Measured live**: a 91,732-character Wikipedia article fetched once in a run's corpus was held whole
+after its first page; quotes at characters 9,173, 45,866 and 82,558 verified and an invented one
+`false`; a second fetch and a middle page sent nothing; `fresh: true` made one request and found
+the page unchanged; and a sentence from 70% in was in the chosen windows and not the positional
+ones, which stopped near character 7,300.
+
+**Verification.**
+- 76 tests in `tests/test_source_read_once.py`; four paging tests rewritten to pages of
+  one document and one added for the case they used to build.
+- 71 mutations against a green control, one per claim; three survived the first pass and each
+  now has a test that kills it, so all 71 are killed.
+- Full suite on the final commit: 12340 passed, 116 skipped (12456).
+- ruff clean; bandit nothing outside the baseline, its count check passing; gitleaks clean.

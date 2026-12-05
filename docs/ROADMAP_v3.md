@@ -53,6 +53,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§103. A reader who scrolls up stays where they scrolled, and the transcript can be selected** - **(BUILT in batch 281)** (every write scrolled the transcript to the bottom, because `RichLog.auto_scroll` follows every write: a reader at row 5 was at the bottom again after five streamed rows, and the run and session viewers, which repaint whole, did the same on every new entry. A drag selected nothing, because `RichLog` implements none of the selection the pinned textual's screen supports. A transcript now follows only while its reader is at the bottom, follows again there or on any submit, and counts in its border what arrived below them; all four panes keep a scrolled-up reader's place through a repaint; and a drag selects the rows as drawn, copied with ctrl+c; SV1-SV4)
 - **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3 stay proposals in `ROADMAP_v3_researcher_feedback.md`, after §106)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
 - **§105. A claim that ran out of rounds keeps the tier it earned** - **(BUILT in batch 280)** (D2 overwrote the tier of every claim that ran out of revision rounds with UNVERIFIED, so a partly grounded claim scoring 0.45 (LOW) was published as one nothing supports beside a breakdown still saying 0.45. D2 keeps the tier 6b scored and records `loop_exhausted`; a flagged claim names its largest deduction; an exhausted claim publishes the revision 6b scored with what it was first stated as beside it; and every shell's report ends with a code-rendered "Where the evidence is thin" section, built after the review; XR1-XR4)
+- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 and SO5-SO7 BUILT in batch 324; SO4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (the corpus held the first 20,000 characters of a document `fetch_url` holds 200,000 of, so a genuine quote from character 40,000 of a paper read to its end was `quote_verified: false`, the fabricated-citation signal; the 24 similarity windows reached character 9,000; a page read out of order was dropped; and every pass downloaded the paper again. A research run's corpus now takes each fetch's whole text, by position; a later pass reads the run's copy through `fetch_url`, which says how old it is, and `fresh: true` fetches the live page, a changed page kept beside the earlier one; `false` means the whole source was held; and the windows are chosen from the whole text)
 - **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 in batch 323)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
@@ -6189,6 +6190,131 @@ Linux too, where the lock is `fcntl`'s.
 - **Nothing has seen a live 429.** The 429 rules rest on OpenAlex's documentation and offline tests;
   the live check was a 404 and a 200, keyless.
 - **The wiki** (a separate repository) does not describe the key or `scholar_retry_base_delay_s`.
+
+---
+
+## §106. A source is read once per run, and checked against all of itself
+
+**Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; SO1-SO3 built in batch 324
+(2026-12-05) with the owner's answers, SO3 as the owner reshaped it. SO4 stays a proposal there,
+gated on §115.** The researcher saw a run spend about 30 minutes reading one paper, Pass 6b fetch
+the same preprint again at offsets 5,000 through 75,000 after Pass 1 had read it, and 4.6 M input
+tokens against 502.8 K output. The proposal's measurement held on main `8c06b6d` (0.3.39), and
+measuring it found a second defect the proposal did not have.
+
+### What the code did (main `8c06b6d`, 0.3.39)
+
+Measured by driving the real `SourceCorpus.add` with the pages `fetch_url`'s own `_held_page` cuts
+from an 80,000-character document:
+
+| | figure |
+|---|---|
+| what the corpus held after all 16 pages were read in order | **20,000** of 80,000 characters (`MAX_DOCUMENT_CHARS`) |
+| `quote_verified` for a verbatim quote at character 1,000 / 19,000 | true / true |
+| `quote_verified` for a verbatim quote at character 40,000 / 70,000 | **false / false**, the fabricated-citation signal, on genuine quotes |
+| how far the 24 similarity windows reached | about character **8,900** |
+| pages read 0, then 40,000, then 5,000 | the third **dropped** (`add` returned 0) and the page at 40,000 **spliced on directly after page 1**; a genuine quote from page 2 read false |
+
+- **The out-of-order loss is new.** `_store` appended a page after what was held and measured
+  overlap against `next_offset`, the furthest position held. A page at 40,000 moved that to 45,000,
+  so page 2, at 5,000, counted as already held. A model that goes back to a page it skipped is
+  reading a paper.
+- **Every pass downloaded the document again.** `fetch_url` at offset 0 never reads its cache, and
+  the cache lives 300 s; each pass is its own thread by design.
+- **A quote missing from a 300-character search snippet or an arXiv abstract read false** too:
+  the corpus held a few hundred characters of the page and called the quote absent from it.
+
+### The owner's answers (2026-12-05)
+
+- **What the corpus keeps: the whole text a fetch held**, up to `fetch_url`'s `HELD_CHARS`, taken at
+  the fetch, whether or not the model pages through it. A resumed run gets back the pages its stored
+  results show, until a pass fetches the document again.
+- **How a later pass reads it: the run's copy, through `fetch_url` itself, and `fresh: true` for the
+  live page.** Asked whether a copy breaks a page that changes in real time, and whether a separate
+  `read_source(url)` would avoid that. It would keep `fetch_url` live, but the saving would depend on
+  the model choosing the other tool, which the prompt cannot ask until §115, and it would not settle
+  what the corpus holds when a page changed: before this batch a re-fetched page that changed was
+  often not stored (longest wins), so the model could reason on the new text while the scorer
+  checked the old. The two real risks are a page whose state is the point (a status page, a
+  leaderboard, an arXiv v2) and a first fetch that got a bot-check page. So: the copy says how old
+  it is and that nothing was sent, `fresh: true` fetches live and says whether the page changed, and
+  a changed page is kept beside the version read before it.
+- **`quote_verified: false` only when the run holds the whole source.** A quote not found in a
+  snippet, an abstract, or a partly held document is None, the existing "nothing to check against".
+- **Windows chosen from the whole text** by a lexical prefilter, the budget of 24 unchanged.
+
+### Decisions (SO1-SO3, SO5-SO7; SO4 stays proposed)
+
+| # | Decision |
+|---|---|
+| **SO1** | **The corpus takes the whole text each `fetch_url` fetch held, at the fetch**: in a research pass `fetch_url` hands it to the run's corpus through `RunInfo.corpus`, carried on the authorization bundle like the supplied files. One version holds at most `MAX_DOCUMENT_CHARS`, now `HELD_CHARS` (200,000) and pinned equal by a test; the corpus at most 40,000,000 characters |
+| **SO2** | **Similarity windows are chosen from the whole held text, every version of it**: each window is ranked by the claim's words it shares, a word weighted by how rare it is among the document's windows, numbers counted and words of two letters or fewer not; the top 24 go to the embedder in document order. A source of 24 windows or fewer is scored exactly as before |
+| **SO3** | **In a research pass `fetch_url` serves a page the run already holds from the run's copy, offset 0 included** -- after the URL policy, sending nothing, so asking no robots.txt and taking no host's turn -- and says how old the copy is and that `fresh: true` fetches it again. `fresh: true` skips the copy and the 300 s cache, and says whether the page changed. No `read_source(url)` |
+| **SO4** | *Still proposed*: pass prompts ask for a whole document's pages in one reply. Gated on §115 |
+| **SO5** | **`quote_verified: false` only when the run holds all of every version of the source it read**; a quote not found otherwise is None. A quote is looked for in every version held |
+| **SO6** | **A page that changed during the run is kept beside the version read before it**, at most three versions -- the first, which the earliest passes grounded on, and the newest two -- and every version is written to `sources/` under its own hash, the index naming the earlier ones |
+| **SO7** | **A version's parts are held by position in the document**, so a page read out of order is held where it sits, and two parts that do not meet are joined by a marked gap (`[...]`), never spliced. Two parts that disagree where they overlap -- or two fetches whose whole-document digests differ -- are two versions |
+
+### What §106 deliberately does not change
+
+- **SO4, the prompt sentence**, which changes what the model does and waits on §115. So the
+  first-order cost the proposal's arithmetic found -- a pass paging one 5,000-character page per
+  step, re-sending everything before it -- is unchanged; what this batch removes is the downloads
+  and the false signals.
+- **Outside a research run `fetch_url` is as it was**: offset 0 fetches, and `fresh` only skips the
+  300 s cache.
+- **A resumed run does not get the whole text back**: the stored tool results hold the pages the
+  model read, so a quote outside them reads None until a pass fetches the document again.
+- **`quote_verified` still moves no score** (§45 slice A).
+
+### Built (batch 324)
+
+- **`core/reasoning/source_corpus.py`**: `_Version` (parts by position, `complete`, `agrees`,
+  `add`, `covering`), `HeldCopy`, `SourceDocument.versions`/`total`/`complete`/`lost`/`texts`/
+  `whole`; `SourceCorpus.hold`, `copy_at`, `aliases`, the lock; `MAX_DOCUMENT_CHARS` 200,000,
+  `MAX_VERSIONS`, `MAX_CORPUS_CHARS`, `GAP`; `add_supplied(whole=)`.
+- **`core/reasoning/source_scoring.py`**: `_verify_quote` reads every version and answers None for
+  a partial source; `choose_windows`, `source_passages(query=)`, unbounded `chunk_text`.
+- **`tools/builtin/fetch_url.py`**: `fresh`, `run(params, parent_run)`, `_from_copy`, the hold, the
+  notes.
+- **`tools/context.py`, `core/approval.py`, `core/loop.py`**: `corpus` on `RunInfo` and the bundle;
+  **`core/reasoning/orchestrator.py`**: the run's corpus on its bundle, and the §113 retries handed it;
+  **`core/reasoning/wanted_sources.py`**: `held_whole`; **`core/reasoning/output_writer.py`**: the
+  earlier versions' files.
+- **`tests/test_source_read_once.py`** (new, 76 tests), and four overlap and bound tests in
+  `test_paging.py` rewritten to pages of one document, with one added for the case they used to
+  build (two pages that disagree where they overlap).
+
+### Measured after the batch
+
+- **The same 80,000-character document**: all of it held after page 1 alone; quotes at 40,000 and
+  70,000 verified; pages 0, 40,000, 5,000 each held where they sit, a gap marked between 10,000 and
+  40,000.
+- **Live, a 91,732-character Wikipedia article through `fetch_url` with a run's corpus**: the first
+  fetch made two requests (robots.txt and the page) and returned a 5,000-character page while the
+  corpus held all 91,732, whole; genuine quotes at characters 9,173, 45,866 and 82,558 verified and
+  an invented one `false`; a second fetch and a page from its middle sent nothing and said so;
+  `fresh: true` made one request and said the page was unchanged. A sentence from 70% of the way in,
+  as the claim: the positional windows stopped near character 7,300 and missed it, the chosen 24
+  held it.
+
+A mutation pass made 71 mutations, one per claim, against a green control. Three survived the
+first pass -- a part the corpus bound cut later in a document not marked lost, a past-the-end page
+that the 300 s cache answered before the copy was asked, and the rarity weighting, which the test
+for it did not need -- and each now has a test that kills it; all 71 are killed.
+
+### Gap register (§106)
+
+- **SO4 is unbuilt**, so the input a paged read costs is unchanged.
+- **Embedding cost can rise for a long source many claims cite**: each claim now chooses its own 24
+  windows, so the distinct windows embedded for that source can reach 24 per claim (each is
+  embedded once, by text). A source of 24 windows or fewer costs what it did.
+- **A document past 200,000 characters** is held to its first window, so a quote from past it reads
+  None, and a page past it is fetched each time.
+- **A copy cannot tell that a page changed**; only `fresh: true` can. A pass that does not ask reads
+  the run's copy, however old.
+- **The prefilter is lexical**: a window that states the claim in other words can lose to one that
+  shares its words. The quote is still scored as its own window.
 
 ---
 

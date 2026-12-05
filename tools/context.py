@@ -110,6 +110,11 @@ class RunInfo:
     # ROADMAP_v3 §113 (WT3). name -> wanted_sources.Supplied, the files
     # the user supplied for this research run; read_source's only source.
     supplied: Optional[dict] = None
+    # ROADMAP_v3 §106 (SO1, SO3). The research run's SourceCorpus, which
+    # fetch_url hands each fetch's whole text to and serves a page the run
+    # already holds from. None outside a research pass, where fetch_url is
+    # unchanged. Typed as object for this module's leaf rule above.
+    corpus: Optional[object] = None
 
     def remember_signoff(self, tool_name: str, subject, subset) -> None:
         """Record an answer so the rest of this run need not re-ask.

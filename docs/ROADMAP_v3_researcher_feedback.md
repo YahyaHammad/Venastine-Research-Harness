@@ -45,7 +45,7 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 
 **Cost — where the 4.6 M input tokens went**
 
-- **§106. A source is read once per run, and checked against all of itself** - **(NOT BUILT: proposed 2026-11-20)** (the corpus keeps 20,000 characters of a document `fetch_url` now holds 200,000 of, so a verbatim quote from character 40,000 of a paper the run read is recorded `quote_verified: false` -- "the fabricated-citation signal" -- and embedding windows cover the first ~5,700 characters, measured. Every pass re-downloads and re-pages the same paper because offset 0 never reads the cache and passes outlive its 300 s; paging an 80,000-character paper one 5,000-character page per step re-sends about 760,000 characters of input in one pass)
+- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 BUILT in batch 324, SO3 as the owner reshaped it, with the owner's SO5-SO7: now `ROADMAP_v3.md` §106; SO4 still proposed here, gated on §115)** (the corpus keeps 20,000 characters of a document `fetch_url` now holds 200,000 of, so a verbatim quote from character 40,000 of a paper the run read is recorded `quote_verified: false` -- "the fabricated-citation signal" -- and embedding windows cover the first ~5,700 characters, measured. Every pass re-downloads and re-pages the same paper because offset 0 never reads the cache and passes outlive its 300 s; paging an 80,000-character paper one 5,000-character page per step re-sends about 760,000 characters of input in one pass)
 - **§107. OpenAlex with a key, a pace and a backoff** - **(OA1 and OA3 BUILT in batch 288, with the owner's OA4 and OA5: now `ROADMAP_v3.md` §107; OA2 in batch 323)** (OpenAlex has required an API key since 2026-02-13 and bills keyless use at a tenth or less of a free key's $1/day; `scholar.py` sends a `mailto` and no key, retries immediately, ignores `Retry-After` and treats a `daily_budget` 429 as worth two more tries. No network tool in the harness paces requests per host, which matters now that §100's background subagents can fetch concurrently)
 
 **Visibility — a run whose inside cannot be seen**
@@ -168,6 +168,8 @@ the history of the commit that added this document.
 ---
 
 ## §106. A source is read once per run, and checked against all of itself
+
+> **Built in batch 324 (2026-12-05), except SO4: now `ROADMAP_v3.md` §106.** The owner chose the whole fetched text for SO1 and windows from it for SO2. For SO3 they asked whether a copy breaks a page that changes in real time; the answer built is no `read_source(url)`: `fetch_url` serves the run's copy, says how old it is, and fetches the live page on `fresh: true`, keeping a changed page beside the earlier one (SO6). `quote_verified: false` now needs the whole source held (SO5), and a version's parts are held by position (SO7), which fixed a page read out of order being dropped. SO4 below is still a proposal.
 
 **Proposed 2026-11-20, from three of the researcher's observations.** The run seemed to spend about
 30 minutes just reading the paper; Pass 6b re-fetched the same preprint PDF at offsets 5000 through

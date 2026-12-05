@@ -36,6 +36,7 @@ fail a ten-pass run over one bad float.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import html
 import logging
@@ -356,6 +357,17 @@ def _verify_quote(quote: str, url: str, corpus):
     quote. False means the run retrieved this page and the quoted span is
     not in it, which is the fabricated-citation signal.
 
+    ROADMAP_v3 §106, the owner's choice: False only when the run holds the
+    WHOLE of the source, every version of it the run read. A quote not
+    found in a 300-character search snippet, an arXiv abstract, a page a
+    byte bound cut, or the part of a long document no fetch reached is
+    None -- there was nothing to check it against there. Before batch 324
+    each of those read False, and so did a genuine quote past the corpus's
+    first 20,000 characters (measured: characters 40,000 and 70,000 of an
+    80,000-character paper read to its end). A quote is looked for in every
+    version held (SO3), because a page that changed during the run was
+    read in both.
+
     STRICT CONTAINMENT, after markup stripping, whitespace collapsing,
     entity unescaping and case folding. It still has false negatives -- a
     model that silently fixes a typo, or quotes across an element the
@@ -370,7 +382,21 @@ def _verify_quote(quote: str, url: str, corpus):
     document = corpus.get(url)
     if document is None:
         return None
-    return _comparable(quote) in _comparable(strip_markup(document.text))
+    wanted = _comparable(quote)
+    if any(wanted in _comparable_document(text)
+           for text in document.texts()):
+        return True
+    return False if document.whole() else None
+
+
+@functools.lru_cache(maxsize=64)
+def _comparable_document(text: str) -> str:
+    """A held text as `_verify_quote` compares it, once per text.
+
+    Cached because a held document is up to 200,000 characters since §106
+    and every claim citing it asks again; a str's hash is computed once and
+    kept on the object, so the lookup is cheap after the first."""
+    return _comparable(strip_markup(text))
 
 
 def _score_authority(source: dict, scored: dict, claim,
@@ -429,7 +455,7 @@ def _score_authority(source: dict, scored: dict, claim,
 # passage that states this.
 WINDOW_CHARS = 480              # ~120 tokens, the same order as a claim
 WINDOW_OVERLAP_SENTENCES = 1    # so a claim straddling a boundary is not lost
-MAX_WINDOWS = 24                # more than fetch_url's 5000 chars can produce
+MAX_WINDOWS = 24                # how many windows of one source are scored
 
 # Below this, a claim is short enough to be pronoun-bearing ("It was signed
 # in 1947") despite Pass 2 being asked for self-contained ones, so its
@@ -468,9 +494,10 @@ def split_sentences(text: str) -> list:
 
 
 def chunk_text(text: str, window_chars: int = WINDOW_CHARS,
-               max_windows: int = MAX_WINDOWS,
+               max_windows: int | None = MAX_WINDOWS,
                overlap: int = WINDOW_OVERLAP_SENTENCES) -> list:
-    """`text` as overlapping windows of about `window_chars`.
+    """`text` as overlapping windows of about `window_chars`, the first
+    `max_windows` of them, or all of them for None.
 
     Sentences are packed greedily and windows overlap by `overlap`
     sentences, so a claim stated across a boundary still lands whole
@@ -496,7 +523,8 @@ def chunk_text(text: str, window_chars: int = WINDOW_CHARS,
 
     windows = []
     start = 0
-    while start < len(sentences) and len(windows) < max_windows:
+    while start < len(sentences) and (max_windows is None
+                                      or len(windows) < max_windows):
         end, length = start, 0
         while end < len(sentences):
             addition = len(sentences[end]) + (1 if end > start else 0)
@@ -734,7 +762,7 @@ def claim_query_text(claim, min_chars: int = CLAIM_MIN_CHARS) -> str:
 
 
 def source_passages(scored: dict, corpus, window_chars: int = WINDOW_CHARS,
-                    max_windows: int = MAX_WINDOWS) -> list:
+                    max_windows: int = MAX_WINDOWS, query: str = "") -> list:
     """The windows a source is scored over.
 
     THE QUOTE IS ITS OWN WINDOW, first. It is the passage the model said
@@ -743,6 +771,14 @@ def source_passages(scored: dict, corpus, window_chars: int = WINDOW_CHARS,
     before the relevant paragraph still scores on the part that mattered.
     The document's own windows follow, so a fabricated or badly chosen
     quote cannot LOWER a score the page itself earns.
+
+    ROADMAP_v3 §106 (SO2, the owner's choice). The windows are CHOSEN from
+    the whole held text, every version of it, by `choose_windows` against
+    `query`, the claim. They were the first `max_windows` by position, and
+    24 windows of 480 characters reach about character 9,000 (measured,
+    batch 324), so a source's results section was never scored at all.
+    The budget is unchanged; what it is spent on is not. With no query the
+    first ones are kept, as before.
     """
     passages = []
     quote = scored.get("quote")
@@ -750,8 +786,66 @@ def source_passages(scored: dict, corpus, window_chars: int = WINDOW_CHARS,
         passages.append(quote)
     document = corpus.get(scored["url"]) if corpus is not None else None
     if document is not None:
-        passages.extend(chunk_text(document.text, window_chars, max_windows))
+        windows: list = []
+        seen: set = set()
+        for text in document.texts():
+            for window in _all_windows(text, window_chars):
+                if window not in seen:
+                    seen.add(window)
+                    windows.append(window)
+        passages.extend(choose_windows(windows, query, max_windows))
     return passages
+
+
+@functools.lru_cache(maxsize=64)
+def _all_windows(text: str, window_chars: int) -> tuple:
+    """Every window of a held text, once per text: a document of 200,000
+    characters is cited by many claims and chunked for the first."""
+    return tuple(chunk_text(text, window_chars, None))
+
+
+_TERM_RE = re.compile(r"\w+")
+
+
+def _terms(text: str) -> set:
+    """The words a window is matched to a claim on: case-folded, longer
+    than two letters or a number ("1947", "26")."""
+    return {term.casefold() for term in _TERM_RE.findall(text or "")
+            if len(term) > 2 or term.isdigit()}
+
+
+def choose_windows(windows, query: str, limit: int) -> list:
+    """At most `limit` of `windows`, the ones sharing the most of the
+    claim's words, in document order (ROADMAP_v3 §106, SO2).
+
+    A lexical PREFILTER, not a score: it decides which windows the
+    embedder is asked about, and the cosine over those is the measurement
+    it always was. Each shared word counts by how rare it is among the
+    document's windows, so a word every window has ("the", the paper's
+    own subject) moves nothing, and the windows that state the claim's
+    particulars win. Ties go to the earlier window.
+
+    `limit` windows or fewer are all kept, so a source as short as the old
+    budget reached is scored exactly as before."""
+    windows = list(windows)
+    if len(windows) <= limit:
+        return windows
+    wanted = _terms(query)
+    if not wanted:
+        return windows[:limit]
+    shared = [_terms(window) & wanted for window in windows]
+    counts: dict = {}
+    for terms in shared:
+        for term in terms:
+            counts[term] = counts.get(term, 0) + 1
+    total = len(windows)
+
+    def weight(index: int) -> float:
+        return sum(math.log(1 + total / counts[term])
+                   for term in shared[index])
+
+    ranked = sorted(range(total), key=lambda index: (-weight(index), index))
+    return [windows[index] for index in sorted(ranked[:limit])]
 
 
 # ---------------------------------------------------------------------------
@@ -808,7 +902,7 @@ def _apply_embeddings(run, claims, corpus, scorer, window_chars, max_windows,
             continue
         for scored in claim.grounding_sources:
             passages = source_passages(scored, corpus, window_chars,
-                                       max_windows)
+                                       max_windows, query=query)
             if passages:
                 plan.append((query, scored, passages))
     if not plan:
