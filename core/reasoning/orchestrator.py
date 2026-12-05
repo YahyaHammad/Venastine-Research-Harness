@@ -1408,7 +1408,8 @@ def _ask_about_sources(point: str, run: PipelineRun, corpus, ask,
                 document.url = matched.get(document.name)
                 authorization.supplied[document.name] = document
                 corpus.add_supplied(document.name, document.text,
-                                    url=document.url)
+                                    url=document.url,
+                                    whole=wanted_sources.held_whole(document))
         entry["supplied"] = [d.artifact() for d in supplied]
         if ambiguous:
             entry["ambiguous"] = [{"name": name, "urls": urls}
@@ -1451,7 +1452,12 @@ def _retry_fetches(sources, corpus, point: str) -> list:
     not shared between threads and the record must read the same on every
     run. A refusal by policy (`ToolCallDenied`) ends the recording at that
     URL, as it ended the loop before: a policy refuses the tool, not one
-    address, so the rest were refused too."""
+    address, so the rest were refused too.
+
+    ROADMAP_v3 §106 (SO1): each fetch hands its whole text to the corpus
+    from inside fetch_url, under the corpus's lock, as a pass's fetch does;
+    what is recorded here, in order, is the page and the outcome."""
+    from tools.context import RunInfo
     from tools.registry import ToolCallDenied, registry
 
     urls = [s.get("url") for s in sources]
@@ -1462,12 +1468,17 @@ def _retry_fetches(sources, corpus, point: str) -> list:
 
     def fetch(url):
         try:
-            return registry.dispatch("fetch_url", {"url": url}), None
+            return registry.dispatch("fetch_url", {"url": url},
+                                     parent_run=holder), None
         except ToolCallDenied as denied:
             return None, denied
         except Exception as exc:  # noqa: BLE001 -- one URL must not stop the rest
             return {"error": f"Could not fetch URL: {exc}"}, None
 
+    # The run's corpus and nothing else: a retry is the harness's own fetch,
+    # with no model to inherit. These are sources the run could NOT read, so
+    # it holds no copy of them to serve instead.
+    holder = RunInfo(model="", provider_name="", corpus=corpus)
     width = min(len(urls), config.WANTED_SOURCES_RETRY_PARALLEL)
     with ThreadPoolExecutor(max_workers=width,
                             thread_name_prefix="venastine-retry") as pool:
@@ -1515,7 +1526,8 @@ def _restore_supplied(run: PipelineRun, corpus, authorization):
             document.url = stands_for.get(document.name)
             authorization.supplied[document.name] = document
             corpus.add_supplied(document.name, document.text,
-                                url=document.url)
+                                url=document.url,
+                                whole=wanted_sources.held_whole(document))
     missing = sorted(set(wanted) - {d.name for d in kept})
     if missing:
         run.log("Resume: " + ", ".join(missing) + " in supplied/ changed or "
@@ -1901,6 +1913,16 @@ def stream_deep_research_pipeline(
     # no captured text for it and fall back to the model's own number.
     corpus = SourceCorpus()
     corpus.workspace.started_at = _workspace_started_at(point)
+    # ROADMAP_v3 §106 (SO1, SO3). fetch_url reaches the corpus through the
+    # authorization bundle, as read_source reaches the supplied files, so
+    # every pass, retry and resume of this run hands it each fetch's whole
+    # text and reads a page the run already holds from it. A run started
+    # with no bundle gets an empty one, which grants nothing: no tools, no
+    # budget, no one to ask -- what None meant.
+    if authorization is None:
+        from core.approval import RunAuthorization
+        authorization = RunAuthorization()
+    authorization.corpus = corpus
 
     # §45 (SQ2). Resolved ONCE, before Pass 0, so the warning about
     # running without one is the first thing the trace says rather than

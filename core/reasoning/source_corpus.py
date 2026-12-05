@@ -58,6 +58,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import threading
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
@@ -72,13 +73,35 @@ logger = logging.getLogger(__name__)
 # rather than a knob anyone is expected to turn: the corpus is held in
 # memory for the length of a run and then written to disk.
 #
-# MAX_DOCUMENT_CHARS is deliberately well ABOVE fetch_url's own
-# MAX_CONTENT_CHARS (5000). It bounds this module against a future tool
-# that returns more; it is not a second truncation of the tools that exist,
-# because a cap that bites in normal operation would silently shorten the
-# text a similarity score is computed from.
+# MAX_DOCUMENT_CHARS is what one VERSION of a document may hold, and it is
+# fetch_url's HELD_CHARS, pinned equal by a test (ROADMAP_v3 §106, SO1). It
+# was 20,000, "deliberately well above" a 5,000-character page, against "a
+# future tool that returns more". §51's paging and §92's whole PDFs were
+# that tool, and the cap bit in normal operation: measured in batch 324, a
+# paper read page by page to its end was held to its first 20,000 of 80,000
+# characters, so a verbatim quote from character 40,000 read
+# `quote_verified: false`, the fabricated-citation signal, on a genuine
+# quote. One fetch's whole text is now held, the moment it is fetched.
+#
+# MAX_VERSIONS (SO3, the owner's choice): a research pass reads a page this
+# run already fetched from the run's copy, and `fresh: true` fetches it
+# again. A page that changed in between is kept BESIDE the version read
+# before it, so a quote from either is found, at most this many: the first
+# version and the newest ones.
+#
+# MAX_CORPUS_CHARS bounds the whole: 200 documents of 200,000 characters is
+# the 40 million §106 measured as the worst case, and versions do not
+# multiply it.
 MAX_DOCUMENTS = 200
-MAX_DOCUMENT_CHARS = 20_000
+MAX_DOCUMENT_CHARS = 200_000
+MAX_VERSIONS = 3
+MAX_CORPUS_CHARS = 40_000_000
+
+# Between two held parts of one version that do not meet: a page read at
+# 40,000 after page 1 is not the text after page 1, and a window or a quote
+# must not read it as if it were. Before batch 324 the two were simply
+# joined.
+GAP = "\n\n[...]\n\n"
 
 # Below this, a "document" is a title and a fragment -- a web_search
 # snippet for a result nobody fetched. Kept, because a 300-char snippet is
@@ -100,6 +123,155 @@ _ARXIV_PATH_RE = re.compile(
 
 
 @dataclass
+class _Version:
+    """One version of one document: the parts of it this run holds, BY
+    POSITION in the document (ROADMAP_v3 §106).
+
+    `spans` is `[[start, text], ...]`, sorted, disjoint and never touching:
+    two parts that meet are one part. Positions are the source's own, which
+    is what `fetch_url` pages by (§51, PG7) -- in its REDACTED text, the only
+    position space it speaks (§52, RB3).
+
+    WHY POSITIONS AND NOT AN APPENDED STRING. Before batch 324 a page was
+    appended to what was held, and `next_offset` said how far that reached.
+    Measured: a model that read page 1, then the page at 40,000, then page 2
+    had page 2 DROPPED -- it started 40,000 characters before the end of
+    what was held, so all of it counted as already held -- and the page at
+    40,000 was spliced on directly after page 1. A genuine quote from page 2
+    then read `quote_verified: false`. A model that goes back to a page it
+    skipped is reading a paper, not misbehaving.
+
+    `whole` is for text that is not paged (a search snippet, an abstract, a
+    supplied file): whether it is all of the source. None for a paged
+    version, whose spans and `total` answer that.
+    """
+
+    spans: list = field(default_factory=list)
+    total: int = 0                 # the document's length; 0 when unknown
+    more: bool = False             # a byte bound stopped the read early
+    digest: str = ""               # of the whole document, from fetch_url
+    retrieved_at: str = ""
+    whole: bool | None = None
+    # What fetch_url needs to serve a page of this version again: the URL
+    # that answered, the kind, the link list, a PDF's page count. Owned by
+    # fetch_url and only carried here.
+    meta: dict = field(default_factory=dict)
+
+    @property
+    def held(self) -> int:
+        return sum(len(text) for _, text in self.spans)
+
+    @property
+    def end(self) -> int:
+        return max((start + len(text) for start, text in self.spans),
+                   default=0)
+
+    def text(self) -> str:
+        return GAP.join(text for _, text in self.spans)
+
+    def complete(self) -> bool:
+        """Whether this is ALL of the document. A bound that stopped the
+        read, a part never fetched, or an unknown length is not."""
+        if self.whole is not None:
+            return self.whole
+        if self.more or self.total <= 0 or len(self.spans) != 1:
+            return False
+        start, text = self.spans[0]
+        return start == 0 and len(text) >= self.total
+
+    def agrees(self, start: int, text: str, digest: str = "") -> bool:
+        """Whether `text` at `start` is THIS version of the document.
+
+        By digest when both sides have one, which covers parts neither
+        holds. Otherwise by the text both hold: a page rebuilt from a stored
+        result has no digest, and a page that differs from what is held
+        where they overlap is another version. No overlap and no digests is
+        taken as the same version -- there is nothing to say otherwise."""
+        if self.digest and digest:
+            return self.digest == digest
+        end = start + len(text)
+        for held_start, held in self.spans:
+            lo, hi = max(start, held_start), min(end, held_start + len(held))
+            if lo < hi and (held[lo - held_start:hi - held_start]
+                            != text[lo - start:hi - start]):
+                return False
+        return True
+
+    def add(self, start: int, text: str, room: int) -> int:
+        """Hold the parts of `text` (at `start`) not held yet, at most
+        `room` characters. Returns how many were added.
+
+        Where it overlaps what is held, what is held stays: one version is
+        one text, so the two agree there, and a re-read adds nothing."""
+        end = start + len(text)
+        pieces = []
+        cursor = start
+        for held_start, held in self.spans:
+            held_end = held_start + len(held)
+            if held_end <= cursor:
+                continue
+            if held_start >= end:
+                break
+            if held_start > cursor:
+                pieces.append((cursor, text[cursor - start:held_start - start]))
+            cursor = max(cursor, held_end)
+        if cursor < end:
+            pieces.append((cursor, text[cursor - start:]))
+
+        added = 0
+        for piece_start, piece in pieces:
+            piece = piece[:max(0, room - added)]
+            if not piece:
+                break
+            self.spans.append([piece_start, piece])
+            added += len(piece)
+        if added:
+            self.spans.sort(key=lambda span: span[0])
+            merged: list = []
+            for piece_start, piece in self.spans:
+                if merged and merged[-1][0] + len(merged[-1][1]) == piece_start:
+                    merged[-1][1] += piece
+                else:
+                    merged.append([piece_start, piece])
+            self.spans = merged
+        return added
+
+    def covering(self, offset: int):
+        """The held part that `offset` falls in, as (start, text), or None."""
+        for start, text in self.spans:
+            if start <= offset < start + len(text):
+                return start, text
+        return None
+
+
+def _held_within(version, start: int, end: int) -> list:
+    """The parts of [start, end) that `version` already holds."""
+    parts = []
+    for held_start, held in version.spans:
+        lo, hi = max(start, held_start), min(end, held_start + len(held))
+        if lo < hi:
+            parts.append(held[lo - held_start:hi - held_start])
+    return parts
+
+
+@dataclass
+class HeldCopy:
+    """A part of this run's copy of a page, for fetch_url to serve again
+    (ROADMAP_v3 §106, SO3). `start`/`text` are one held part in the
+    document's positions; `total` is the document's length."""
+
+    url: str
+    start: int
+    text: str
+    total: int
+    more: bool
+    digest: str
+    title: str
+    retrieved_at: str
+    meta: dict
+
+
+@dataclass
 class SourceDocument:
     """One URL's best available text, and where it came from.
 
@@ -108,6 +280,13 @@ class SourceDocument:
     computed from a fetched page are not the same measurement, and a
     reader of the artifact has to be able to tell which they are looking
     at.
+
+    ROADMAP_v3 §106. `text`, `next_offset`, `total` and `complete` describe
+    the NEWEST version, and are refreshed from `versions` by the corpus
+    after every change. `versions` holds every version this run read and
+    still holds, oldest first; `lost` says one was read and is no longer
+    held (more than MAX_VERSIONS, or a corpus bound), so the run does not
+    hold everything it read of this URL.
     """
 
     url: str
@@ -116,40 +295,65 @@ class SourceDocument:
     tool: str = ""
     retrieved_at: str = ""
 
-    #: ROADMAP_v3 §51 (PG7). How far into the SOURCE document the held text
-    #: reaches, in the source's own character positions -- which is what
-    #: `fetch_url` pages by, and not the same as `len(text)`. 0 for a
-    #: document no paging tool produced.
-    #:
-    #: §52 (RB1) removed ONE of the two reasons those numbers differ.
-    #: Redaction used to happen here, on each page, so a page's held length
-    #: could be shorter than the span it covered; `fetch_url` now redacts
-    #: before it cuts, so its pages arrive clean and that gap is gone. What
-    #: still separates the two is `.strip()` and `MAX_DOCUMENT_CHARS`, both
-    #: of which change how much is HELD and neither of which moves where a
-    #: page sat in the document it came from.
-    #:
-    #: It is what stops a page being absorbed twice. Without it, a model
-    #: that re-reads page 2 -- which it will, because re-reading is how a
-    #: model checks itself -- would append it again and the corpus would
-    #: hold the same paragraph twice, which a similarity score then counts
-    #: twice.
+    #: ROADMAP_v3 §51 (PG7). How far into the SOURCE document the newest
+    #: version's held text reaches, in the source's own positions. 0 for a
+    #: document no paging tool produced. Since §106 the held parts know
+    #: their own positions (`_Version.spans`), which is what stops a page
+    #: being absorbed twice; this is kept as the figure it always was.
     next_offset: int = 0
+    total: int = 0
+    complete: bool = False
+    versions: list = field(default_factory=list, repr=False)
+    lost: bool = False
 
     @property
     def sha256(self) -> str:
         return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
 
+    def texts(self) -> list:
+        """Every held version's text, oldest first: what a quote is looked
+        for in and what similarity windows are drawn from."""
+        if not self.versions:
+            return [self.text]
+        return [version.text() for version in self.versions]
+
+    def whole(self) -> bool:
+        """Whether this run holds ALL of every version of this source it
+        read -- the condition for a quote not found in it to mean
+        anything (§106, the owner's choice). A search snippet, an
+        abstract, a page cut by a bound, a part never fetched, or a version
+        no longer held is not."""
+        if self.lost or not self.versions:
+            return False
+        return all(version.complete() for version in self.versions)
+
     def as_artifact(self) -> dict:
-        return {
+        entry = {
             "url": self.url,
             "title": self.title,
             "tool": self.tool,
             "retrieved_at": self.retrieved_at,
             "sha256": self.sha256,
             "chars": len(self.text),
+            "complete": self.whole(),
             "text": self.text,
         }
+        if self.total:
+            entry["total_chars"] = self.total
+        if len(self.versions) > 1:
+            # §106 (SO3): a page that changed during the run. Each earlier
+            # version is evidence a claim may have been grounded in, so it
+            # is written like the newest one.
+            entry["earlier_versions"] = [
+                {"sha256": hashlib.sha256(
+                    version.text().encode("utf-8")).hexdigest(),
+                 "chars": len(version.text()),
+                 "retrieved_at": version.retrieved_at,
+                 "text": version.text()}
+                for version in self.versions[:-1]]
+        if self.lost:
+            entry["versions_not_held"] = True
+        return entry
 
 
 def _now() -> str:
@@ -244,11 +448,16 @@ class SourceCorpus:
     the scoring stage reads it, rather than being assembled at the end by a
     run that reached the end.
 
-    THE LONGEST TEXT WINS. One URL can arrive three times -- as a 300-char
-    web_search snippet, as a 600-char arXiv abstract, and as 5000 chars
-    from fetch_url -- and the question every consumer asks is "what is the
-    most this run knows about this page". Last-write-wins would make the
-    answer depend on the order the model happened to call its tools in.
+    THE LONGEST TEXT WINS between tools. One URL can arrive three times --
+    as a 300-char web_search snippet, as a 600-char arXiv abstract, and as
+    a page from fetch_url -- and the question every consumer asks is "what
+    is the most this run knows about this page". Last-write-wins would make
+    the answer depend on the order the model happened to call its tools in.
+    Within fetch_url, parts are held by position (ROADMAP_v3 §106).
+
+    SHARED BETWEEN THREADS since §106: fetch_url hands each fetch's whole
+    text to the run's corpus from inside the tool, and the §113 retries
+    fetch in threads. Every change is made under one lock.
     """
 
     documents: dict = field(default_factory=dict)
@@ -265,6 +474,12 @@ class SourceCorpus:
     # when scoring looks one up, and the writing calls that make a file the
     # run's own. The orchestrator sets its `started_at`.
     workspace: WorkspaceFiles = field(default_factory=WorkspaceFiles)
+    # ROADMAP_v3 §106 (SO3). The URL a fetch was asked for -> the key its
+    # text is held under, when a redirect made them differ, so the run's
+    # copy is found by either spelling, as fetch_url's own cache is.
+    aliases: dict = field(default_factory=dict)
+    _lock: threading.RLock = field(default_factory=threading.RLock,
+                                   repr=False, compare=False)
 
     # -- ingest ----------------------------------------------------------
 
@@ -295,24 +510,200 @@ class SourceCorpus:
         return 0
 
     def _add_fetch_url(self, result: dict, retrieved_at=None) -> int:
-        # `url` is the URL that ANSWERED, after redirects -- which is what
-        # fetch_url.py:89-95 says the grounding pass attributes the text
-        # to, and therefore what the model will cite.
-        #
-        # `offset` is ROADMAP_v3 §51 (PG7). A result without one is a
-        # pre-§51 shape or a hand-built fixture, and 0 is the right reading
-        # of both: a whole document starting at the beginning.
+        """One PAGE fetch_url returned (§51, PG7).
+
+        `url` is the URL that ANSWERED, after redirects -- which is what
+        fetch_url.py says the grounding pass attributes the text to, and
+        therefore what the model will cite.
+
+        A live research pass reaches here after `hold` has taken the
+        fetch's whole text, so its page is already held and adds nothing.
+        What this still builds is a resumed run's corpus, from the pages
+        its stored results show (§98, RS6), and the corpus of a fetch made
+        with no run to hand it to.
+
+        `offset` missing is a pre-§51 shape or a hand-built fixture, and 0
+        is the right reading of both: a whole document starting at the
+        beginning. `truncated` missing reads the same way. A page that says
+        it is truncated at the end of the document's characters was cut by
+        the byte bound: the rest was never retrieved."""
         offset = result.get("offset")
         if not isinstance(offset, int) or offset < 0:
             offset = 0
-        return self._store(
-            url=result.get("url"),
-            text=result.get("content"),
-            title="",
-            tool="fetch_url",
-            offset=offset,
-            retrieved_at=retrieved_at,
-        )
+        text = result.get("content")
+        if not isinstance(text, str):
+            return 0
+        total = result.get("chars_available")
+        end = offset + len(text)
+        truncated = result.get("truncated") is True
+        if not isinstance(total, int) or total < 0:
+            total = 0 if truncated else end
+        more = truncated and end >= total
+        added, _state = self._absorb(
+            url=result.get("url"), start=offset, text=text, total=total,
+            more=more, retrieved_at=retrieved_at)
+        return added
+
+    def hold(self, url, text, start: int = 0, total: int = 0,
+             more: bool = False, digest: str = "", title: str = "",
+             meta: dict | None = None, requested: str | None = None) -> str:
+        """ROADMAP_v3 §106 (SO1, the owner's choice). The whole text one
+        fetch_url fetch held, taken the moment it was fetched, whether or
+        not the model pages through it.
+
+        Returns what the fetch was to this run: "first" (nothing of this
+        URL was held), "same" (the version already held), "changed" (a new
+        version, kept beside the earlier one), or "" (nothing held: no text,
+        or a bound). fetch_url says the third in the page it returns."""
+        _added, state = self._absorb(
+            url=url, start=start, text=text, total=total, more=more,
+            digest=digest, title=title, meta=meta)
+        key = normalize_url(url) if isinstance(url, str) else ""
+        asked = normalize_url(requested) if isinstance(requested, str) else ""
+        if state and asked and key and asked != key:
+            with self._lock:
+                self.aliases[asked] = key
+        return state
+
+    def _absorb(self, url, start: int, text, total: int = 0,
+                more: bool = False, digest: str = "", title: str = "",
+                meta: dict | None = None, retrieved_at=None) -> tuple:
+        """Hold `text` at `start` of `url`'s document: (added, state).
+
+        Redacted on entry, as everything this module stores is, though
+        fetch_url redacts before it cuts (§52, RB1) and this is a no-op on
+        its text. Whitespace alone is not text: a page of it adds nothing."""
+        if not isinstance(url, str) or not isinstance(text, str):
+            return 0, ""
+        key = normalize_url(url)
+        if not key or not text.strip():
+            return 0, ""
+        clean = redact_output_text(text)
+        stamp = retrieved_at or _now()
+        with self._lock:
+            existing = self.documents.get(key)
+            if existing is not None and existing.tool != "fetch_url":
+                # Another tool's text: longest wins, as it always has.
+                if len(existing.text) >= len(clean.strip()):
+                    return 0, ""
+                existing = None
+                del self.documents[key]
+            if existing is None:
+                if len(clean.strip()) < MIN_DOCUMENT_CHARS:
+                    return 0, ""
+                if len(self.documents) >= MAX_DOCUMENTS:
+                    # Counted rather than logged per drop: a run that hits
+                    # this is hitting it repeatedly, and the count is what
+                    # the trace line at the end of the stage reports.
+                    self.dropped += 1
+                    return 0, ""
+                version = _Version(total=total, more=more, digest=digest,
+                                   retrieved_at=stamp, meta=dict(meta or {}))
+                added = version.add(start, clean, self._room(version))
+                if not added:
+                    self.dropped += 1
+                    return 0, ""
+                document = SourceDocument(url=key, text="", title=title,
+                                          tool="fetch_url",
+                                          retrieved_at=stamp,
+                                          versions=[version],
+                                          lost=added < len(clean))
+                self.documents[key] = document
+                self._refresh(document)
+                return 1, "first"
+
+            document = existing
+            version = self._version_for(document, start, clean, digest)
+            state = "same"
+            if version is None:
+                version = _Version(retrieved_at=stamp)
+                document.versions.append(version)
+                state = "changed"
+                if len(document.versions) > MAX_VERSIONS:
+                    # The first version stays, because it is what the
+                    # earliest passes grounded on; the one after it goes.
+                    del document.versions[1]
+                    document.lost = True
+            wanted = len(clean) - sum(
+                len(text) for text in _held_within(version, start,
+                                                   start + len(clean)))
+            added = version.add(start, clean, self._room(version))
+            if added < wanted:
+                # A bound stopped part of what this run read from being
+                # held, so the run no longer holds all it read.
+                document.lost = True
+            version.total = max(version.total, total)
+            version.more = version.more or more
+            if digest and not version.digest:
+                version.digest = digest
+            if meta and not version.meta:
+                version.meta = dict(meta)
+            if title and not document.title:
+                document.title = title
+            if added:
+                document.retrieved_at = stamp
+            self._refresh(document)
+            return (1 if added else 0), state
+
+    def _version_for(self, document, start: int, text: str, digest: str):
+        """The held version `text` at `start` belongs to, or None for a new
+        one: the newest that agrees, then any earlier one that holds part
+        of it and agrees (a page of the first version read by one pass after
+        another fetched the second)."""
+        newest = document.versions[-1]
+        if newest.agrees(start, text, digest):
+            return newest
+        end = start + len(text)
+        for version in reversed(document.versions[:-1]):
+            if _held_within(version, start, end) and version.agrees(
+                    start, text, digest):
+                return version
+        return None
+
+    def _room(self, version) -> int:
+        """How many more characters `version` may hold."""
+        used = sum(v.held for document in self.documents.values()
+                   for v in document.versions)
+        return max(0, min(MAX_DOCUMENT_CHARS - version.held,
+                          MAX_CORPUS_CHARS - used))
+
+    @staticmethod
+    def _refresh(document) -> None:
+        """The newest version's figures, onto the document."""
+        newest = document.versions[-1]
+        document.text = newest.text()
+        document.next_offset = newest.end
+        document.total = newest.total
+        document.complete = newest.complete()
+
+    def copy_at(self, url: str, offset: int):
+        """ROADMAP_v3 §106 (SO3). The part of this run's copy of `url` that a
+        page at `offset` starts in, as a HeldCopy, or None when the run holds
+        no fetched copy of it there -- and fetch_url then fetches.
+
+        The NEWEST version: a page that changed was fetched again on
+        purpose, and the copy a later pass reads is what it found. Past the
+        end of a document whose length is known, the answer is known too,
+        and the copy says so with no text."""
+        key = normalize_url(url) if isinstance(url, str) else ""
+        with self._lock:
+            document = self.documents.get(key) or self.documents.get(
+                self.aliases.get(key, ""))
+            if document is None or document.tool != "fetch_url":
+                return None
+            version = document.versions[-1]
+            part = version.covering(offset)
+            if part is None:
+                if not (version.total and offset >= version.total
+                        and not version.more):
+                    return None
+                part = (offset, "")
+            return HeldCopy(
+                url=version.meta.get("url") or document.url,
+                start=part[0], text=part[1],
+                total=version.total or version.end, more=version.more,
+                digest=version.digest, title=document.title,
+                retrieved_at=version.retrieved_at, meta=dict(version.meta))
 
     def _add_arxiv(self, result: dict, retrieved_at=None) -> int:
         added = 0
@@ -355,101 +746,41 @@ class SourceCorpus:
             )
         return added
 
-    def _store(self, url, text, title: str, tool: str, offset=None,
-               retrieved_at=None) -> int:
-        """Absorb one document, or one PAGE of one (ROADMAP_v3 §51, PG7).
+    def _store(self, url, text, title: str, tool: str, retrieved_at=None,
+               whole: bool = False) -> int:
+        """Absorb one text a tool returns whole -- a search snippet, an
+        abstract, a supplied file -- competing with what is held on length.
 
-        `offset` is the source position this text starts at, or None from a
-        tool that does not page. None and 0 are NOT the same thing here:
-        None means "this is the whole of what that tool returns", 0 means
-        "this is the first page of something that may have more".
-
-        WHY THE PAGED CASE CANNOT USE LONGEST-WINS. Measured, batch 105,
-        before any of this was written: a corpus given page 1 and then page
-        2 of one URL returned 1 then **0** -- `len(existing.text) >=
-        len(cleaned)` is 5000 >= 5000, so page 2 was DROPPED and the held
-        text stayed page 1. Paging would then have made the model better
-        informed and the grounding pass no better, and the divergence is
-        invisible from both sides: the model reads four pages and the score
-        is computed against the first. The near miss is worse than the
-        miss -- a page 2 one character longer REPLACED page 1 outright,
-        leaving the corpus holding the middle of a document and attributing
-        it to the whole URL.
-        """
+        `whole` says the text is all of its source: true for a supplied
+        file the harness held entire, never for a snippet or an abstract,
+        which are a few hundred characters of a page or a paper (§106: a
+        quote not found in one is not evidence of anything)."""
         if not isinstance(url, str) or not isinstance(text, str):
             return 0
         key = normalize_url(url)
         if not key:
             return 0
-
-        existing = self.documents.get(key)
-
-        # A continuation extends what is held; anything else competes on
-        # length exactly as it did before §51.
-        continuing = (
-            offset is not None
-            and offset > 0
-            and existing is not None
-            and existing.tool == tool
-        )
-
-        if continuing:
-            # How much of this page is already held. Covers all three
-            # shapes with one subtraction: an exact continuation overlaps
-            # by nothing, a re-read of the same page overlaps entirely and
-            # contributes the empty string, and a page that starts inside
-            # what is held contributes only its tail. A page starting
-            # BEYOND the held text leaves a gap -- appended anyway, because
-            # the text is real and the alternative is losing it, and an
-            # incomplete document is what this corpus already holds for
-            # every source the byte cap cut.
-            #
-            # There is deliberately NO `if overlap >= len(text): return 0`
-            # above this. One was written, and a mutation pass showed it
-            # could be deleted with no test failing anywhere -- because the
-            # slice already yields "" in exactly the cases it guarded, and
-            # the empty-addition check below catches them. Batch 103's
-            # lesson applies to a guard that cannot fire as much as to one
-            # that fires in the wrong place: it reads as the thing
-            # protecting you.
-            overlap = existing.next_offset - offset
-            addition = redact_output_text(text[max(0, overlap):])
-            if not addition.strip():
-                return 0
-            merged = (existing.text + addition)[:MAX_DOCUMENT_CHARS]
-            if merged == existing.text:
-                return 0
-            self.documents[key] = SourceDocument(
-                url=key, text=merged, title=existing.title,
-                tool=tool, retrieved_at=retrieved_at or _now(),
-                next_offset=max(existing.next_offset, offset + len(text)),
-            )
-            return 1
-
         cleaned = redact_output_text(text).strip()
         if len(cleaned) < MIN_DOCUMENT_CHARS:
             return 0
         cleaned = cleaned[:MAX_DOCUMENT_CHARS]
-
-        if existing is not None and len(existing.text) >= len(cleaned):
-            return 0
-        if existing is None and len(self.documents) >= MAX_DOCUMENTS:
-            # Counted rather than logged per drop: a run that hits this is
-            # hitting it repeatedly, and the count is what the trace line
-            # at the end of the stage reports.
-            self.dropped += 1
-            return 0
-
-        self.documents[key] = SourceDocument(
-            url=key, text=cleaned, title=title or (existing.title if existing else ""),
-            tool=tool, retrieved_at=retrieved_at or _now(),
-            # In the SOURCE's positions, so the next page's offset can be
-            # compared against it. `len(text)` and not `len(cleaned)`:
-            # redaction and stripping change how much is HELD, never where
-            # the page sat in the document it came from.
-            next_offset=(offset + len(text)) if offset is not None else 0,
-        )
-        return 1
+        stamp = retrieved_at or _now()
+        with self._lock:
+            existing = self.documents.get(key)
+            if existing is not None and len(existing.text) >= len(cleaned):
+                return 0
+            if existing is None and len(self.documents) >= MAX_DOCUMENTS:
+                self.dropped += 1
+                return 0
+            version = _Version(spans=[[0, cleaned]], retrieved_at=stamp,
+                               whole=whole)
+            document = SourceDocument(
+                url=key, text="",
+                title=title or (existing.title if existing else ""),
+                tool=tool, retrieved_at=stamp, versions=[version])
+            self._refresh(document)
+            self.documents[key] = document
+            return 1
 
     # -- §113 (WT1): what the run asked for and did not get ---------------
 
@@ -488,28 +819,39 @@ class SourceCorpus:
 
     def add_supplied(self, name: str, text: str,
                      retrieved_at: str | None = None,
-                     url: str | None = None) -> int:
+                     url: str | None = None, whole: bool = False) -> int:
         """A file the user supplied (§113, WT3), under `supplied/<name>`.
         Redacted and bounded like every other document.
 
         `url` is the address the file was matched to (WT8): the same text is
         held under it too, so a claim citing that address is checked against
         the user's copy, replacing a search snippet or an abstract but never
-        a page a fetch read."""
+        a page a fetch read.
+
+        `whole` (§106): the harness held all of the file, so a quote not
+        found in it means what it means for a whole fetched page."""
         added = self._store(url=f"supplied/{name}", text=text, title=name,
-                            tool="supplied", retrieved_at=retrieved_at)
+                            tool="supplied", retrieved_at=retrieved_at,
+                            whole=whole)
         held = self.documents.get(normalize_url(f"supplied/{name}"))
         key = normalize_url(url) if isinstance(url, str) else ""
         if held is None or not key:
             return added
-        current = self.documents.get(key)
-        if current is not None and current.tool not in (
-                "web_search", "arxiv_search"):
-            return added
-        if current is None and len(self.documents) >= MAX_DOCUMENTS:
-            self.dropped += 1
-            return added
-        self.documents[key] = replace(held, url=key)
+        with self._lock:
+            current = self.documents.get(key)
+            if current is not None and current.tool not in (
+                    "web_search", "arxiv_search"):
+                return added
+            if current is None and len(self.documents) >= MAX_DOCUMENTS:
+                self.dropped += 1
+                return added
+            # A copy of the versions, not the same objects: the two entries
+            # are two documents from here on.
+            self.documents[key] = replace(
+                held, url=key,
+                versions=[replace(version,
+                                  spans=[list(span) for span in version.spans])
+                          for version in held.versions])
         return added + 1
 
     def reading(self, url: str) -> str:

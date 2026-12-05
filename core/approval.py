@@ -140,3 +140,9 @@ class RunAuthorization:
     # the user answered. read_source reads these and nothing else. Filled
     # mid-run, by reference, so every pass after the answer can read them.
     supplied: dict = field(default_factory=dict)
+    # ROADMAP_v3 §106 (SO1, SO3). The run's source corpus, for fetch_url:
+    # every fetch's whole text goes into it, and a page it holds is read
+    # from it rather than fetched again. On the bundle for `supplied`'s
+    # reason -- every pass, retry and resume of the run carries it -- and
+    # set by the orchestrator when it makes the corpus.
+    corpus: Optional[object] = None
