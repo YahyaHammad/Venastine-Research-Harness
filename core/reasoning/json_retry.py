@@ -70,6 +70,13 @@ from core.reasoning.payload_validation import PayloadShapeError
 
 MAX_JSON_RETRIES = config.MAX_JSON_RETRIES
 
+#: ROADMAP_v3 §116 (QA2). How every trace line for a corrective ends: the
+#: parse and shape lines and the no-text line alike, one line per
+#: corrective sent. The model table counts a run's corrections by it, so
+#: the three lines and that count share this one copy. The bytes are the
+#: ones the lines always had.
+CORRECTIVE_TAIL = "retrying with corrective message."
+
 # ROADMAP_v3 §95 (RO6). What an empty reply is told about its reasoning,
 # in ONE copy for the JSON corrective and the free-text one (batch 267):
 # the two would otherwise drift, and this sentence is the part chosen to
@@ -294,7 +301,7 @@ def stream_until_json(
                     f"{'payload shape rejected' if shape else 'JSON parse failed'}"
                     f" on attempt {attempt + 1}/"
                     f"{max_retries + 1} ({str(e).splitlines()[0]}), "
-                    f"retrying with corrective message."
+                    f"{CORRECTIVE_TAIL}"
                 )
             if announce is not None:
                 yield from announce()
@@ -364,7 +371,7 @@ def stream_until_text(
             trace.append(
                 f"{label}: no text on attempt {attempt + 1}/"
                 f"{max_retries + 1} ({_why_empty(current)}), "
-                f"retrying with corrective message.")
+                f"{CORRECTIVE_TAIL}")
         if announce is not None:
             yield from announce()
         current = yield from turn(_TEXT_CORRECTIVE)

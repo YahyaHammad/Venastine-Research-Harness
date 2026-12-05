@@ -64,7 +64,7 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 **Measurement — before any of the above changes a number**
 
 - **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311 and ME2 in batch 321, now in `ROADMAP_v3.md`; ME3 and ME4 remain proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
-- **§116. How to ask it a question** - **(NOT BUILT: proposed 2026-11-20)** (the gap the researcher put first: no guidance on what questions the harness is good at, which models suit it, or what effort to choose. Documentation and two prompt sentences, the prompt half gated on §115)
+- **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325, each as the owner shaped it: now `ROADMAP_v3.md` §116; QA3 still proposed here, gated on §115)** (the gap the researcher put first: no guidance on what questions the harness is good at, which models suit it, or what effort to choose. Documentation and two prompt sentences, the prompt half gated on §115)
 
 **Dependencies, read once.** §101–§105 are independent and small. §106 makes §112's graph cheap and
 §105's reasons honest. §107 is a prerequisite of §112. §115 gates every change that alters a number or
@@ -711,6 +711,8 @@ output instead of the machinery. It is the gate this document puts in front of �
 ---
 
 ## §116. How to ask it a question
+
+**QA1, QA2 and QA4 accepted and built in batch 325 (2026-12-05), and recorded as `ROADMAP_v3.md` §116, each as the owner shaped it.** The worked example is invented for the guide rather than the researcher's own prompt; the guide is `docs/ASKING.md`, and `/research --help`, which had started a research run on "--help", prints it in brief. The model table is not committed, because it would name providers and models in a tracked file: `--model-table` and `/research --models` build it from the runs on the machine, one row per run setup, and a run resumed on a different setup is left out and counted. Every message that names the host fallback now says first what it does. **QA3, the two Pass 1 sentences, stays a proposal here, gated on §115**; the text below is the proposal as written, and the record holds the decisions as built.
 
 **Proposed 2026-11-20, from the researcher.** The biggest gap they saw is the lack of a framework for
 asking the questions the harness is good at. They also asked which models suit it (from a list of about

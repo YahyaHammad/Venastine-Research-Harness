@@ -382,6 +382,32 @@ def completed_run_ids() -> list[UUID]:
         return list(session.exec(statement).all())
 
 
+def runs_for_model_table() -> list[dict]:
+    """Every stored run's status, settings history, totals, trace and resume
+    point, oldest first (ROADMAP_v3 §116, QA2): what the model table is
+    built from. Unbounded for the sweep's reason, and five columns rather
+    than the record, so a run's claims, sources and report are never read
+    for it."""
+    with Session(engine) as session:
+        statement = (
+            select(PipelineRunRecord.status, PipelineRunRecord.settings_json,
+                   PipelineRunRecord.usage_json, PipelineRunRecord.trace_json,
+                   PipelineRunRecord.resume_json)
+            .order_by(PipelineRunRecord.started_at)
+        )
+        return [
+            {
+                "status": status,
+                "settings_history": json.loads(settings or "[]"),
+                "usage": json.loads(usage or "{}"),
+                "trace": json.loads(trace or "[]"),
+                "resume": json.loads(resume or "{}"),
+            }
+            for status, settings, usage, trace, resume
+            in session.exec(statement).all()
+        ]
+
+
 # ---------------------------------------------------------------------------
 # ---- One-time classification of pre-§27 threads ---------------------------
 # ---------------------------------------------------------------------------

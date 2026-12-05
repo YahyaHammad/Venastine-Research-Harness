@@ -2807,6 +2807,8 @@ _REFUSED = {
     # ROADMAP_v3 §115 (ME2). Named runs, so the argv is not mistaken for
     # the bare spelling that reads every completed run.
     "--sweep-constants": ["--sweep-constants", "aaaa"],
+    # ROADMAP_v3 §116 (QA2). It takes no run id: the table is every run.
+    "--model-table": ["--model-table"],
     "--same-config": ["--same-config"],
     "--allow-embedding": ["--allow-embedding"],
     "--min-similarity": ["--min-similarity", "0.9"],

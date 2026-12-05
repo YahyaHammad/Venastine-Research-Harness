@@ -14,6 +14,7 @@ Install with Python 3.11 or newer, from GitHub (`install.sh` or `install.ps1`), 
 ## Docs
 
 - [README](https://raw.githubusercontent.com/YahyaHammad/Venastine-Research-Harness/main/README.md): what it is, installing and running it, how the research pipeline scores claims, the security model, and every setting
+- [Asking it a question](https://raw.githubusercontent.com/YahyaHammad/Venastine-Research-Harness/main/docs/ASKING.md): what a research question that works well names, a worked example, and choosing a model, effort and context window
 - [Configuration rationale](https://raw.githubusercontent.com/YahyaHammad/Venastine-Research-Harness/main/CONFIG_ARCHITECTURE.md): why each value in `config.yaml` is what it is
 - [Security policy](https://raw.githubusercontent.com/YahyaHammad/Venastine-Research-Harness/main/docs/SECURITY.md): how to report a vulnerability, and what is in scope
 - [Privacy](https://raw.githubusercontent.com/YahyaHammad/Venastine-Research-Harness/main/docs/PRIVACY.md): what is stored locally, what leaves the machine, and the hosted demo

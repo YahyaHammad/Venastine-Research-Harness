@@ -112,6 +112,19 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## How to ask it a question (batch 325, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`/research --help` and `-h` among the leading flags print help and start no run** | `TestTheHelpStartsNoRun::test_help_prints_the_guide_and_starts_nothing` | QA1. A test that started a run whose question was `--help` or `-h` gets the usage line instead; ask a question that is not a flag |
+| **The TUI's `/research` usage error is `research_usage()`, the registry's line** | `test_the_bare_command_says_the_same_usage`, `test_the_usage_names_every_option_research_takes` | QA1. The line now names `--unattended`, `--scout`, `--models` and `--help`; a test that typed the old line out compares against `research_usage()` |
+| **`/research --models` reads stored runs**, as `--settings`, `--compare` and `--sweep` do | `test_the_tui_writes_the_table`, `test_the_tui_takes_no_run_id` | QA2. A stub app needs `run_worker` and `call_from_thread`, as for `--sweep` |
+| **`--model-table` is run inspection, refused under `--tui`** | `TestEveryFlagReachesTheTuiOrIsRefused::test_every_flag_has_exactly_one_answer`, `test_the_tui_refusal_names_the_tuis_spelling` | QA2. The table of refused flags names it, with no run id |
+| **`pipeline_storage.runs_for_model_table` selects five columns** | `test_it_reads_five_columns_from_a_real_database` | QA2. The suite's fake sqlmodel has no `select(...).order_by` without `where`, so the query is driven on real SQLite in a child process; a test that reaches it under the fake must patch it |
+| **The corrective trace lines end on `json_retry.CORRECTIVE_TAIL`** | `test_the_retry_loops_lines_are_what_it_counts`, `test_both_retry_lines_take_the_tail_from_one_copy` | QA2. The bytes are the ones the lines always had; rewording the tail moves the model table's count with it |
+| **The no-runtime and missing-CLI sandbox errors end on `CONTAINER_ADVICE` and `HOST_FALLBACK_ADVICE`** | `TestTheFallbackIsDescribedFirst` | QA4. "allow_insecure_sandbox_fallback is false" and "weaker subprocess fallback" are gone from the no-runtime message; it still begins "No container runtime can run the sandbox", which `test_shell.py` reads |
+| **12525 tests** | the documented-count checks | The 68 of `test_question_guide.py` and one in `test_cli.py` |
+
 ## A source read once per run (batch 324, ROADMAP_v3 §106)
 
 | Change | Test | Fix |
