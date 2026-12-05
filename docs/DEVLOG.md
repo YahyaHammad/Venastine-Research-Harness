@@ -35734,3 +35734,57 @@ came back in its row with its stop, its correction and its tokens, and a setup r
 - Full suite on the commit: 12409 passed, 116 skipped (12525).
 - ruff clean; bandit nothing outside the baseline, its count check passing; gitleaks clean.
 - No workflow files changed.
+
+## Batch 326 -- a study, run under arms and graded blind (ROADMAP_v3 §115, ME3) (2026-12-05)
+
+The owner picked §114, the falsification pass, then chose to build ME3 first: §114's FP4 holds the
+pass behind §115, and ME1's comparison refuses two runs whose settings differ, so nothing could set a
+run with the pass against one without it. Measured first, counts only, on the owner's run store: three
+completed runs with claims, with 84, 106 and 60 factual or synthesis claims, of which 49, 63 and 2 left
+Pass 5 clean and were never revised; in the one run with per-pass figures, Pass 0 and Pass 1 took 71
+of its passes' 115 minutes and 24.8M of their 34.0M input tokens, and Pass 3a, the pass with tools a
+falsification pass would most resemble, 52 calls and 3.0M tokens.
+
+The owner's answers. This first part is the runner, the agent baseline and blind grading; the
+knock-out arms come next. The case set is the user's own file, outside the repository, and the
+repository ships an invented example. The agent is capped at the tokens its case's pipeline run
+spent; pushing it to spend them is available as a third arm, `agent-pushed`, and off by default.
+Blinding strips what code can find and says it is partial. A case file may set its own rubric, the
+proposal's four by default. The held-out half is shown only when asked, each showing recorded. Both
+shells.
+
+`core/reasoning/study.py` reads the case file, refusing an unknown key, a repeated id, an unquoted
+yes or no and an agent arm without `pipeline` by name, and keeps the record in `<stem>.study/` beside
+it, refusing a cell whose question has changed. `study_run.py` runs every cell not yet complete as
+PipelineEvents, with a new `study_cell` kind: a pipeline cell is an unattended research run with
+nothing granted and no review, its id saved as it starts and a stopped one resumed; an agent cell
+runs through the pass entry point under `prompts/agent_baseline.md`, the injection defence with an
+instruction source of its own and not the pipeline preamble, on the main model and effort its
+pipeline run recorded, capped at that run's input and output tokens and counted by `usage_view` the
+same way; `agent-pushed` sends `prompts/agent_baseline_push.md` until the next round would not fit,
+an answer comes back unchanged, a round does not finish, or ten rounds. `study_grading.py` writes the
+packet (one folder per question, shuffled answers under codes new in every packet, the key kept in
+state.json), strips the two appended sections and `[TIER]` tags from every arm, reads a grades file
+back whole or not at all, and reports by arm. `--study` and `--held-out` in the CLI, `/research
+--study` in the TUI; `run_research`'s printer is now `_print_research_event`, which a study shares.
+
+**Measured after.** Through the real CLI against a local stand-in model server, with a scratch
+database and home: two stored pipeline runs last seen as started were found finished; each agent
+cell sent the baseline prompt with no pipeline preamble and the same 16 tools; `agent` spent 3,500 of
+10,000 tokens in one call and `agent-pushed` stopped after 7,000, the next round not fitting; the
+packet held no arm name, model or run id and none of the stripped marks; grades were read back and
+reported by arm, and the held-out half stayed hidden until asked, its two showings counted. With no
+stored run, the study ran the real pipeline unattended against the stand-in, recorded the run as it
+started, failed at Pass 0, and resumed it on the next `--study run`. In the mounted TUI, a study on a
+path with a space ran and reported.
+
+**Verification.**
+- 164 tests in `tests/test_study.py`, and `--study` and `--held-out` added to `test_cli.py`'s table of
+  flags refused under `--tui`.
+- 107 mutations against a green control, one per claim. 103 were killed at once; the four that
+  survived were gaps in the tests (both orders of a repeated id, a scale mixing numbers and words, a
+  call reporting one half of its counts, `act`'s own held-out rule), and each was killed by the test
+  added for it.
+- Full suite on the commit: 12575 passed, 116 skipped (12691).
+- ruff clean; bandit nothing outside the baseline, its count check passing; gitleaks clean.
+- No workflow files changed.

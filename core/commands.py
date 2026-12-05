@@ -146,7 +146,10 @@ _SPECS = (
                 "[--grant[=a,b]] [--scout] <query>|--resume [run-id]"
                 "|--compare [--same-config] [--min-similarity COSINE] "
                 "<run-id> <run-id> [...]|--settings <run-id>"
-                "|--sweep [run-id ...]|--models|--help",
+                "|--sweep [run-id ...]|--models"
+                # ROADMAP_v3 §115 (ME3).
+                "|--study <run|status|packet|grades|results> <case-file> "
+                "[grades.csv] [--held-out]|--help",
                 absent={CLI: 'not yet; run venastine --mode research '
                              '"<query>".'}),
     CommandSpec("resume", "resume a thread by id, even an old one",
