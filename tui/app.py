@@ -1691,12 +1691,12 @@ class VenastineApp(App):
         if (remembered["settings_provider"] != self._settings.get("default_provider")
                 or remembered["settings_model"] != self._settings.get("default_model")):
             return self.provider_name, self.model
-        from credentials import load_provider_data
+        from credentials import load_provider_data, location
 
         if remembered["provider"] not in load_provider_data():
             logger.warning(
-                "Remembered provider %r is not in providers.json; starting on "
-                "%s | %s instead.", remembered["provider"],
+                "Remembered provider %r is not in %s; starting on %s | %s "
+                "instead.", remembered["provider"], location(),
                 self.provider_name, self.model)
             return self.provider_name, self.model
         self._model_restored = True
@@ -9327,14 +9327,18 @@ def _finish_chatgpt(app: "VenastineApp", done) -> None:
     preset naming no default model: the plan's roster is OpenAI's and
     changes, so the person names the model.
     """
+    import credentials
+    import provider_store
     from core import chatgpt_auth
 
     try:
         model_connect.store_chatgpt_entry()
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, provider_store.StoreError) as exc:
+        # StoreError since batch 329, as `_finish_connect` catches it: a
+        # store this session could not open (KS5) fails the write that way.
         app._transcript.write_error(
-            f"Signed in, but could not record CHATGPT in providers.json: "
-            f"{exc}")
+            f"Signed in, but could not record CHATGPT in "
+            f"{credentials.location()}: {exc}")
         return
     if done.plan_usage:
         app._transcript.write_system(

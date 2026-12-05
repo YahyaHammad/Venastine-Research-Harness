@@ -43,6 +43,7 @@ from typing import Optional
 from uuid import UUID
 
 import config
+import credentials
 import prompts.system_prompts as system_prompts
 from core import (
     agent_activity,
@@ -772,11 +773,18 @@ def _reasoning_only_reply(memory, provider_name, model, notices, *,
     if key not in _reasoning_only_warned and reasoning_not_echoed(
             provider_name):
         _reasoning_only_warned.add(key)
+        # Batch 329: where the entry is, and in the store, the command that
+        # edits it -- the store is not a file anyone opens.
+        if credentials.using_store():
+            fix = (f"turn on echoes_reasoning for {provider_name} in "
+                   f"{credentials.location()} with /providers in the TUI")
+        else:
+            fix = (f"set \"echoes_reasoning\": true for {provider_name} in "
+                   f"{credentials.location()}")
         logger.warning(
             "%s/%s replied with reasoning only: no text and no tool call. "
             "Some models expect their earlier reasoning back during a tool "
-            "loop; if this one does, set \"echoes_reasoning\": true for %s "
-            "in providers.json.", provider_name, model, provider_name)
+            "loop; if this one does, %s.", provider_name, model, fix)
     if nudge:
         memory.add_harness_message(
             _REASONING_ONLY_NUDGE,
@@ -2071,9 +2079,9 @@ class RunAgentLoop:
                 logger.warning(
                     "Not advertising %s: an image in its result could not "
                     "reach the model in this run (provider %s is not marked "
-                    "`accepts_images` in providers.json, or this is a "
-                    "research pass).",
-                    ", ".join(unoffered), provider_name)
+                    "`accepts_images` in %s, or this is a research pass).",
+                    ", ".join(unoffered), provider_name,
+                    credentials.location())
         if headless:
             hidden = tuple(sorted(registry.headless_hidden(
                 context, granted=run_info.granted_tools,

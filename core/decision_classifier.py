@@ -500,13 +500,18 @@ def _key(settings: Settings) -> str:
         return ""
     import credentials
 
+    # Where entries are is `credentials.location()`'s to say (batch 329):
+    # since ROADMAP_v3 §124 that is the encrypted store unless
+    # AGENT_PROVIDERS_FILE names a file. The name comes first, because
+    # `classify` bounds this text to MAX_DETAIL_CHARS and a path is long.
     entry = credentials.load_provider_data().get(name)
     if not isinstance(entry, dict):
-        raise ValueError(f"providers.json has no {name!r} entry, which "
-                         f"shell_classifier_credential names")
+        raise ValueError(f"shell_classifier_credential names {name!r}, "
+                         f"which is not an entry in {credentials.location()}")
     key = entry.get("API_KEY")
     if not isinstance(key, str) or not key:
-        raise ValueError(f"providers.json's {name!r} entry has no API_KEY")
+        raise ValueError(f"the {name!r} entry in {credentials.location()} "
+                         f"has no API_KEY")
     return key
 
 
@@ -663,8 +668,8 @@ def _key_line(settings: Settings) -> str:
     except (OSError, ValueError):
         entry = None
     held = isinstance(entry, dict) and bool(entry.get("API_KEY"))
-    return (f"the key in providers.json's {name!r} entry"
-            + ("" if held else " (MISSING: that entry has no API_KEY)"))
+    return (f"the key in the {name!r} entry in {credentials.location()}"
+            + ("" if held else " -- MISSING: that entry has no API_KEY"))
 
 
 def status_lines() -> list:

@@ -63,6 +63,7 @@ from typing import Optional
 from urllib.parse import urlencode, urlsplit
 
 import credentials
+import provider_store
 
 HF_DEVICE_URL = "https://huggingface.co/oauth/device"
 HF_TOKEN_URL = "https://huggingface.co/oauth/token"
@@ -315,7 +316,14 @@ def configured_providers(providers: dict) -> str:
     # §83: the plan has no key; its sign-in is what connects it.
     if chatgpt_auth.status().signed_in:
         named.append("CHATGPT (signed in)")
-    return ", ".join(named) if named else "none (add a key to providers.json)"
+    if named:
+        return ", ".join(named)
+    # Batch 329: the store is not edited by hand, so it names the commands
+    # that write it, as `credentials.empty_key_refusal` does; a named file is.
+    if credentials.using_store():
+        return "none (add a key with /providers or /connect in the TUI)"
+    return (f"none (add a key to {credentials.location()}, or with /connect "
+            f"in the TUI)")
 
 
 def model_switch(args: str, current_provider: str,
@@ -359,9 +367,13 @@ def model_switch(args: str, current_provider: str,
         # A sign-in made before slice 2b wrote no entry; it is written now.
         try:
             store_chatgpt_entry()
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, provider_store.StoreError) as exc:
+            # StoreError since batch 329: a store this session could not
+            # open (KS5) is the store route's way for this write to fail,
+            # and it propagated out of /model instead of reaching this line.
             return (None, None, None,
-                    f"Could not record CHATGPT in providers.json: {exc}")
+                    f"Could not record CHATGPT in {credentials.location()}: "
+                    f"{exc}")
         providers = credentials.load_provider_data()
 
     # Unknown provider REFUSES: api_initialization would raise the same

@@ -1517,8 +1517,10 @@ a guess about a security control, and it guesses wrong exactly when a proxy
 answers 200 to everything. `url` is the base, ending at `/v1`; empty is
 "not configured" (JV20), and anything that is neither empty nor http(s)
 fails at launch, because a typo in this endpoint must not look like an
-outage. `credential` NAMES a `providers.json` entry: the endpoint lives
-here and the key there, as JV8 split them, and the key is read when a
+outage. `credential` NAMES a provider entry, in the encrypted provider
+store or the file `AGENT_PROVIDERS_FILE` names (ROADMAP_v3 §124): the
+endpoint lives here and the key there, as JV8 split them, and the key is
+read when a
 request is made and never held. A key is never sent over plain http to
 anything but this machine.
 
