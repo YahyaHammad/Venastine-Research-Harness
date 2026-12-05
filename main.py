@@ -31,6 +31,7 @@ from uuid import UUID
 
 import config
 import config_edit
+import config_schema
 import config_update
 import core.reasoning.pipeline_storage  # noqa: F401 -- registers PipelineRunRecord
 
@@ -58,6 +59,7 @@ from core import (
     ansi,
     config_loader,
     live_runs,
+    presets,
     shell_sessions,
     workspace_trust,
 )
@@ -416,6 +418,39 @@ def _again_within() -> str:
     """'Ctrl+C again within 2s', from the constant rather than a copy."""
     return f"Ctrl+C again within {TURN_STOP_CONFIRM_S:g}s"
 
+
+
+def _apply_preset(name: str) -> dict:
+    """`--preset NAME` (ROADMAP_v3 §141, CP3, CP9). Write the preset into
+    config.yaml, make this launch run on it, and return the posture fields
+    for `posture.apply_cli`.
+
+    WRITTEN FIRST, AND THROUGH `/config`'s OWN ROUTE. `config_edit.propose`
+    places the preset's value in every key it covers beside the `preset:`
+    line and validates the whole document as bytes; `commit` writes it only
+    if the file still holds what it was built from. So the file says what
+    the launch runs, and later launches keep it.
+
+    THEN THIS PROCESS, WHICH BOUND config.yaml AT IMPORT. Every key a preset
+    covers is read through one of two late routes: the posture, frozen only
+    when `apply_cli` runs below, and `config.ToolPermissions()` /
+    `config.ToolApprovals()`, built per check. So rebinding those keys on
+    `config`, rebuilding the two tables and folding the posture in here
+    reaches every reader -- and nothing has read any of them yet, which the
+    posture's own ordering guard checks rather than this comment asserting.
+
+    Raises what the write raises -- `OSError`, `ValueError`,
+    `config_edit.ConfigChanged` -- having changed nothing.
+    """
+    proposal = config_edit.propose(config_schema.PRESET_KEY, name)
+    if proposal.lines:
+        config_edit.commit(proposal)
+    fresh = config_schema.load(force=True)
+    for key in (config_schema.PRESET_KEY, *config_schema.PRESET_SCALARS):
+        setattr(config, key.upper(), getattr(fresh, key))
+    config.ToolPermissions, config.ToolApprovals = \
+        config_schema.rebuild_tool_tables()
+    return posture.config_fields()
 
 
 def _announce_posture() -> None:
@@ -3183,6 +3218,20 @@ def build_parser() -> argparse.ArgumentParser:
              ".venastine/ content -- intended for scripts/CI where the "
              "interactive prompt is unavailable.",
     )
+    # ROADMAP_v3 §141 (CP3). Both shells: the preset is written into
+    # config.yaml before anything reads the posture, this launch runs on it,
+    # and later launches keep it. Choices from the schema, never retyped.
+    parser.add_argument(
+        "--preset",
+        choices=config_schema.PRESET_NAMES,
+        default=None,
+        help="Apply a preset to config.yaml's security and tool keys, and "
+             "keep it: 'hardened' turns on every protection that ships off "
+             "and asks before every shell command, write and edit; "
+             "'permissive' turns on read, write, edit and shell; 'default' "
+             "puts the shipped values back. Editing one of those keys "
+             "afterwards makes the config custom.",
+    )
     # ROADMAP_v2 §21b (M15). Flags because the CLI had no slash-command
     # layer then -- and they exist for the CLI specifically because M16
     # makes a CLI-only user able to WRITE a durable memory, and they would
@@ -3911,15 +3960,31 @@ def main(argv=None) -> int:
     # line feeds it; below configure_logging so the warnings below have
     # somewhere to go.
     #
-    # THE ORDERING IS NOT ENFORCED AT RUN TIME TODAY (batch 142),
-    # and the sentence that used to be here said it was. `apply_cli` does
-    # raise on a posture CHANGE after a read -- but this call passes no
-    # overrides, so there is no change to detect and a reader creeping
-    # above this line produces nothing at all. What catches it is the
-    # source scan in `test_posture.py`, which covers IMPORT time; a read
-    # placed inside `main()` above this line is covered by neither. Keep
-    # this call here, and keep it FIRST among posture readers.
-    posture.apply_cli()
+    # ROADMAP_v3 §141 (CP9). `--preset` is the first flag that feeds the
+    # posture: it is written into config.yaml HERE, below every
+    # parser.error above (a refused command line writes nothing) and above
+    # every posture reader, and its fields fold in through `apply_cli`. So
+    # on a --preset launch that changes anything, the guard is LIVE: a
+    # reader that ran above this call raises rather than acting on the
+    # values from before the preset. Without the flag this passes nothing,
+    # the guard has no change to detect, and the source scan in
+    # `test_posture.py` (IMPORT time) is the only pin. Keep this call here,
+    # and keep it FIRST among posture readers.
+    preset_fields = {}
+    if args.preset:
+        try:
+            preset_fields = _apply_preset(args.preset)
+        except (OSError, ValueError, config_edit.ConfigChanged) as exc:
+            # Refused rather than run under a preset the file does not
+            # hold: the owner's write-through means the file says what
+            # runs, and nothing has started yet.
+            logger.error("--preset %s could not be written: %s",
+                         args.preset, exc)
+            print(f"[error] --preset {args.preset} could not be written to "
+                  f"config.yaml ({exc}). Nothing was changed, and nothing "
+                  f"was started.", file=sys.stderr)
+            return 2
+    posture.apply_cli(**preset_fields)
     _announce_posture()
 
     workspace_refusal = protected_paths.check_workspace(config.WORKSPACE_DIR)
@@ -4192,6 +4257,15 @@ def main(argv=None) -> int:
     # to a stdout nothing erases. The provider store's lines first: they
     # were made first, and one may say a key is not available.
     startup_notices = list(store_lines)
+
+    # ROADMAP_v3 §141 (CP7). Every launch names its preset, and a custom
+    # one the preset it came from and the keys that moved. Here, on the
+    # channel both shells write, so the TUI does not erase it. Not in a
+    # shared deployment, where nobody can pass a flag or edit the file.
+    if not hosted.is_shared():
+        preset_line = presets.launch_line()
+        logger.info("%s", preset_line)
+        startup_notices.append(preset_line)
 
     # The user tier has TWO plausible homes -- the harness root and
     # ~/.config/venastine -- and nothing in a running session says which

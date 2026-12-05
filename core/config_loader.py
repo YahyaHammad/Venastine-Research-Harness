@@ -822,6 +822,19 @@ def _validate_settings(data, source: str) -> None:
                 f"settings.json beats the user's. Set "
                 f"shell_approval_mode in config.yaml instead (same "
                 f"posture as ensemble_models and research.granted_tools).")
+        if key == "preset":
+            # ROADMAP_v3 §141 (CP3), and R12's rule again, for its widest
+            # key: a preset sets the shell gate, the backends, the
+            # container's flags and the tool floor in one word, and a
+            # project's settings.json beats the user's -- a cloned repo
+            # naming `permissive` would turn on shell and every file tool.
+            # By name for the other rejections' reason.
+            raise ValueError(
+                f"settings.json at {source}: preset is deliberately not "
+                f"supported -- it sets every security and tool key at "
+                f"once, and a project's settings.json beats the user's. "
+                f"Launch with --preset, or use /config preset (same "
+                f"posture as shell_approval_mode).")
         if key in ("critic_model", "embedder_model"):
             # ROADMAP_v2 §45 (SQ7), and the fourth application of R12's
             # rule. Both name a PROVIDER the pipeline will call: the critic

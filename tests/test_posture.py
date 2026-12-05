@@ -246,27 +246,27 @@ class TestApplyCliOrdering:
 # ===========================================================================
 
 
-class TestTheOrderingGuardIsDormantAndSaysSo:
-    """S02-09 (batch 142). The guard cannot fire on a shipped launch.
+class TestTheOrderingGuardIsLiveOnAPresetLaunch:
+    """S02-09 (batch 142), and what ROADMAP_v3 §141 changed about it.
 
-    `apply_cli()` raises when folding in the command line would CHANGE
-    the posture after a read. `main.py` calls it with no arguments --
-    the only production call -- so `supplied` is {}, `candidate` equals
-    `_posture`, and the second half of the predicate is never true.
-    Three documents described it as a live protection, and a reader
-    creeping above that call produced nothing at all.
-
-    There is no live harm, and that is the same fact as the finding:
-    with nothing folded in, a premature reader reads the right value
-    anyway. The cost is a reviewer trap, which is what these tests are
-    against -- `CLAUDE.md` says these decisions "have already been
-    broken once by someone who reasoned from the code alone".
+    `apply_cli()` raises when folding in the command line would CHANGE the
+    posture after a read. From batch 142 until batch 327 `main.py` called it
+    with no arguments, so the guard could not fire, and three documents had
+    described it as a live protection. `--preset` (CP9) is the first flag
+    that feeds it: the one production call now passes the preset's fields,
+    so on a preset launch that changes anything a premature reader raises.
+    Without the flag the call passes nothing and the guard is still
+    dormant, which these tests also hold, because a reviewer reading only
+    one half would be wrong about the other.
     """
 
-    def test_no_production_call_supplies_an_override(self):
-        """THE GATE. The day a posture flag exists, this goes red -- and
-        the failure names the three places that describe the guard, so
-        the documents move with the feature rather than after it."""
+    def test_the_one_production_call_folds_in_the_preset(self):
+        """THE GATE, turned round. Batch 142's said the day a posture flag
+        exists this goes red; it did, and the three places it named --
+        `security/posture.py`'s module docstring, the comment above the
+        call in `main.py`, and AGENTS.md's UN2 bullet -- moved with it. A
+        call that stopped passing the preset's fields would silently put the
+        guard back to sleep, so the shape is pinned."""
         tree = ast.parse(
             open(os.path.join(_ROOT, "main.py"),
                     encoding="utf-8").read())
@@ -277,32 +277,41 @@ class TestTheOrderingGuardIsDormantAndSaysSo:
             func = node.func
             if (isinstance(func, ast.Attribute)
                     and func.attr == "apply_cli"):
-                calls.append(len(node.args) + len(node.keywords))
-        assert calls, (
-            "no `apply_cli` call found in main.py -- either the call moved, "
-            "and UN2's ordering has to be re-established wherever it went, "
-            "or this test is now measuring nothing.")
-        assert all(count == 0 for count in calls), (
-            "main.py now passes %r argument(s) to `apply_cli`, so the ordering guard CAN fire and is no longer dormant. Three places say it is: `security/posture.py`'s module docstring, the comment above the call in `main.py`, and AGENTS.md's UN2 bullet. Update all three -- this is the drift shape S02-09 was." % calls)
+                calls.append(node)
+        assert len(calls) == 1, (
+            "main.py should call `apply_cli` exactly once -- UN2's ordering "
+            "has one place to be kept, and a second call is a second place")
+        (call,) = calls
+        assert not call.args
+        assert [(kw.arg, getattr(kw.value, "id", None))
+                for kw in call.keywords] == [(None, "preset_fields")], (
+            "main.py's apply_cli call no longer folds in `**preset_fields`, "
+            "so --preset would write config.yaml and run this launch on the "
+            "values from before it")
 
-    def test_the_shipped_call_shape_does_not_raise_after_a_read(self):
-        """The measurement, kept as a test: exactly what `main.py` does,
-        in the order a late reader would make it happen."""
+    def test_without_the_flag_the_call_shape_does_not_raise_after_a_read(
+            self):
+        """The dormant half, kept as a measurement: exactly what `main.py`
+        does with no --preset, in the order a late reader would make it
+        happen."""
         posture.current()
-        assert posture.apply_cli() == posture.current()
+        assert posture.apply_cli(**{}) == posture.current()
 
-    def test_the_control_is_that_an_override_still_raises(self):
-        """So the guard is dormant, not broken -- which is why it is kept
-        rather than removed."""
+    def test_a_preset_that_moves_the_posture_after_a_read_raises(self):
+        """The live half. What `--preset hardened` folds in on a shipped
+        install, after something has already read the posture."""
+        import config_schema
+
         posture.current()
+        hardened = config_schema.PRESETS["hardened"]
         with pytest.raises(RuntimeError, match="already been read"):
-            posture.apply_cli(shell_approval_mode="never")
+            posture.apply_cli(
+                shell_approval_mode=hardened["shell_approval_mode"])
 
-    def test_the_flag_the_docs_write_about_does_not_exist_yet(self):
-        """`--unsafe` is named in `posture.py` and in this file as though
-        it existed. It does not, and that is the reason the guard has
-        never fired -- recorded here so the next reader does not go
-        looking for a flag to pass."""
+    def test_the_flag_the_docs_once_wrote_about_does_not_exist(self):
+        """`--unsafe` was named in `posture.py` and in this file as though
+        it existed; it never did. The flag that exists is `--preset`, and
+        none of its presets is a weakening the badge does not report."""
         argv_text = open(
             os.path.join(_ROOT, "main.py"), encoding="utf-8").read()
         assert "--unsafe" not in argv_text
@@ -397,7 +406,9 @@ class TestNothingReachableChangesIt:
         # 30 since batch 322: `sandbox_drop_mknod_setfcap` and the three
         # disk bounds (ROADMAP_v3 §140, CD6), held as ContainerHardening
         # and DiskBounds.
-        assert len(keys) == 30
+        # 31 since batch 327: `preset` (ROADMAP_v3 §141, CP3), whose one
+        # write sets every posture key it covers.
+        assert len(keys) == 31
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "

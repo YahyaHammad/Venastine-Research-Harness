@@ -708,6 +708,36 @@ respect_robots_txt: true
 network_host_min_interval_s: 1.0
 
 # ======================================================================
+# Preset
+# ======================================================================
+
+# AUTHORITY -- which preset the security and tool keys below were last set
+# from (ROADMAP_v3 §141):
+#   default     the values this file ships with
+#   hardened    every protection that ships off because it can break a
+#               setup turns on: shell_approval_mode always, the container
+#               runs as you with no capabilities and a read-only image,
+#               sandbox_max_disk_growth_mb 4096, sandbox_max_file_mb 1024,
+#               and write and edit ask. Best on a fresh setup: chown,
+#               changing a file an earlier root command made and installing
+#               into the image fail (a venv in the workspace or /tmp works)
+#   permissive  read, write, edit, view_image, shell and the shell
+#               sessions on, shell_approval_mode contained, allow_git_writes
+#               on. The host fallback and its auto-approve stay off
+# Run with --preset NAME, or /config preset NAME in the TUI, to apply one:
+# it WRITES that preset's value into each of the keys it covers, here, and
+# sets this line, and later launches keep it. The keys it covers are the
+# shell_approval_mode, allow_*, sandbox_* flag and disk keys and
+# redact_tool_outputs below, the tool_permissions entries that ship false,
+# and tool_approvals write and edit -- never the classifier's settings, the
+# provider rosters, or anything else in this file.
+# Edit one of those keys afterwards, by hand or with /config, and the
+# config is `custom (from <this preset>)`: run exactly as the file says,
+# and named that way at launch, in the TUI sidebar and in /config. Applying
+# the preset again puts every one of those keys back.
+preset: default
+
+# ======================================================================
 # Shell and sandbox
 # ======================================================================
 

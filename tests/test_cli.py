@@ -2784,6 +2784,9 @@ _TUI_TAKES = {
 _USED_BEFORE = {
     "--tui": "the branch itself",
     "--trust-project": "load_project_config's trust answer",
+    # ROADMAP_v3 §141 (CP3): written into config.yaml before the posture is
+    # read, so both shells run on it.
+    "--preset": "_apply_preset, above posture.apply_cli",
 }
 #: REFUSED -- parser.error before anything connects. Each with an argv
 #: that reaches the refusal.
@@ -3036,6 +3039,120 @@ class TestEveryFlagReachesTheTuiOrIsRefused:
 # ===========================================================================
 # ---- Audit #102: the fail-safes and call sites nothing pinned -------------
 # ===========================================================================
+
+class TestThePresetFlag:
+    """ROADMAP_v3 §141 (CP3, CP9). `--preset` writes config.yaml, this
+    launch runs on what it wrote, and nothing reads the posture first.
+
+    Driven through `main.main` with the `startup` stubs, on a copy of
+    config.yaml: every value the flag rebinds on `config`, the schema's
+    cache, the two rebuilt tables and the posture are registered with
+    monkeypatch first, so the next test gets them back.
+    """
+
+    @pytest.fixture
+    def copy(self, startup, tmp_path_factory, monkeypatch):
+        import shutil
+
+        import config
+        import config_edit
+        import config_schema
+        from security import posture
+
+        target = tmp_path_factory.mktemp("install") / "config.yaml"
+        shutil.copyfile(config_schema.CONFIG_PATH, target)
+        monkeypatch.setattr(config_schema, "CONFIG_PATH", str(target))
+        for key in (config_schema.PRESET_KEY, *config_schema.PRESET_SCALARS):
+            monkeypatch.setattr(config, key.upper(),
+                                getattr(config, key.upper()))
+        for name in ("ToolPermissions", "ToolApprovals"):
+            monkeypatch.setattr(config, name, getattr(config, name))
+            monkeypatch.setattr(config_schema, name,
+                                getattr(config_schema, name))
+        monkeypatch.setattr(config_schema, "_cached", config_schema._cached)
+        monkeypatch.setattr(posture, "_posture", posture._posture)
+        config_edit.forget_document()
+        return target
+
+    def test_hardened_is_written_and_this_launch_runs_on_it(
+            self, copy, startup, capsys):
+        import config
+        import config_schema
+        import main
+        from security import posture
+
+        assert main.main(["--preset", "hardened"]) == 0
+        assert "run_chat" in startup
+        written = config_schema.load(path=str(copy))
+        assert config_schema.preset_state(written) == \
+            config_schema.PresetState(base="hardened")
+        current = posture.current()
+        assert current.shell_approval_mode == "always"
+        assert current.container_hardening.run_as_user is True
+        assert current.disk_bounds.max_file_mb == 1024
+        assert config.ToolApprovals().write is True
+        assert config.PRESET == "hardened"
+        assert "[preset] hardened: every shell command asks" in \
+            capsys.readouterr().out
+
+    def test_permissive_turns_the_tools_on_for_this_launch(
+            self, copy, startup):
+        import config
+        import main
+        from security import permissions
+
+        assert main.main(["--preset", "permissive"]) == 0
+        assert config.ToolPermissions().shell is True
+        assert permissions.is_tool_allowed("write")
+
+    def test_an_install_that_cannot_be_written_starts_nothing(
+            self, copy, startup, monkeypatch, capsys):
+        import config_edit
+        import main
+        from security import posture
+
+        before_file = copy.read_bytes()
+        before_posture = posture._posture
+
+        def _refuse(_proposal):
+            raise PermissionError("read-only install")
+
+        monkeypatch.setattr(config_edit, "commit", _refuse)
+        assert main.main(["--preset", "hardened"]) == 2
+        assert "run_chat" not in startup and "setup_mcp" not in startup
+        assert copy.read_bytes() == before_file
+        assert posture._posture == before_posture
+        assert ("--preset hardened could not be written to config.yaml "
+                "(read-only install). Nothing was changed, and nothing was "
+                "started.") in capsys.readouterr().err
+
+    def test_a_reader_above_the_fold_in_fails_the_launch_loudly(
+            self, copy, startup):
+        """The UN2 guard, live: something that read the posture before the
+        preset was folded in acted on the values from before it."""
+        import main
+        from security import posture
+
+        posture.current()
+        with pytest.raises(RuntimeError, match="already been read"):
+            main.main(["--preset", "hardened"])
+
+    def test_without_the_flag_nothing_is_written(self, copy, startup):
+        import main
+
+        before = copy.read_bytes()
+        assert main.main([]) == 0
+        assert copy.read_bytes() == before
+
+    def test_a_refused_command_line_writes_nothing(self, copy, startup):
+        """The write is below every parser.error."""
+        import main
+
+        before = copy.read_bytes()
+        with pytest.raises(SystemExit):
+            main.main(["--preset", "hardened", "--same-config"])
+        assert copy.read_bytes() == before
+
 
 class TestTheDecliningDefaults:
     """25 mutations against main.py left seven survivors. These are the

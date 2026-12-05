@@ -675,3 +675,37 @@ class TestTheLaunchSurvivesAnything:
         report names VALUES the user wrote -- a URL, a model name."""
         config_update._say("kept: critic_model = 'café-model → x'")
         assert capsys.readouterr().out.strip()
+
+
+class TestAnUpdateCarriesThePreset:
+    """ROADMAP_v3 §141 (CP4), through the whole merge: a key a release adds
+    to the presets arrives at the value of the preset the user's file names,
+    and only then. The release is played by a key missing from both the old
+    shipped file and the user's, as a file from before it existed is."""
+
+    def _updated(self, install, preset, key):
+        _adopted(install)
+        _set_any(str(install.yours), "preset", preset)
+        for name, value in config_schema.PRESETS[preset].items():
+            _set_any(str(install.yours), name, value)
+        _drop(str(install.yours), key)
+        _drop(str(install.shipped), key)
+        install.bump("0.3.0")
+        return install.run()
+
+    def test_hardened_gets_hardened_s_value_for_the_new_key(self, install):
+        report = self._updated(install, "hardened", "sandbox_max_file_mb")
+        after = config_schema.read_document(str(install.live))
+        assert after["sandbox_max_file_mb"] == 1024
+        assert report.preset_filled == [("sandbox_max_file_mb", 1024)]
+        assert report.preset_base == "hardened"
+        assert "sandbox_max_file_mb" not in [
+            name for name, _, _ in report.restored]
+        assert config_schema.preset_state(after) == \
+            config_schema.PresetState(base="hardened")
+
+    def test_default_gets_the_shipped_value(self, install):
+        report = self._updated(install, "default", "sandbox_max_file_mb")
+        after = config_schema.read_document(str(install.live))
+        assert after["sandbox_max_file_mb"] == 0
+        assert report.preset_filled == []

@@ -94,6 +94,16 @@ TABLES = ("tool_permissions", "tool_approvals")
 #: told what they are turning on, so a missing entry here is a missing gate.
 #: `tests/test_config_edit.py` holds this against HARNESS_AUTHORITY_KEYS.
 AUTHORITY_EFFECT = {
+    # ROADMAP_v3 §141 (CP3). One write, every security and tool key: the
+    # confirmation lists each one it changes under this sentence.
+    "preset": (
+        "every security and tool key at once. `hardened` turns on each "
+        "protection that ships off because it can break a setup, and asks "
+        "before every shell command, write and edit; `permissive` turns on "
+        "read, write, edit and shell with their sessions, runs a contained "
+        "command without asking and lets the agent write .git; `default` "
+        "puts the shipped values back. Every key it changes is listed "
+        "below."),
     "shell_approval_mode": (
         "how often a shell command stops to ask you. `classified` lets a "
         "decision model run a single contained command without asking "
@@ -734,24 +744,35 @@ def commit(proposal: Proposal) -> Proposal:
     """
     current = read_text()
     if current != (proposal.base, proposal.newline):
-        was = _value_in(proposal.base, proposal.name)
-        now = _value_in(current[0], proposal.name)
-        if now != was:
-            raise KeyMoved(proposal.name, now)
+        # A preset's confirmation listed every key it changes, so each of
+        # them is the key here too (ROADMAP_v3 §141, CP3): one that moved
+        # while it waited makes that list untrue, and nothing is written.
+        watched = [proposal.name]
+        if proposal.name == config_schema.PRESET_KEY:
+            watched.extend(config_schema.PRESET_LEAVES)
+        before_tree, now_tree = _tree_of(proposal.base), _tree_of(current[0])
+        for name in watched:
+            now = _in_file(now_tree, name)
+            if now != _in_file(before_tree, name):
+                raise KeyMoved(name, now)
         proposal = propose(proposal.name, proposal.after)
     write(proposal.text, proposal.newline, expected=proposal.base)
     return proposal
 
 
-def _value_in(text: str, name: str) -> Any:
-    """What `text` says for `name`, through the parser `propose` used."""
+def _tree_of(text: str):
+    """`text` through the parser `propose` used."""
     try:
-        tree = _round_trip().load(io.StringIO(text))
+        return _round_trip().load(io.StringIO(text))
     except YAMLError as exc:
         raise ValueError(
             f"{config_schema.CONFIG_PATH} can no longer be parsed ({exc}), "
             f"so nothing was written over it.") from exc
-    return _in_file(tree, name)
+
+
+def _value_in(text: str, name: str) -> Any:
+    """What `text` says for `name`, through the parser `propose` used."""
+    return _in_file(_tree_of(text), name)
 
 
 # ---------------------------------------------------------------------------
@@ -1080,6 +1101,8 @@ def explain(name: str, *,
     if name in ("workspace_dir", "workspace_is_project"):
         lines.extend(_workspace_pair(name))
 
+    lines.extend(_preset_lines(row.name))
+
     if row.authority:
         key = authority_key(name)
         lines.append(f"AUTHORITY. This decides {AUTHORITY_EFFECT[key]}")
@@ -1102,6 +1125,39 @@ def explain(name: str, *,
             "Edit it in config.yaml. CONFIG_ARCHITECTURE.md says why it is "
             "what it is.")
     return lines
+
+
+def _preset_lines(name: str) -> list[str]:
+    """What the preset says about `preset` or one of the keys it covers
+    (ROADMAP_v3 §141, CP7), read from the FILE, which is what `/config`
+    edits. Nothing for any other key."""
+    if (name != config_schema.PRESET_KEY
+            and name not in config_schema.PRESET_LEAVES):
+        return []
+    state = config_schema.preset_state(document())
+    base = state.base
+    if name == config_schema.PRESET_KEY:
+        lines = [f"This config is {state.describe()}."]
+        default = config_schema.PRESETS["default"]
+        for preset in config_schema.PRESET_NAMES:
+            values = config_schema.PRESETS[preset]
+            moved = [f"{leaf} {shown(value)}" for leaf, value in values.items()
+                     if value != default[leaf]]
+            lines.append(f"  {preset}: "
+                         + (", ".join(moved) if moved
+                            else "the values config.yaml ships with"))
+        lines.append(
+            f"Writing it writes each of those {len(default)} keys too, and "
+            f"an edit to one of them afterwards makes the config custom.")
+        return lines
+    held = config_schema.PRESETS[base][name]
+    now = config_schema.leaf_value(document(), name)
+    if now == held:
+        return [f"Preset: {base} sets this to {shown(held)}, and config.yaml "
+                f"still holds it."]
+    return [f"Preset: {base} sets this to {shown(held)}. config.yaml holds "
+            f"{shown(now)}, so this config is {config_schema.CUSTOM} (from "
+            f"{base}); /config preset {base} puts it back."]
 
 
 def _settings_tier_lines(row) -> list[str]:
@@ -1413,6 +1469,35 @@ class Proposal:
     newline: str
     lines: list        # the changed lines, `(number, old, new)`
     base: str          # the document as it was read (ROADMAP_v3 §119)
+    #: ROADMAP_v3 §141 (CP3). The other keys this write changes, as
+    #: `(name, before, after)`: a preset's, written with its `preset:` line.
+    #: Empty for every other key.
+    also: tuple = ()
+
+
+def _preset_changes(tree, name: str, value: Any) -> tuple:
+    """Place a preset's value in every key it covers, and say which moved.
+
+    WRITE-THROUGH (CP3, the owner's choice): `preset: hardened` alone would
+    leave the file saying one thing while the launch ran another, so the
+    line and the values are written together, in one validated document,
+    and the file always says what runs. Only for `preset` itself; any
+    other name changes nothing here.
+    """
+    if name != config_schema.PRESET_KEY:
+        return ()
+    values = config_schema.PRESETS.get(value)
+    if values is None:
+        # Not a preset: the schema refuses the value a moment later, naming
+        # the key and the three it takes, which is the better sentence.
+        return ()
+    changed = []
+    for leaf in config_schema.PRESET_LEAVES:
+        before = _in_file(tree, leaf)
+        if before != values[leaf]:
+            changed.append((leaf, before, values[leaf]))
+            place(tree, leaf, values[leaf])
+    return tuple(changed)
 
 
 def propose(name: str, value: Any) -> Proposal:
@@ -1437,6 +1522,7 @@ def propose(name: str, value: Any) -> Proposal:
     text, newline = read_text()
     tree = _round_trip().load(io.StringIO(text))
     place(tree, name, value)
+    also = _preset_changes(tree, row.name, value)
     candidate = _dump(tree)
     _validate_candidate(candidate, name, value)
 
@@ -1447,7 +1533,7 @@ def propose(name: str, value: Any) -> Proposal:
     # correct for as long as nobody changed two values in one sitting.
     return Proposal(name=name, before=row.in_file, after=value,
                     text=candidate, newline=newline, lines=changed,
-                    base=text)
+                    base=text, also=also)
 
 
 # ---------------------------------------------------------------------------

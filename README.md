@@ -609,6 +609,26 @@ Every registered tool appears in that table, and a test asserts it (audit #125):
 
 `pin` and `remember` sit either side of the line that matters: pinning a message is thread-scoped and undoable (`unpin` releases it), while remembering something outlives the conversation and silently shapes ones you have not started yet.
 
+### Presets: hardened, permissive, and the shipped default
+
+The shipped settings balance security against working with the projects and setups you already have. Two presets sit beside them, picked before launch (ROADMAP_v3 §141):
+
+```bash
+python main.py --preset hardened      # or: venastine --preset hardened
+python main.py --preset permissive
+python main.py --preset default       # the shipped values again
+```
+
+| Preset | What it sets |
+|---|---|
+| `default` | The shipped values: read, write, edit and shell off, `shell_approval_mode: tiered` |
+| `hardened` | Every protection that ships off because it can break a setup: `shell_approval_mode: always`, the container runs as you (`sandbox_run_as_user`) with no capabilities (`sandbox_drop_capabilities`) and a read-only image (`sandbox_read_only_root`), a command stops past 4,096 MB of disk (`sandbox_max_disk_growth_mb`) and no file it writes may pass 1,024 MB (`sandbox_max_file_mb`), and `write` and `edit` ask. Best on a fresh setup: `chown`, changing a file an earlier root command made, and installing into the image fail -- a venv in the workspace or `/tmp` works |
+| `permissive` | `read`, `view_image`, `write`, `edit`, `shell` and the shell sessions on, `shell_approval_mode: contained`, `allow_git_writes: true`. The insecure host fallback and its auto-approve stay off, and so do WSL and SSH |
+
+**A preset is written into `config.yaml`, and it sticks.** `--preset NAME`, or `/config preset NAME` in the TUI (which asks first and lists every key it changes), writes the preset's value into each security and tool key it covers and sets `preset: NAME`; later launches run on it until you pick another. It covers the frozen-posture keys, the tool entries that ship off and the approvals for `write` and `edit` -- never your classifier settings, your provider rosters or anything else. Edit one of those keys afterwards, by hand or with `/config`, and the config is `custom (from hardened)` -- run exactly as the file says, and named that way at launch, in the TUI sidebar and in `/config`; `--preset hardened` puts every key back. A `settings.json` cannot name a preset, since a project's settings beat yours.
+
+**Hardened refuses nothing up front.** Which workflow it breaks depends on the project, so when a command fails the way one of its protections makes commands fail (`Read-only file system`, `Permission denied`, `Operation not permitted`, `File size limit exceeded`, the disk cap's stop), the result ends with a line naming the key, whether the preset set it, and how to turn it off.
+
 ### `shell` is classified, not just approved
 
 `shell` ships **disabled** (`tool_permissions.shell: false` in `config.yaml`) and cannot be enabled at runtime, so none of this applies to a default install. If you do enable it, the gate is `shell_approval_mode` in the same file:
@@ -997,6 +1017,7 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 | `--summary [THREAD]` | Print one thread's distilled summary and exit; falls back to `--thread`. A summary still current costs no model call — staleness is detected, not assumed |
 | `--ref THREAD` | Attach another thread's summary to this session at launch. Repeatable up to three; past the cap the extra reference is refused and named, not silently dropped |
 | `--trust-project` | Grant workspace trust non-interactively for scripts/CI, printing what it trusts as it does so |
+| `--preset NAME` | Write a preset into `config.yaml`'s security and tool keys and run on it -- `hardened`, `permissive` or `default`; later launches keep it. Refused, with nothing changed and nothing started, when `config.yaml` cannot be written |
 | `--init` | Generate this project's documentation set and exit. On a pipe there is no consent route, so it reports what it would write and writes nothing |
 | `--software-project` / `--research-project` | With `--init`: choose the document set without asking. At most one of the two |
 | `--project-config` | With `--init`: create `.venastine/settings.json` and `mcp.json` with default values, plus `agents/` and `skills/`. Without a document-set flag it is the whole command and makes no model call. Refused without `--init`, rather than ignored |
@@ -1114,6 +1135,7 @@ Deliberately not settings.json keys: editing these means editing the harness's o
 
 | Key | Default | Controls |
 |---|---|---|
+| `preset` | `default` | Which preset the security and tool keys were last set from; `--preset` or `/config preset` writes it with every key it covers, and an edit to one of those keys makes the config `custom` |
 | `critic_model` | `null` | Routes passes 3a/3b/6b to a different `{provider_name, model}` |
 | `ensemble_models` (with `ensemble_mode`) | `null` (off) | Pass-1 roster; fewer than two distinct pairs is refused |
 | `wanted_sources_wait_s` | `0` | How long a research run's question about the sources it could not read waits for an answer; 0 is until answered |
@@ -1214,7 +1236,7 @@ note that shell approval is governed solely by `shell_approval_mode` -- `tool_ap
 deliberately has no `shell` key, so an old file carrying one is refused at startup
 naming the key — see `tests/BREAKING_CHANGES.md` §24.
 
-Run the test suite with `pytest` — 12691 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
+Run the test suite with `pytest` — 12760 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
 
 ## Documentation
 

@@ -42,6 +42,7 @@ from collections.abc import Callable, Iterable
 from typing import Optional
 
 import config
+from core import presets
 from core.shell_sessions import (
     EXITED,
     FAILED,
@@ -174,6 +175,15 @@ def _what_happened(event: WakeEvent) -> str:
     return event.shape
 
 
+def _failed(event: WakeEvent) -> bool:
+    """Whether a shell session ended in failure: a non-zero exit, or a stop
+    by the harness's disk guard. A timeout, a stop the agent or the user
+    asked for, and a session still running are not failures to explain."""
+    if event.shape == EXITED:
+        return event.return_code not in (0, None)
+    return event.shape == KILLED and event.kill_reason == KILL_DISK
+
+
 def _summary(events: list[WakeEvent]) -> str:
     """The first line -- what a replay shows, so it has to say what happened
     without the body."""
@@ -211,6 +221,12 @@ def _body(events: list[WakeEvent]) -> list[str]:
             block.append(clean["output_tail"].rstrip("\n"))
         elif event.shape != SHAPE_MATCHED:
             block.append("It wrote no output.")
+        # ROADMAP_v3 §141 (CP8). A session that failed the way a hardening
+        # flag makes a command fail says which flag, as a one-shot does.
+        if _failed(event):
+            block.extend(presets.failure_hints(
+                f"{clean['output_tail']}\n{event.kill_detail or ''}",
+                event.ran_on or ""))
         block.append(f'Read more with shell_output, session "{event.session_id}".')
         blocks.append("\n".join(block))
     return blocks

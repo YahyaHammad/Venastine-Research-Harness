@@ -57,24 +57,18 @@ would be a LOUD startup failure rather than a silently stale posture --
 which matters because the failure mode of getting it wrong is a run that
 believes it is safer than it is, and that is invisible.
 
-AND THAT GUARD IS DORMANT ON EVERY SHIPPED LAUNCH (batch 142).
-`main.py` calls `apply_cli()` with NO ARGUMENTS -- it is the only
-production call -- so `supplied` is always empty, `candidate` always
-equals `_posture`, and `candidate != _posture` is never true. Measured:
-`current()` then `apply_cli()` does not raise, while the control
-`apply_cli(shell_approval_mode="never")` does. There is no live harm and
-that is the same fact as the finding -- with nothing folded in, a
-premature reader reads the right value anyway -- but a reader creeping
-above that line today produces nothing at all.
-
-WHAT ENFORCES UN2 TODAY is
-`test_posture.py::test_no_module_reads_the_posture_at_import`, a source
-scan, which is what AGENTS.md names as the pin. The scan covers IMPORT
-time only, not a reader placed inside `main()` above the `apply_cli()`
-call. The guard below becomes live the day the first posture flag
-exists (`--unsafe` is written about in this module and in
-`test_posture.py` as though it did), and `TestApplyCliOrdering` keeps it
-working for that day -- which is why it is kept rather than removed.
+THAT GUARD WAS DORMANT FROM BATCH 142 UNTIL `--preset` (ROADMAP_v3 §141,
+CP9). `main.py` called `apply_cli()` with no arguments, so `candidate`
+always equalled `_posture` and nothing could fire. `--preset NAME` is the
+first launch flag that moves the posture: it writes the preset into
+config.yaml, rebinds `config`'s values for the keys it covers, and folds
+them in here through `config_fields()`. So on a `--preset` launch that
+changes anything, a reader that ran above the `apply_cli` call DOES raise,
+which is the guard doing the job it was kept for. On a launch without the
+flag the call still passes nothing and the guard still has nothing to
+detect -- `test_posture.py`'s source scan (IMPORT time) is the pin there,
+and a reader placed inside `main()` above the call is caught only when
+the flag is given.
 
 The predicate is "a change after a read", not "a read", and the
 difference is not a softening. The guard exists to catch *something acted
@@ -579,11 +573,10 @@ def apply_cli(**overrides: Any) -> Posture:
     # interpreter, which the suite does constantly -- and a guard that
     # forces the tests to work around it stops being read as a guard.
     #
-    # DORMANT UNTIL THE FIRST POSTURE FLAG EXISTS (batch 142). No shipped
-    # launch passes an override, so `supplied` is {} and this cannot
-    # fire. The predicate is NOT the thing to revisit -- raising on the
-    # read alone was tried and was wrong twice, and the paragraph above
-    # is why. See the module docstring for what enforces UN2 meanwhile.
+    # LIVE ON A `--preset` LAUNCH (ROADMAP_v3 §141, CP9), dormant on every
+    # other: without the flag `supplied` is {} and this cannot fire. The
+    # predicate is NOT the thing to revisit -- raising on the read alone
+    # was tried and was wrong twice, and the paragraph above is why.
     if _read and candidate != _posture:
         raise RuntimeError(
             "security.posture.apply_cli() would CHANGE the posture after it "
@@ -595,6 +588,21 @@ def apply_cli(**overrides: Any) -> Posture:
             "that no module may read the posture at IMPORT time.")
     _posture = candidate
     return _posture
+
+
+def config_fields() -> dict:
+    """Every posture field as `config` holds it NOW, for `apply_cli`.
+
+    ROADMAP_v3 §141 (CP9). `main.py`'s `--preset` writes a preset into
+    config.yaml and rebinds `config`'s values for the keys it covers, after
+    this module bound the posture at import; this is how those values reach
+    the posture, through the one route a launch has for folding something
+    in. It reads `config` the way the import did, so a field the preset does
+    not cover comes back as it already was.
+    """
+    fresh = _from_config()
+    return {field.name: getattr(fresh, field.name)
+            for field in dataclasses.fields(fresh)}
 
 
 @contextlib.contextmanager

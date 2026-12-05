@@ -520,6 +520,28 @@ class PostureBadge(Static):
         self.display = True
 
 
+class PresetBadge(Static):
+    """Which preset this launch runs (ROADMAP_v3 §141, CP7).
+
+    PostureBadge's shape and its reason: a sidebar line for the whole
+    session, hidden for the shipped default, taking its lines from
+    `core.presets.badge_lines` rather than working the state out itself.
+    Kept apart from PostureBadge because the two say different things: that
+    one is protections OFF, in `$error`, and hardened turns protections on.
+    """
+
+    def __init__(self, lines: list, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._lines = list(lines)
+
+    def on_mount(self) -> None:
+        if not self._lines:
+            self.display = False
+            return
+        self.update(as_content(Text("\n".join(self._lines) + "\n")))
+        self.display = True
+
+
 class UsageLine(Static):
     """Session usage, batch 27 (#4): billed-since-resume and the thread's
     current context size, one sidebar line.

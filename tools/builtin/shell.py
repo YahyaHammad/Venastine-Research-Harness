@@ -81,7 +81,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, StrictBool
 
 import config
-from core import decision_classifier
+from core import decision_classifier, presets
 from security import capability, posture
 from security.capability import (
     UNAVAILABLE,
@@ -1110,7 +1110,9 @@ def run(params: dict) -> dict:
             return {"error": refusal}
 
     try:
-        return run_sandboxed(
+        # ROADMAP_v3 §141 (CP8): a command that failed the way a hardening
+        # flag makes one fail ends with a line naming the flag.
+        return presets.note_failure(run_sandboxed(
             command=parsed.command,
             workspace_dir=config.WORKSPACE_DIR,
             docker_available=docker_up,
@@ -1123,7 +1125,7 @@ def run(params: dict) -> dict:
             # `declared_network` accepts only literal True.
             profile=classify_command(parsed.command, config.WORKSPACE_DIR,
                                      requires_network=parsed.requires_network),
-        )
+        ))
     except SandboxUnavailable as e:
         return {"error": str(e)}
     except Exception as e:
