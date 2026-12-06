@@ -112,6 +112,17 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## Where provider entries are, as printed (batch 329)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A production string names `providers.json`** | `TestNoMessageSendsAReaderToProvidersJson::test_no_production_string_names_providers_json` | Under the encrypted store (ROADMAP_v3 §124) there is no such file. Say `credentials.location()`: the store with its path, or the file AGENT_PROVIDERS_FILE names. A literal that is exactly the file name (a path being built) and `providers.json.example` pass |
+| **Rename, move or narrow `TestWhatAPersonReadsNamesConfigYaml._literals` in `test_config_edit.py`** | `test_no_production_string_names_providers_json` | The census reads its literals, so the two agree about what a message is. Move both, or give this one the same reader |
+| **Change the wording of a message that says where entries are** | the tests in `test_provider_entry_messages.py` | Each asserts the whole sentence under both routes. Under the store the classifier's refusals are bounded by `MAX_DETAIL_CHARS`, so those compare against `dc._clean(...)` of the sentence |
+| **The suite's default provider route** | every test in `test_provider_entry_messages.py` | `isolate_provider_check` points `LLM_PROVIDERS_FILE` at a keyed copy of the checkout's file, so the default is the FILE route. This module's autouse `store_route` sets it to None after that fixture, and `file_route` moves it back to `keys.json`. A test that asks `_store_location()` fails if the route did not take |
+| **`connect.model_switch` and `tui.app._finish_chatgpt` catch `provider_store.StoreError`** | `test_model_chatgpt_names_the_store_it_could_not_write`, `test_the_sign_in_names_the_store_it_could_not_write` | A store that exists and is not open (KS5) fails `store_chatgpt_entry` with `StoreLocked`, which used to leave `/model CHATGPT` and the sign-in's finish uncaught. The `locked_store` fixture makes one with a passphrase and closes it |
+| **12784 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 24 of `test_provider_entry_messages.py`, which has its own line in ARCHITECTURE.md's tree |
+
 ## Presets (batch 327, ROADMAP_v3 §141)
 
 | Change | Test | Fix |

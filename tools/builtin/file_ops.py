@@ -88,6 +88,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 import config
+import credentials
 from json_store import write_text_atomic
 from security.protected_paths import (
     hardlinked_segment,
@@ -820,8 +821,8 @@ def view_image_run(params: dict, memory=None, call_id=None,
     if parent_run is None or not getattr(parent_run, "images", False):
         return {"error": (
             "view_image is not available in this run: either the provider "
-            "is not marked `accepts_images` in providers.json, or this is a "
-            "research pass, which does not take images."
+            f"is not marked `accepts_images` in {credentials.location()}, or "
+            "this is a research pass, which does not take images."
         )}
     if memory is None or call_id is None:
         return {"error": "view_image has no conversation to attach the image to."}

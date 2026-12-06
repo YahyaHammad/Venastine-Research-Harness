@@ -35838,3 +35838,98 @@ hints against a real container, which the tests drive through `shell.run` and th
   became `TestTheOrderingGuardIsLiveOnAPresetLaunch`.
 - 12 mutations against a green control, one per claim. 11 were killed at once; the survivor -- the
   merge not using the fill -- was a missing end-to-end test, and the one added for it kills it.
+
+## Batch 329 -- what the harness prints about provider entries says where they are (2026-12-05)
+
+**Found.** Batch 328 (branch `readme-ceiling-preset-store`, not yet merged) brought README and
+`config.yaml`'s comments up to ROADMAP_v3 §124 and recorded that the harness's own messages still
+said `providers.json`. Since batch 298 provider entries are in the encrypted per-user store unless
+`AGENT_PROVIDERS_FILE` names a plaintext file, so under the store those messages sent a reader to a
+file that does not exist (the launch imports an old one and deletes it). The number follows 328,
+the higher of main's 327 and that branch's 328. Each place 328 listed was checked against the code,
+and an AST read of every production string that is not a docstring found four it had not listed.
+
+**The messages.** `credentials.location()` says where entries are for a sentence: "the encrypted
+provider store (<path>)", or the named file's path. Every message below uses it.
+- **`/classifier`'s key line** (`core/decision_classifier._key_line`): "the key in the 'NAME' entry
+  in <location>", and " -- MISSING: that entry has no API_KEY" when it has none. The marker was in
+  parentheses; under the store it would have followed the path's own.
+- **The classifier's two refusals** (`_key`, not on 328's list): an entry that is not there, and an
+  entry with no key. The name comes first ("shell_classifier_credential names 'NAME', which is not
+  an entry in <location>"), because `classify` bounds a reason to `MAX_DETAIL_CHARS` and a path is
+  long.
+- **`/config shell_classifier_credential`'s AUTHORITY line** (`config_edit.AUTHORITY_EFFECT`, not on
+  the list): "which provider entry's key is sent ...". A fixed sentence, so route-neutral, as 328
+  worded the README.
+- **Bare `/model`'s "none"** (`core/connect.configured_providers`, not on the list): under the store
+  "none (add a key with /providers or /connect in the TUI)", because the store is not a file anyone
+  edits; under a named file "none (add a key to <file>, or with /connect in the TUI)". The same
+  split `credentials.empty_key_refusal` makes.
+- **A CHATGPT entry that could not be recorded**, at `/model CHATGPT` (`core/connect.model_switch`)
+  and at the end of a sign-in (`tui/app._finish_chatgpt`): "Could not record CHATGPT in <location>".
+- **The TUI's remembered provider** (`VenastineApp._startup_model`): "Remembered provider 'X' is not
+  in <location>".
+- **The echo hint** (`core/loop._reasoning_only_reply`): under the store "turn on echoes_reasoning
+  for X in <location> with /providers in the TUI", which has that flag since §125; under a named
+  file the sentence it had, `set "echoes_reasoning": true for X in <file>`.
+- **The image notice** (`core/loop`, "Not advertising view_image") and **`view_image`'s refusal**
+  (`tools/builtin/file_ops.view_image_run`): "not marked `accepts_images` in <location>". 328's list
+  called the first loop line the missing-provider message; it is the echo hint.
+- **`.env.example`'s first comment** and **`CONFIG_ARCHITECTURE.md`'s `shell_classifier_credential`
+  entry** say the store or the file `AGENT_PROVIDERS_FILE` names. `.env.example` loses its two
+  example vendor names with the sentence they were in.
+
+Comments and docstrings that say `providers.json` are left: they are read beside the code, and most
+mean "a provider entry". The literals that remain are a file name being built and
+`providers.json.example`, the template, which exists on either route. The file names being
+built are the hosted supervisor's session file, the name the launch imports from, and the name the
+project manifest and `read_project_doc` refuse.
+
+**One catch widened, because without it a changed message could not be shown.** Under the store a
+store that exists and is not open this session (KS5: a passphrase store whose passphrase was not
+given, or a keystore that did not answer) fails `store_chatgpt_entry` with `StoreLocked` or
+`StoreUnreadable`, which are `provider_store.StoreError`, not `OSError` or `ValueError`. Both callers
+caught only those two, so `/model CHATGPT` raised out of the command and the sign-in's finish raised
+out of the TUI's `on_connect_finished` handler, instead of printing the sentence this batch rewords.
+Both catch `StoreError` now, as `_finish_connect` and the `/providers` save (`_provider_answered`)
+already did.
+
+**Held by tests.** `tests/test_provider_entry_messages.py` (new, 24 tests) drives each message twice:
+on the store, through `isolate_provider_store`'s throwaway store, and with `AGENT_PROVIDERS_FILE`
+naming `keys.json`, so a message that still spells `providers.json` cannot pass by coincidence. The
+suite's default is the FILE route (`isolate_provider_check` points every test at a keyed copy of the
+checkout's file), so the module's autouse `store_route` sets the attribute to None after it, and
+each store test asks `_store_location()`, which fails if the route did not take. Entries are real:
+written to the store or the file, read by the code under test, with only the client and the stream
+stood in for in the loop's tests. The CHATGPT tests make a real locked store (a passphrase store,
+closed). A census holds every production string to the rule, reading literals through
+`test_config_edit.py`'s `TestWhatAPersonReadsNamesConfigYaml` so the two agree about what a message
+is, with a control showing its predicate catches the old wording and passes the file name and the
+template.
+
+**Not changed here.** Under KS5 the classifier's key line says "MISSING: that entry has no API_KEY"
+and `_key` refuses the same way, about an entry whose key is in a store this session could not
+open: `load_provider_data` then returns entries without keys, marked `has_key`.
+`credentials.missing_credential_message` already tells those apart, and the classifier does not
+ask it. Nor does anything here handle an `sqlite3` error from a store write, which neither CHATGPT
+caller catches either.
+
+**Verification.**
+- Against main's production code the new tests fail 22 of 24, each on the old sentence (and the two
+  CHATGPT store tests on the uncaught `StoreLocked`); the two that pass are the census's control and
+  the unchanged "a provider with a key is listed as before".
+- Full suite on Windows in a venv built from `requirements.txt` and `requirements-test.txt`,
+  `AGENT_WORKSPACE` unset, after copying `providers.json.example` and giving `config.yaml`'s working
+  copy LF endings: 12668 passed, 116 skipped (12784) in 3:37 on the working tree, and the same on
+  the commit (3:19), the new test file tracked; the one warning is the hostile test archive's
+  deliberately duplicated name.
+- ruff is clean; bandit finds nothing outside the baseline (the new test file scanned by name, since
+  the CI command reads `git ls-files`) and `scripts/bandit-count-check.py` reports no (file, test)
+  count grew; gitleaks with CI's config finds nothing in an export of the commit. No workflow or
+  requirements file is in the diff.
+- Merging beside batch 328: both branches add a section at the top of `tests/BREAKING_CHANGES.md`,
+  append to this file and set the three test totals (328 says 12761, this 12784); the second to
+  merge takes the sum, 12785.
+
+The branch is 0.3.43-b.1.provider-store-messages: it changes code, so a merge releases it
+as the next patch.

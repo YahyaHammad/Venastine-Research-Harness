@@ -125,7 +125,7 @@ AUTHORITY_EFFECT = {
         "which model decides, under `classified`, whether a shell command "
         "runs without asking you."),
     "shell_classifier_credential": (
-        "which providers.json key is sent to the shell classifier's URL "
+        "which provider entry's key is sent to the shell classifier's URL "
         "with every command it is asked about."),
     "shell_classifier_timeout_s": (
         "how long a shell command waits for the classifier. No answer in "
