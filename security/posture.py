@@ -242,6 +242,13 @@ def classifier_from_config() -> ClassifierSettings:
     )
 
 
+#: ROADMAP_v3 §142 (LE2): `file_link_escape`'s two answers, as the schema's
+#: `LinkEscapeAnswer` spells them. Named here so a reader compares against a
+#: constant rather than a string typed a second time.
+LINK_ESCAPE_ASK = "ask"
+LINK_ESCAPE_REFUSE = "refuse"
+
+
 @dataclass(frozen=True)
 class Posture:
     """What this process is allowed to do to itself and its host.
@@ -308,6 +315,14 @@ class Posture:
     # ROADMAP_v3 §140 (CD6). How much disk a command may use. Defaulted for
     # the same reason as the line above.
     disk_bounds: DiskBounds = DiskBounds()
+    # ROADMAP_v3 §142 (LE2). "ask" or "refuse": what read, view_image, write
+    # and edit do with a path that is inside the workspace as written and
+    # outside it once its links are followed. Defaulted to the shipped value
+    # for the classifier's reason; `_from_config` always supplies it.
+    file_link_escape: str = "ask"
+    # ROADMAP_v3 §142 (LE4). Whether every file prompt about a path outside
+    # the workspace carries the warning, link or not.
+    file_outside_warning: bool = False
 
     def unsafe_reasons(self) -> list[tuple[str, str]]:
         """Every active posture that weakens the shipped defaults, as
@@ -510,6 +525,8 @@ def _from_config() -> Posture:
         shell_classifier=classifier_from_config(),
         container_hardening=hardening_from_config(),
         disk_bounds=disk_bounds_from_config(),
+        file_link_escape=str(config.FILE_LINK_ESCAPE),
+        file_outside_warning=bool(config.FILE_OUTSIDE_WARNING),
     )
 
 

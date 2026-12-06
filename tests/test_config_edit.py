@@ -334,7 +334,9 @@ class TestTheRoundTripIsLossless:
         # 186 since batch 322: ROADMAP_v3 §140 (CD6)'s four sandbox keys.
         # 187 since batch 323: `network_host_min_interval_s` (ROADMAP_v3
         # §107, OA2). 188 since batch 327: `preset` (ROADMAP_v3 §141, CP3).
-        assert touched == 188, f"{touched} settable scalars, expected 188"
+        # 190 since batch 330: `file_link_escape` and `file_outside_warning`
+        # (ROADMAP_v3 §142, LE2, LE4).
+        assert touched == 190, f"{touched} settable scalars, expected 190"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

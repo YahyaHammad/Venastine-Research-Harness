@@ -21,6 +21,32 @@ SECURITY MODEL (ROADMAP §6, deviated per user decision):
   resolved via os.path.realpath before any check, so a path that looks
   inside the workspace but resolves outside it is treated as outside.
 
+  A LINK OUT OF THE WORKSPACE (ROADMAP_v3 §142, batch 330). A path that
+  is inside the workspace AS WRITTEN and outside it once its links are
+  followed -- `notes/todo.md` that is really a link to ~/.bashrc, from a
+  cloned repository or made by a sandboxed command -- is the one shape the
+  two rules above cannot show a person: the prompt named the path the
+  model typed, and the path looked local. `file_link_escape` in config.yaml
+  decides it: `ask` (shipped) asks with a computed warning naming the real
+  file, which both shells mark; `refuse` refuses it before any prompt and
+  again in the handler. `file_outside_warning` puts the same mark on every
+  prompt about a path outside the workspace. `link_escape` is the one
+  predicate, and `_written_and_resolved` the one computation under it and
+  under `resolve_path`, so the two cannot disagree about a path.
+
+  THE HANDLER DECIDES ON THE PATH IT USES (§142, LE6, LE7). The approval
+  check resolved the path once and the handler resolves it again, so a link
+  swapped in between turned a write approved as inside the workspace into
+  one outside it (measured: 374 of 914 such writes landed outside under a
+  racing swap). Each handler now refuses a target outside the workspace
+  unless a PERSON approved this call -- `approved`, injected by dispatch()
+  from its own gate, never from the params -- and on Linux and macOS
+  reaches a file inside the workspace through directory handles opened
+  without following a link (`json_store.write_text_beneath`, `open_beneath`),
+  so a swap after that check fails the call rather than redirecting it.
+  Windows has no such handles and keeps the path-based I/O after the check;
+  a link a container makes is not one Windows follows (ROADMAP_v3 SS45).
+
   `/workspace/x` IS INSIDE (ROADMAP_v3 §96, batch 263): it is the
   container's name for `<workspace>/x`, and resolve_path maps it there
   while a tool that starts shell commands is enabled. Every other path
@@ -83,12 +109,14 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import tempfile
 from typing import Optional
 
 from pydantic import BaseModel, Field
 
 import config
 import credentials
+import json_store
 from json_store import write_text_atomic
 from security.protected_paths import (
     hardlinked_segment,
@@ -143,12 +171,30 @@ def resolve_path(user_path: str) -> str:
     when the mapped path lands INSIDE it, so `..` or a link out of it
     keeps the prompt it had (CW2).
     """
-    host = os.path.realpath(os.path.join(WORKSPACE_ROOT, user_path))
+    return _written_and_resolved(user_path)[1]
+
+
+def _written_and_resolved(user_path: str) -> tuple[str, str]:
+    """`(written, resolved)` for *user_path*: the path as WRITTEN -- the
+    workspace join, normalised, which `..` moves and a link does not -- and
+    the path `realpath` reaches by following every link (ROADMAP_v3 §142,
+    LE1).
+
+    ONE COMPUTATION FOR BOTH, and `resolve_path` is its second half, so the
+    §96 mapping is chosen once and the two can only ever describe the same
+    spelling: a `/workspace/x` the resolution mapped is written as
+    `<workspace>/x`, and one it left alone is written as itself.
+    """
+    joined = os.path.join(WORKSPACE_ROOT, user_path)
+    host = os.path.realpath(joined)
     rest = _container_remainder(user_path)
     if rest is None or _inside(host) or not _shell_starts_commands():
-        return host
-    mapped = os.path.realpath(os.path.join(WORKSPACE_ROOT, rest))
-    return mapped if _inside(mapped) else host
+        return os.path.normpath(joined), host
+    mapped_join = os.path.join(WORKSPACE_ROOT, rest)
+    mapped = os.path.realpath(mapped_join)
+    if _inside(mapped):
+        return os.path.normpath(mapped_join), mapped
+    return os.path.normpath(joined), host
 
 
 def _container_remainder(user_path: str) -> Optional[str]:
@@ -186,6 +232,39 @@ def _is_within_workspace(user_path: str) -> bool:
     return _inside(resolve_path(user_path))
 
 
+def _written_inside(written: str) -> bool:
+    """`_inside` for a path as WRITTEN, compared the way the filesystem
+    compares names. A resolved path is canonical already; a written one is
+    the model's spelling, and on Windows `C:\\USERS\\...` names the same
+    folder as the workspace's own spelling of it."""
+    root = os.path.normcase(WORKSPACE_ROOT)
+    path = os.path.normcase(written)
+    return path == root or path.startswith(root + os.sep)
+
+
+def link_escape(user_path: str) -> Optional[tuple[str, str]]:
+    """`(written, resolved)` when *user_path* leaves the workspace through a
+    link, else None (ROADMAP_v3 §142, LE1).
+
+    Inside as WRITTEN and outside once its links are followed. `link/../x`
+    counts, since POSIX follows the link before the `..`. A path written
+    outside the workspace (`/data/x`, `../x`) is not this case: a person can
+    see where it goes, and it asks as §6 always had it ask.
+    """
+    if not isinstance(user_path, str):
+        return None
+    return _escape_of(_written_and_resolved(user_path))
+
+
+def _escape_of(paths: tuple[str, str]) -> Optional[tuple[str, str]]:
+    """`link_escape`'s answer for a `(written, resolved)` already computed,
+    so a handler asks it of the one resolution it then uses."""
+    written, resolved = paths
+    if _written_inside(written) and not _inside(resolved):
+        return written, resolved
+    return None
+
+
 def _file_approval_check(tool_name: str, params: dict) -> bool:
     """Path-dependent approval policy for read / write / edit.
 
@@ -221,8 +300,9 @@ def _file_approval_check(tool_name: str, params: dict) -> bool:
 # ---- Protected segments (.venastine/) -------------------------------------
 # ===========================================================================
 
-def _protected_path_error(user_path: str, *,
-                          writing: bool = False) -> Optional[str]:
+def _protected_path_error(user_path: str, *, writing: bool = False,
+                          paths: Optional[tuple[str, str]] = None,
+                          ) -> Optional[str]:
     """Why *user_path* must be refused outright, or None.
 
     Shared by the refusal_check and all three handlers so the decision
@@ -244,15 +324,23 @@ def _protected_path_error(user_path: str, *,
     multiply-linked file is the same file as one under the project's or the
     workspace's protected directory, and the answer is refused in the same
     words. Until then a `read` through one served the protected file.
+
+    `paths` (ROADMAP_v3 §142, LE6): the `(written, resolved)` a handler
+    computed ONCE and is about to use, so the deny is decided on the very
+    path the I/O touches rather than on a second resolution a link swapped
+    in between could make differ. The refusal_check passes nothing and the
+    two are computed here.
     """
-    resolved = resolve_path(user_path)
+    paths = _written_and_resolved(user_path) if paths is None else paths
+    resolved = paths[1]
     segment = protected_segment(resolved)
     via = "the path resolves into"
     if segment is None:
         segment = hardlinked_segment(resolved, _protected_roots())
         via = "the path is a hard link to a file in"
     if segment is None:
-        return _git_write_error(resolved) if writing else None
+        refused = _git_write_error(resolved) if writing else None
+        return refused or _link_escape_error(user_path, paths)
     return (
         f"Refused: {via} '{segment}/', which holds this "
         "harness's own configuration and trust-gated content (settings.json, "
@@ -282,6 +370,204 @@ def _git_write_error(resolved: str) -> Optional[str]:
         f"next git command. The file tools read it but do not write it; "
         f"allow_git_writes in config.yaml lifts this."
     )
+
+
+def _link_escape_error(user_path: str,
+                       paths: tuple[str, str]) -> Optional[str]:
+    """Why *user_path* is refused for leaving the workspace through a link,
+    or None (ROADMAP_v3 §142, LE2). Only under `file_link_escape: refuse`;
+    under `ask` the same path asks, with the warning `approval_view` builds.
+
+    In the funnel the refusal_check and all four handlers share, so the
+    pre-approval answer and the backstop are one decision. The refusal names
+    the real target, so the model can name it outright -- which asks, in
+    plain sight, as any path outside the workspace does.
+    """
+    from security import posture
+
+    if posture.current().file_link_escape != posture.LINK_ESCAPE_REFUSE:
+        return None
+    escape = _escape_of(paths)
+    if escape is None:
+        return None
+    return (
+        f"Refused: {_quoted(user_path)} is inside the workspace as written, "
+        f"but a link in it leads to {_quoted(escape[1])}, outside the "
+        f"workspace, and file_link_escape in config.yaml is set to refuse "
+        f"such a path. To use that file, name it by its real path, which "
+        f"asks the user."
+    )
+
+
+def _quoted(path: str) -> str:
+    """*path* quoted for a sentence a person reads, every character that
+    is not printable -- a control, a bidi override, a zero-width mark --
+    shown as its escape. A link's NAME is the attacker's to choose, and the
+    warning it sits in is the thing it would want to hide."""
+    shown = "".join(
+        ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii")
+        for ch in str(path))
+    return f"'{shown}'"
+
+
+#: What each tool does to its file, for the notice's sentence.
+_VERBS = {"read": "reads", "view_image": "attaches the image",
+          "write": "writes", "edit": "edits"}
+
+
+def approval_view(tool_name: str, params) -> tuple[Optional[str], bool]:
+    """`(notice, warning)` for a prompt about one file-tool call
+    (ROADMAP_v3 §142, LE3, LE4): what the harness computed about where the
+    path goes, and whether the shells mark the prompt with a warning.
+
+    ONE FUNCTION FOR BOTH HOOKS, `approval_notice_for` and
+    `request_payload_for`, so a prompt cannot carry the warning's mark over
+    a notice that does not explain it, or the reverse.
+
+      * a link out of the workspace: the warning, naming the real file;
+      * a path written outside it: the resolved file, in a plain line, or
+        in the warning's form under `file_outside_warning`;
+      * inside it (asked because `tool_approvals` says so): nothing.
+
+    The notice is ASCII apart from the paths, and the paths are `_quoted`:
+    the mark itself is each shell's to draw, because a CLI whose stdout
+    cannot encode one would raise on it.
+    """
+    from security import posture
+
+    if not isinstance(params, dict) or not isinstance(params.get("path"), str):
+        return None, False
+    path = params["path"]
+    verb = _VERBS.get(tool_name, "uses")
+    escape = link_escape(path)
+    if escape is not None:
+        return (
+            f"WARNING: {_quoted(path)} is a link out of the workspace. It is "
+            f"inside the workspace as written, but this call {verb} "
+            f"{_quoted(escape[1])}, which is OUTSIDE it. Allow it only if "
+            f"that is the file you mean.", True)
+    resolved = resolve_path(path)
+    if _inside(resolved):
+        return None, False
+    if posture.current().file_outside_warning:
+        return (f"WARNING: this call {verb} {_quoted(resolved)}, which is "
+                f"OUTSIDE the workspace.", True)
+    return f"This call {verb} {_quoted(resolved)}, outside the workspace.", False
+
+
+def approval_notice_for(tool_name: str):
+    """ToolSpec.approval_notice for one of the four file tools."""
+    def notice(params, _context=None) -> Optional[str]:
+        return approval_view(tool_name, params)[0]
+    return notice
+
+
+def request_payload_for(tool_name: str):
+    """ToolSpec.request_payload for one of the four file tools: `warning`
+    rides the approval request to both shells, which mark the prompt."""
+    def payload(params, _context=None) -> dict:
+        return {"warning": True} if approval_view(tool_name, params)[1] else {}
+    return payload
+
+
+def _handler_target(user_path: str, approved: bool, *,
+                    writing: bool) -> tuple[Optional[str], Optional[str]]:
+    """`(resolved, None)` -- the one path this handler may touch -- or
+    `(None, why not)` (ROADMAP_v3 §142, LE6).
+
+    RESOLVED ONCE, and every question asked of that one value: the
+    protected deny and LE2's refusal, as the refusal_check answered them,
+    then the question the approval check answered, and then the I/O itself.
+    A handler that resolved to check and again to write left the gap a
+    swapped link went through (measured: 149 of 857 auto-approved writes
+    still landed outside when only the check moved here).
+
+    A target outside the workspace is touched only when a PERSON approved
+    this call. The approval check asks about every path outside the
+    workspace, so a handler reached unapproved with one is a handler whose
+    path changed after the check -- a link made or moved in between -- and
+    the call stops rather than following it out. A target inside goes
+    through `json_store`'s handles where the platform has them (LE7), so a
+    link swapped in after THIS resolution fails the I/O instead.
+    """
+    paths = _written_and_resolved(user_path)
+    refused = _protected_path_error(user_path, writing=writing, paths=paths)
+    if refused is not None:
+        return None, refused
+    resolved = paths[1]
+    if _inside(resolved) or approved:
+        return resolved, None
+    action = "written" if writing else "read"
+    return None, (
+        f"Refused: {_quoted(user_path)} was inside the workspace when this "
+        f"call was checked, so it ran without asking, and now it leads to "
+        f"{_quoted(resolved)}, outside the workspace. A link in the path was "
+        f"made or moved in between, so nothing was {action}."
+    )
+
+
+def _read_bytes_inside(resolved: str, limit: int) -> bytes:
+    """At most `limit + 1` bytes of *resolved*, a file inside the workspace,
+    through `json_store.open_beneath` where the platform has handles (LE7),
+    and by path elsewhere. One byte past the limit, so a caller that sized
+    the file first can see one that grew after it looked."""
+    if json_store.beneath_supported():
+        fd = json_store.open_beneath(WORKSPACE_ROOT, resolved)
+        with os.fdopen(fd, "rb") as handle:
+            return handle.read(limit + 1)
+    with open(resolved, "rb") as handle:
+        return handle.read(limit + 1)
+
+
+def _read_file_bytes(resolved: str,
+                     limit: Optional[int] = None) -> bytes:
+    """`_read_bytes_inside` for a path inside the workspace; a person
+    approved one outside it, which is read where it is. `limit` defaults to
+    `max_file_size_bytes`, the ceiling every caller sized against."""
+    limit = config.MAX_FILE_SIZE_BYTES if limit is None else limit
+    if _inside(resolved):
+        return _read_bytes_inside(resolved, limit)
+    with open(resolved, "rb") as handle:
+        return handle.read(limit + 1)
+
+
+def _read_text(resolved: str, *, newline: Optional[str] = None,
+               errors: str = "replace") -> str:
+    """The text of *resolved*: the bytes `_read_file_bytes` reads, decoded as
+    `open(..., encoding="utf-8", errors=errors, newline=newline)` would have
+    decoded them -- universal newlines unless `newline=""`."""
+    text = _read_file_bytes(resolved).decode("utf-8", errors=errors)
+    if newline is None:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return text
+
+
+def _read_rich_resolved(resolved: str) -> str:
+    """`_read_rich` on the bytes `_read_file_bytes` read, so a rich format
+    is converted from what the descriptor saw rather than from a name a link
+    could have moved since (LE7). markitdown takes a path, so the bytes go
+    through a private temp file with the same extension, removed after."""
+    data = _read_file_bytes(resolved)
+    suffix = os.path.splitext(resolved)[1]
+    fd, temp = tempfile.mkstemp(suffix=suffix, prefix="venastine-read-")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        return _read_rich(temp)
+    finally:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+
+
+def _write_text(resolved: str, content: str) -> None:
+    """`write_text_atomic`, through handles for a file inside the workspace
+    where the platform has them (LE7)."""
+    if _inside(resolved) and json_store.beneath_supported():
+        json_store.write_text_beneath(WORKSPACE_ROOT, resolved, content)
+    else:
+        write_text_atomic(resolved, content)
 
 
 def _protected_roots() -> list[str]:
@@ -472,12 +758,11 @@ def _truncate_lines(
     return content, lines_returned, truncated, message
 
 
-def read_run(params: dict) -> dict:
+def read_run(params: dict, approved: bool = False) -> dict:
     parsed = ReadFileParams(**params)
-    refused = _protected_path_error(parsed.path)
+    resolved, refused = _handler_target(parsed.path, approved, writing=False)
     if refused is not None:
         return {"error": refused}
-    resolved = resolve_path(parsed.path)
 
     if not os.path.exists(resolved):
         return {"error": f"No such file or directory: {parsed.path}"}
@@ -497,11 +782,10 @@ def read_run(params: dict) -> dict:
 
     try:
         if ext in _RICH_EXTENSIONS:
-            raw_text = _read_rich(resolved)
+            raw_text = _read_rich_resolved(resolved)
             all_lines = raw_text.splitlines()
         else:
-            with open(resolved, encoding="utf-8", errors="replace") as f:
-                all_lines = f.read().splitlines()
+            all_lines = _read_text(resolved).splitlines()
     except Exception as e:
         # INFO (batch 266): the result below says this; the file keeps the trace.
         logger.info("read tool failed on %s", parsed.path, exc_info=True)
@@ -573,9 +857,8 @@ def workspace_text(user_path: str) -> tuple[str, str]:
                       f"limit `read` keeps")
     try:
         if os.path.splitext(resolved)[1].lower() in _RICH_EXTENSIONS:
-            return relative, _read_rich(resolved)
-        with open(resolved, encoding="utf-8", errors="replace") as handle:
-            return relative, handle.read()
+            return relative, _read_rich_resolved(resolved)
+        return relative, _read_text(resolved)
     except Exception as error:  # noqa: BLE001 -- a converter raises what it likes
         # read_run's own breadth, for its reason: the optional reader's
         # absence is a RuntimeError and a document it cannot parse raises
@@ -606,7 +889,7 @@ WRITE_TOOL_SCHEMA = {
 }
 
 
-def write_run(params: dict) -> dict:
+def write_run(params: dict, approved: bool = False) -> dict:
     parsed = WriteFileParams(**params)
 
     # BEFORE anything creates a directory: a refused write must not
@@ -614,7 +897,7 @@ def write_run(params: dict) -> dict:
     # refused. The makedirs moved into `write_text_atomic` in batch 146 and
     # the ordering it needs did not move with it, which is why this says
     # what it protects rather than naming a line below.
-    refused = _protected_path_error(parsed.path, writing=True)
+    resolved, refused = _handler_target(parsed.path, approved, writing=True)
     if refused is not None:
         return {"error": refused}
 
@@ -627,14 +910,12 @@ def write_run(params: dict) -> dict:
             ),
         }
 
-    resolved = resolve_path(parsed.path)
-
     try:
         # newline="" and a replace rather than a truncating write -- the
         # module docstring's BYTES section says what each buys, and
         # `write_text_atomic` says why it owns both.
         created = not os.path.exists(resolved)
-        write_text_atomic(resolved, parsed.content)
+        _write_text(resolved, parsed.content)
     except Exception as e:
         # INFO (batch 266): the result below says this; the file keeps the trace.
         logger.info("write tool failed on %s", parsed.path, exc_info=True)
@@ -668,12 +949,11 @@ EDIT_TOOL_SCHEMA = {
 }
 
 
-def edit_run(params: dict) -> dict:
+def edit_run(params: dict, approved: bool = False) -> dict:
     parsed = EditFileParams(**params)
-    refused = _protected_path_error(parsed.path, writing=True)
+    resolved, refused = _handler_target(parsed.path, approved, writing=True)
     if refused is not None:
         return {"error": refused}
-    resolved = resolve_path(parsed.path)
 
     if not os.path.isfile(resolved):
         return {"error": f"No such file: {parsed.path}"}
@@ -703,8 +983,7 @@ def edit_run(params: dict) -> dict:
         # universal newlines a CRLF file arrived as LF, and writing that
         # back converted the whole file -- which is the defect this fixes,
         # pointing the other way.
-        with open(resolved, encoding="utf-8", newline="") as f:
-            content = f.read()
+        content = _read_text(resolved, newline="", errors="strict")
     except Exception as e:
         # INFO (batch 266): the result below says this; the file keeps the trace.
         logger.info("edit tool read failed on %s", parsed.path,
@@ -741,7 +1020,7 @@ def edit_run(params: dict) -> dict:
     content = content.replace(old_text, new_text)
 
     try:
-        write_text_atomic(resolved, content)
+        _write_text(resolved, content)
     except Exception as e:
         # INFO (batch 266): the result below says this; the file keeps the trace.
         logger.info("edit tool write failed on %s", parsed.path,
@@ -797,7 +1076,7 @@ VIEW_IMAGE_TOOL_SCHEMA = {
 
 
 def view_image_run(params: dict, memory=None, call_id=None,
-                   parent_run=None) -> dict:
+                   parent_run=None, approved: bool = False) -> dict:
     """Read an image off disk and attach it to this call's result (IM1).
 
     The RESULT is text -- it names what was attached -- and the bytes go to
@@ -811,7 +1090,8 @@ def view_image_run(params: dict, memory=None, call_id=None,
     three file tools re-test it.
     """
     parsed = ViewImageParams(**params)
-    refused = _protected_path_error(parsed.path)
+    resolved, refused = _handler_target(parsed.path, approved,
+                                        writing=False)
     if refused is not None:
         return {"error": refused}
     # THE RUN'S OWN ANSWER (IM6), computed once by the loop and read by the
@@ -827,7 +1107,6 @@ def view_image_run(params: dict, memory=None, call_id=None,
     if memory is None or call_id is None:
         return {"error": "view_image has no conversation to attach the image to."}
 
-    resolved = resolve_path(parsed.path)
     if not os.path.exists(resolved):
         return {"error": f"No such file or directory: {parsed.path}"}
     if not os.path.isfile(resolved):
@@ -841,8 +1120,7 @@ def view_image_run(params: dict, memory=None, call_id=None,
     try:
         # One byte past the cap, so a file that grew after the size check
         # is refused rather than read without a bound.
-        with open(resolved, "rb") as f:
-            raw = f.read(config.MAX_IMAGE_BYTES + 1)
+        raw = _read_file_bytes(resolved, config.MAX_IMAGE_BYTES)
     except OSError as e:
         # INFO (batch 266): the result below says this; the file keeps the trace.
         logger.info("view_image failed on %s", parsed.path, exc_info=True)

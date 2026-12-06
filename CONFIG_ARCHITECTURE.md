@@ -928,6 +928,20 @@ in `config_schema.derived_values(cfg)`, because half of it is a question
 about the environment that YAML cannot ask. `workspace_is_project` is an
 input to it, not a key for it. There is nothing here to edit.
 
+### `file_link_escape`
+
+`ask` or `refuse`; shipped `ask` (ROADMAP_v3 §142, LE2, batch 330). What the file tools do with a path that is inside the workspace AS WRITTEN and outside it once its links are followed -- `notes/todo.md` when `notes` is a link a cloned repository carries to a folder outside, say.
+
+Before §142 such a path asked as any outside path does, and the question named only the path the model typed, so a yes to `notes/todo.md` wrote a file the person never saw named. `ask` keeps the question and changes what it says: the harness's own notice calls the path a link out of the workspace and names the real file, and both shells mark the prompt (LE3). `refuse` refuses it before anyone is asked, and the refusal says that naming the real path asks as usual. The owner shipped `ask`: a link out of the workspace is sometimes the folder a person means.
+
+**An AUTHORITY key** in the frozen posture, and a preset key on an `order` scale (`config_schema.PRESET_ORDERS`, read from the schema's own `Literal`): hardened sets `refuse` (LE5). `settings.json` refuses it as it refuses every key it does not know.
+
+### `file_outside_warning`
+
+`true` or `false`; shipped `false` (ROADMAP_v3 §142, LE4, batch 330). Whether every file-tool question about a path OUTSIDE the workspace carries the warning a link escape carries, link or not. Off, a path written outside asks with a plain notice naming the resolved file. The owner's choice, as an option rather than the default: an outside path a person typed is usually the one they meant, and a warning on every one would teach them to read past it.
+
+**An AUTHORITY key** in the frozen posture and a preset key: hardened sets `true` (LE5).
+
 ### `max_file_size_bytes`
 
 25 MB — hard reject before opening
@@ -1230,7 +1244,7 @@ not which.
 `default`. The owner's request (batch 327): the shipped values are a balance
 between security and working with existing projects, and moving to a stricter
 or a looser one meant editing this file key by key. A preset is a fixed value
-for every key it covers -- the fifteen frozen-posture keys, the
+for every key it covers -- the seventeen frozen-posture keys, the
 `tool_permissions` entries that ship false, and `tool_approvals` `write` and
 `edit` -- and `config_schema.PRESETS` holds all three: `default` is the
 shipped values (a test holds the two together), `hardened` turns on every

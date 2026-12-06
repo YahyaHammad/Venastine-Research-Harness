@@ -5216,7 +5216,9 @@ class VenastineApp(App):
                 request.payload.get("rationale"),
                 request.payload.get("headline"),
                 request.payload.get("asking_agent"),
-                request.payload.get("asking_depth") or 0)
+                request.payload.get("asking_depth") or 0,
+                # ROADMAP_v3 §142 (LE3): a file tool's own request_payload.
+                warning=bool(request.payload.get("warning")))
         if request.kind == interaction.REVIEW:
             return self.ask_review_blocking(
                 request.payload.get("finding") or {},
@@ -5255,7 +5257,7 @@ class VenastineApp(App):
     def ask_permission_blocking(self, tool_name: str, params: dict,
                                 notice, rationale=None,
                                 headline=None, asked_by=None,
-                                depth=0) -> bool:
+                                depth=0, warning=False) -> bool:
         """Show the permission modal and BLOCK until answered.
 
         Called from a worker thread, never the UI thread -- both the chat
@@ -5294,7 +5296,7 @@ class VenastineApp(App):
         return self._blocking_modal(
             PermissionScreen(_shown(tool_name), params, _shown(notice),
                              _shown(rationale), _shown(headline),
-                             _shown(asked_by), depth),
+                             _shown(asked_by), depth, warning=warning),
             on_timeout=lambda screen: self._timed_out_ask(
                 screen,
                 dismiss_with=False,

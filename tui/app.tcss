@@ -349,6 +349,28 @@ ReviewScreen {
     margin-bottom: 1;
 }
 
+/* ROADMAP_v3 §142 (LE3). A prompt the harness marked as one not to
+   approve on reflex -- a file path a link leads out of the workspace, or
+   under file_outside_warning any path outside it. Every permission dialog
+   already wears $warning, so the mark is $error: the border, the title and
+   a pinned block holding the sentence that names the real file. */
+#permission-dialog.link-warning {
+    border: thick $error;
+}
+
+#permission-dialog.link-warning #permission-title {
+    color: $error;
+}
+
+#permission-warning {
+    height: auto;
+    color: $error;
+    text-style: bold;
+    border: round $error;
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
 /* Section 47. Which run raised the question, when it was not the
    conversation itself. Muted and unbold: it qualifies the title rather
    than competing with it, and it sits directly under it because RA6

@@ -214,10 +214,19 @@ class PermissionScreen(ModalScreen[bool]):
 
     def __init__(self, tool_name: str, params: dict, notice: str = None,
                  rationale: str = None, headline: str = None,
-                 asked_by: str = None, depth: int = 0):
+                 asked_by: str = None, depth: int = 0,
+                 warning: bool = False):
         super().__init__()
         self._tool_name = tool_name
         self._params = params
+        # ROADMAP_v3 §142 (LE3). The harness judged this call one a person
+        # must not approve on reflex -- a file path a link leads out of the
+        # workspace, or, under `file_outside_warning`, any path outside it.
+        # The title carries the sign, the dialog's border turns from the
+        # shared $warning to $error, and the NOTICE moves out of the
+        # scrolled payload into a pinned block of its own directly under
+        # the title, because it is the sentence that names the real file.
+        self._warning = bool(warning)
         # ROADMAP_v2 §47. WHICH run raised this question, when it was
         # not the conversation itself. A subagent's approvals have
         # always surfaced here -- the channel is inherited -- and the
@@ -269,15 +278,23 @@ class PermissionScreen(ModalScreen[bool]):
         reason = self._rationale or "(none given)"
         rendered = (f"Agent's stated reason (its own words, unverified):\n"
                     f"  {reason}\n\n{rendered}")
-        if self._notice:
+        warned = self._warning and bool(self._notice)
+        if self._notice and not warned:
             rendered = f"{self._notice}\n\n{rendered}"
-        widgets = [Label(Text(f"Allow {self._tool_name}?"),
-                         id="permission-title")]
+        title = (f"⚠ Allow {self._tool_name}?" if self._warning
+                 else f"Allow {self._tool_name}?")
+        widgets = [Label(Text(title), id="permission-title")]
         # DIRECTLY under the title, above the headline and everything the
         # agent wrote: RA6's ordering says a harness fact is read before an
         # agent's claim, and which run is asking is the most harness-y fact
         # on the screen. See `asker_label` for the rest.
         widgets.extend(asker_label(self._asked_by, self._depth))
+        if warned:
+            # §142 (LE3). Pinned, not scrolled: the payload box is seven
+            # rows and a long rationale would push the one sentence that
+            # names the real file below its fold.
+            widgets.append(Static(Text(self._notice),
+                                  id="permission-warning"))
         if self._headline:
             # `Text(...)` is not optional here (batch 42, RA1). This is
             # the most attacker-influenced string on the screen -- a
@@ -322,7 +339,8 @@ class PermissionScreen(ModalScreen[bool]):
         # and this screen composes three children or four. A Vertical
         # does not care how many there are, so the template it guarded
         # against getting wrong is gone rather than documented.
-        yield Vertical(*widgets, id="permission-dialog")
+        yield Vertical(*widgets, id="permission-dialog",
+                       classes="link-warning" if self._warning else "")
 
     def on_mount(self) -> None:
         # ENTER DECLINES (batch 49). Focus lands on the first focusable

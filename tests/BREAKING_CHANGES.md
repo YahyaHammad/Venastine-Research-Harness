@@ -112,6 +112,18 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## A file-tool path that leaves the workspace through a link (batch 330, ROADMAP_v3 §142)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`read_run`, `write_run`, `edit_run` and `view_image_run` take `approved`, default False, and touch a path outside the workspace only when it is True** | `test_a_person_approved_outside_path_is_written`, `test_unapproved_is_the_default`, `test_toggle_uses_snapshot_and_created_files_refresh` | LE6. A test that calls a handler directly with a path outside the workspace passes `approved=True`, as `dispatch()` does after a person's yes; without it the handler refuses, as it must for a path a link moved after the check |
+| **`dispatch()` injects `approved` into a handler that declares it** | `test_dispatch_hands_every_file_handler_the_approval_fact`, `test_dispatch_injects_what_its_own_gate_decided` | LE6. `approved` is in `_INJECTABLE_PARAMS`, set from dispatch()'s own gate and callback; a param of that name from the model is not what reaches the handler |
+| **The four file tools' approval request carries a notice for a path outside the workspace, and `warning` in its payload for a link escape** | `test_a_link_escape_asks_with_the_warning`, `test_a_named_outside_path_gets_a_plain_line`, `test_the_flag_reaches_the_request_the_shells_read` | LE3, LE4. A path inside the workspace has neither; a test asserting a whole outside-path request sees the notice |
+| **`PermissionScreen` takes `warning`, and the CLI's approval header carries the sign** | `test_the_modal_marks_a_warning`, `test_the_tui_passes_the_flag_to_the_modal`, `test_the_cli_marks_a_warning_above_everything_the_agent_wrote`, `test_the_cli_without_a_warning_is_unchanged` | LE3. Without `warning` both are as before |
+| **`file_link_escape` and `file_outside_warning` are authority keys and preset keys** | `test_the_config_command_gates_every_posture_key`, `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | LE2, LE4, LE5. 33 authority keys and 190 settable scalars. A test document built by hand needs both, or validation names the missing key |
+| **A preset direction `order`, read from `PRESET_ORDERS`** | `test_an_order_key_reads_its_values_from_the_schema` | LE5. A key on it ranks its values by the order of the schema's `Literal`, loosest first |
+| **12846 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 61 of `test_file_link_escape.py`, which has its own line in ARCHITECTURE.md's tree, and one in `test_config_presets.py`. Merged beside batch 328's branch, the second to merge takes 12847 |
+
 ## Where provider entries are, as printed (batch 329)
 
 | Change | Test | Fix |

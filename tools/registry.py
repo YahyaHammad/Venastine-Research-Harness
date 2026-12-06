@@ -120,6 +120,13 @@ _INJECTABLE_PARAMS = (
     # tool call, and a model that could write its own call id could
     # claim a line it did not make.
     "call_id",
+    # ROADMAP_v3 §142 (LE6): whether a PERSON approved this call -- the
+    # approval check in dispatch() answered "ask" and the callback said
+    # yes. The four file tools re-ask the path question on the path they
+    # are about to use, and a path that leads outside the workspace now is
+    # used only when it was approved. Injected for `call_id`'s reason: a
+    # model that could put it in params could approve its own call.
+    "approved",
 )
 
 
@@ -845,10 +852,15 @@ class ToolRegistry:
 
         spec = self._tools[tool_name]
 
+        # ROADMAP_v3 §142 (LE6). False unless THIS check asked and a person
+        # (or the loop carrying their answer) said yes; handed to the
+        # handlers that declare `approved`, never read from params.
+        person_approved = False
         if self.approval_needed(tool_name, params, context):
             approved = approval_callback(tool_name, params) if approval_callback else False
             if not approved:
                 raise ToolCallDenied(f"{tool_name} requires approval and was not given")
+            person_approved = True
 
         # §25 (R5): content policy on the ARGUMENTS, the mirror of the
         # check_output_policy call below. Runs AFTER the approval check,
@@ -879,6 +891,7 @@ class ToolRegistry:
             "activity": activity,
             "call_id": call_id,
             "cancel": cancel,
+            "approved": person_approved,
         }
         injected = {p: available[p] for p in self._injectable.get(tool_name, ())}
         try:
@@ -1005,18 +1018,22 @@ registry.register(ToolSpec("geometry", geometry.TOOL_SCHEMA, geometry.run, grant
 # pre-approval, so no human is asked a question the tool would refuse
 # anyway. The handlers re-test -- the refusal_check is the
 # prompt-suppression half, not the enforcement.
-registry.register(ToolSpec("read", file_ops.READ_TOOL_SCHEMA, file_ops.read_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("read"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
+#
+# ROADMAP_v3 §142 (LE3, LE4): all four carry the notice that says where the
+# path really goes and the `warning` both shells mark a prompt with, from
+# the one `file_ops.approval_view`; and each handler declares `approved`.
+registry.register(ToolSpec("read", file_ops.READ_TOOL_SCHEMA, file_ops.read_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("read"), approval_notice=file_ops.approval_notice_for("read"), request_payload=file_ops.request_payload_for("read"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
 # ROADMAP_v3 §81 (IM1, IM6). `read`'s path rules exactly -- the same approval
 # check and the same refusal shape -- plus `returns_images`, which keeps it
 # off the schema list wherever the image could not reach the model.
-registry.register(ToolSpec("view_image", file_ops.VIEW_IMAGE_TOOL_SCHEMA, file_ops.view_image_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("view_image"), grant_policy=GRANT_NEVER, budget=BUDGET_IO, returns_images=True))
+registry.register(ToolSpec("view_image", file_ops.VIEW_IMAGE_TOOL_SCHEMA, file_ops.view_image_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("view_image"), approval_notice=file_ops.approval_notice_for("view_image"), request_payload=file_ops.request_payload_for("view_image"), grant_policy=GRANT_NEVER, budget=BUDGET_IO, returns_images=True))
 # ROADMAP_v3 §113 (WT3). Pages through the files the user supplied for THIS
 # research run, which the harness read and redacted when they answered; it
 # opens nothing itself. `reads_supplied` keeps it off every run that holds
 # none. Ungated: it can reach only what the user put in that run's folder.
 registry.register(ToolSpec("read_source", read_source.TOOL_SCHEMA, read_source.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, reads_supplied=True))
-registry.register(ToolSpec("write", file_ops.WRITE_TOOL_SCHEMA, file_ops.write_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("write"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
-registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("edit"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
+registry.register(ToolSpec("write", file_ops.WRITE_TOOL_SCHEMA, file_ops.write_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("write"), approval_notice=file_ops.approval_notice_for("write"), request_payload=file_ops.request_payload_for("write"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
+registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("edit"), approval_notice=file_ops.approval_notice_for("edit"), request_payload=file_ops.request_payload_for("edit"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
 # §28: approval_notice carries the capability profile into the prompt.
 # The command text is already in the params; what it does not show is
 # WHERE it runs, and "cat /etc/shadow" does not look like a host read.

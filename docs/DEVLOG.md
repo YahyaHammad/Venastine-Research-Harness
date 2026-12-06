@@ -35933,3 +35933,128 @@ caller catches either.
 
 The branch is 0.3.43-b.1.provider-store-messages: it changes code, so a merge releases it
 as the next patch.
+
+## Batch 330 -- a file-tool path that leaves the workspace through a link (ROADMAP_v3 §142, LE1-LE8) (2026-12-06)
+
+**Found.** A security review of the harness's containment -- how an agent with shell access could
+get out of it, and how a prompt injected through a fetched page, a paper, a search result, a
+workspace file, tool output or a provider's reply could reach code execution -- found two defects
+in the file tools and confirmed both with probes in WSL against main `1bf3297` (0.3.44). The review
+report is in the gitignored `review/` folder, for the reasons `docs/REVIEW_MARATHON.md` gives; its
+other findings are not this batch's.
+- **The handler wrote a different path from the one the approval check approved.**
+  `_file_approval_check` resolved the path to decide whether to ask, and `write_run` and `edit_run`
+  resolved it again to write, re-testing only the protected segments. A thread standing in for a
+  container process, swapping one link between a folder inside the workspace and one outside it,
+  sent 374 of 914 writes that ran unasked outside; swapping after the check sent every one. On a
+  Linux host the workspace is a bind mount, so a link a contained command makes is a link the host
+  follows, and under `contained` such a command and the writes all run unasked.
+- **A prompt never said where a path really went.** The four file tools had no `approval_notice`,
+  so `notes/todo.md`, a link a cloned repository carries to `../../.bashrc`, asked "Allow write?
+  notes/todo.md", and a yes rewrote the file outside (measured, the link untouched). No shell was
+  needed.
+
+**Decided with the owner**, every answer in §142's record: a link out of the workspace asks with a
+warning that names the real file, and a new key can make it a refusal (`file_link_escape`, shipped
+`ask`; LE2, LE3); reads are covered as well as writes, on all four tools; the warning is a mark and
+a colour, with no delay on Allow; a second key puts the same warning on every file-tool question
+about a path outside the workspace (`file_outside_warning`, shipped off; LE4); hardened sets both
+to their strict end (LE5); and on Linux and macOS a file inside the workspace is reached through
+handles (LE7).
+
+**Built.**
+- **One predicate** (LE1): `file_ops._written_and_resolved` computes the path as written and as
+  resolved in one go, with §96's mapping decided once for both, and `resolve_path` is its second
+  half. `link_escape` asks whether the first is inside and the second is not.
+- **The handler decides on the path it uses** (LE6): `_handler_target` resolves ONCE and asks the
+  protected deny, LE2's refusal and the approval question of that value, then hands it to the I/O.
+  A target outside the workspace is touched only when `dispatch()` injected `approved=True`, which
+  it sets from its own gate and callback; `approved` joins `_INJECTABLE_PARAMS`.
+- **Handles** (LE7): `json_store.write_text_beneath` and `open_beneath` walk the resolved path from
+  the workspace root with `O_DIRECTORY | O_NOFOLLOW`, make a missing folder with `mkdir(dir_fd=)`,
+  and write through `_replace_through_temp`'s new `dir_fd` form (`O_EXCL | O_NOFOLLOW`, renamed
+  with `src_dir_fd`/`dst_dir_fd`); a read opens the file `O_NOFOLLOW | O_NONBLOCK` and checks it is
+  regular on the descriptor. A rich format is converted from the bytes the descriptor read, through
+  a temp copy. `beneath_supported()` is false on Windows, where the I/O stays path-based.
+- **The warning** (LE3, LE4): `approval_view` writes the notice -- ASCII but for the paths, which
+  are shown with every unprintable character escaped, since a link's name is the attacker's -- and
+  `request_payload_for` sets `warning`. The TUI's `PermissionScreen` titles a warned prompt with
+  the sign, borders it in `$error` and pins the notice above the scrolled parameters; the CLI heads
+  its prompt with the sign and prints the notice under it.
+- **The keys** (LE2, LE4, LE5): `LinkEscapeAnswer`, both keys in the schema, `config.yaml`, the
+  frozen posture, `HARNESS_AUTHORITY_KEYS`, `PRESET_SCALARS`, `config_edit.AUTHORITY_EFFECT` and the
+  research run's settings record. `file_link_escape` is a preset key on a new `order` direction,
+  `PRESET_ORDERS`, read from the `Literal`, so CP10's drift guard ranks it without a second copy of
+  its values. Hardened's launch line says what it now refuses and warns about.
+
+**The first attempt leaked, and the race said so.** Moving the approval question into the handler
+while it still resolved once to check and again to write left 149 of 857 unasked writes landing
+outside. `_handler_target` takes the one resolution through every question, and the protected
+checks gained a `paths` argument so they answer about that value too: 0 of 1327.
+
+**Measured on the way.** On Windows a redirected stdout is cp1252, and printing the warning sign
+there raised `UnicodeEncodeError`, so `main._warning_mark` encodes against the stream and falls
+back to `(!)`. `os.supports_dir_fd` is empty on Windows and holds `open`, `mkdir`, `rename` and
+`unlink` under WSL.
+
+**Not changed here** (§142's gap register). Windows reaches a file by path after the check; a
+path a person approved outside the workspace is reached by path; a link that stays inside the
+workspace is followed as before; and the other files the host runs from the workspace (a hooks
+folder `core.hooksPath` names, a Makefile, package scripts) are the review's next finding.
+`settings.json` refuses the two keys as it refuses every key it does not know, not by name.
+
+**Verification.**
+- **Against main's production code** (`1bf3297`, in WSL, the new test file's platform marker
+  decided by `O_NOFOLLOW` since main has no `beneath_supported`) 55 of the 61 new tests fail, and
+  the behavioural ones fail on the defect itself rather than on a missing name: the swapped-path
+  tests read and wrote `d/bashrc` outside the workspace, the swap inside `dispatch()` and the
+  unapproved default both wrote outside, the race left its files outside, and the request carried
+  no `warning`. The five that pass are controls (an approved outside write, the schema's refusal of
+  another answer, a project settings file refusing both keys, the CLI without a warning, Windows
+  having no handles).
+- **Mutation pass**, on a copy of the tree, one or more per decision: 17 mutations (the predicate
+  never true or not checking the written path; `refuse` ignored or always on; the warning flag
+  dropped; the path shown unescaped; `file_outside_warning` ignored; hardened set to `ask`; the
+  handler trusting the check, resolving a second time, or `dispatch()` always passing `approved`;
+  the folder walk or the final open following links; the descriptor's regular-file check dropped;
+  the TUI or the CLI ignoring `warning`; the CLI printing the sign to any stream). All 17 killed,
+  each by the test it targets while the rest of the file passed, so none is an import failure
+  counted as a kill. The POSIX ones ran in WSL.
+- **The review's probe, rerun on this branch in WSL**: a link out of the workspace asks, and the
+  handler refuses it when no one approved; a folder swapped after an unasked check is refused with
+  nothing outside; 3000 racing attempts, 1356 run unasked, 0 landed outside.
+- **New tests**: Windows 27 passed and 34 skipped (no symlink privilege, no `dir_fd`); WSL 60
+  passed and 1 skipped (case folding is Windows's). WSL also ran `test_file_ops.py`,
+  `test_json_store.py`, `test_config_presets.py` and `test_posture.py` beside them: 287 passed,
+  3 skipped.
+- **Full suite** on Windows in a venv built from `requirements.txt` and `requirements-test.txt`,
+  `AGENT_WORKSPACE` unset, with `providers.json` copied from the example and LF `config.yaml`: the
+  first run on the working tree had one failure, `TestThePresetFlag::test_hardened_is_written_and_this_launch_runs_on_it`,
+  whose `--preset` launch met the posture guard: something had read the posture before the fold-in.
+  It passed alone and in the next runs. A tracer that tagged every thread with the test that
+  started it found the reader, and it predates this batch: `shell-session` supervisor threads
+  left by the session tests (`test_session_tui.py`, `test_session_display.py`,
+  `test_background_subagents.py`) finish during later, unrelated tests and call
+  `redact_output_text`, which reads the posture -- 70 such cross-test reads in one run, none from
+  this batch's tests. One landing inside that launch, between the per-test reset and
+  `apply_cli`, fails it. Not fixed here; it is a follow-up for the session tests' teardown.
+- ruff (0.15.21) is clean. bandit (1.9.4) finds nothing outside the baseline, against a copy of the
+  baseline with its filenames in the form bandit prints on Windows, with the new test file named
+  since it is not yet tracked. Its first runs caught `except Exception: continue` (B112) in the
+  race test, now `except ToolCallDenied`, and failed to print their report on a literal
+  right-to-left override in the same file -- an edit tool had decoded the escape typed for it into
+  the character -- now `\N{RIGHT-TO-LEFT OVERRIDE}`. `scripts/bandit-count-check.py`
+  reports no (file, test) count grew. pip-audit finds nothing in the three requirement files. No
+  workflow or requirements file is in the diff.
+- During verification the scratchpad's venv lost most of its packages to a cleanup outside this
+  work (another session's temp folder went in the same minute); it was rebuilt from the uv cache
+  with the same 83 pins, and every run after that used the rebuilt one.
+- **On the commit**: its tree, exported from the index with `providers.json` copied and an LF
+  `config.yaml`, ran 12688 passed, 155 skipped and 3 failed in 3:10. The three need a git
+  repository, which an export has not (`test_the_push_channel_ignores_every_sample_that_claims_it`
+  and the two builds in `test_demo_bundle.py`); in a worktree of the commit they pass with the rest
+  of `test_docs_consistency.py` and `test_demo_bundle.py` (165 passed, 4 skipped). gitleaks 8.30.1
+  with CI's config finds nothing in the export.
+
+The branch is 0.3.44-b.1.file-link-escape: it changes code, so a merge releases it as the next
+patch.

@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§142. A file-tool path that leaves the workspace through a link** - **(BUILT in batch 330)** (found by a security review and confirmed by probes: the file tools resolved a path to approve it and again to write it, so a link swapped in between sent a write approved as inside the workspace to a file outside it, and a prompt about a path that was a link out of the workspace named only the path the model typed. Each handler now resolves once and touches a target outside the workspace only on a person's yes, reaches a file inside it through handles that follow no link on Linux and macOS, and a link out of the workspace asks with a warning naming the real file, or is refused under `file_link_escape: refuse`, which hardened sets; LE1-LE8)
 - **§141. Presets: hardened, permissive and the shipped default, picked before launch, and `custom` when the file differs** - **(BUILT in batch 327)** (the owner's request: the shipped configuration balances security against working with existing projects, and switching to a stricter or a looser one meant editing config.yaml by hand, key by key. `--preset hardened|permissive|default` or `/config preset` writes a fixed preset's values into the security and tool keys beside `preset:`, later launches keep it, and an edit to one of those keys makes the config `custom (from <preset>)`; hardened turns on every protection that ships off, permissive turns on read, write, edit and shell without the host fallback, and a drift guard makes every new protection a decision about hardened; CP1-CP10)
 - **§140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk** - **(BUILT in batch 322)** (an outside security review, assuming shell on and commands approved without asking, found the container kept `MKNOD` and `SETFCAP`, mounted only the workspace's top `.git` read-only, and had no size limit of any kind; measured, a block-device node and a file capability could be left in the workspace, a vendored checkout's hook rewritten, and the disk filled at 1.4 GB/s, while Docker Desktop ignored `--storage-opt size`. Both capabilities are dropped and each nested repository's `.git` is read-only, by default; a free-space floor stops a command on any route on this machine at 1 GB free; a per-command growth cap and a per-file cap are there to turn on; CD1-CD6)
 - **§139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project** - **(BUILT in batch 318)** (owner report: a run asked them to supply eighteen files from their own workspace, each "never fetched" under "(no host)". The corpus held only what fetch_url, arxiv_search and web_search returned, so a cited path had no text and the record of wanted sources took it for an address. Codex's uncommitted fix captured `read` results only; in the owner's run Pass 3a read every file it cited with `shell`, and 63 of its 87 workspace citations pointed at files its own Pass 1 wrote. The harness reads a cited file itself now; a file the run wrote or changed is never evidence; and, the owner's decision, a quote found in a file that was there before grounds a claim about the project and is context for a claim about the world)
@@ -3109,6 +3110,88 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §142. A file-tool path that leaves the workspace through a link
+
+**Found by a security review of the harness, confirmed by probes, decided with the owner and built in
+batch 330** (2026-12-06). Two defects in the file tools, both about a path that is not where it looks.
+The review report is not in the repository: it is in the gitignored `review/` folder, for the
+reasons `docs/REVIEW_MARATHON.md` gives.
+
+### What was measured (2026-12-06, main `1bf3297`, 0.3.44)
+
+- **The handler wrote a different path from the one the approval check approved.**
+  `_file_approval_check` resolved the path, and `write_run` and `edit_run` resolved it again and
+  wrote there, re-testing only the protected segments. In WSL, with a thread standing in for a
+  container process that swaps one link between a folder inside the workspace and one outside it,
+  374 of the 914 writes that ran without asking landed outside; with the folder swapped after the
+  check, every one did. On a Linux host the workspace is a bind mount, so a link a contained
+  command makes is a real link on the host with any target it likes, and under `contained`
+  (the permissive preset) such a command and the writes both run unasked: a prompt-injected page
+  could put a line in a shell start-up file.
+- **A prompt never said where a path really went.** `read`, `view_image`, `write` and `edit` had
+  no `approval_notice`, so the question named the path the model typed. `notes/todo.md`, a link a
+  cloned repository carries to `../../.bashrc`, asked "Allow write? notes/todo.md", and a yes
+  rewrote `~/.bashrc`: measured, the link untouched and the file outside replaced. No shell was
+  needed. Under hardened, where every write asks, such a prompt is routine.
+- **Printing a warning sign to a redirected stdout raised.** On Windows a redirected stdout is
+  cp1252, and `print("\N{WARNING SIGN}")` raised UnicodeEncodeError (measured), which matters for
+  the CLI half of LE3.
+- **Windows has no `dir_fd`**: `os.supports_dir_fd` is empty there and holds `open`, `mkdir`,
+  `rename` and `unlink` under WSL (measured).
+
+### Decisions (LE1-LE8)
+
+| # | Decision |
+|---|---|
+| **LE1** | **"Leaves the workspace through a link" is one predicate, `file_ops.link_escape`**: the path as WRITTEN (the workspace join, normalised, with §96's `/workspace/x` mapping chosen by the same computation as `resolve_path`) is inside the workspace, and the path as RESOLVED is outside it. `link/../x` counts. A path written outside (`/data/x`, `../x`) is not this case, and keeps §6's ask |
+| **LE2** | **`file_link_escape: ask \| refuse`, shipped `ask` (owner), covering `read`, `view_image`, `write` and `edit`.** `refuse` refuses before any prompt, in the refusal_check, and again in the handler, naming the real file and saying that naming it asks. An authority key in the frozen posture; `settings.json` refuses it as it refuses every key it does not know, and `/config` confirms it with its effect |
+| **LE3** | **Under `ask` the prompt asks with a warning (owner): a harness-computed notice names the path as written, says it is a link out of the workspace and names the real file, and both shells mark it.** The TUI's title reads `⚠ Allow write?`, the dialog's border is `$error` rather than the shared `$warning`, and the notice sits in a pinned block under the title instead of in the scrolled payload; the CLI heads the prompt with the sign and prints the notice under it, with `(!)` where stdout cannot encode the sign. No delay on Allow (owner): Deny already has the focus. The notice is ASCII but for the paths, which are shown with every unprintable character as its escape, because a link's NAME is the attacker's to choose |
+| **LE4** | **`file_outside_warning`, shipped off (owner), puts LE3's mark on every file-tool prompt whose real target is outside the workspace, link or not.** Off, a path written outside gets a plain notice naming the resolved file. An authority key, for LE5 |
+| **LE5** | **Hardened sets `file_link_escape: refuse` and `file_outside_warning: true`; default and permissive keep `ask` and `false`** (owner). Both are preset keys with a direction, `file_link_escape` on a new `order` scale read from the schema's own `Literal` (`PRESET_ORDERS`), so CP10's guard holds and an update fills them into a hardened install (CP4) |
+| **LE6** | **The handler decides on the path it uses.** Each of the four handlers resolves the path ONCE (`_handler_target`), asks the protected deny, LE2 and the approval question of that one value, and does its I/O on it. A target outside the workspace is touched only when a PERSON approved this call: `approved`, a name in the registry's `_INJECTABLE_PARAMS`, set by `dispatch()` from its own gate and callback, never from params. It defaults to False, so a caller that says nothing has asked nobody |
+| **LE7** | **On Linux and macOS a file inside the workspace is reached through handles** (owner): `json_store.write_text_beneath` and `open_beneath` open each folder of the resolved path from the workspace root with `O_DIRECTORY \| O_NOFOLLOW`, make a missing one with `mkdir(dir_fd=...)`, create the temp file `O_EXCL \| O_NOFOLLOW` and rename it with `src_dir_fd`/`dst_dir_fd` -- `_replace_through_temp`'s `dir_fd` form, one copy of the mechanics -- and a read opens the file `O_NOFOLLOW` and checks it is regular on the descriptor. A link swapped in after LE6's resolution raises `LinkInPath` and nothing is read or written. A rich format is converted from the bytes the descriptor read. Windows keeps the path-based I/O after LE6's check |
+| **LE8** | **What does not change**: §6's ask for a path written outside the workspace; the `.venastine/` deny and the `.git` write refusal (both now decided on LE6's one resolution); the shell and its classifier; §96's mapping; the TUI's diff after a write |
+
+### What §142 deliberately does not change
+
+- **§6.** An outside path a person can see still asks; only the disguised one is new.
+- **The approval layer's direction.** LE2 refuses and LE3 warns; neither turns an ask into a run.
+- **The shell.** A contained command can still make a link in the workspace; what changed is that
+  the file tools no longer follow one out without a person's yes.
+
+### Built (batch 330)
+
+- **`tools/builtin/file_ops.py`**: `_written_and_resolved` (with `resolve_path` as its second half),
+  `_written_inside`, `link_escape`, `_escape_of`, `_link_escape_error`, `_quoted`, `approval_view`,
+  `approval_notice_for`, `request_payload_for`, `_handler_target`, `_read_bytes_inside`,
+  `_read_file_bytes`, `_read_text`, `_read_rich_resolved`, `_write_text`; the four handlers take
+  `approved`.
+- **`json_store.py`**: `LinkInPath`, `beneath_supported`, `write_text_beneath`, `open_beneath`, and
+  `_replace_through_temp`'s `dir_fd`.
+- **`tools/registry.py`**: `approved` injected; the four tools' notice and request payload.
+- **`tui/screens.py`, `tui/app.py`, `tui/app.tcss`**: the marked modal. **`main.py`**:
+  `_warning_mark` and the marked CLI prompt.
+- **`config.yaml`, `config_schema.py`, `security/posture.py`, `config_edit.py`, `core/presets.py`,
+  `core/reasoning/run_settings.py`**: the two keys, `LinkEscapeAnswer`, `PRESET_ORDERS`, the
+  hardened values and launch line, and the run record.
+- **`tests/test_file_link_escape.py`** (new): one class per decision, the review's deterministic
+  case and a bounded race through the real `dispatch()`, the handles on POSIX, and both shells.
+
+### Gap register (§142)
+
+- **Windows reaches a file by path after LE6's check**, so a link swapped in between that check and
+  the write is followed. A container's link is not one Windows follows (SS45), and making one on
+  the host needs the host shell or a privilege the agent does not have.
+- **A person-approved path outside the workspace is reached by path**: the handles start at the
+  workspace root, and outside it the person's yes, with LE3's notice naming the file, is the
+  control.
+- **A link inside the workspace that points inside it** is followed as before and asks nothing;
+  only one that leaves is LE1's case.
+- **The other host-run files** -- a hooks folder `core.hooksPath` names inside the tree, a Makefile,
+  package scripts -- are the review's next finding, not this section's.
+
 ---
 
 ## §141. Presets: hardened, permissive and the shipped default, picked before launch, and `custom` when the file differs

@@ -41,7 +41,9 @@ def _hardened_says() -> str:
         "earlier root command made, and installing into the image fail (a "
         "venv in the workspace or /tmp works); a command is stopped once it "
         f"has used {values['sandbox_max_disk_growth_mb']:,} MB of disk, and "
-        f"no file it writes may pass {values['sandbox_max_file_mb']:,} MB")
+        f"no file it writes may pass {values['sandbox_max_file_mb']:,} MB; "
+        "a file path a link leads out of the workspace is refused, and every "
+        "file prompt about a path outside it carries a warning")
 
 
 _SAYS = {

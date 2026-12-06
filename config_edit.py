@@ -210,6 +210,17 @@ AUTHORITY_EFFECT = {
     "redact_tool_outputs": (
         "whether secrets are stripped from tool output before it reaches "
         "the model and the transcript."),
+    # ROADMAP_v3 §142 (LE2, LE4). `ask` is the looser answer for the first;
+    # off is the quieter one for the second.
+    "file_link_escape": (
+        "what read, view_image, write and edit do with a path that is inside "
+        "the workspace as written but leads outside it through a link: "
+        "`ask` asks you with a warning naming the real file, `refuse` "
+        "refuses it without asking."),
+    "file_outside_warning": (
+        "whether every file-tool prompt about a path outside the workspace "
+        "carries a warning, or only one a link leads out of it. Off, a path "
+        "you named outside the workspace is asked about with a plain line."),
     "ensemble_models": (
         "which providers N research passes are sent to. Every entry is a "
         "provider that receives your research content."),
