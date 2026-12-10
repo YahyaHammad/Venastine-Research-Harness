@@ -140,6 +140,12 @@ def harness(mocker, fake_storage, tmp_path):
     mocker.patch("core.loop.registry.dispatch",
                  side_effect=lambda name, params, *a, **k: {
                      "url": params.get("url"), "content": PAGE})
+    # ROADMAP_v3 §148. The scripted model fetches an address it was never
+    # shown, which a real pass would take from a search result; under §148
+    # that address is composed and refused. This file is not about that
+    # rule (tests/test_url_supply.py is), and dispatch() is replaced above,
+    # so the loop's half of the check is stubbed here too.
+    mocker.patch("core.loop.registry.composed_url", return_value=None)
 
     def drive(on_event=None, **kwargs):
         events, error = [], None

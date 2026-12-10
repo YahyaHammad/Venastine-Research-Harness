@@ -2470,6 +2470,11 @@ every research pass), so gating fetch_url would leave it denied in
 exactly the places the grounding passes need it -- the same outcome
 as the D24 bug, with a different error string. See DEVLOG §15.
 
+Whatever this says, an address the model COMPOSED asks (ROADMAP_v3 §148):
+one that appeared in nothing you wrote, no search or arXiv result, no
+fetched page and no file you supplied. Where nobody can answer it is
+refused with a reason, and the address a result gave runs as before.
+
 #### `tool_approvals.shell`  -- removed, not shipped
 
 There is deliberately no such key. Shell approval is governed solely by

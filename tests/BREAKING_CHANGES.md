@@ -112,6 +112,14 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## `fetch_url` asks about an address the model composed (batch 336, ROADMAP_v3 §148)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`registry.approval_needed` and `approval_notice` take `memory`** | none changed | UP1. Keyword-only in practice and defaulted, so a caller without it decides as before; a test driving `fetch_url` through the loop needs a memory whose `messages` hold the thread |
+| **A loop test whose model fetches an address no message holds is asked, or refused headless** | `test_the_tools_of_a_step_are_running_until_they_settle`, `test_between_a_tool_group_and_the_next_call_no_tool_is_running`, `test_the_loop_builds_its_run_with_the_corpus`; and through their files' `harness` fixtures `test_a_run_resumed_past_3a_still_lists_its_sources`, `test_the_rebuilt_corpus_scores_what_the_run_fetched`, `test_a_replayed_page_keeps_the_time_it_was_fetched`, `test_a_quote_from_a_page_only_the_retry_fetched_is_checked` | UP1. `FakeMemory.messages` is empty and a scripted model fetches addresses it was never shown, so every such address is composed. The first three put the address in the thread, as a real pass's input names its sources; the scripted pipelines of `test_research_resume.py` and `test_streamed_retry.py`, which already replace `dispatch()`, stub `registry.composed_url` in their fixtures |
+| **13026 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 26 of `test_url_supply.py` |
+
 ## A providers file in the launch folder is named, not imported (batch 335, ROADMAP_v3 §147)
 
 | Change | Test | Fix |

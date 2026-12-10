@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
 - **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
 - **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
@@ -3115,6 +3116,53 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §148. `fetch_url` asks about an address the model composed
+
+**Found by the same security review as §142, decided with the owner and built in batch 336**
+(2026-12-10). The default install runs `fetch_url` and `read_project_doc` unasked. A fetched page
+or a search result can tell the model to put what the conversation holds (a project note it read,
+a draft the person pasted) into the query string of an address, and then fetch it. Each step was
+unasked, in chat and in an unattended research pass. Redaction removes key shapes from results and
+the input check refuses a literal key in an argument, but an encoding defeats both, and most private
+text is not key-shaped.
+
+### Decisions (UP1-UP6)
+
+| # | Decision |
+|---|---|
+| **UP1** | **`fetch_url` asks about an address the model composed** (the owner's choice, over asking before every fetch, once per host, or recording the risk). An address is supplied when its text, without its scheme, fragment or trailing slash, appears in a supplied text of the thread; otherwise it was composed. It is a third term of `registry.approval_needed`, read from the thread's memory, which the loop and `dispatch()` both pass, so the two still cannot disagree. Nothing else is normalised: a spelling the model changed asks, which costs a question and never a leak |
+| **UP2** | **Supplied texts** are what the person wrote, and the results of `web_search`, `arxiv_search`, `fetch_url` (whose numbered links are in its result) and `read_source`, the files the person supplied for a research run. Not a harness message or the summary a fold puts first, which a model wrote; not any other tool's result, because a shell command, a todo list or a subagent's answer can echo an address the model chose; never the model's own text or calls |
+| **UP3** | **Attended, the question says why first**: `url_supply.NOTICE`, that the address appeared nowhere it could have come from and that a composed address can carry the conversation's text to the site |
+| **UP4** | **Headless, the call is refused and the model is told what it may fetch**: an address exactly as a result or a page gave it (`url_supply.HINT`), not the generic "vary the arguments" |
+| **UP5** | **Not an `approval_check`**, so `fetch_url` stays grantable by name (`ToolSpec.url_param` instead). A name-level grant, possible only where `config.yaml` gates `fetch_url` by name, answers for every address in the run, as it did before |
+| **UP6** | **A call with no conversation behind it is not asked**: the harness's own re-fetch of a run's recorded sources (`_retry_fetches`) passes no memory, and nothing but that record named the address. `read_project_doc`'s scope is unchanged (the owner's choice) |
+
+### Built (batch 336)
+
+- **`tools/url_supply.py`** (new): `SUPPLYING_TOOLS`, `needle`, `supplied_texts`, `composed`, and the
+  two sentences.
+- **`tools/base.py`**: `ToolSpec.url_param`. **`tools/registry.py`**: `composed_url`, the third term of
+  `approval_needed`, the notice in `approval_notice`, `dispatch()` passing its memory, and
+  `fetch_url` registered with `url_param="url"`.
+- **`core/loop.py`**: `_dispatch_one` passes the thread's memory to both questions, and
+  `_denial_reason` takes `composed` for UP4.
+- **`tests/test_url_supply.py`** (new, 26 tests).
+
+### Gap register (§148)
+
+- **A page that lists many addresses** (one per character, say) can still leak text slowly: each is
+  supplied. This rule raises the cost; it does not close the channel.
+- **A research pass's prompt is the harness's text**, and it can hold addresses earlier passes wrote.
+  They count as supplied, as the person's text does.
+- **A subagent's task is its parent model's text** and is its first message, so an address in it
+  counts as supplied. Spawning a subagent asks by default, with the task shown.
+- **A search query** goes to the search provider unasked. It is not an address, and this check does
+  not see it.
+- **The system prompt is not read**: an address only the hub (`AGENTS.md`) holds asks.
+- **An MCP tool that fetches** is outside this rule; every MCP tool asks by default.
+
 ---
 
 ## §147. A providers file in the launch folder is named at launch, and not imported

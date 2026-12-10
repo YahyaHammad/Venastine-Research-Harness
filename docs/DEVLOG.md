@@ -36390,3 +36390,63 @@ launch where to move a launch-folder file that is yours.
   nothing. No workflow or requirements file is in the diff.
 
 The branch is 0.3.44-b.5.hooks-network-modals.
+
+## Batch 336 -- `fetch_url` asks about an address the model composed (ROADMAP_v3 §148, UP1-UP6) (2026-12-10)
+
+**Found.** The same security review read that the default install has a way out nobody is asked
+about: `fetch_url` runs unasked, and `read_project_doc` reads any document in the project unasked.
+Text from a fetched page or a search result can tell the model to put what the conversation holds
+into the query string of an address and fetch it, in chat and in an unattended research pass. The
+redactor and the input check catch key shapes, not an encoding of them, and not ordinary text.
+
+**Decided with the owner**, in §148's record. Asked when `fetch_url` should ask, the owner chose an
+address that nothing supplied: unasked when it appeared exactly in the person's messages, a search
+or arXiv result or a fetched page, asked when the model composed it, refused with a reason where
+nobody can answer. `read_project_doc` keeps its scope.
+
+**Built.**
+- **`tools/url_supply.py`** (new). `supplied_texts` reads the thread's own messages at the call:
+  what the person wrote (not harness messages, not a fold's summary), and the results of
+  `web_search`, `arxiv_search`, `fetch_url` and `read_source`. `composed` looks for the address,
+  without its scheme, fragment or trailing slash, in one of them. Including `read_source` reads "your
+  messages" as covering the files the person supplied to a research run.
+- **`registry.approval_needed`** gains a third term, `composed_url`, from the memory the loop and
+  `dispatch()` both pass. `fetch_url` declares `url_param="url"` rather than an `approval_check`, so it
+  stays grantable by name (UP5).
+- **The question** says why first (UP3). **A headless refusal** tells the model to fetch an address
+  exactly as a result or a page gave it (UP4). **The harness's own re-fetch** of a run's sources
+  passes no memory and is not asked (UP6).
+
+**Verification.**
+- **`tests/test_url_supply.py`** (26 tests) drives the real loop and the real `dispatch()` with
+  `fetch_url`'s and `web_search`'s handlers replaced by recorders. An address from the person's
+  message, from a search result in the same turn, and from an earlier turn runs unasked. The
+  injected shape is asked about with the notice and, declined, never reaches the handler. Headless it
+  is refused with the hint. A grant by name still covers it, `dispatch()` alone refuses it, and the
+  harness's own call runs.
+- **Against §147's code** (`485ae91`, with `core/loop.py`, `tools/registry.py` and `tools/base.py` put
+  back and the new module present), 8 of the 26 fail: no question, no refusal, and `dispatch()`
+  running the composed address. The 18 that pass are the new module's own tests and the controls.
+- **Mutation pass**, on a copy of the tree, 12 mutations, all killed, each by the test it targets
+  while the rest passed: the third term removed; any tool's result counted; the model's own text
+  counted; harness messages counted; the loop or `dispatch()` not passing the memory; no notice; no
+  hint; the fragment or the scheme kept; the check made an `approval_check`; a call with no
+  conversation asked.
+- **WSL** (Ubuntu, Python 3.14): `test_url_supply.py` and `test_grants.py` pass, 83 tests.
+- **Seven existing tests changed.** The first full suite failed them: each had a fake or scripted
+  model fetch an address no message of its thread held, which is now composed and refused
+  headless. Two `test_watching_a_pass.py` tests and one `test_source_read_once.py` test now name
+  the address in the thread, as a real pass's input names its sources. The scripted pipelines of
+  `test_research_resume.py` (three tests) and `test_streamed_retry.py` (one), which already replace
+  `dispatch()`, stub `registry.composed_url` in their fixtures; the rule is tested here. A real pass
+  whose model fetches an address from memory rather than from a result is refused the same way,
+  and told to fetch one a result gave it.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12872 passed, 154 skipped, none failed,
+  in 4:35.
+- ruff is clean. bandit finds no new issue against the baseline across the tree, and
+  `scripts/bandit-count-check.py` reports that none of its 62 (file, test) pairs grew; gitleaks finds
+  nothing. pip-audit finds nothing in the three requirement files. No workflow or requirements file
+  is in the diff.
+
+The branch is 0.3.44-b.6.hooks-network-modals.

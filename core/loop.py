@@ -77,6 +77,7 @@ from storage import (
     THREAD_KIND_RESEARCH_PASS,
     THREAD_KIND_SUBAGENT,
 )
+from tools import url_supply
 from tools.base import GRANT_NEVER
 from tools.context import RunInfo, ToolContext
 from tools.registry import ToolCallDenied, registry
@@ -524,7 +525,8 @@ def advertisement_facts(authorization=None, response_channel=None,
     return (response_channel is None, set(granted_tools or ()))
 
 
-def _denial_reason(tool_name: str, response_channel, context) -> str:
+def _denial_reason(tool_name: str, response_channel, context,
+                   composed: bool = False) -> str:
     """Why a gated call was refused, in terms the model can act on (#158).
 
     The loop already learned this lesson one branch over -- see the
@@ -550,6 +552,11 @@ def _denial_reason(tool_name: str, response_channel, context) -> str:
     vary is the model's problem and the tool's schema already describes it;
     putting "try a path inside the workspace" in this file is the thing
     ToolSpec.grant_scope and request_kind exist to prevent.
+
+    ROADMAP_v3 §148 (UP4). `composed` says the gate was an address the model
+    composed; headless, the model is told which address it may fetch
+    instead, in `url_supply.HINT`, because "vary the arguments" does not
+    say that a page's own link is the argument to use.
     """
     if response_channel is not None:
         # Somebody was asked and declined. Nothing to reframe -- the answer
@@ -560,6 +567,9 @@ def _denial_reason(tool_name: str, response_channel, context) -> str:
         return (f"{tool_name} requires approval and this run has no way to "
                 f"ask, so it is unavailable however it is called. Do not "
                 f"retry it.")
+    if composed:
+        return (f"{tool_name} requires approval for this address and this "
+                f"run has no way to ask. {url_supply.HINT}")
     return (f"{tool_name} requires approval for these arguments and this "
             f"run has no way to ask. It may not need approval with "
             f"different arguments.")
@@ -1160,7 +1170,7 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
     # which raises ToolCallDenied with a message distinguishing
     # a context restriction from a global policy denial.
     needs_approval = registry.approval_needed(
-        call.name, call.input, context)
+        call.name, call.input, context, memory=memory)
     # Reachability before approval. Asking first meant a
     # context-excluded tool prompted the user, who clicked
     # Allow, and was then denied anyway -- and headless, it
@@ -1362,7 +1372,7 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
             signoff = None
         if needs_approval:
             notice = registry.approval_notice(
-                call.name, call.input, context)
+                call.name, call.input, context, memory=memory)
             # §42 (RA5). The agent's own stated reason, asked
             # of the registry so the loop names no key -- the
             # same way it asks what KIND of question a tool
@@ -1412,7 +1422,9 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                         call.name, subject, signoff)
             else:
                 denial = _denial_reason(
-                    call.name, response_channel, context)
+                    call.name, response_channel, context,
+                    composed=registry.composed_url(
+                        call.name, call.input, memory) is not None)
         elif call.parse_error is not None:
             # §33 W1 (#37). The loop is the only layer that can
             # see this: dispatch() takes (name, params, context)
