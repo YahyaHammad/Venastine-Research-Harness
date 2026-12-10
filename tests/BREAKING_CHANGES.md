@@ -112,6 +112,15 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## A TUI modal draws no terminal control sequence from outside the harness (batch 333, ROADMAP_v3 §145)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`ask_permission_blocking` hands `PermissionScreen` the text as it came** | `test_the_headline_and_every_text_field_are_revealed` | TM4. The screen reveals, so the test reads what it draws rather than the attributes it was handed |
+| **`asker_label` takes the screen's `shown`** | none | A third argument; every caller is in `tui/screens.py` |
+| **RA1's guard asks for `shown(...)`** | `test_every_renderable_built_from_a_non_literal_is_wrapped` | A bare `Text(...)` of a non-literal is an offender now, and `Checkbox` is checked too |
+| **12985 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 54 of `test_modal_text.py` |
+
 ## Under `classified`, a call the harness knows uses the network (batch 332, ROADMAP_v3 §144)
 
 | Change | Test | Fix |

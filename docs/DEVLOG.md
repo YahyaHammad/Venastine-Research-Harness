@@ -36218,3 +36218,71 @@ network nor names a network command runs with `--network none` whatever the mode
   workflow or requirements file is in the diff.
 
 The branch is 0.3.44-b.2.hooks-network-modals.
+
+## Batch 333 -- a TUI modal draws no terminal control sequence from outside the harness (ROADMAP_v3 §145, TM1-TM5) (2026-12-10)
+
+**Found.** The same security review found that the TUI's modals stopped markup and nothing else.
+Textual removes BEL, BS, VT, FF and CR from what it draws and writes every other control character
+to the terminal. Re-measured on §144's branch before anything changed: the real `PermissionScreen`,
+given a headline as `ask_permission_blocking` handed it, drew a conceal sequence raw in
+`#permission-command`, so everything after it in the command was invisible. It did the same in
+`#permission-params`, where the stated reason sits in front of the JSON. The CLI has removed these
+sequences since batch 152.
+
+**Decided with the owner**, in §145's record. Asked which modals to clean, the owner chose every
+modal with outside text. The rest follows the rules the CLI already keeps:
+- A modal where a person decides says what was removed, in the CLI's words (batch 152).
+- One where nothing is decided strips silently.
+- Only an approval reveals invisible characters (batch 160).
+
+**Built.**
+- **`Shown`** in `tui/screens.py` (TM1), one per compose. It removes sequences with
+  `ansi.for_display_counted`, counts them, and returns `Text`, so RA1 holds through it. With `reveal`,
+  set by the permission modal only, it also shows invisible and reordering characters as `<U+...>`
+  (TM3).
+- **Every screen's outside text goes through its `Shown`**:
+  - permission, grant, sub-agent sign-off, memory, question, review and sources;
+  - the `/init` proposal and confirmation, claims and notice;
+  - the agent, session, thread, research-run, provider and account pickers;
+  - the secret prompt and the provider form, its validation message included.
+- **The warning** (TM2). `shown.warnings()` puts one `#modal-cleaned` line above the answers of every
+  modal where a person decides. Its words are `ansi.controls_removed_line` and
+  `ansi.characters_revealed_line`, which `main._Visible.warn` now prints too, so both shells say the
+  same sentence. A label drawn below the warning is counted before it.
+- **The app hands the screen the text as it came** (TM4). `ask_permission_blocking` no longer
+  reveals first, and `/inspect`'s embedder confirmation no longer strips first, so the screen's count
+  is the whole count. RA1's AST guard asks for `shown(...)`, flags a bare `Text(...)` of a
+  non-literal, and checks `Checkbox` too.
+
+**Verification.**
+- **`tests/test_modal_text.py`** (54 tests) renders every modal headless, with a conceal sequence and
+  an OSC 52 clipboard write in each outside field. It reads `render_line`, the bytes a terminal gets,
+  and first asserts that the outside text was drawn at all. The first version read `render_lines`
+  over a region, which returns nothing of a `SelectionList`'s rows. So the grant and memory pickers
+  passed on the old code without having been looked at; the revert check found it.
+- **Against §144's code** (`4bf125d`, with the four production files this batch changed put back),
+  50 of the batch's tests fail. All 22 "nothing drawn" cases fail on the sequence itself, and so do
+  the warning, reveal, count, placement and app tests, plus the two `test_tui.py` tests this batch
+  changed. The 6 that pass are controls: clean text, brackets, a question keeping Persian, the two
+  silent viewers, and the table of modals.
+- **One existing test changed**: batch 160's
+  `test_the_headline_and_every_text_field_are_revealed` asserted the app's reveal on the attributes it
+  handed the screen. It now asserts what the screen draws (TM4).
+- **Mutation pass**, on a copy of the tree, 12 mutations, all killed, each by the test it targets
+  while the rest passed:
+  - no strip, no count, no reveal, reveal everywhere;
+  - the warning left off the confirmation and the session picker, added to the notice, or put below
+    the answers;
+  - one field counted on its own;
+  - a bare `Text` for the thread note;
+  - the app revealing first;
+  - the asker label outside the count.
+- **The review's probe, rerun on this branch**: no raw conceal sequence in either block. The params
+  block shows the JSON's escaped form, as it did before.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12832 passed, 153 skipped, none failed,
+  in 3:35.
+- ruff (0.15.21) is clean. bandit finds no new issue against the baseline across the tree, and `scripts/bandit-count-check.py` reports that none of its 62 (file, test) pairs grew; gitleaks finds nothing. pip-audit finds nothing in the three requirement files. No
+  workflow or requirements file is in the diff.
+
+The branch is 0.3.44-b.3.hooks-network-modals.

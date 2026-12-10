@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
 - **§144. Under `classified`, a call the harness knows uses the network is the harness's to judge** - **(BUILT in batch 332)** (found by the same security review: the decision model is told the command and the project path and nothing else, so a call that declared `requires_network` was judged local from its text, and `make`, `pytest`, `npm test` and `python build.py` ran unasked with the network on a PASS where `tiered` asked. A call the harness knows uses the network -- declared, or a command it recognises -- now counts as networkedness 1, which below a threshold of 1 fails without the model being asked, and `shell_classifier_on_fail` decides what that does; NK1-NK4)
 - **§143. The files in a repository's working tree that git runs on this machine** - **(BUILT in batch 331)** (found by the same security review: `.git` was the only part of a repository the agent could not write, and a project whose `core.hooksPath` points into the tree took `write .husky/pre-commit` unasked, which the next commit ran on the host. The folder a hooks path names, `.husky`, and pre-commit's and lefthook's configuration now count as files git runs: a `write` or `edit` to one asks with a warning whatever `tool_approvals` says, or is refused under `file_hook_write: refuse`, which hardened sets; a shell command naming one asks; and the container mounts the ones that exist read-only beside `.git`; git is asked where its hooks are, by absolute path; HK1-HK6)
 - **§142. A file-tool path that leaves the workspace through a link** - **(BUILT in batch 330)** (found by a security review and confirmed by probes: the file tools resolved a path to approve it and again to write it, so a link swapped in between sent a write approved as inside the workspace to a file outside it, and a prompt about a path that was a link out of the workspace named only the path the model typed. Each handler now resolves once and touches a target outside the workspace only on a person's yes, reaches a file inside it through handles that follow no link on Linux and macOS, and a link out of the workspace asks with a warning naming the real file, or is refused under `file_link_escape: refuse`, which hardened sets; LE1-LE8)
@@ -3112,6 +3113,58 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §145. A TUI modal draws text from outside the harness without its terminal control sequences
+
+**Found by the same security review as §142, re-measured, decided with the owner and built in batch
+333** (2026-12-10). The CLI's prompts have removed terminal control sequences since batch 152 and
+revealed invisible characters since batch 160. The TUI's modals revealed the invisible characters
+in the permission modal only, and removed nothing anywhere.
+
+### What was measured (2026-12-10, on §144's branch)
+
+- **A conceal sequence reached the terminal from the permission modal.** The real `PermissionScreen`,
+  rendered headless with the headline passed through what `ask_permission_blocking` applied, drew
+  `ESC[8m` raw in `#permission-command`, so a command with one after its first words showed only
+  those words. It did the same in `#permission-params`, where the agent's stated reason is put in
+  front of the JSON as text. The JSON part showed the escaped `\u001b[8m`, because `json.dumps`
+  escapes it.
+- **Textual removes only BEL, BS, VT, FF and CR** from what it draws and writes every other control
+  character to the terminal. So a cursor move or an OSC 52 clipboard write in a model's, a tool's,
+  a file's or an MCP server's text reached the terminal from every modal that drew it: batch 333's
+  tests render all twenty-two cases, and every one wrote the sequence before this batch.
+
+### Decisions (TM1-TM5)
+
+| # | Decision |
+|---|---|
+| **TM1** | **Every string from outside `tui/screens.py` that a modal draws goes through one counting function, `Shown`.** It removes terminal control sequences with `ansi.for_display_counted`, the CLI's own function, and returns `Text`, so RA1's markup rule holds through it. It covers every modal with outside text (the owner's choice): permission, grant, sub-agent sign-off, memory, question, review, sources, the `/init` proposal and confirmation, claims, notice, the pickers, the secret prompt and the provider form, whose rows a model, a tool, a file or a third party can write |
+| **TM2** | **A modal where a person decides says so when anything was removed, above its answers, in the CLI's words.** The words are `ansi.controls_removed_line`, one copy for both shells, and there is one count per modal, not one per field. The attempt is information the person is entitled to while deciding (batch 152). A modal that only shows something, claims or a notice, removes the sequences silently, batch 152's rule for where nothing is decided |
+| **TM3** | **Only the permission modal also reveals invisible and reordering characters as `<U+...>`**, and says how many. This is batch 160's owner ruling that only an approval reveals, because elsewhere those characters are somebody's Arabic, Persian or emoji |
+| **TM4** | **The cleaning lives in the screens.** `ask_permission_blocking` no longer reveals before the screen does, and `/inspect`'s embedder confirmation no longer strips before it, so the screen's count is the whole count. RA1's AST guard now requires every non-literal renderable to be built by the screen's `shown(...)`, and counts a bare `Text(...)` of a non-literal as an offender |
+| **TM5** | **What does not change**: the transcript, tool rows and replay, which strip already; the CLI, which now takes its two sentences from `core/ansi`; and the params block's JSON |
+
+### Built (batch 333)
+
+- **`core/ansi.py`**: `controls_removed_line` and `characters_revealed_line`; `main._Visible.warn`
+  prints them.
+- **`tui/screens.py`**: `Shown`; every screen's non-literal text through one per compose; the
+  warning line (`#modal-cleaned`) above the answers of every modal where a person decides.
+- **`tui/app.py`**: `ask_permission_blocking` and the embedder confirmation hand the screen the text
+  as it came.
+- **`tests/test_modal_text.py`** (new, 54 tests), RA1's guard and the batch 160 reveal test in
+  `tests/test_tui.py`.
+
+### Gap register (§145)
+
+- **A new widget kind that takes text** joins RA1's list by hand. The AST guard holds `Static`,
+  `Label`, `Selection`, `Button` and `Checkbox` to `shown(...)`, and a screen that draws through
+  another constructor is not checked.
+- **A row-builder that strips before the screen sees it** (`usage_run_row`, which collapses a query's
+  whitespace) removes sequences silently, so the picker's warning does not count them. The sequences
+  are still gone; only the sentence is missing.
+
 ---
 
 ## §144. Under `classified`, a call the harness knows uses the network is the harness's to judge

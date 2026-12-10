@@ -145,17 +145,13 @@ class _Visible:
         return clean
 
     def warn(self) -> None:
-        """One line per kind, immediately above the question, or nothing."""
-        if self.controls:
-            plural = "" if self.controls == 1 else "s"
-            print(f"  [!] {self.controls} terminal control sequence{plural} "
-                  f"removed from the text above: something in this call "
-                  f"tried to redraw this prompt")
-        if self.revealed:
-            plural = "" if self.revealed == 1 else "s"
-            print(f"  [!] {self.revealed} invisible or reordering "
-                  f"character{plural} shown as <U+...> in the text above: "
-                  f"read it as written, not as drawn")
+        """One line per kind, immediately above the question, or nothing.
+        The words are `core/ansi`'s, which the TUI's modals print too
+        (ROADMAP_v3 §145, TM2)."""
+        for line in (ansi.controls_removed_line(self.controls),
+                     ansi.characters_revealed_line(self.revealed)):
+            if line:
+                print(f"  [!] {line}")
 
 
 #: ROADMAP_v3 §142 (LE3): the warning sign, and what stands in for it.
