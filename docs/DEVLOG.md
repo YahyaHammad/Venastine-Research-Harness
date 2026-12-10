@@ -36450,3 +36450,38 @@ nobody can answer. `read_project_doc` keeps its scope.
   is in the diff.
 
 The branch is 0.3.44-b.6.hooks-network-modals.
+
+## Batch 337 -- PR #326's CI: a file-tool failure injected on the route Linux no longer takes, and a quit test's unpinned timer (2026-12-11)
+
+PR #326's first CI run failed on Linux, in `pytest` and `py313-info`, on both the push and the
+pull-request runs. Windows' subset passed. Neither failure is in the harness:
+
+- **11 tests in `tests/test_tool_failure_lines.py`** (`TestAReturnedFailureLogsAtInfo`, at the read,
+  write, edit and `view_image` sites). Each made a file tool fail by replacing `file_ops.open` or
+  `write_text_atomic`. Since batch 330 (§142, LE7) a file inside the workspace is read through
+  `json_store.open_beneath` and written through `json_store.write_text_beneath` wherever the
+  platform has handles, so on Linux the read and the write succeeded and there was no failure to
+  log. Windows has no handles and still takes the path route, which is why every full suite of
+  batches 330-336, all run on Windows, passed them. `_reads_fail` and `_writes_fail` now fail both
+  routes.
+- **`test_quitting_by_gesture_releases_a_blocked_worker`**, in one run of the four. It was the one
+  test in `TestTheQuitGesture` that did not pin `QUIT_CONFIRM_S`: its two ctrl+c presses straddle a
+  `pilot.pause()`, and a loaded runner can stretch that past the 2.0 s arm, so the second press arms
+  again instead of quitting (batch 157's second cause). It predates this branch. It is pinned at 30 s,
+  as the rest of the class is.
+
+**Verification.**
+- In WSL (Ubuntu, Python 3.14), on a copy of the branch, the 11 failed as CI's did. With the fix,
+  `test_tool_failure_lines.py`, `test_file_link_escape.py` and `test_file_ops.py` pass: 218 passed,
+  1 skipped (case folding is Windows's).
+- With `QUIT_CONFIRM_S` set to 0.001 in a copy, `TestTheQuitGesture` failed that test alone, 1
+  failed and 9 passed. With the pin, 10 passed.
+- On Windows, `test_tool_failure_lines.py` and `test_docs_consistency.py` pass (154 passed,
+  4 skipped), and ruff is clean. No harness code changed.
+
+**Learned.** Batch 330 moved a POSIX-only route and was verified with its own test files in WSL and
+the full suite on Windows, which takes the other route. A test elsewhere that injects a fault through
+the old route passes on Windows and fails on Linux, so a batch that changes a POSIX-only route needs
+the full suite on Linux as well.
+
+The branch is 0.3.44-b.7.hooks-network-modals.

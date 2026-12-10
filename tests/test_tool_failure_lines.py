@@ -150,35 +150,52 @@ def _workspace(monkeypatch, tmp_path):
     return file_ops
 
 
+def _reads_fail(monkeypatch, file_ops):
+    """Every route a file tool reads by: the path, where the platform has
+    no handles, and `json_store.open_beneath` where it has (ROADMAP_v3
+    §142, LE7). Batch 330 moved Linux and macOS to the second, so a test
+    that failed only the first read the file there and saw no failure."""
+    monkeypatch.setattr(file_ops, "open", _denied, raising=False)
+    monkeypatch.setattr(file_ops.json_store, "open_beneath", _denied)
+
+
+def _writes_fail(monkeypatch, file_ops):
+    """`_reads_fail`'s pair: `write_text_atomic` by path, and
+    `json_store.write_text_beneath` through handles."""
+    monkeypatch.setattr(file_ops, "write_text_atomic", _disk_full)
+    monkeypatch.setattr(file_ops.json_store, "write_text_beneath",
+                        _disk_full)
+
+
 def _read(monkeypatch, tmp_path):
     file_ops = _workspace(monkeypatch, tmp_path)
-    monkeypatch.setattr(file_ops, "open", _denied, raising=False)
+    _reads_fail(monkeypatch, file_ops)
     return file_ops.read_run({"path": "a.txt"})
 
 
 def _write(monkeypatch, tmp_path):
     file_ops = _workspace(monkeypatch, tmp_path)
-    monkeypatch.setattr(file_ops, "write_text_atomic", _disk_full)
+    _writes_fail(monkeypatch, file_ops)
     return file_ops.write_run({"path": "b.txt", "content": "new\n"})
 
 
 def _edit_read(monkeypatch, tmp_path):
     file_ops = _workspace(monkeypatch, tmp_path)
-    monkeypatch.setattr(file_ops, "open", _denied, raising=False)
+    _reads_fail(monkeypatch, file_ops)
     return file_ops.edit_run({"path": "a.txt", "old_text": "old",
                               "new_text": "new"})
 
 
 def _edit_write(monkeypatch, tmp_path):
     file_ops = _workspace(monkeypatch, tmp_path)
-    monkeypatch.setattr(file_ops, "write_text_atomic", _disk_full)
+    _writes_fail(monkeypatch, file_ops)
     return file_ops.edit_run({"path": "a.txt", "old_text": "old",
                               "new_text": "new"})
 
 
 def _view_image(monkeypatch, tmp_path):
     file_ops = _workspace(monkeypatch, tmp_path)
-    monkeypatch.setattr(file_ops, "open", _denied, raising=False)
+    _reads_fail(monkeypatch, file_ops)
     return file_ops.view_image_run(
         {"path": "p.png"}, memory=object(), call_id="call_1",
         parent_run=SimpleNamespace(images=True))

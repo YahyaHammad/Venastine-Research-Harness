@@ -112,6 +112,13 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## PR #326's CI: a file-tool failure on the route Linux takes, and a quit test's timer (batch 337)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A file tool's read or write is failed on both routes it can take** | `test_the_line_is_info_and_the_result_is_the_error`, `test_nothing_from_the_tool_reaches_the_screen`, `test_a_site_that_kept_a_traceback_still_does` | LE7. Since batch 330 a file inside the workspace is read through `json_store.open_beneath` and written through `json_store.write_text_beneath` where the platform has handles, so failing `open` or `write_text_atomic` alone fails nothing on Linux or macOS. `_reads_fail` and `_writes_fail` fail both routes |
+| **The quit test that frees a blocked worker pins `QUIT_CONFIRM_S`** | `test_quitting_by_gesture_releases_a_blocked_worker` | Batch 157's pin, which the rest of `TestTheQuitGesture` already had. Its two presses straddle a `pilot.pause()`, which a loaded runner stretched past the 2.0 s arm |
+
 ## `fetch_url` asks about an address the model composed (batch 336, ROADMAP_v3 §148)
 
 | Change | Test | Fix |

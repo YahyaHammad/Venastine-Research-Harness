@@ -7840,6 +7840,10 @@ class TestTheQuitGesture:
         channel. Quitting was already a dismissal path; batch 57 adds a
         second KEY that reaches it, and it has to funnel through `exit()`
         like the first."""
+        # Pinned like the rest of the class (batch 157): the two presses
+        # straddle a `pilot.pause()`, and on a loaded runner that pause
+        # outlasted the 2.0s arm, so the second press armed again.
+        _mocked_loop.patch("tui.app.QUIT_CONFIRM_S", 30)
         _mocked_loop.patch("core.loop.registry.approval_needed",
                            return_value=True)
         _mocked_loop.patch("core.loop.registry.dispatch")
