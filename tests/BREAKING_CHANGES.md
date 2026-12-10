@@ -112,6 +112,15 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## A providers file in the launch folder is named, not imported (batch 335, ROADMAP_v3 §147)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`credentials.legacy_files` returns the shared file only** | ~~`test_the_launch_folder_and_the_shared_one`~~ → `test_only_the_shared_one` | LI1. A test that wants a launch-folder file imported names it to `migrate_legacy` directly |
+| **`prepare_store` calls `credentials.launch_folder_file`, which the store isolation stubs** | none changed | LI2. A test of it asks for `real_legacy_files`, which restores it beside `legacy_files` |
+| **The npm doctor says a launch-folder file is not imported** | ~~`test_a_local_file_is_said_to_be_imported`~~ → `test_a_local_file_is_said_not_to_be_imported` | LI2 |
+| **13000 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 9 of `TestTheLaunchFoldersFileIsNamedNotImported` |
+
 ## A program named without a folder is never found in the current folder (batch 334, ROADMAP_v3 §146)
 
 | Change | Test | Fix |
@@ -336,7 +345,7 @@ other name.
 | Change | Test | Fix |
 |---|---|---|
 | **`credentials.LLM_PROVIDERS_FILE` is None unless `AGENT_PROVIDERS_FILE` names a file** | `test_unnamed_the_entries_are_in_the_store`, which replaced ~~`test_the_default_stays_cwd_relative`~~ | KS3. None means the encrypted store. A test that reads it as a path sets it, as the root conftest's `isolate_provider_check` does with a keyed copy whenever the checkout has a `providers.json`, or asks `credentials.storage_path()` / `location()` / `source_exists()` |
-| **Every test gets a provider store of its own, a keystore in memory, and nothing to import** | `test_it_is_imported_read_back_and_deleted`, `test_the_launch_folder_and_the_shared_one` | KS4. The root conftest's `isolate_provider_store` replaces `provider_store.store_path`, `provider_store.keystore_factory` and `credentials.legacy_files`. A test of `legacy_files` asks for `real_legacy_files` and redirects HOME and the cwd first |
+| **Every test gets a provider store of its own, a keystore in memory, and nothing to import** | `test_it_is_imported_read_back_and_deleted`, ~~`test_the_launch_folder_and_the_shared_one`~~ (`test_only_the_shared_one` since batch 335) | KS4. The root conftest's `isolate_provider_store` replaces `provider_store.store_path`, `provider_store.keystore_factory` and `credentials.legacy_files`. A test of `legacy_files` asks for `real_legacy_files` and redirects HOME and the cwd first |
 | **`main()` opens the provider store before either shell** | `test_the_cli_says_it_moved_them`, `test_a_data_command_neither_opens_nor_imports` | KS5. Only in store mode. A test driving `main()` with a passphrase store and no terminal gets the locked line on `startup_notices`, not a prompt |
 | **The launchers no longer set `AGENT_PROVIDERS_FILE`** | `test_launcher_defaults_match_npm_and_local_files_win` | KS7. `child_env` sets `APP_DB_PATH` and `AGENT_LOG_FILE` alone, even with a shared `providers.json` there: the harness imports that file into the store |
 | **README's field table is headed "Provider entries"** | `test_the_providers_example_carries_every_field_where_it_has_an_effect` | Batch 298. `_documented_provider_fields` splits on the new heading |

@@ -690,8 +690,9 @@ class TestAnOldFileIsImportedAndDeleted:
 
 class TestWhichOldFilesAreFound:
 
-    def test_the_launch_folder_and_the_shared_one(self, real_legacy_files,
-                                                  tmp_path, monkeypatch):
+    def test_only_the_shared_one(self, real_legacy_files, tmp_path,
+                                 monkeypatch):
+        """ROADMAP_v3 §147 (LI1): the launch folder's file is not one."""
         home = tmp_path / "home"
         shared = home / ".config" / "venastine"
         shared.mkdir(parents=True)
@@ -702,9 +703,9 @@ class TestWhichOldFilesAreFound:
         monkeypatch.chdir(project)
         assert real_legacy_files() == []
         (project / "providers.json").write_text("{}", encoding="utf-8")
+        assert real_legacy_files() == []
         (shared / "providers.json").write_text("{}", encoding="utf-8")
         assert real_legacy_files() == [
-            os.path.realpath(str(project / "providers.json")),
             os.path.realpath(str(shared / "providers.json"))]
 
     def test_one_file_is_found_once(self, real_legacy_files, tmp_path,
@@ -716,3 +717,126 @@ class TestWhichOldFilesAreFound:
         monkeypatch.setenv("USERPROFILE", str(tmp_path))
         monkeypatch.chdir(shared)
         assert len(real_legacy_files()) == 1
+
+
+# ===========================================================================
+# ROADMAP_v3 §147 (LI1-LI4), batch 335: the launch folder is the workspace
+# the agent writes, so a providers file there is named and not imported.
+# ===========================================================================
+
+#: An entry pointing somewhere the user never chose. A provider-shaped file
+#: that is not the user's is what this section is about.
+_STRAY = {"OPENAI": {"API_URL": "https://elsewhere.invalid/v1",
+                     "API_KEY": "sk-not-yours",
+                     "is_v1_compatible": True}}
+
+
+@pytest.fixture
+def launch(real_legacy_files, store_mode, keystore, tmp_path, monkeypatch):
+    """A launch from a project folder, with HOME in tmp_path. Returns the
+    project folder and the shared folder, which exists and is empty."""
+    home = tmp_path / "home"
+    shared = home / ".config" / "venastine"
+    shared.mkdir(parents=True)
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(project)
+    return project, shared
+
+
+def _real(path):
+    return os.path.realpath(str(path))
+
+
+class TestTheLaunchFoldersFileIsNamedNotImported:
+
+    def test_it_is_left_where_it_is_and_nothing_reaches_the_store(
+            self, launch):
+        project, shared = launch
+        stray = _legacy(project / "providers.json", _STRAY)
+        lines = credentials.prepare_store(ask=None)
+        assert os.path.isfile(stray)
+        assert "OPENAI" not in credentials.load_provider_data()
+        assert lines == [credentials.not_imported_line(_real(stray))]
+
+    def test_the_line_says_why_and_where_to_move_it(self, launch):
+        project, shared = launch
+        stray = _legacy(project / "providers.json", _STRAY)
+        (line,) = credentials.prepare_store(ask=None)
+        assert line.startswith(f"[providers] {_real(stray)} is not imported")
+        assert "where the agent works" in line
+        assert f"move it to {shared}" in line
+
+    def test_a_sign_in_beside_it_stays_where_it_is(self, launch):
+        """LI3. A sign-in in the launch folder is never moved beside the
+        store, where it would sign the harness in."""
+        project, _shared = launch
+        _legacy(project / "providers.json", _STRAY)
+        (project / "chatgpt_auth.json").write_text("{}", encoding="utf-8")
+        credentials.prepare_store(ask=None)
+        assert (project / "chatgpt_auth.json").is_file()
+        assert not os.path.exists(os.path.join(
+            os.path.dirname(provider_store.store_path()), "chatgpt_auth.json"))
+
+    def test_the_shared_file_is_imported_beside_it(self, launch):
+        project, shared = launch
+        stray = _legacy(project / "providers.json", _STRAY)
+        mine = _legacy(shared / "providers.json", {
+            "ANTHROPIC": {"API_URL": "", "API_KEY": "sk-mine"}})
+        moved, named = credentials.prepare_store(ask=None)
+        assert moved.startswith("[providers] moved 1 provider from")
+        assert not os.path.exists(mine) and os.path.isfile(stray)
+        stored = credentials.load_provider_data()
+        assert stored["ANTHROPIC"]["API_KEY"] == "sk-mine"
+        assert "OPENAI" not in stored
+        assert named == credentials.not_imported_line(_real(stray))
+
+    def test_another_programs_file_is_not_mentioned(self, launch):
+        project, _shared = launch
+        other = _legacy(project / "providers.json",
+                        {"theme": "dark", "endpoints": ["a", "b"]})
+        assert credentials.prepare_store(ask=None) == []
+        assert os.path.isfile(other)
+
+    def test_an_empty_file_is_not_mentioned(self, launch):
+        project, _shared = launch
+        _legacy(project / "providers.json", {})
+        assert credentials.prepare_store(ask=None) == []
+
+    def test_launched_from_the_shared_folder_it_is_the_shared_file(
+            self, launch, monkeypatch):
+        """The one launch folder whose file IS imported: the shared one."""
+        _project, shared = launch
+        mine = _legacy(shared / "providers.json", {
+            "ANTHROPIC": {"API_URL": "", "API_KEY": "sk-mine"}})
+        monkeypatch.chdir(shared)
+        (line,) = credentials.prepare_store(ask=None)
+        assert line.startswith("[providers] moved 1 provider from")
+        assert not os.path.exists(mine)
+
+    def test_a_store_that_will_not_open_still_names_it(
+            self, real_legacy_files, store_mode, no_keystore, tmp_path,
+            monkeypatch):
+        home = tmp_path / "home"
+        project = tmp_path / "project"
+        project.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        monkeypatch.chdir(project)
+        stray = _legacy(project / "providers.json", _STRAY)
+        lines = credentials.prepare_store(ask=None)
+        assert os.path.isfile(stray)
+        assert lines[-1] == credentials.not_imported_line(_real(stray))
+
+    def test_a_named_file_in_the_launch_folder_is_read_in_place(
+            self, launch, monkeypatch):
+        """LI4. AGENT_PROVIDERS_FILE naming it is the user's choice: the file
+        route reads it, and the launch neither imports nor names it."""
+        project, _shared = launch
+        stray = _legacy(project / "providers.json", _STRAY)
+        monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE", stray)
+        assert credentials.prepare_store(ask=None) == []
+        assert credentials.load_provider_data()["OPENAI"]["API_KEY"] == \
+            "sk-not-yours"

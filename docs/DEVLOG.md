@@ -36342,3 +36342,51 @@ variable at startup over resolving each program to an absolute path.
   is in the diff.
 
 The branch is 0.3.44-b.4.hooks-network-modals.
+
+## Batch 335 -- a providers file in the launch folder is named at launch, and not imported (ROADMAP_v3 §147, LI1-LI4) (2026-12-10)
+
+**Found.** The same security review read that every unnamed launch imported a `providers.json`
+from the launch folder into the encrypted store, deleted it, and moved a `chatgpt_auth.json` from
+beside it when the store had none. Since §123 the launch folder is the workspace by default, so a
+file the agent wrote there became a stored entry that outlives the session, and a planted sign-in
+would have signed the harness into another account. The launch said what it imported, after the
+fact.
+
+**Decided with the owner**, in §147's record: import only from `~/.config/venastine`, and say at
+launch where to move a launch-folder file that is yours.
+
+**Built.**
+- **`credentials.legacy_files`** (LI1) returns the shared file alone.
+- **`credentials.launch_folder_file`** and **`not_imported_line`** (LI2, new). A provider-shaped
+  file in the launch folder is named at every launch, with why it was left and where to move it,
+  also when the store does not open. An empty or other-shaped file is not mentioned.
+- **The sign-in** (LI3) moves only from beside the shared file, so never from the launch folder.
+- **The npm doctor** says a launch-folder file is not imported and where to move it.
+- **`tests/conftest.py`**: the store isolation stubs `launch_folder_file` beside `legacy_files`, so no
+  test reads the checkout's own `providers.json`; `real_legacy_files` restores both.
+
+**Verification.**
+- **`TestTheLaunchFoldersFileIsNamedNotImported`** (9 tests) in `tests/test_provider_store.py`: the
+  file stays and nothing reaches the store; the line says why and where; a sign-in beside it stays;
+  the shared file is still imported beside it; another program's file and an empty one are not
+  mentioned; launched from the shared folder the file is the shared one; a store that will not open
+  still names it; a file named by `AGENT_PROVIDERS_FILE` is read in place.
+- **Two tests renamed** for what they now assert: `test_the_launch_folder_and_the_shared_one` is
+  `test_only_the_shared_one`, and the doctor's `test_a_local_file_is_said_to_be_imported` is
+  `test_a_local_file_is_said_not_to_be_imported`.
+- **Against §146's code** (`ea83d1a`, with `credentials.py` and `tests/conftest.py` put back), 7 of
+  the 11 tests in the two classes fail, each on the file being imported or mentioned. The 4 that
+  pass are controls: an empty file, a launch from the shared folder, a named file, and a file found
+  once.
+- **Mutation pass**, on a copy of the tree, 7 mutations, all killed, each by the test it targets
+  while the rest passed: the launch folder found again; the line dropped, or dropped when the store
+  fails; any shape named; an empty file named; the shared folder's own file named; the line without
+  the folder to move it to.
+- **WSL** (Ubuntu, Python 3.14): the three provider-store files pass, 136 tests.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12846 passed, 154 skipped, none failed.
+- ruff is clean. bandit finds no new issue against the baseline across the tree, and
+  `scripts/bandit-count-check.py` reports that none of its 62 (file, test) pairs grew; gitleaks finds
+  nothing. No workflow or requirements file is in the diff.
+
+The branch is 0.3.44-b.5.hooks-network-modals.

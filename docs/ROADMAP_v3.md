@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
 - **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
 - **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
 - **§144. Under `classified`, a call the harness knows uses the network is the harness's to judge** - **(BUILT in batch 332)** (found by the same security review: the decision model is told the command and the project path and nothing else, so a call that declared `requires_network` was judged local from its text, and `make`, `pytest`, `npm test` and `python build.py` ran unasked with the network on a PASS where `tiered` asked. A call the harness knows uses the network -- declared, or a command it recognises -- now counts as networkedness 1, which below a threshold of 1 fails without the model being asked, and `shell_classifier_on_fail` decides what that does; NK1-NK4)
@@ -3114,6 +3115,46 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §147. A providers file in the launch folder is named at launch, and not imported
+
+**Found by the same security review as §142, decided with the owner and built in batch 335**
+(2026-12-10). Since §124 an unnamed launch imported a `providers.json` from two places into the
+encrypted store and deleted it: the launch folder, which was the old default, and
+`~/.config/venastine`. It also moved a `chatgpt_auth.json` from beside the imported file when the
+store had no sign-in. Since §123 the launch folder is the workspace by default, which the agent
+writes. An entry imported from there stays in the store after the session, under a name the user
+may later pick, and a sign-in moved from there would sign the harness into someone else's account.
+The launch printed what it imported, so this was disclosed after the fact, never asked.
+
+### Decisions (LI1-LI4)
+
+| # | Decision |
+|---|---|
+| **LI1** | **An unnamed launch imports only `~/.config/venastine/providers.json`** (the owner's choice, over asking at launch or importing only when the launch folder is outside the workspace). `credentials.legacy_files` returns that file alone. Launched from `~/.config/venastine` itself, the launch folder's file is the shared one and is imported |
+| **LI2** | **A provider-shaped file in the launch folder is named at every launch**, with why it was left and where to move it to import it (`credentials.not_imported_line`), whether or not the store opened. An empty file, or one that is not provider-shaped (§130, PL5), is another program's and is not mentioned. The npm doctor says the same |
+| **LI3** | **A `chatgpt_auth.json` is never moved from the launch folder.** The sign-in moves only from beside a file `legacy_files` returned, which is the shared folder |
+| **LI4** | **What does not change**: the shared file's import (read back, kept on a conflict, deleted once every entry reads back; KS4, PL1-PL5), and `AGENT_PROVIDERS_FILE`, which may still name a file in the launch folder and reads it in place, because naming it is the user's choice |
+
+### Built (batch 335)
+
+- **`credentials.py`**: `legacy_files` reads the shared file only; `launch_folder_file` and
+  `not_imported_line` (new); `prepare_store` adds the line, also when the store does not open.
+- **`bin/venastine.mjs`**: the doctor says a launch-folder file is not imported and where to move it.
+- **`tests/conftest.py`**: the store isolation also stubs `launch_folder_file`, which would
+  otherwise read the checkout's own `providers.json`; `real_legacy_files` restores both.
+- **Tests**: `TestTheLaunchFoldersFileIsNamedNotImported` (9) in `tests/test_provider_store.py`,
+  `test_only_the_shared_one` in place of the test that found both files, and the doctor's test in
+  `tests/test_installers.py`.
+
+### Gap register (§147)
+
+- **A user who kept keys in the launch folder** under the old default and has not launched since
+  §124 now moves the file by hand once. The launch says where.
+- **A shared folder the agent can write** would bring the question back. It cannot today: a
+  workspace that contains `~/.config` is refused (§131, SB2), and the container mounts nothing of it.
+
 ---
 
 ## §146. On Windows, a program named without a folder is never found in the current folder

@@ -540,10 +540,11 @@ function childEnv() {
 
   // Credentials: NOTHING set here since ROADMAP_v3 §124 (KS3). Provider keys
   // live in the encrypted store in CONFIG_HOME, which every directory shares,
-  // and the harness itself imports a providers.json from the launch folder or
-  // CONFIG_HOME into it (KS4). Pointing AGENT_PROVIDERS_FILE at the shared
-  // file, as this did, would now mean "keep the keys in plaintext" -- the
-  // variable is the user's way of saying that, never the launcher's.
+  // and the harness itself imports a providers.json from CONFIG_HOME into it
+  // (KS4; never the launch folder's since §147, LI1). Pointing
+  // AGENT_PROVIDERS_FILE at the shared file, as this did, would now mean
+  // "keep the keys in plaintext" -- the variable is the user's way of saying
+  // that, never the launcher's.
 
   // State. ONE decision drives BOTH variables -- a global database writing to
   // a local log is worse than either arrangement on its own.
@@ -604,6 +605,16 @@ function installedBy(rt) {
   }
 }
 
+/**
+ * What the next launch does with a providers.json in the launch folder. Only
+ * CONFIG_HOME's is imported since ROADMAP_v3 §147 (LI1): the launch folder is
+ * where the agent works, so the harness names that file and leaves it.
+ */
+function localImport(cwd) {
+  if (path.resolve(cwd) === path.resolve(CONFIG_HOME)) return 'is imported at the next launch';
+  return `is not imported, because the agent works in the launch folder; move it to ${CONFIG_HOME} to import it`;
+}
+
 function doctor(python, rt) {
   const cwd = process.cwd();
   const env = childEnv();
@@ -620,7 +631,7 @@ function doctor(python, rt) {
     `  providers     : ${env.AGENT_PROVIDERS_FILE
         ? `${env.AGENT_PROVIDERS_FILE} (plaintext, named by AGENT_PROVIDERS_FILE)`
         : `${path.join(CONFIG_HOME, 'providers.db')} (encrypted)`
-          + (fs.existsSync(localProviders) ? `; ${localProviders} is imported at the next launch` : '')}`,
+          + (fs.existsSync(localProviders) ? `; ${localProviders} ${localImport(cwd)}` : '')}`,
     `  .env          : ${env.AGENT_ENV_FILE || findEnvFile() || '(none found)'}`,
     `  app.db        : ${env.APP_DB_PATH || path.join(cwd, 'app.db')}`,
     `  log file      : ${env.AGENT_LOG_FILE || path.join(cwd, 'logs', 'app.log')}`,

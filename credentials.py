@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import shutil
+from typing import Optional
 
 # Root modules importing root modules: no new edge, and json_store.py's
 # docstring names `credentials` among the things already imported from
@@ -30,8 +31,10 @@ logger = logging.getLogger(__name__)
 # Every reader asks `using_store()` rather than testing this for a path.
 LLM_PROVIDERS_FILE = os.environ.get("AGENT_PROVIDERS_FILE") or None
 
-#: The files an unnamed launch imports from (KS4): the old cwd-relative
-#: default, and the shared one the launchers used to point at.
+#: The file an unnamed launch imports from (KS4): the shared one in
+#: `~/.config/venastine`, which the launchers used to point at. The old
+#: cwd-relative default by this name is named at launch and not imported
+#: since ROADMAP_v3 §147 (LI1).
 LEGACY_FILE_NAME = "providers.json"
 
 
@@ -459,25 +462,55 @@ def _store_save(provider_name: str, api_key: str, api_url: str,
     provider_store.put(provider_name, fields, key=api_key)
 
 
-def legacy_files() -> list:
-    """The plaintext files an unnamed launch imports (KS4), each once.
+def _shared_file() -> str:
+    """The shared plaintext file in `~/.config/venastine`, read at call time
+    so a test's HOME is honoured."""
+    return os.path.expanduser(
+        os.path.join("~", ".config", "venastine", LEGACY_FILE_NAME))
 
-    `providers.json` in the launch folder -- the old default -- and the
-    shared one in `~/.config/venastine`, which the launchers used to point
-    AGENT_PROVIDERS_FILE at. Only files that exist, deduplicated by real
-    path, so launching from the config folder does not read one file twice.
+
+def legacy_files() -> list:
+    """The plaintext file an unnamed launch imports (KS4), if it exists.
+
+    Only the shared one in `~/.config/venastine`, which the launchers used
+    to point AGENT_PROVIDERS_FILE at. NOT THE LAUNCH FOLDER'S (ROADMAP_v3
+    §147, LI1, the owner's choice): since §123 the launch folder is the
+    workspace by default, which the agent writes, and an entry imported
+    from it would stay in the store after the session, under a name the
+    user may later pick. `launch_folder_file` names one instead.
     """
-    seen, found = set(), []
-    for candidate in (os.path.abspath(LEGACY_FILE_NAME),
-                      os.path.expanduser(
-                          os.path.join("~", ".config", "venastine",
-                                       LEGACY_FILE_NAME))):
-        real = os.path.realpath(candidate)
-        if real in seen or not os.path.isfile(real):
-            continue
-        seen.add(real)
-        found.append(real)
-    return found
+    real = os.path.realpath(_shared_file())
+    return [real] if os.path.isfile(real) else []
+
+
+def launch_folder_file() -> Optional[str]:
+    """A providers file in the launch folder, which is not imported, or None
+    (ROADMAP_v3 §147, LI2).
+
+    None also when the launch folder IS `~/.config/venastine`, where the
+    file is the shared one and imported, and when the file is empty or not
+    provider-shaped: another program's file of that name is not this
+    harness's to mention (§130, PL5).
+    """
+    real = os.path.realpath(os.path.abspath(LEGACY_FILE_NAME))
+    if (not os.path.isfile(real)
+            or real == os.path.realpath(_shared_file())):
+        return None
+    try:
+        with open(real, encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return real if data and _provider_shaped(data) else None
+
+
+def not_imported_line(path: str) -> str:
+    """What a launch says about the launch folder's file (LI2): that it was
+    left alone, why, and how the user imports it if it is theirs."""
+    return (f"[providers] {path} is not imported: the launch folder is "
+            f"where the agent works, so a file there may not be yours. If it "
+            f"is, move it to {os.path.dirname(_shared_file())} and launch "
+            f"again to import it.")
 
 
 def _same(entry: dict, other: dict) -> bool:
@@ -500,7 +533,10 @@ def migrate_legacy(files=None) -> list:
     THE ChatGPT SIGN-IN MOVES TOO. `chatgpt_auth.json` lives beside the
     provider entries (`core/chatgpt_auth.auth_path`), so one left beside the
     imported file is moved beside the store when none is there yet -- else
-    the import would sign the plan out.
+    the import would sign the plan out. Only ever from beside a file
+    `legacy_files` returned, so never from the launch folder (ROADMAP_v3
+    §147, LI3): a sign-in planted there would sign the harness into someone
+    else's account.
 
     ONLY A FILE THIS HARNESS WROTE (ROADMAP_v3 §130, PL5). `providers.json`
     in the launch folder may be another program's, and the import ends by
@@ -640,6 +676,8 @@ def prepare_store(ask=None) -> list:
     if not using_store():
         return []
     legacy = legacy_files()
+    stray = launch_folder_file()
+    notes = [not_imported_line(stray)] if stray else []
     try:
         if provider_store.exists() and provider_store.is_partial():
             # ROADMAP_v3 §130 (PL3): a store an interrupted create left
@@ -664,8 +702,8 @@ def prepare_store(ask=None) -> list:
         if legacy:
             lines.append(f"[providers] {', '.join(legacy)} not imported, and "
                          f"left where it is.")
-        return lines
-    return migrate_legacy(legacy) if legacy else []
+        return lines + notes
+    return (migrate_legacy(legacy) if legacy else []) + notes
 
 
 def _open_existing(ask) -> None:

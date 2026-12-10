@@ -962,13 +962,17 @@ class TestTheNpmLauncherNamesNoProvidersFile:
         assert line == (f"  providers     : "
                         f"{shared / 'providers.db'} (encrypted)")
 
-    def test_a_local_file_is_said_to_be_imported(self, tmp_path):
+    def test_a_local_file_is_said_not_to_be_imported(self, tmp_path):
+        """ROADMAP_v3 §147 (LI1): only the shared folder's file is imported,
+        and the doctor says where to move the launch folder's."""
         if "AGENT_PROVIDERS_FILE" in os.environ:
             pytest.skip("AGENT_PROVIDERS_FILE is set in this environment")
         (tmp_path / "providers.json").write_text("{}", encoding="utf-8")
-        line, _ = self._doctor(tmp_path)
-        assert line.endswith(f"; {tmp_path / 'providers.json'} is imported "
-                             f"at the next launch")
+        line, shared = self._doctor(tmp_path)
+        assert line.endswith(
+            f"; {tmp_path / 'providers.json'} is not imported, because the "
+            f"agent works in the launch folder; move it to {shared} to "
+            f"import it")
 
     def test_a_named_file_is_said_to_be_plaintext(self, tmp_path):
         named = str(tmp_path / "keys.json")
