@@ -146,7 +146,8 @@ AUTHORITY_EFFECT = {
     "shell_classifier_max_network": (
         "how likely a command may be to use the network, by the "
         "classifier's judgement, and still run without asking you. Higher "
-        "lets more through."),
+        "lets more through; at 1, a command the harness knows uses the "
+        "network may run on the model's word."),
     "allow_insecure_sandbox_fallback": (
         "whether a shell command may run WITHOUT the container when neither "
         "Docker nor Podman can run one -- on the host, with your files."),
@@ -210,6 +211,23 @@ AUTHORITY_EFFECT = {
     "redact_tool_outputs": (
         "whether secrets are stripped from tool output before it reaches "
         "the model and the transcript."),
+    # ROADMAP_v3 §142 (LE2, LE4). `ask` is the looser answer for the first;
+    # off is the quieter one for the second.
+    "file_link_escape": (
+        "what read, view_image, write and edit do with a path that is inside "
+        "the workspace as written but leads outside it through a link: "
+        "`ask` asks you with a warning naming the real file, `refuse` "
+        "refuses it without asking."),
+    "file_outside_warning": (
+        "whether every file-tool prompt about a path outside the workspace "
+        "carries a warning, or only one a link leads out of it. Off, a path "
+        "you named outside the workspace is asked about with a plain line."),
+    # ROADMAP_v3 §143 (HK2). `ask` is the looser answer.
+    "file_hook_write": (
+        "what write and edit do with a file git runs on this machine at a "
+        "commit -- a folder core.hooksPath names, .husky/, "
+        ".pre-commit-config.yaml or a lefthook configuration: `ask` asks "
+        "you with a warning, `refuse` refuses it without asking."),
     "ensemble_models": (
         "which providers N research passes are sent to. Every entry is a "
         "provider that receives your research content."),

@@ -12,6 +12,13 @@ a hardlinked document name landing on the file the link shares. A sixth copy
 of a temp-and-rename would have been the obvious way to get that, and this
 module exists because four copies of it had already drifted.
 
+AND THE FILE TOOLS' WORKSPACE I/O SINCE BATCH 330 (ROADMAP_v3 §142, LE7).
+`write_text_beneath` and `open_beneath` reach a file inside the workspace
+through directory handles opened without following a link, on the platforms
+that have them, so a link swapped into the path after it was checked fails the
+call instead of redirecting it. The temp-and-replace dance gained a `dir_fd`
+form rather than a second copy, for this module's whole reason.
+
 AND THE PROJECT LOADER'S READS SINCE BATCH 219. `read_regular_text` is the
 read half of the same kind of argument: a cloned project's `.venastine/`
 files and root `AGENTS.md` are read by the trust prompt before anyone has
@@ -174,7 +181,8 @@ def write_bytes_atomic(path: str, data: bytes) -> None:
 
 
 def _replace_through_temp(path: str, write_body, *,
-                          mode=None, newline=None, binary=False) -> None:
+                          mode=None, newline=None, binary=False,
+                          dir_fd=None) -> None:
     """Write through a unique temp file and `os.replace` it onto `path`.
 
     ONE COPY OF THE MECHANICS, which is this module's whole reason for
@@ -188,10 +196,19 @@ def _replace_through_temp(path: str, write_body, *,
     and `AGENT_PROVIDERS_FILE` are documented overrides a user may set to
     one -- so the two secret stores joining this helper (batch 108) is what
     made a path SHAPE able to decide whether the write works.
+
+    `dir_fd` (ROADMAP_v3 §142, LE7): `path` is then a bare NAME inside the
+    directory that handle is open on, and the temp file, the rename and the
+    sweep all go through it, so no link anywhere above the name is followed
+    between the caller's check and the rename. Its caller made the parents;
+    nothing is created here. The temp file is opened `O_NOFOLLOW` as well,
+    so a link planted at the unique name is refused rather than written
+    through.
     """
-    parent = os.path.dirname(path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
+    if dir_fd is None:
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
 
     # A UNIQUE NAME, not a fixed `<path>.tmp` sibling (batch 144).
     # `config_edit.write` reached this conclusion for `config.yaml` and
@@ -249,15 +266,22 @@ def _replace_through_temp(path: str, write_body, *,
     # file this unlinks is always one this call created, never another
     # writer's.
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    fd = os.open(tmp, flags, 0o666 if mode is None else mode)
+    at = {}
+    if dir_fd is not None:
+        flags |= os.O_NOFOLLOW
+        at = {"dir_fd": dir_fd}
+    fd = os.open(tmp, flags, 0o666 if mode is None else mode, **at)
     try:
         with (os.fdopen(fd, "wb") if binary else
               os.fdopen(fd, "w", encoding="utf-8", newline=newline)) as f:
             write_body(f)
-        os.replace(tmp, path)
+        if dir_fd is None:
+            os.replace(tmp, path)
+        else:
+            os.replace(tmp, path, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     except BaseException as exc:
         try:
-            os.unlink(tmp)
+            os.unlink(tmp, **at)
         except OSError:
             pass  # the temp file may not exist; the original error is what is raised
         if _held_open_elsewhere(path, exc):
@@ -287,6 +311,127 @@ def _held_open_elsewhere(path: str, exc: BaseException) -> bool:
             return True
     except OSError as probe:
         return getattr(probe, "winerror", None) == 32
+
+
+# ---------------------------------------------------------------------------
+# ---- Beneath a root, through handles (ROADMAP_v3 §142, LE7) ---------------
+# ---------------------------------------------------------------------------
+
+
+class LinkInPath(OSError):
+    """A folder or the file on the way to a path inside the root is a link
+    now, though it was not when the path was resolved: the path changed
+    between the check and the I/O, and nothing was read or written."""
+
+
+def beneath_supported() -> bool:
+    """Whether this platform can open a path one handle at a time without
+    following a link: `dir_fd` on `open`, `mkdir`, `rename` and `unlink`, and
+    `O_NOFOLLOW` and `O_DIRECTORY`. Linux and macOS, measured; Windows has
+    no `dir_fd` at all (`os.supports_dir_fd` is empty there)."""
+    return (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
+            and {os.open, os.mkdir, os.rename, os.unlink}
+            <= os.supports_dir_fd)
+
+
+def _directory_flags() -> int:
+    return (os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0))
+
+
+def _as_link_in_path(error: OSError, path: str) -> OSError:
+    """ELOOP (a link where `O_NOFOLLOW` asked for none) and ENOTDIR (a folder
+    replaced by something else) are the two shapes a swapped path takes;
+    each becomes `LinkInPath`, naming the path the caller asked about."""
+    if error.errno in (errno.ELOOP, errno.ENOTDIR, getattr(errno, "EMLINK", -1)):
+        return LinkInPath(error.errno,
+                          "a link or a non-folder appeared in the path after "
+                          "it was checked", path)
+    return error
+
+
+def _parent_beneath(root: str, resolved: str, *, create: bool):
+    """`(handle on resolved's folder, its last name)`, reached from `root`
+    one folder at a time with `O_NOFOLLOW`. The caller closes the handle.
+
+    `resolved` is a `realpath` already inside `root`, so its folders were
+    real folders when it was resolved; opening each without following a
+    link is what makes "still are" true at the moment of the I/O. A folder
+    that is missing is made when `create` is set (the `makedirs` a write
+    has always done), and opened the same way after.
+    """
+    relative = os.path.relpath(resolved, root)
+    parts = relative.split(os.sep)
+    if relative in (os.curdir, "") or os.pardir in parts:
+        raise IsADirectoryError(errno.EISDIR, "not a file beneath the root",
+                                resolved)
+    flags = _directory_flags()
+    handle = os.open(root, flags)
+    try:
+        for name in parts[:-1]:
+            try:
+                child = os.open(name, flags, dir_fd=handle)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(name, 0o777, dir_fd=handle)
+                except FileExistsError:
+                    pass
+                child = os.open(name, flags, dir_fd=handle)
+            os.close(handle)
+            handle = child
+    except OSError as error:
+        os.close(handle)
+        raise _as_link_in_path(error, resolved) from error
+    except BaseException:
+        os.close(handle)
+        raise
+    return handle, parts[-1]
+
+
+def write_text_beneath(root: str, resolved: str, text: str, *,
+                       newline: str = "") -> None:
+    """`write_text_atomic` for a file inside `root`, through handles: every
+    folder from `root` down is opened without following a link, and the
+    temp file and the rename are made in the last one. A link swapped into
+    the path after it was resolved raises `LinkInPath` and writes nothing.
+    POSIX only -- ask `beneath_supported()` first."""
+    handle, name = _parent_beneath(root, resolved, create=True)
+    try:
+        _replace_through_temp(name, lambda f: f.write(text),
+                              newline=newline, dir_fd=handle)
+    except OSError as error:
+        raise _as_link_in_path(error, resolved) from error
+    finally:
+        os.close(handle)
+
+
+def open_beneath(root: str, resolved: str) -> int:
+    """A read-only descriptor on the REGULAR file `resolved` inside `root`,
+    reached through handles as `write_text_beneath` reaches one: a link
+    anywhere on the way, the file itself included, raises `LinkInPath`. A
+    FIFO or a device is refused on the descriptor, as `read_regular_text`
+    refuses one. The caller owns the descriptor. POSIX only."""
+    handle, name = _parent_beneath(root, resolved, create=False)
+    try:
+        flags = (os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+                 | getattr(os, "O_CLOEXEC", 0))
+        try:
+            fd = os.open(name, flags, dir_fd=handle)
+        except OSError as error:
+            raise _as_link_in_path(error, resolved) from error
+    finally:
+        os.close(handle)
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except BaseException:
+        os.close(fd)
+        raise
+    if not regular:
+        os.close(fd)
+        raise OSError(errno.EINVAL, "not a regular file", resolved)
+    return fd
 
 
 def read_regular_text(path: str, encoding: str = "utf-8-sig") -> str:

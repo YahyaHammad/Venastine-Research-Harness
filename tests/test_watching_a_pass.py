@@ -336,8 +336,11 @@ class TestTheLoopWritesIt:
 
         mocker.patch("core.loop.call_model_stream", side_effect=stream)
         mocker.patch("core.loop.registry.dispatch", side_effect=dispatch)
+        # The page is named in the pass's input, as a real pass's sources
+        # are: an address no message holds is refused (ROADMAP_v3 §148).
         drain(RunAgentLoop.stream_deep_research_mode(
-            pass_input="the task", model="m", pass_id="Pass 3a",
+            pass_input="the task: read https://example.test/a", model="m",
+            pass_id="Pass 3a",
             on_thread=lambda t: seen.__setitem__("thread", t)))
 
         assert seen["dispatching"].phase == live_runs.TOOLS
@@ -466,7 +469,8 @@ class TestTheLoopWritesIt:
         mocker.patch("core.loop.registry.dispatch", side_effect=dispatch)
         mocker.patch("core.loop._maybe_compact", side_effect=compact)
         drain(RunAgentLoop.stream_deep_research_mode(
-            pass_input="the task", model="m", pass_id="Pass 3a",
+            pass_input="the task: read https://example.test/a", model="m",
+            pass_id="Pass 3a",
             on_thread=lambda t: seen.__setitem__("thread", t)))
 
         assert (seen["between"].phase, seen["between"].tools) == (

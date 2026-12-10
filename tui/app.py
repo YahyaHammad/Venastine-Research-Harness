@@ -5216,7 +5216,9 @@ class VenastineApp(App):
                 request.payload.get("rationale"),
                 request.payload.get("headline"),
                 request.payload.get("asking_agent"),
-                request.payload.get("asking_depth") or 0)
+                request.payload.get("asking_depth") or 0,
+                # ROADMAP_v3 §142 (LE3): a file tool's own request_payload.
+                warning=bool(request.payload.get("warning")))
         if request.kind == interaction.REVIEW:
             return self.ask_review_blocking(
                 request.payload.get("finding") or {},
@@ -5255,7 +5257,7 @@ class VenastineApp(App):
     def ask_permission_blocking(self, tool_name: str, params: dict,
                                 notice, rationale=None,
                                 headline=None, asked_by=None,
-                                depth=0) -> bool:
+                                depth=0, warning=False) -> bool:
         """Show the permission modal and BLOCK until answered.
 
         Called from a worker thread, never the UI thread -- both the chat
@@ -5272,29 +5274,19 @@ class VenastineApp(App):
             # The one-shot release already fired; parking here would hang
             # the worker (and the interpreter) forever (review r1-1).
             return False
-        # BIDI, ZERO-WIDTH AND TAG CHARACTERS ARE SHOWN, NOT DRAWN
-        # (TECHNICAL_DEBT 104, batch 160): a U+202E can lay a command out
-        # in an order its bytes do not have, and this is the screen where
-        # a person authorises those bytes. Here and not in `screens.py`,
-        # which imports nothing from the rest of the project; and on the
-        # text fields only, because the params block is `json.dumps`, whose
-        # default `ensure_ascii` already writes every one of them as a
-        # `\u202e` escape. The CLI's `_approval` does the same through
-        # `_Visible`.
-        from core import ansi
-
-        def _shown(text):
-            if text is None:
-                return None
-            return ansi.reveal_invisible_counted(text)[0]
-
+        # THE TEXT GOES TO THE SCREEN AS IT CAME (ROADMAP_v3 §145, TM4).
+        # `PermissionScreen` removes the control sequences and reveals the
+        # bidi, zero-width and tag characters (TECHNICAL_DEBT 104, batch
+        # 160) itself, through its `Shown`, and says how many of each it
+        # found; a reveal here first would leave it nothing to count. The
+        # CLI's `_approval` does the same through `_Visible`.
+        #
         # Deny and keep going on a timeout (R9). Leaving the modal on
         # screen would also leave the user answering a question whose
         # answer no longer goes anywhere.
         return self._blocking_modal(
-            PermissionScreen(_shown(tool_name), params, _shown(notice),
-                             _shown(rationale), _shown(headline),
-                             _shown(asked_by), depth),
+            PermissionScreen(tool_name, params, notice, rationale, headline,
+                             asked_by, depth, warning=warning),
             on_timeout=lambda screen: self._timed_out_ask(
                 screen,
                 dismiss_with=False,
@@ -6424,7 +6416,6 @@ def _cmd_effort(app: VenastineApp, args: str) -> None:
 
 
 def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> None:
-    from core import ansi
     from core.reasoning import run_variance
 
     if option == "--settings":
@@ -6467,7 +6458,7 @@ def _inspect_research_run(app: VenastineApp, option: str, args: list[str]) -> No
             return run_variance.compare(run_ids, same_config=same_config,
                                         min_similarity=similarity,
                                         confirm_embedding=lambda body: app.ask_confirm_blocking(
-                                            "Send claims to the embedder?", ansi.for_display(body), "Send"))
+                                            "Send claims to the embedder?", body, "Send"))
 
     compares = option == "--compare"
     def work() -> None:

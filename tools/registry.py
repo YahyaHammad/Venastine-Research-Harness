@@ -37,7 +37,7 @@ from security.permissions import (
     is_tool_allowed,
     requires_approval,
 )
-from tools import isolation
+from tools import isolation, url_supply
 from tools.base import (
     BUDGET_COMPUTE,
     BUDGET_HUMAN,
@@ -120,6 +120,13 @@ _INJECTABLE_PARAMS = (
     # tool call, and a model that could write its own call id could
     # claim a line it did not make.
     "call_id",
+    # ROADMAP_v3 §142 (LE6): whether a PERSON approved this call -- the
+    # approval check in dispatch() answered "ask" and the callback said
+    # yes. The four file tools re-ask the path question on the path they
+    # are about to use, and a path that leads outside the workspace now is
+    # used only when it was approved. Injected for `call_id`'s reason: a
+    # model that could put it in params could approve its own call.
+    "approved",
 )
 
 
@@ -389,9 +396,33 @@ class ToolRegistry:
             and not self.is_advertised(name, context, False, granted, False)
         ]
 
+    def composed_url(self, tool_name: str, params: dict,
+                     memory=None) -> Optional[str]:
+        """The address this call would reach, when the model composed it
+        (ROADMAP_v3 §148, UP1), or None.
+
+        None also with no `memory`: a call with no conversation behind it is
+        the harness's own -- `_retry_fetches` re-reading the run's record --
+        and there is nothing to have supplied the address but that record.
+        Total: params are whatever the model emitted.
+        """
+        spec = self._tools.get(tool_name)
+        if (spec is None or spec.url_param is None or memory is None
+                or not isinstance(params, dict)):
+            return None
+        url = params.get(spec.url_param)
+        try:
+            messages = memory.messages
+        except Exception:  # noqa: BLE001 - asking is the fail-closed answer
+            logger.warning("no messages to check %s's address against",
+                           tool_name, exc_info=True)
+            return url if isinstance(url, str) and url.strip() else None
+        return url if url_supply.composed(url, messages) else None
+
     def approval_needed(
         self, tool_name: str, params: dict,
         context: Optional["ToolContext"] = None,
+        memory=None,
     ) -> bool:
         """SINGLE SOURCE OF TRUTH for whether a call needs human approval.
 
@@ -411,6 +442,10 @@ class ToolRegistry:
         approval for symbolic_math) but can never suppress a check the
         tool itself imposes (an agent declaring `shell: false` does NOT
         skip shell's non-inert-command gate).
+
+        ROADMAP_v3 §148 (UP1) adds a third term: an address the model
+        composed. `memory` is the thread the call is in; both callers pass
+        the same one, so they still cannot disagree.
         """
         spec = self._tools.get(tool_name)
         tool_level = (
@@ -418,7 +453,9 @@ class ToolRegistry:
             if spec is not None and spec.approval_check is not None
             else False
         )
-        return tool_level or requires_approval(tool_name, params, context)
+        return (tool_level
+                or requires_approval(tool_name, params, context)
+                or self.composed_url(tool_name, params, memory) is not None)
 
     def refusal_reason(
         self, tool_name: str, params: dict,
@@ -750,22 +787,32 @@ class ToolRegistry:
     def approval_notice(
         self, tool_name: str, params: dict,
         context: Optional["ToolContext"] = None,
+        memory=None,
     ) -> Optional[str]:
         """Extra text for the approval prompt, or None.
 
         Never raises: a tool whose notice callable blows up must still be
         approvable, because the alternative is a prompt that cannot be
         rendered and therefore a call that can never be allowed.
+
+        A composed address (§148, UP3) is said first, in
+        `url_supply.NOTICE`, before anything the tool adds.
         """
         spec = self._tools.get(tool_name)
-        if spec is None or spec.approval_notice is None:
+        if spec is None:
             return None
+        composed = (url_supply.NOTICE
+                    if self.composed_url(tool_name, params, memory) is not None
+                    else None)
+        if spec.approval_notice is None:
+            return composed
         try:
-            return spec.approval_notice(params, context)
+            own = spec.approval_notice(params, context)
         except Exception:  # noqa: BLE001 - a broken notice must not block
             logger.warning("approval_notice for %r failed", tool_name,
                            exc_info=True)
-            return None
+            own = None
+        return "\n\n".join(part for part in (composed, own) if part) or None
 
     def dispatch(
         self, tool_name: str, params: dict,
@@ -845,10 +892,15 @@ class ToolRegistry:
 
         spec = self._tools[tool_name]
 
-        if self.approval_needed(tool_name, params, context):
+        # ROADMAP_v3 §142 (LE6). False unless THIS check asked and a person
+        # (or the loop carrying their answer) said yes; handed to the
+        # handlers that declare `approved`, never read from params.
+        person_approved = False
+        if self.approval_needed(tool_name, params, context, memory=memory):
             approved = approval_callback(tool_name, params) if approval_callback else False
             if not approved:
                 raise ToolCallDenied(f"{tool_name} requires approval and was not given")
+            person_approved = True
 
         # §25 (R5): content policy on the ARGUMENTS, the mirror of the
         # check_output_policy call below. Runs AFTER the approval check,
@@ -879,6 +931,7 @@ class ToolRegistry:
             "activity": activity,
             "call_id": call_id,
             "cancel": cancel,
+            "approved": person_approved,
         }
         injected = {p: available[p] for p in self._injectable.get(tool_name, ())}
         try:
@@ -985,7 +1038,8 @@ registry = ToolRegistry()
 # whoever registered the tool. Declaring it here keeps the answer
 # config-independent and next to the tool it is about.
 registry.register(ToolSpec("web_search", web_search.TOOL_SCHEMA, web_search.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
-registry.register(ToolSpec("fetch_url", fetch_url.TOOL_SCHEMA, fetch_url.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
+# ROADMAP_v3 §148 (UP1): an address the model composed asks; see url_param.
+registry.register(ToolSpec("fetch_url", fetch_url.TOOL_SCHEMA, fetch_url.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, url_param="url"))
 registry.register(ToolSpec("get_time", get_time.TOOL_SCHEMA, get_time.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
 registry.register(ToolSpec("arxiv_search", arxiv.TOOL_SCHEMA, arxiv.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
 registry.register(ToolSpec("symbolic_math", symbolic_math.TOOL_SCHEMA, symbolic_math.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_COMPUTE))
@@ -1005,18 +1059,22 @@ registry.register(ToolSpec("geometry", geometry.TOOL_SCHEMA, geometry.run, grant
 # pre-approval, so no human is asked a question the tool would refuse
 # anyway. The handlers re-test -- the refusal_check is the
 # prompt-suppression half, not the enforcement.
-registry.register(ToolSpec("read", file_ops.READ_TOOL_SCHEMA, file_ops.read_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("read"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
+#
+# ROADMAP_v3 §142 (LE3, LE4): all four carry the notice that says where the
+# path really goes and the `warning` both shells mark a prompt with, from
+# the one `file_ops.approval_view`; and each handler declares `approved`.
+registry.register(ToolSpec("read", file_ops.READ_TOOL_SCHEMA, file_ops.read_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("read"), approval_notice=file_ops.approval_notice_for("read"), request_payload=file_ops.request_payload_for("read"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
 # ROADMAP_v3 §81 (IM1, IM6). `read`'s path rules exactly -- the same approval
 # check and the same refusal shape -- plus `returns_images`, which keeps it
 # off the schema list wherever the image could not reach the model.
-registry.register(ToolSpec("view_image", file_ops.VIEW_IMAGE_TOOL_SCHEMA, file_ops.view_image_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("view_image"), grant_policy=GRANT_NEVER, budget=BUDGET_IO, returns_images=True))
+registry.register(ToolSpec("view_image", file_ops.VIEW_IMAGE_TOOL_SCHEMA, file_ops.view_image_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("view_image"), approval_notice=file_ops.approval_notice_for("view_image"), request_payload=file_ops.request_payload_for("view_image"), grant_policy=GRANT_NEVER, budget=BUDGET_IO, returns_images=True))
 # ROADMAP_v3 §113 (WT3). Pages through the files the user supplied for THIS
 # research run, which the harness read and redacted when they answered; it
 # opens nothing itself. `reads_supplied` keeps it off every run that holds
 # none. Ungated: it can reach only what the user put in that run's folder.
 registry.register(ToolSpec("read_source", read_source.TOOL_SCHEMA, read_source.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, reads_supplied=True))
-registry.register(ToolSpec("write", file_ops.WRITE_TOOL_SCHEMA, file_ops.write_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("write"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
-registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("edit"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
+registry.register(ToolSpec("write", file_ops.WRITE_TOOL_SCHEMA, file_ops.write_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("write"), approval_notice=file_ops.approval_notice_for("write"), request_payload=file_ops.request_payload_for("write"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
+registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("edit"), approval_notice=file_ops.approval_notice_for("edit"), request_payload=file_ops.request_payload_for("edit"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
 # §28: approval_notice carries the capability profile into the prompt.
 # The command text is already in the params; what it does not show is
 # WHERE it runs, and "cat /etc/shadow" does not look like a host read.

@@ -698,16 +698,21 @@ def _is_junction(entry: os.DirEntry) -> bool:
     return bool(check()) if check is not None else False
 
 
-def nested_git_readonly_mounts(workspace_real: str) -> list[str]:
+def nested_git_readonly_mounts(workspace_real: str,
+                               found: list[str] | None = None) -> list[str]:
     """Docker `-v` arguments binding each nested repository's `.git`
     read-only at its place under /workspace, at most
     MAX_NESTED_GIT_MOUNTS of them.
 
     A path with a `:` in it is left out and logged: `-v` splits on the
     colon, and a destination cut there would be a mount somewhere else.
+    *found* is `nested_git_dirs`' answer when the caller already has it
+    (ROADMAP_v3 §143: the hook mounts read the same search).
     """
     args: list[str] = []
-    for real in nested_git_dirs(workspace_real):
+    if found is None:
+        found = nested_git_dirs(workspace_real)
+    for real in found:
         if len(args) // 2 >= MAX_NESTED_GIT_MOUNTS:
             logger.warning("More than %d nested repositories; the rest are "
                            "not mounted read-only", MAX_NESTED_GIT_MOUNTS)

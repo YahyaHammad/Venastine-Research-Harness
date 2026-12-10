@@ -76,7 +76,14 @@ from dataclasses import dataclass
 from typing import Optional
 
 import config
-from security import askpass, disk_guard, posture, protected_paths, secrets
+from security import (
+    askpass,
+    disk_guard,
+    git_hooks,
+    posture,
+    protected_paths,
+    secrets,
+)
 from security.capability import (
     CONTAINED,
     UNAVAILABLE,
@@ -2820,8 +2827,15 @@ def _docker_argv(
         docker_args.extend(protected_paths.git_readonly_mounts(workspace_real))
         # ROADMAP_v3 §140 (CD2). And every nested repository's, under the
         # same switch, within the search's bounds.
+        nested = protected_paths.nested_git_dirs(workspace_real)
         docker_args.extend(
-            protected_paths.nested_git_readonly_mounts(workspace_real))
+            protected_paths.nested_git_readonly_mounts(workspace_real, nested))
+        # ROADMAP_v3 §143 (HK4). And the files in those repositories' trees
+        # that git runs on the host -- the hooks path, `.husky`, pre-commit's
+        # and lefthook's configuration -- where they already exist, under
+        # the same switch and from the same search.
+        docker_args.extend(
+            git_hooks.hook_readonly_mounts(workspace_real, nested))
 
     docker_args.extend(["-e", "PATH=/usr/bin:/bin:/usr/local/bin"])
     docker_args.append(config.SANDBOX_DOCKER_IMAGE)

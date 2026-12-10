@@ -1201,6 +1201,12 @@ PROCESS_MEMOS = (
     # An unlocked store's plaintext, through the one function that zeroes
     # it (SS60's single exit). A test must never inherit an unlocked store.
     ("security.secrets", ("_state",), lambda module: module.lock()),
+    # ROADMAP_v3 §143 (HK5): git's answer for each repository's hooks
+    # folder, held until its configuration changes. Keyed on the file
+    # stamps, so a leftover is usually right -- and wrong for two same-size
+    # writes inside one timestamp tick, `config_edit`'s case above.
+    ("security.git_hooks", ("_cache",),
+     lambda module: module.clear_cache()),
 )
 
 
@@ -1495,8 +1501,10 @@ def isolate_provider_store(tmp_path_factory, monkeypatch):
     Service -- and, measured on this project's WSL, block a test for good on
     a Secret Service with no desktop; and `legacy_files` would find the
     checkout's own `providers.json` in the launch folder and IMPORT AND
-    DELETE it. A test that wants the real `legacy_files` asks for
-    `real_legacy_files`.
+    DELETE it. Since ROADMAP_v3 §147 it reads only the shared file, and a
+    fourth door is `launch_folder_file`, which reads the checkout's own
+    `providers.json` to name it at launch. A test that wants the real pair
+    asks for `real_legacy_files`.
 
     The store is a path per test and nothing is made until something
     writes, so the common case costs a lambda.
@@ -1510,6 +1518,7 @@ def isolate_provider_store(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(provider_store, "store_path", lambda: str(path))
     monkeypatch.setattr(provider_store, "keystore_factory", lambda: keystore)
     monkeypatch.setattr(credentials, "legacy_files", lambda: [])
+    monkeypatch.setattr(credentials, "launch_folder_file", lambda: None)
     monkeypatch.setattr(credentials, "_store_problem", None)
     provider_store.close_all()
     yield keystore
@@ -1518,12 +1527,15 @@ def isolate_provider_store(tmp_path_factory, monkeypatch):
 
 @pytest.fixture
 def real_legacy_files(monkeypatch):
-    """`credentials.legacy_files` as it ships, for the tests of it -- each
-    of which must chdir and redirect HOME first."""
+    """`credentials.legacy_files` as it ships, and `launch_folder_file`
+    beside it (§147), for the tests of them -- each of which must chdir and
+    redirect HOME first."""
     import credentials
 
     monkeypatch.setattr(credentials, "legacy_files",
                         _REAL_LEGACY_FILES)
+    monkeypatch.setattr(credentials, "launch_folder_file",
+                        _REAL_LAUNCH_FOLDER_FILE)
     return _REAL_LEGACY_FILES
 
 
@@ -1533,7 +1545,14 @@ def _capture_real_legacy_files():
     return credentials.legacy_files
 
 
+def _capture_real_launch_folder_file():
+    import credentials
+
+    return credentials.launch_folder_file
+
+
 _REAL_LEGACY_FILES = _capture_real_legacy_files()
+_REAL_LAUNCH_FOLDER_FILE = _capture_real_launch_folder_file()
 
 
 @pytest.fixture

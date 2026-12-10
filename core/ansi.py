@@ -292,6 +292,28 @@ def reveal_invisible_counted(text) -> tuple[str, int]:
     return text.translate(_REVEALED), count
 
 
+def controls_removed_line(count: int) -> str:
+    """What a consent prompt says when *count* terminal control sequences
+    were removed from what it draws, or "" for none (ROADMAP_v3 §145,
+    TM2). ONE COPY for `main._Visible` and `tui/screens.Shown`, so the two
+    shells say the same thing about the same attempt."""
+    if not count:
+        return ""
+    plural = "" if count == 1 else "s"
+    return (f"{count} terminal control sequence{plural} removed from the "
+            f"text above: something in this call tried to redraw this prompt")
+
+
+def characters_revealed_line(count: int) -> str:
+    """What an approval says when *count* invisible or reordering characters
+    were shown as `<U+...>`, or "" for none (§145, TM2)."""
+    if not count:
+        return ""
+    plural = "" if count == 1 else "s"
+    return (f"{count} invisible or reordering character{plural} shown as "
+            f"<U+...> in the text above: read it as written, not as drawn")
+
+
 def _sequence_end(s: str, i: int) -> int | None:
     """Index just past the escape sequence at *i*, or None if it is not all
     here yet. *s[i]* is ESC or a Unicode C1 control (batch 145).

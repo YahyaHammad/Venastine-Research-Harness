@@ -63,6 +63,11 @@ _POSTURE_KEYS = {
     "allow_ssh_backend": "allow_ssh_backend",
     "allow_git_writes": "allow_git_writes",
     "redact_tool_outputs": "redact_tool_outputs",
+    # ROADMAP_v3 §142 (LE5).
+    "file_link_escape": "file_link_escape",
+    "file_outside_warning": "file_outside_warning",
+    # ROADMAP_v3 §143 (HK2).
+    "file_hook_write": "file_hook_write",
 }
 _HARDENING_KEYS = {
     "no_new_privileges": "sandbox_no_new_privileges",
@@ -92,6 +97,8 @@ def _rank(name: str, value) -> tuple:
         return (0,) if value == 0 else (1, -value)
     if direction == "floor":
         return (0,) if value == 0 else (1, value)
+    if direction == "order":
+        return (config_schema.PRESET_ORDERS[name].index(value),)
     return (config_schema.SHELL_MODE_STRICTNESS.index(value),)
 
 
@@ -105,6 +112,8 @@ def _at_loose_end(name: str, value) -> bool:
         return bool(value)
     if direction in ("cap", "floor"):
         return value == 0
+    if direction == "order":
+        return value != config_schema.PRESET_ORDERS[name][-1]
     return value != config_schema.SHELL_MODE_STRICTNESS[-1]
 
 
@@ -177,8 +186,14 @@ class TestEveryKnobIsPlaced:
             monkeypatch.setattr(config, key.upper(), 777)
             assert getattr(posture.disk_bounds_from_config(), field) == 777
         for field, key in _POSTURE_KEYS.items():
-            value = ("always" if key == "shell_approval_mode"
-                     else not default[key])
+            if key == "shell_approval_mode":
+                value = "always"
+            elif config_schema.PRESET_DIRECTION[key] == "order":
+                # Any value but the default's, off its own scale.
+                value = next(other for other in config_schema.PRESET_ORDERS[key]
+                             if other != default[key])
+            else:
+                value = not default[key]
             monkeypatch.setattr(config, key.upper(), value)
             assert posture.config_fields()[field] == value, key
 
@@ -244,7 +259,23 @@ class TestEveryKnobIsPlaced:
             "sandbox_max_file_mb": 1024,
             "tool_approvals.write": True,
             "tool_approvals.edit": True,
+            # ROADMAP_v3 §142 (LE5), the owner's choice.
+            "file_link_escape": "refuse",
+            "file_outside_warning": True,
+            # ROADMAP_v3 §143 (HK2), the owner's choice.
+            "file_hook_write": "refuse",
         }
+
+    def test_an_order_key_reads_its_values_from_the_schema(self):
+        """LE5. `file_link_escape`'s scale is the schema's own Literal,
+        loosest first, so the guard ranks `refuse` above `ask` without a
+        second list to keep in step."""
+        assert config_schema.PRESET_DIRECTION["file_link_escape"] == "order"
+        assert config_schema.PRESET_ORDERS["file_link_escape"] == \
+            typing.get_args(config_schema.LinkEscapeAnswer) == ("ask", "refuse")
+        assert set(config_schema.PRESET_ORDERS) == {
+            name for name, kind in config_schema.PRESET_DIRECTION.items()
+            if kind == "order"}
 
     def test_permissive_never_turns_on_the_host_fallback(self):
         """CP6, the one thing the request named, and the backends that are
@@ -335,8 +366,9 @@ class TestTheStateIsWorkedOutFromTheValues:
         state = config_schema.preset_state(_document(
             "default", **{name.replace(".", "__"): value for name, value in
                           config_schema.PRESETS["hardened"].items()}))
-        assert len(state.differs) == 8
-        assert state.describe().endswith(", and 4 more)")
+        # 11 since batch 331: `file_hook_write` (ROADMAP_v3 §143, HK2).
+        assert len(state.differs) == 11
+        assert state.describe().endswith(", and 7 more)")
 
     def test_the_validated_config_answers_as_the_document_does(self):
         cfg = config_schema.validate(_document(

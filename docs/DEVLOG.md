@@ -35933,3 +35933,555 @@ caller catches either.
 
 The branch is 0.3.43-b.1.provider-store-messages: it changes code, so a merge releases it
 as the next patch.
+
+## Batch 330 -- a file-tool path that leaves the workspace through a link (ROADMAP_v3 §142, LE1-LE8) (2026-12-06)
+
+**Found.** A security review of the harness's containment -- how an agent with shell access could
+get out of it, and how a prompt injected through a fetched page, a paper, a search result, a
+workspace file, tool output or a provider's reply could reach code execution -- found two defects
+in the file tools and confirmed both with probes in WSL against main `1bf3297` (0.3.44). The review
+report is in the gitignored `review/` folder, for the reasons `docs/REVIEW_MARATHON.md` gives; its
+other findings are not this batch's.
+- **The handler wrote a different path from the one the approval check approved.**
+  `_file_approval_check` resolved the path to decide whether to ask, and `write_run` and `edit_run`
+  resolved it again to write, re-testing only the protected segments. A thread standing in for a
+  container process, swapping one link between a folder inside the workspace and one outside it,
+  sent 374 of 914 writes that ran unasked outside; swapping after the check sent every one. On a
+  Linux host the workspace is a bind mount, so a link a contained command makes is a link the host
+  follows, and under `contained` such a command and the writes all run unasked.
+- **A prompt never said where a path really went.** The four file tools had no `approval_notice`,
+  so `notes/todo.md`, a link a cloned repository carries to `../../.bashrc`, asked "Allow write?
+  notes/todo.md", and a yes rewrote the file outside (measured, the link untouched). No shell was
+  needed.
+
+**Decided with the owner**, every answer in §142's record: a link out of the workspace asks with a
+warning that names the real file, and a new key can make it a refusal (`file_link_escape`, shipped
+`ask`; LE2, LE3); reads are covered as well as writes, on all four tools; the warning is a mark and
+a colour, with no delay on Allow; a second key puts the same warning on every file-tool question
+about a path outside the workspace (`file_outside_warning`, shipped off; LE4); hardened sets both
+to their strict end (LE5); and on Linux and macOS a file inside the workspace is reached through
+handles (LE7).
+
+**Built.**
+- **One predicate** (LE1): `file_ops._written_and_resolved` computes the path as written and as
+  resolved in one go, with §96's mapping decided once for both, and `resolve_path` is its second
+  half. `link_escape` asks whether the first is inside and the second is not.
+- **The handler decides on the path it uses** (LE6): `_handler_target` resolves ONCE and asks the
+  protected deny, LE2's refusal and the approval question of that value, then hands it to the I/O.
+  A target outside the workspace is touched only when `dispatch()` injected `approved=True`, which
+  it sets from its own gate and callback; `approved` joins `_INJECTABLE_PARAMS`.
+- **Handles** (LE7): `json_store.write_text_beneath` and `open_beneath` walk the resolved path from
+  the workspace root with `O_DIRECTORY | O_NOFOLLOW`, make a missing folder with `mkdir(dir_fd=)`,
+  and write through `_replace_through_temp`'s new `dir_fd` form (`O_EXCL | O_NOFOLLOW`, renamed
+  with `src_dir_fd`/`dst_dir_fd`); a read opens the file `O_NOFOLLOW | O_NONBLOCK` and checks it is
+  regular on the descriptor. A rich format is converted from the bytes the descriptor read, through
+  a temp copy. `beneath_supported()` is false on Windows, where the I/O stays path-based.
+- **The warning** (LE3, LE4): `approval_view` writes the notice -- ASCII but for the paths, which
+  are shown with every unprintable character escaped, since a link's name is the attacker's -- and
+  `request_payload_for` sets `warning`. The TUI's `PermissionScreen` titles a warned prompt with
+  the sign, borders it in `$error` and pins the notice above the scrolled parameters; the CLI heads
+  its prompt with the sign and prints the notice under it.
+- **The keys** (LE2, LE4, LE5): `LinkEscapeAnswer`, both keys in the schema, `config.yaml`, the
+  frozen posture, `HARNESS_AUTHORITY_KEYS`, `PRESET_SCALARS`, `config_edit.AUTHORITY_EFFECT` and the
+  research run's settings record. `file_link_escape` is a preset key on a new `order` direction,
+  `PRESET_ORDERS`, read from the `Literal`, so CP10's drift guard ranks it without a second copy of
+  its values. Hardened's launch line says what it now refuses and warns about.
+
+**The first attempt leaked, and the race said so.** Moving the approval question into the handler
+while it still resolved once to check and again to write left 149 of 857 unasked writes landing
+outside. `_handler_target` takes the one resolution through every question, and the protected
+checks gained a `paths` argument so they answer about that value too: 0 of 1327.
+
+**Measured on the way.** On Windows a redirected stdout is cp1252, and printing the warning sign
+there raised `UnicodeEncodeError`, so `main._warning_mark` encodes against the stream and falls
+back to `(!)`. `os.supports_dir_fd` is empty on Windows and holds `open`, `mkdir`, `rename` and
+`unlink` under WSL.
+
+**Not changed here** (§142's gap register). Windows reaches a file by path after the check; a
+path a person approved outside the workspace is reached by path; a link that stays inside the
+workspace is followed as before; and the other files the host runs from the workspace (a hooks
+folder `core.hooksPath` names, a Makefile, package scripts) are the review's next finding.
+`settings.json` refuses the two keys as it refuses every key it does not know, not by name.
+
+**Verification.**
+- **Against main's production code** (`1bf3297`, in WSL, the new test file's platform marker
+  decided by `O_NOFOLLOW` since main has no `beneath_supported`) 55 of the 61 new tests fail, and
+  the behavioural ones fail on the defect itself rather than on a missing name: the swapped-path
+  tests read and wrote `d/bashrc` outside the workspace, the swap inside `dispatch()` and the
+  unapproved default both wrote outside, the race left its files outside, and the request carried
+  no `warning`. The five that pass are controls (an approved outside write, the schema's refusal of
+  another answer, a project settings file refusing both keys, the CLI without a warning, Windows
+  having no handles).
+- **Mutation pass**, on a copy of the tree, one or more per decision: 17 mutations (the predicate
+  never true or not checking the written path; `refuse` ignored or always on; the warning flag
+  dropped; the path shown unescaped; `file_outside_warning` ignored; hardened set to `ask`; the
+  handler trusting the check, resolving a second time, or `dispatch()` always passing `approved`;
+  the folder walk or the final open following links; the descriptor's regular-file check dropped;
+  the TUI or the CLI ignoring `warning`; the CLI printing the sign to any stream). All 17 killed,
+  each by the test it targets while the rest of the file passed, so none is an import failure
+  counted as a kill. The POSIX ones ran in WSL.
+- **The review's probe, rerun on this branch in WSL**: a link out of the workspace asks, and the
+  handler refuses it when no one approved; a folder swapped after an unasked check is refused with
+  nothing outside; 3000 racing attempts, 1356 run unasked, 0 landed outside.
+- **New tests**: Windows 27 passed and 34 skipped (no symlink privilege, no `dir_fd`); WSL 60
+  passed and 1 skipped (case folding is Windows's). WSL also ran `test_file_ops.py`,
+  `test_json_store.py`, `test_config_presets.py` and `test_posture.py` beside them: 287 passed,
+  3 skipped.
+- **Full suite** on Windows in a venv built from `requirements.txt` and `requirements-test.txt`,
+  `AGENT_WORKSPACE` unset, with `providers.json` copied from the example and LF `config.yaml`: the
+  first run on the working tree had one failure, `TestThePresetFlag::test_hardened_is_written_and_this_launch_runs_on_it`,
+  whose `--preset` launch met the posture guard: something had read the posture before the fold-in.
+  It passed alone and in the next runs. A tracer that tagged every thread with the test that
+  started it found the reader, and it predates this batch: `shell-session` supervisor threads
+  left by the session tests (`test_session_tui.py`, `test_session_display.py`,
+  `test_background_subagents.py`) finish during later, unrelated tests and call
+  `redact_output_text`, which reads the posture -- 70 such cross-test reads in one run, none from
+  this batch's tests. One landing inside that launch, between the per-test reset and
+  `apply_cli`, fails it. Not fixed here; it is a follow-up for the session tests' teardown.
+- ruff (0.15.21) is clean. bandit (1.9.4) finds nothing outside the baseline, against a copy of the
+  baseline with its filenames in the form bandit prints on Windows, with the new test file named
+  since it is not yet tracked. Its first runs caught `except Exception: continue` (B112) in the
+  race test, now `except ToolCallDenied`, and failed to print their report on a literal
+  right-to-left override in the same file -- an edit tool had decoded the escape typed for it into
+  the character -- now `\N{RIGHT-TO-LEFT OVERRIDE}`. `scripts/bandit-count-check.py`
+  reports no (file, test) count grew. pip-audit finds nothing in the three requirement files. No
+  workflow or requirements file is in the diff.
+- During verification the scratchpad's venv lost most of its packages to a cleanup outside this
+  work (another session's temp folder went in the same minute); it was rebuilt from the uv cache
+  with the same 83 pins, and every run after that used the rebuilt one.
+- **On the commit**: its tree, exported from the index with `providers.json` copied and an LF
+  `config.yaml`, ran 12688 passed, 155 skipped and 3 failed in 3:10. The three need a git
+  repository, which an export has not (`test_the_push_channel_ignores_every_sample_that_claims_it`
+  and the two builds in `test_demo_bundle.py`); in a worktree of the commit they pass with the rest
+  of `test_docs_consistency.py` and `test_demo_bundle.py` (165 passed, 4 skipped). gitleaks 8.30.1
+  with CI's config finds nothing in the export.
+
+The branch is 0.3.44-b.1.file-link-escape: it changes code, so a merge releases it as the next
+patch.
+
+## Batch 331 -- the files in a repository's working tree that git runs (ROADMAP_v3 §143, HK1-HK6) (2026-12-10)
+
+**Found.** The security review batch 330 came from found a third defect: `.git` was the only part of
+a repository the agent could not write, and git runs more than `.git` holds. Re-measured on §142's
+branch (0.3.44-b.1) before anything changed: in a repository with `core.hooksPath=.husky`,
+`write .husky/pre-commit` was neither refused nor asked about with `write` unapproved inside the
+workspace, as permissive ships it; it wrote, and the next `git commit` ran it on the host. The same
+write under `.git/hooks` was refused, as WD3 says.
+
+**Decided with the owner**, every answer in §143's record: a "file git runs" is the folder
+`core.hooksPath` names, anything under `.husky`, and pre-commit's and lefthook's configuration (HK1),
+not a Makefile, package scripts or `.envrc`; a `write` or `edit` to one asks with §142's warning, and
+a new key makes it a refusal (`file_hook_write`, shipped `ask`; HK2), which hardened sets (HK6); a
+shell command naming one asks, as one naming `.git` does (HK3); and the container mounts the ones
+that exist read-only beside `.git` (HK4).
+
+**Built.**
+- **One answer** (HK1, HK5): `security/git_hooks.py`. `hook_name` is the name rule, case-folded and
+  anywhere in the path; `hooks_dir_for` asks git itself, `git rev-parse --git-path hooks`, once per
+  repository, and holds the answer until the repository's configuration files or the user's global
+  ones change; `hook_reason` asks both of the path as resolved and as written, and treats the target
+  of a hook name that is a link at the repository's top as the hook. Git is found in an absolute
+  `PATH` entry, only as `git.exe` on Windows, and run with `core.fsmonitor=false`, the location
+  variables removed and a 5 s limit; a git that is absent, fails or does not answer gives no hooks
+  folder, and the name rules still apply.
+- **The file tools** (HK2): `_file_approval_check` asks for a `write` or `edit` to such a file
+  whatever `tool_approvals` says; `approval_view` adds a marked notice saying git runs it at the next
+  commit and why, beside §142's link and outside notices rather than instead of them;
+  `_hook_write_error` refuses under `file_hook_write: refuse`, in the refusal_check and both writing
+  handlers; and `_handler_target` refuses one it reaches unapproved. `read` and `view_image` are
+  unaffected.
+- **The shell** (HK3): `_command_touches_hook` reads a command's tokens as
+  `_command_touches_protected` does and asks HK1's question of each. The gate asks, the decision
+  model is never sent it, the prompt says why, WSL and SSH refuse it, and a line typed into an
+  interactive session asks.
+- **The container** (HK4): `git_hooks.hook_readonly_mounts` binds each hook folder and file that
+  exists read-only, from the one nested search the `.git` mounts use
+  (`nested_git_readonly_mounts` takes its answer), under `allow_git_writes`: the hooks folder when it
+  is inside the workspace, `.husky` (and the `.husky` a hooks path lies in), and each configuration
+  name at a repository's top and in `.config/`, a link's target in place of the link, at most 32.
+- **The key** (HK2, HK6): `HookWriteAnswer`, the schema, `config.yaml`, the frozen posture,
+  `HARNESS_AUTHORITY_KEYS`, `PRESET_SCALARS` on the `order` scale, `config_edit.AUTHORITY_EFFECT`,
+  hardened's value and launch line, and the research run's settings record.
+
+**Measured on the way.** `git rev-parse --git-path hooks` printed `.husky/_` at the top of a
+repository whose hooks path was set to that, `../../.husky/_` two folders down, and `.git/hooks`
+with the setting removed (git 2.54). Husky 9 points the hooks path at `.husky/_`, whose scripts run
+`.husky/<hook>` through `sh`, so protecting the hooks path alone would leave the file that runs
+writable. `json_store.write_text_atomic` keeps no mode, so on Linux and macOS a plain hook the file
+tools rewrite loses its executable bit and git skips it, while husky's hooks and the configuration
+files still take effect; git for Windows runs a hook whatever its mode.
+
+**Not changed here** (§143's gap register): a hook file a contained command creates where none
+existed is not mounted, since Docker cannot bind what does not exist; a repository past §140's search
+bounds is covered by name in the file tools and the shell but not mounted; an include in git's
+configuration is not followed for the cache; and `core.fsmonitor` in a `.git` a sandboxed `git init`
+makes, which `docs/SECURITY.md` now names. A Makefile, package scripts and `.envrc` stay documented
+risk.
+
+**Verification.**
+- **Against §142's production code** (`b134f1c`: every production file this batch changed put back,
+  the new `security/git_hooks.py` kept so the tests run against the old behaviour rather than a
+  missing import, and the one new shell name the test file imports stubbed) 29 of the 73 new tests
+  fail in WSL and 28 on Windows, where three link tests skip. They fail on the defect itself: the
+  end-to-end test's commit RAN the payload the unasked write planted, `dispatch()` raised no
+  question for `.husky/pre-commit`, the approval check answered False, the shell ran
+  `cat .husky/pre-commit` unasked, and the argv held no hook mount. The ones that pass test the new
+  module itself (the names, git's answer and its cache, the absolute-path lookup) or are controls.
+- **Mutation pass**, on a copy of the tree, one or more per decision: 29 mutations (the `.husky` name
+  dropped or not folded; the hooks path, the written path or a linked name's target ignored; the
+  approval check, the refusal or the handler's backstop dropped, `refuse` always on, reads asking
+  too, the warning mark dropped; the shell gate, the `=` tail, the classifier, WSL, SSH or an
+  interactive session ignoring it; no mounts, mounts outside the `allow_git_writes` switch, mounts
+  writable, nested mounts kept, a subfolder's `.husky` not brought in, the cap ignored; relative
+  `PATH` entries or `git.bat` taken; the cache never refreshed or never held; a timeout escaping;
+  hardened asking). All 29 killed, each by the test it targets while the rest of the file passed.
+  One ran on Windows (`git.bat`), the rest in WSL.
+- **The review's probe, rerun on this branch**: `.husky/pre-commit` now asks, `write_run` reached
+  unapproved refuses it, and the commit ran nothing.
+- **New tests**: Windows 70 passed and 3 skipped (no symlink privilege); WSL 72 passed and 1 skipped
+  (the `git.bat` test is Windows's). Writing the mutation pass found three decisions with no test
+  aimed at them -- a `.husky` link below a repository's top seen only as written, husky 9's hooks
+  path mounted once through its parent, and `git.bat` ahead of the real git on PATH -- and each got
+  one before the pass ran.
+- **The first full run failed one test**, `test_every_memo_in_production_is_reset_or_exempt`: the
+  hooks cache is process state, and the census found it unaccounted for. It is now in
+  `tests/conftest.py`'s `PROCESS_MEMOS`, cleared before and after every test through
+  `git_hooks.clear_cache`. That costs a git call in every shell test whose workspace is the
+  checkout, and measured it costs nothing visible: the run after took 3:34 against 3:40.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12766 passed, 153 skipped, none failed,
+  in 3:34.
+- ruff (0.15.21) is clean after one fix (a quoted annotation). bandit (1.9.4) finds nothing outside
+  the baseline, against a copy with its filenames in the form bandit prints on Windows; its first run
+  caught the new test file's `subprocess` import and call and three `chmod 0o755`, now each marked
+  with its reason. `scripts/bandit-count-check.py` reports that none of the baseline's 62 (file, test) pairs grew. pip-audit finds nothing in the three requirement files. No workflow or
+  requirements file is in the diff.
+- The scratchpad venv had lost its interpreter again since batch 330, and was rebuilt from the uv
+  cache with the same direct pins (four indirect packages came in a patch newer). Exports and the
+  suite's worktree take `providers.json` from `providers.json.example`.
+
+The branch is `hooks-network-modals`, stacked on `file-link-escape` and versioned on its own:
+0.3.44-b.1.hooks-network-modals. It changes code, so a merge releases it as the next patch.
+
+## Batch 332 -- under `classified`, a call the harness knows uses the network is the harness's to judge (ROADMAP_v3 §144, NK1-NK4) (2026-12-10)
+
+**Found.** The same security review found that §56's decision model answered "will this use the
+network?" from the command's text alone: the state is the command and the project path (JV4), so a
+call that declared `requires_network` looked local. Re-measured on §143's branch before anything
+changed, with a stand-in decision model on loopback that answered PASS and recorded what it was
+sent: `make`, `pytest`, `npm test` and `python build.py`, each declaring the network, asked under
+`tiered` and did not ask under `classified`, and the state the model received held no network
+field. On a PASS the container gets the network. The stand-in passes everything, so this shows the
+gap in what the model is told, not a real model's verdict.
+
+**Decided with the owner**, in §144's record. Asked what a call the harness knows uses the network
+should do, the owner answered: "it should always ask if that's what the user's thresholds imply";
+and, asked about `shell_classifier_on_fail: reject`, to follow `on_fail` as for the model's own
+FAIL. So the network the harness knows counts as networkedness 1: below a threshold of 1 that fails
+without the model being asked, and `on_fail` decides (NK1); at 1 the model is asked as before
+(NK2). JV4's state does not change (NK4).
+
+**Built.**
+- **The harness's verdict** (NK1, NK2): `decision_classifier.known_network_verdict` returns a FAIL
+  on networkedness 1 when the threshold is below 1, or None, and `verdict_for` takes
+  `network_known`, which the gate fills from the profile's one network fact -- the declaration, or a
+  command `_needs_network` recognises. `Verdict.known_network` marks it.
+- **One answer** (NK3): the verdict is held in the cache like the model's, so the gate, the handler,
+  the prompt and `/classifier test` read it. `describe` says the harness decided and the model was
+  not asked; `classifier_refusal` under `reject` says the command uses the network and names no
+  number (JV15); `shell.classifier_network_known` gives `/classifier test` the same fact.
+- **`config.yaml` and `config_edit`** say what a threshold of 1 now means.
+
+**Not changed here** (§144's gap register). The model still judges the text and never what a
+command runs -- a script, a Makefile target, a `conftest.py`. A call that neither declares the
+network nor names a network command runs with `--network none` whatever the model says.
+
+**Verification.**
+- **Against §143's production code** (`7163051`, the four production files this batch changed put
+  back) 10 of the 12 new tests fail, the behavioural ones on the defect itself: `make` with a
+  declared network and `pip install requests` were not asked about, the stand-in was asked, and
+  under `reject` nothing refused the call. The two that pass are controls (an undeclared `make` is
+  the model's; at a threshold of 1 the model is asked).
+- **One existing test changed**: `test_one_verdict_per_command_until_cleared` expected a
+  declared-network call to reach the stand-in; it now runs at a threshold of 1, so it still shows
+  that the network is part of the cache's key.
+- **Mutation pass**, on a copy of the tree: 9 mutations (the gate never passing the fact, or only
+  the declaration; the harness's verdict a PASS; the threshold ignored, or compared strictly; the
+  verdict not held; the refusal blaming the model; `describe` without its branch; `/classifier test`
+  asking the model). All 9 killed, each by the test it targets while the rest of the class passed.
+- **The review's probe, rerun on this branch**: all four commands now ask under `classified`, and
+  the stand-in received nothing.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12778 passed, 153 skipped, none failed,
+  in 3:31.
+- ruff (0.15.21) is clean. `scripts/bandit-count-check.py` reports that none of the baseline's 62 (file, test) pairs grew; gitleaks finds nothing. pip-audit finds nothing in the three requirement files. No
+  workflow or requirements file is in the diff.
+
+The branch is 0.3.44-b.2.hooks-network-modals.
+
+## Batch 333 -- a TUI modal draws no terminal control sequence from outside the harness (ROADMAP_v3 §145, TM1-TM5) (2026-12-10)
+
+**Found.** The same security review found that the TUI's modals stopped markup and nothing else.
+Textual removes BEL, BS, VT, FF and CR from what it draws and writes every other control character
+to the terminal. Re-measured on §144's branch before anything changed: the real `PermissionScreen`,
+given a headline as `ask_permission_blocking` handed it, drew a conceal sequence raw in
+`#permission-command`, so everything after it in the command was invisible. It did the same in
+`#permission-params`, where the stated reason sits in front of the JSON. The CLI has removed these
+sequences since batch 152.
+
+**Decided with the owner**, in §145's record. Asked which modals to clean, the owner chose every
+modal with outside text. The rest follows the rules the CLI already keeps:
+- A modal where a person decides says what was removed, in the CLI's words (batch 152).
+- One where nothing is decided strips silently.
+- Only an approval reveals invisible characters (batch 160).
+
+**Built.**
+- **`Shown`** in `tui/screens.py` (TM1), one per compose. It removes sequences with
+  `ansi.for_display_counted`, counts them, and returns `Text`, so RA1 holds through it. With `reveal`,
+  set by the permission modal only, it also shows invisible and reordering characters as `<U+...>`
+  (TM3).
+- **Every screen's outside text goes through its `Shown`**:
+  - permission, grant, sub-agent sign-off, memory, question, review and sources;
+  - the `/init` proposal and confirmation, claims and notice;
+  - the agent, session, thread, research-run, provider and account pickers;
+  - the secret prompt and the provider form, its validation message included.
+- **The warning** (TM2). `shown.warnings()` puts one `#modal-cleaned` line above the answers of every
+  modal where a person decides. Its words are `ansi.controls_removed_line` and
+  `ansi.characters_revealed_line`, which `main._Visible.warn` now prints too, so both shells say the
+  same sentence. A label drawn below the warning is counted before it.
+- **The app hands the screen the text as it came** (TM4). `ask_permission_blocking` no longer
+  reveals first, and `/inspect`'s embedder confirmation no longer strips first, so the screen's count
+  is the whole count. RA1's AST guard asks for `shown(...)`, flags a bare `Text(...)` of a
+  non-literal, and checks `Checkbox` too.
+
+**Verification.**
+- **`tests/test_modal_text.py`** (54 tests) renders every modal headless, with a conceal sequence and
+  an OSC 52 clipboard write in each outside field. It reads `render_line`, the bytes a terminal gets,
+  and first asserts that the outside text was drawn at all. The first version read `render_lines`
+  over a region, which returns nothing of a `SelectionList`'s rows. So the grant and memory pickers
+  passed on the old code without having been looked at; the revert check found it.
+- **Against §144's code** (`4bf125d`, with the four production files this batch changed put back),
+  50 of the batch's tests fail. All 22 "nothing drawn" cases fail on the sequence itself, and so do
+  the warning, reveal, count, placement and app tests, plus the two `test_tui.py` tests this batch
+  changed. The 6 that pass are controls: clean text, brackets, a question keeping Persian, the two
+  silent viewers, and the table of modals.
+- **One existing test changed**: batch 160's
+  `test_the_headline_and_every_text_field_are_revealed` asserted the app's reveal on the attributes it
+  handed the screen. It now asserts what the screen draws (TM4).
+- **Mutation pass**, on a copy of the tree, 12 mutations, all killed, each by the test it targets
+  while the rest passed:
+  - no strip, no count, no reveal, reveal everywhere;
+  - the warning left off the confirmation and the session picker, added to the notice, or put below
+    the answers;
+  - one field counted on its own;
+  - a bare `Text` for the thread note;
+  - the app revealing first;
+  - the asker label outside the count.
+- **The review's probe, rerun on this branch**: no raw conceal sequence in either block. The params
+  block shows the JSON's escaped form, as it did before.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12832 passed, 153 skipped, none failed,
+  in 3:35.
+- ruff (0.15.21) is clean. bandit finds no new issue against the baseline across the tree, and `scripts/bandit-count-check.py` reports that none of its 62 (file, test) pairs grew; gitleaks finds nothing. pip-audit finds nothing in the three requirement files. No
+  workflow or requirements file is in the diff.
+
+The branch is 0.3.44-b.3.hooks-network-modals.
+
+## Batch 334 -- on Windows, a program named without a folder is never found in the current folder (ROADMAP_v3 §146, BN1-BN5) (2026-12-10)
+
+**Found.** The same security review found, while building §143, that the harness starts programs by
+name alone and that Windows looks for such a name in the current folder before PATH. Python's
+`shutil.which` does the same on Windows. The harness's current folder is the launch folder, the
+workspace by default. Measured before anything changed, from a folder holding a copy of
+`hostname.exe` named `whoami.exe`:
+- `subprocess.run(["whoami"])` ran the copy, and `shutil.which` returned `.\whoami.EXE`.
+- With `NoDefaultCurrentDirectoryInExePath` set, to `1` or to `0`, both found the real program.
+  Set to an empty value, the copy ran: an empty value deletes a Windows variable.
+- Node 22's `spawnSync` ran the copy, and did not once `process.env` held the variable. The npm
+  launcher starts `py`, `python` or `python3` by name on every launch.
+- An audit hook showed that importing `main.py` starts `pwsh` and `powershell`, from
+  `tools/builtin/shell.py`'s shell probe, so the top of `main()` is too late.
+- PowerShell, started without the variable from the same folder, ran the real `whoami`.
+
+**Decided with the owner**, in §146's record. Of the review's two fixes, the owner chose the
+variable at startup over resolving each program to an absolute path.
+
+**Built.**
+- **`security/program_lookup.py`** (new, BN1): `keep_current_folder_out()` writes `1` to the
+  variable on Windows, always, and does nothing elsewhere.
+- **`main.py`** calls it between its standard-library imports and its own, so nothing it imports can
+  start a program first.
+- **`bin/venastine.mjs`** (BN2) sets it on `win32` before its first `spawnSync`; the harness inherits
+  it through `childEnv()`.
+
+**Verification.**
+- **`tests/test_program_lookup.py`** (6 tests). On Windows it plants the same copy and checks that it
+  runs without the variable and not with it, and that an empty value is replaced. It also runs a
+  child that imports `main.py` under an audit hook and checks that the variable was there at every
+  program the child started. And it runs the npm launcher with a module preloaded by `--import` that
+  records the variable at the launcher's first `spawnSync`.
+- **The first version of the test passed against the old code.** On Windows `os.environ` keeps its
+  keys upper-cased, so the filter that was meant to unset the variable for the child compared names
+  case-sensitively. And `monkeypatch.delenv` of an absent name records nothing to undo, so an earlier
+  test's setting leaked into the later ones. Both are fixed in the test, and the revert check below is
+  of the fixed version.
+- **Against §145's code** (`64669d7`, with `main.py` and `bin/venastine.mjs` put back and the new
+  module present), the two entry-point tests fail; the three that check the mechanism pass, as they
+  should.
+- **Mutation pass**, on a copy of the tree, 8 mutations, all killed, each by the test it targets
+  while the rest passed: the call removed, or moved into `main()`; the platform test inverted; an
+  empty value; a misspelt variable; an existing value kept; the launcher's line removed, or moved
+  after `findPython()`.
+- **WSL** (Ubuntu, Python 3.14): the POSIX half passes, with nothing set.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12837 passed, 154 skipped, none failed,
+  in 4:05.
+- ruff is clean. bandit finds no new issue against the baseline across the tree, and
+  `scripts/bandit-count-check.py` reports that none of its 62 (file, test) pairs grew; gitleaks finds
+  nothing. pip-audit finds nothing in the three requirement files. No workflow or requirements file
+  is in the diff.
+
+The branch is 0.3.44-b.4.hooks-network-modals.
+
+## Batch 335 -- a providers file in the launch folder is named at launch, and not imported (ROADMAP_v3 §147, LI1-LI4) (2026-12-10)
+
+**Found.** The same security review read that every unnamed launch imported a `providers.json`
+from the launch folder into the encrypted store, deleted it, and moved a `chatgpt_auth.json` from
+beside it when the store had none. Since §123 the launch folder is the workspace by default, so a
+file the agent wrote there became a stored entry that outlives the session, and a planted sign-in
+would have signed the harness into another account. The launch said what it imported, after the
+fact.
+
+**Decided with the owner**, in §147's record: import only from `~/.config/venastine`, and say at
+launch where to move a launch-folder file that is yours.
+
+**Built.**
+- **`credentials.legacy_files`** (LI1) returns the shared file alone.
+- **`credentials.launch_folder_file`** and **`not_imported_line`** (LI2, new). A provider-shaped
+  file in the launch folder is named at every launch, with why it was left and where to move it,
+  also when the store does not open. An empty or other-shaped file is not mentioned.
+- **The sign-in** (LI3) moves only from beside the shared file, so never from the launch folder.
+- **The npm doctor** says a launch-folder file is not imported and where to move it.
+- **`tests/conftest.py`**: the store isolation stubs `launch_folder_file` beside `legacy_files`, so no
+  test reads the checkout's own `providers.json`; `real_legacy_files` restores both.
+
+**Verification.**
+- **`TestTheLaunchFoldersFileIsNamedNotImported`** (9 tests) in `tests/test_provider_store.py`: the
+  file stays and nothing reaches the store; the line says why and where; a sign-in beside it stays;
+  the shared file is still imported beside it; another program's file and an empty one are not
+  mentioned; launched from the shared folder the file is the shared one; a store that will not open
+  still names it; a file named by `AGENT_PROVIDERS_FILE` is read in place.
+- **Two tests renamed** for what they now assert: `test_the_launch_folder_and_the_shared_one` is
+  `test_only_the_shared_one`, and the doctor's `test_a_local_file_is_said_to_be_imported` is
+  `test_a_local_file_is_said_not_to_be_imported`.
+- **Against §146's code** (`ea83d1a`, with `credentials.py` and `tests/conftest.py` put back), 7 of
+  the 11 tests in the two classes fail, each on the file being imported or mentioned. The 4 that
+  pass are controls: an empty file, a launch from the shared folder, a named file, and a file found
+  once.
+- **Mutation pass**, on a copy of the tree, 7 mutations, all killed, each by the test it targets
+  while the rest passed: the launch folder found again; the line dropped, or dropped when the store
+  fails; any shape named; an empty file named; the shared folder's own file named; the line without
+  the folder to move it to.
+- **WSL** (Ubuntu, Python 3.14): the three provider-store files pass, 136 tests.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12846 passed, 154 skipped, none failed.
+- ruff is clean. bandit finds no new issue against the baseline across the tree, and
+  `scripts/bandit-count-check.py` reports that none of its 62 (file, test) pairs grew; gitleaks finds
+  nothing. No workflow or requirements file is in the diff.
+
+The branch is 0.3.44-b.5.hooks-network-modals.
+
+## Batch 336 -- `fetch_url` asks about an address the model composed (ROADMAP_v3 §148, UP1-UP6) (2026-12-10)
+
+**Found.** The same security review read that the default install has a way out nobody is asked
+about: `fetch_url` runs unasked, and `read_project_doc` reads any document in the project unasked.
+Text from a fetched page or a search result can tell the model to put what the conversation holds
+into the query string of an address and fetch it, in chat and in an unattended research pass. The
+redactor and the input check catch key shapes, not an encoding of them, and not ordinary text.
+
+**Decided with the owner**, in §148's record. Asked when `fetch_url` should ask, the owner chose an
+address that nothing supplied: unasked when it appeared exactly in the person's messages, a search
+or arXiv result or a fetched page, asked when the model composed it, refused with a reason where
+nobody can answer. `read_project_doc` keeps its scope.
+
+**Built.**
+- **`tools/url_supply.py`** (new). `supplied_texts` reads the thread's own messages at the call:
+  what the person wrote (not harness messages, not a fold's summary), and the results of
+  `web_search`, `arxiv_search`, `fetch_url` and `read_source`. `composed` looks for the address,
+  without its scheme, fragment or trailing slash, in one of them. Including `read_source` reads "your
+  messages" as covering the files the person supplied to a research run.
+- **`registry.approval_needed`** gains a third term, `composed_url`, from the memory the loop and
+  `dispatch()` both pass. `fetch_url` declares `url_param="url"` rather than an `approval_check`, so it
+  stays grantable by name (UP5).
+- **The question** says why first (UP3). **A headless refusal** tells the model to fetch an address
+  exactly as a result or a page gave it (UP4). **The harness's own re-fetch** of a run's sources
+  passes no memory and is not asked (UP6).
+
+**Verification.**
+- **`tests/test_url_supply.py`** (26 tests) drives the real loop and the real `dispatch()` with
+  `fetch_url`'s and `web_search`'s handlers replaced by recorders. An address from the person's
+  message, from a search result in the same turn, and from an earlier turn runs unasked. The
+  injected shape is asked about with the notice and, declined, never reaches the handler. Headless it
+  is refused with the hint. A grant by name still covers it, `dispatch()` alone refuses it, and the
+  harness's own call runs.
+- **Against §147's code** (`485ae91`, with `core/loop.py`, `tools/registry.py` and `tools/base.py` put
+  back and the new module present), 8 of the 26 fail: no question, no refusal, and `dispatch()`
+  running the composed address. The 18 that pass are the new module's own tests and the controls.
+- **Mutation pass**, on a copy of the tree, 12 mutations, all killed, each by the test it targets
+  while the rest passed: the third term removed; any tool's result counted; the model's own text
+  counted; harness messages counted; the loop or `dispatch()` not passing the memory; no notice; no
+  hint; the fragment or the scheme kept; the check made an `approval_check`; a call with no
+  conversation asked.
+- **WSL** (Ubuntu, Python 3.14): `test_url_supply.py` and `test_grants.py` pass, 83 tests.
+- **Seven existing tests changed.** The first full suite failed them: each had a fake or scripted
+  model fetch an address no message of its thread held, which is now composed and refused
+  headless. Two `test_watching_a_pass.py` tests and one `test_source_read_once.py` test now name
+  the address in the thread, as a real pass's input names its sources. The scripted pipelines of
+  `test_research_resume.py` (three tests) and `test_streamed_retry.py` (one), which already replace
+  `dispatch()`, stub `registry.composed_url` in their fixtures; the rule is tested here. A real pass
+  whose model fetches an address from memory rather than from a result is refused the same way,
+  and told to fetch one a result gave it.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12872 passed, 154 skipped, none failed,
+  in 4:35.
+- ruff is clean. bandit finds no new issue against the baseline across the tree, and
+  `scripts/bandit-count-check.py` reports that none of its 62 (file, test) pairs grew; gitleaks finds
+  nothing. pip-audit finds nothing in the three requirement files. No workflow or requirements file
+  is in the diff.
+
+The branch is 0.3.44-b.6.hooks-network-modals.
+
+## Batch 337 -- PR #326's CI: a file-tool failure injected on the route Linux no longer takes, and a quit test's unpinned timer (2026-12-11)
+
+PR #326's first CI run failed on Linux, in `pytest` and `py313-info`, on both the push and the
+pull-request runs. Windows' subset passed. Neither failure is in the harness:
+
+- **11 tests in `tests/test_tool_failure_lines.py`** (`TestAReturnedFailureLogsAtInfo`, at the read,
+  write, edit and `view_image` sites). Each made a file tool fail by replacing `file_ops.open` or
+  `write_text_atomic`. Since batch 330 (§142, LE7) a file inside the workspace is read through
+  `json_store.open_beneath` and written through `json_store.write_text_beneath` wherever the
+  platform has handles, so on Linux the read and the write succeeded and there was no failure to
+  log. Windows has no handles and still takes the path route, which is why every full suite of
+  batches 330-336, all run on Windows, passed them. `_reads_fail` and `_writes_fail` now fail both
+  routes.
+- **`test_quitting_by_gesture_releases_a_blocked_worker`**, in one run of the four. It was the one
+  test in `TestTheQuitGesture` that did not pin `QUIT_CONFIRM_S`: its two ctrl+c presses straddle a
+  `pilot.pause()`, and a loaded runner can stretch that past the 2.0 s arm, so the second press arms
+  again instead of quitting (batch 157's second cause). It predates this branch. It is pinned at 30 s,
+  as the rest of the class is.
+
+**Verification.**
+- In WSL (Ubuntu, Python 3.14), on a copy of the branch, the 11 failed as CI's did. With the fix,
+  `test_tool_failure_lines.py`, `test_file_link_escape.py` and `test_file_ops.py` pass: 218 passed,
+  1 skipped (case folding is Windows's).
+- With `QUIT_CONFIRM_S` set to 0.001 in a copy, `TestTheQuitGesture` failed that test alone, 1
+  failed and 9 passed. With the pin, 10 passed.
+- On Windows, `test_tool_failure_lines.py` and `test_docs_consistency.py` pass (154 passed,
+  4 skipped), and ruff is clean. No harness code changed.
+
+**Learned.** Batch 330 moved a POSIX-only route and was verified with its own test files in WSL and
+the full suite on Windows, which takes the other route. A test elsewhere that injects a fault through
+the old route passes on Windows and fails on Linux, so a batch that changes a POSIX-only route needs
+the full suite on Linux as well.
+
+The branch is 0.3.44-b.7.hooks-network-modals.

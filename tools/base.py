@@ -374,6 +374,16 @@ class ToolSpec:
     # returns_images' reason: the answer is the RUN's, and only the loop
     # holds the run.
     reads_supplied: bool = False
+    # ROADMAP_v3 §148 (UP1). The parameter naming an address this tool will
+    # send a request to, whose PROVENANCE decides whether the call asks: an
+    # address no supplied text in the thread holds was composed by the
+    # model (`tools/url_supply.py`). `fetch_url` sets "url".
+    #
+    # NOT an approval_check, deliberately: that would make the tool
+    # ungrantable by name (registry.grantable), and a name-level grant of
+    # fetch_url, possible only where config.yaml gates it by name, still
+    # means "fetch for this run, unasked", as it did before §148 (UP5).
+    url_param: Optional[str] = None
 
 
 def assert_grant_policy_declared(tools: Iterable[str], specs=None) -> None:

@@ -928,6 +928,28 @@ in `config_schema.derived_values(cfg)`, because half of it is a question
 about the environment that YAML cannot ask. `workspace_is_project` is an
 input to it, not a key for it. There is nothing here to edit.
 
+### `file_link_escape`
+
+`ask` or `refuse`; shipped `ask` (ROADMAP_v3 §142, LE2, batch 330). What the file tools do with a path that is inside the workspace AS WRITTEN and outside it once its links are followed -- `notes/todo.md` when `notes` is a link a cloned repository carries to a folder outside, say.
+
+Before §142 such a path asked as any outside path does, and the question named only the path the model typed, so a yes to `notes/todo.md` wrote a file the person never saw named. `ask` keeps the question and changes what it says: the harness's own notice calls the path a link out of the workspace and names the real file, and both shells mark the prompt (LE3). `refuse` refuses it before anyone is asked, and the refusal says that naming the real path asks as usual. The owner shipped `ask`: a link out of the workspace is sometimes the folder a person means.
+
+**An AUTHORITY key** in the frozen posture, and a preset key on an `order` scale (`config_schema.PRESET_ORDERS`, read from the schema's own `Literal`): hardened sets `refuse` (LE5). `settings.json` refuses it as it refuses every key it does not know.
+
+### `file_outside_warning`
+
+`true` or `false`; shipped `false` (ROADMAP_v3 §142, LE4, batch 330). Whether every file-tool question about a path OUTSIDE the workspace carries the warning a link escape carries, link or not. Off, a path written outside asks with a plain notice naming the resolved file. The owner's choice, as an option rather than the default: an outside path a person typed is usually the one they meant, and a warning on every one would teach them to read past it.
+
+**An AUTHORITY key** in the frozen posture and a preset key: hardened sets `true` (LE5).
+
+### `file_hook_write`
+
+`ask` or `refuse`; shipped `ask` (ROADMAP_v3 §143, HK2, batch 331). What `write` and `edit` do with a file git runs on this machine at a commit, outside every sandbox: anything in the folder `core.hooksPath` names when that is not under `.git`, anything in a `.husky` folder, pre-commit's `.pre-commit-config.yaml`, and lefthook's configuration files (`security/git_hooks.py` holds the list).
+
+Before §143 such a write ran unasked wherever writes inside the workspace did -- `.git` was the only part of a repository refused -- and the next commit ran it on the host. `ask` asks every time, whatever `tool_approvals` says, with the warning mark §142 introduced and a notice saying why; `refuse` refuses it before anyone is asked, and again in the handler. `read` is unaffected. A shell command naming such a file asks under either answer, and the container mounts the ones that exist read-only beside `.git` while `allow_git_writes` is off.
+
+**An AUTHORITY key** in the frozen posture, and a preset key on the `order` scale: hardened sets `refuse` (HK6).
+
 ### `max_file_size_bytes`
 
 25 MB — hard reject before opening
@@ -1230,7 +1252,7 @@ not which.
 `default`. The owner's request (batch 327): the shipped values are a balance
 between security and working with existing projects, and moving to a stricter
 or a looser one meant editing this file key by key. A preset is a fixed value
-for every key it covers -- the fifteen frozen-posture keys, the
+for every key it covers -- the eighteen frozen-posture keys, the
 `tool_permissions` entries that ship false, and `tool_approvals` `write` and
 `edit` -- and `config_schema.PRESETS` holds all three: `default` is the
 shipped values (a test holds the two together), `hardened` turns on every
@@ -1546,6 +1568,15 @@ Containedness passes at or ABOVE its number; the other three at or below.
 0.75 / 0.25 / 0.5 / 0.5 are starting points, not calibrated values: a
 threshold tuned against one model is a different policy against another,
 and a vendor alias (`jev-latest`) moves.
+
+A call the harness KNOWS uses the network -- it declared `requires_network`,
+or its command is in `network_allowed_commands` -- counts as networkedness 1
+(ROADMAP_v3 §144, NK1, batch 332). Below a `shell_classifier_max_network` of
+1 that fails without the model being asked, and `shell_classifier_on_fail`
+decides what the failure does; at 1, no networkedness fails, and the model is
+asked about such a call as about any other (NK2). Before §144 the model was
+asked whether `make` would use the network with nothing to tell it that the
+call had declared it would.
 
 ### `sandbox_docker_image`
 
@@ -2438,6 +2469,11 @@ no permission_channel to answer the prompt (the CLI chat loop and
 every research pass), so gating fetch_url would leave it denied in
 exactly the places the grounding passes need it -- the same outcome
 as the D24 bug, with a different error string. See DEVLOG §15.
+
+Whatever this says, an address the model COMPOSED asks (ROADMAP_v3 §148):
+one that appeared in nothing you wrote, no search or arXiv result, no
+fetched page and no file you supplied. Where nobody can answer it is
+refused with a reason, and the address a result gave runs as before.
 
 #### `tool_approvals.shell`  -- removed, not shipped
 

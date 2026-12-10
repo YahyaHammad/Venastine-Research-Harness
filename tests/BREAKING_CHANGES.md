@@ -112,6 +112,77 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## PR #326's CI: a file-tool failure on the route Linux takes, and a quit test's timer (batch 337)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A file tool's read or write is failed on both routes it can take** | `test_the_line_is_info_and_the_result_is_the_error`, `test_nothing_from_the_tool_reaches_the_screen`, `test_a_site_that_kept_a_traceback_still_does` | LE7. Since batch 330 a file inside the workspace is read through `json_store.open_beneath` and written through `json_store.write_text_beneath` where the platform has handles, so failing `open` or `write_text_atomic` alone fails nothing on Linux or macOS. `_reads_fail` and `_writes_fail` fail both routes |
+| **The quit test that frees a blocked worker pins `QUIT_CONFIRM_S`** | `test_quitting_by_gesture_releases_a_blocked_worker` | Batch 157's pin, which the rest of `TestTheQuitGesture` already had. Its two presses straddle a `pilot.pause()`, which a loaded runner stretched past the 2.0 s arm |
+
+## `fetch_url` asks about an address the model composed (batch 336, ROADMAP_v3 §148)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`registry.approval_needed` and `approval_notice` take `memory`** | none changed | UP1. Keyword-only in practice and defaulted, so a caller without it decides as before; a test driving `fetch_url` through the loop needs a memory whose `messages` hold the thread |
+| **A loop test whose model fetches an address no message holds is asked, or refused headless** | `test_the_tools_of_a_step_are_running_until_they_settle`, `test_between_a_tool_group_and_the_next_call_no_tool_is_running`, `test_the_loop_builds_its_run_with_the_corpus`; and through their files' `harness` fixtures `test_a_run_resumed_past_3a_still_lists_its_sources`, `test_the_rebuilt_corpus_scores_what_the_run_fetched`, `test_a_replayed_page_keeps_the_time_it_was_fetched`, `test_a_quote_from_a_page_only_the_retry_fetched_is_checked` | UP1. `FakeMemory.messages` is empty and a scripted model fetches addresses it was never shown, so every such address is composed. The first three put the address in the thread, as a real pass's input names its sources; the scripted pipelines of `test_research_resume.py` and `test_streamed_retry.py`, which already replace `dispatch()`, stub `registry.composed_url` in their fixtures |
+| **13026 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 26 of `test_url_supply.py` |
+
+## A providers file in the launch folder is named, not imported (batch 335, ROADMAP_v3 §147)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`credentials.legacy_files` returns the shared file only** | ~~`test_the_launch_folder_and_the_shared_one`~~ → `test_only_the_shared_one` | LI1. A test that wants a launch-folder file imported names it to `migrate_legacy` directly |
+| **`prepare_store` calls `credentials.launch_folder_file`, which the store isolation stubs** | none changed | LI2. A test of it asks for `real_legacy_files`, which restores it beside `legacy_files` |
+| **The npm doctor says a launch-folder file is not imported** | ~~`test_a_local_file_is_said_to_be_imported`~~ → `test_a_local_file_is_said_not_to_be_imported` | LI2 |
+| **13000 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 9 of `TestTheLaunchFoldersFileIsNamedNotImported` |
+
+## A program named without a folder is never found in the current folder (batch 334, ROADMAP_v3 §146)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Importing `main.py` sets `NoDefaultCurrentDirectoryInExePath` on Windows** | none changed | BN1. A test that imports `main.py` on Windows has the variable in its process afterwards; a test that needs the current folder searched unsets it, as `test_a_git_planted_in_the_current_folder_is_never_run` does |
+| **12991 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 6 of `test_program_lookup.py` |
+
+## A TUI modal draws no terminal control sequence from outside the harness (batch 333, ROADMAP_v3 §145)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`ask_permission_blocking` hands `PermissionScreen` the text as it came** | `test_the_headline_and_every_text_field_are_revealed` | TM4. The screen reveals, so the test reads what it draws rather than the attributes it was handed |
+| **`asker_label` takes the screen's `shown`** | none | A third argument; every caller is in `tui/screens.py` |
+| **RA1's guard asks for `shown(...)`** | `test_every_renderable_built_from_a_non_literal_is_wrapped` | A bare `Text(...)` of a non-literal is an offender now, and `Checkbox` is checked too |
+| **12985 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 54 of `test_modal_text.py` |
+
+## Under `classified`, a call the harness knows uses the network (batch 332, ROADMAP_v3 §144)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A declared-network call, or a `network_allowed_commands` command, is not sent to the decision model below a networkedness threshold of 1** | `test_one_verdict_per_command_until_cleared`, `test_a_declared_network_asks_and_the_model_is_not_asked` | NK1. A test that expects such a call to reach its stand-in server sets the threshold to 1 (NK2), as the first now does |
+| **`Verdict` has `known_network`; `verdict_for` takes `network_known`** | `test_the_harness_verdict_and_its_absence` | NK3. Both default to the old behaviour |
+| **12931 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 12 of `TestANetworkTheHarnessKnows` in `test_decision_classifier.py` |
+
+## The files in a repository's working tree that git runs (batch 331, ROADMAP_v3 §143)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A `write` or `edit` to a file git runs asks whatever `tool_approvals` says** | `test_a_write_asks_where_writes_run_unasked`, `test_a_write_into_the_hooks_path_asks` | HK2. A test that writes `.husky/...`, a `.pre-commit-config.yaml` or a lefthook file through `dispatch()` needs an approval callback, and one that calls `write_run` or `edit_run` directly passes `approved=True` |
+| **Such a file's prompt carries a notice and `warning`** | `test_the_prompt_is_marked_and_says_why` | HK2. The notice for an ordinary path inside the workspace is still None |
+| **`file_hook_write` is an authority key and a preset key** | `test_the_config_command_gates_every_posture_key`, `test_every_posture_field_maps_to_a_preset_key`, `test_a_long_list_is_cut`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | HK2, HK6. 34 authority keys, 191 settable scalars, and hardened differs from default in 11 keys. A test document built by hand needs it |
+| **A shell command naming such a file asks, and WSL and SSH refuse it** | `test_a_command_naming_one_asks`, `test_wsl_refuses_it`, `test_ssh_refuses_it` | HK3. An INERT `cat lefthook.yml` that ran unasked now asks |
+| **`_docker_argv` binds the hook files that exist read-only; `nested_git_readonly_mounts` takes the search's answer** | `test_the_argv_binds_them_read_only_at_their_place` | HK4. An argv test in a workspace holding a `.husky` or a hook configuration file sees one more `-v` per file |
+| **12919 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 73 of `test_git_hooks.py`, which has its own line in ARCHITECTURE.md's tree |
+
+## A file-tool path that leaves the workspace through a link (batch 330, ROADMAP_v3 §142)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`read_run`, `write_run`, `edit_run` and `view_image_run` take `approved`, default False, and touch a path outside the workspace only when it is True** | `test_a_person_approved_outside_path_is_written`, `test_unapproved_is_the_default`, `test_toggle_uses_snapshot_and_created_files_refresh` | LE6. A test that calls a handler directly with a path outside the workspace passes `approved=True`, as `dispatch()` does after a person's yes; without it the handler refuses, as it must for a path a link moved after the check |
+| **`dispatch()` injects `approved` into a handler that declares it** | `test_dispatch_hands_every_file_handler_the_approval_fact`, `test_dispatch_injects_what_its_own_gate_decided` | LE6. `approved` is in `_INJECTABLE_PARAMS`, set from dispatch()'s own gate and callback; a param of that name from the model is not what reaches the handler |
+| **The four file tools' approval request carries a notice for a path outside the workspace, and `warning` in its payload for a link escape** | `test_a_link_escape_asks_with_the_warning`, `test_a_named_outside_path_gets_a_plain_line`, `test_the_flag_reaches_the_request_the_shells_read` | LE3, LE4. A path inside the workspace has neither; a test asserting a whole outside-path request sees the notice |
+| **`PermissionScreen` takes `warning`, and the CLI's approval header carries the sign** | `test_the_modal_marks_a_warning`, `test_the_tui_passes_the_flag_to_the_modal`, `test_the_cli_marks_a_warning_above_everything_the_agent_wrote`, `test_the_cli_without_a_warning_is_unchanged` | LE3. Without `warning` both are as before |
+| **`file_link_escape` and `file_outside_warning` are authority keys and preset keys** | `test_the_config_command_gates_every_posture_key`, `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | LE2, LE4, LE5. 33 authority keys and 190 settable scalars. A test document built by hand needs both, or validation names the missing key |
+| **A preset direction `order`, read from `PRESET_ORDERS`** | `test_an_order_key_reads_its_values_from_the_schema` | LE5. A key on it ranks its values by the order of the schema's `Literal`, loosest first |
+| **12846 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 61 of `test_file_link_escape.py`, which has its own line in ARCHITECTURE.md's tree, and one in `test_config_presets.py`. Merged beside batch 328's branch, the second to merge takes 12847 |
+
 ## Where provider entries are, as printed (batch 329)
 
 | Change | Test | Fix |
@@ -289,7 +360,7 @@ other name.
 | Change | Test | Fix |
 |---|---|---|
 | **`credentials.LLM_PROVIDERS_FILE` is None unless `AGENT_PROVIDERS_FILE` names a file** | `test_unnamed_the_entries_are_in_the_store`, which replaced ~~`test_the_default_stays_cwd_relative`~~ | KS3. None means the encrypted store. A test that reads it as a path sets it, as the root conftest's `isolate_provider_check` does with a keyed copy whenever the checkout has a `providers.json`, or asks `credentials.storage_path()` / `location()` / `source_exists()` |
-| **Every test gets a provider store of its own, a keystore in memory, and nothing to import** | `test_it_is_imported_read_back_and_deleted`, `test_the_launch_folder_and_the_shared_one` | KS4. The root conftest's `isolate_provider_store` replaces `provider_store.store_path`, `provider_store.keystore_factory` and `credentials.legacy_files`. A test of `legacy_files` asks for `real_legacy_files` and redirects HOME and the cwd first |
+| **Every test gets a provider store of its own, a keystore in memory, and nothing to import** | `test_it_is_imported_read_back_and_deleted`, ~~`test_the_launch_folder_and_the_shared_one`~~ (`test_only_the_shared_one` since batch 335) | KS4. The root conftest's `isolate_provider_store` replaces `provider_store.store_path`, `provider_store.keystore_factory` and `credentials.legacy_files`. A test of `legacy_files` asks for `real_legacy_files` and redirects HOME and the cwd first |
 | **`main()` opens the provider store before either shell** | `test_the_cli_says_it_moved_them`, `test_a_data_command_neither_opens_nor_imports` | KS5. Only in store mode. A test driving `main()` with a passphrase store and no terminal gets the locked line on `startup_notices`, not a prompt |
 | **The launchers no longer set `AGENT_PROVIDERS_FILE`** | `test_launcher_defaults_match_npm_and_local_files_win` | KS7. `child_env` sets `APP_DB_PATH` and `AGENT_LOG_FILE` alone, even with a shared `providers.json` there: the harness imports that file into the store |
 | **README's field table is headed "Provider entries"** | `test_the_providers_example_carries_every_field_where_it_has_an_effect` | Batch 298. `_documented_provider_fields` splits on the new heading |

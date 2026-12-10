@@ -5765,7 +5765,13 @@ class TestTheModalsShowTextNotMarkup:
         A STRING LITERAL IS ALLOWED. It is ours, it is reviewed, and a couple
         of the help texts would be worse without markup. Anything else --
         an f-string, a name, a call, a conditional -- is content from a
-        model, a file or the archive, and gets `Text(...)`.
+        model, a file or the archive, and goes through the screen's
+        `shown(...)` (ROADMAP_v3 §145, batch 333), which is `Text` with the
+        terminal control sequences removed and counted. A bare `Text(...)`
+        of a non-literal stopped markup and let the sequences through, so
+        it is an offender now too, outside `Shown` itself. A NAME is
+        allowed only where the same function bound it to a `shown(...)`
+        call: a label counted before the warning drawn above it.
         """
         import ast
 
@@ -5783,32 +5789,66 @@ class TestTheModalsShowTextNotMarkup:
         # single-select branch of the question modal was handing it
         # `ask_user`'s options directly, one line under a multi-select
         # branch that had wrapped its own since batch 42.
-        WIDGETS = {"Static", "Label", "Selection", "Button"}
-        offenders = []
-        for node in ast.walk(tree):
+        # `Checkbox` joined them with §145: the provider form's flags are
+        # ours today, and the next one may not be.
+        WIDGETS = {"Static", "Label", "Selection", "Button", "Checkbox"}
+
+        def literal(node):
+            return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+        def through_shown(node):
+            """`shown(x)`, or `Shown()(x)` for a one-off update."""
             if not isinstance(node, ast.Call):
+                return False
+            func = node.func
+            return (getattr(func, "id", None) == "shown"
+                    or (isinstance(func, ast.Call)
+                        and getattr(func.func, "id", None) == "Shown"))
+
+        shown_class = next(node for node in tree.body
+                           if isinstance(node, ast.ClassDef)
+                           and node.name == "Shown")
+        inside_shown = {id(node) for node in ast.walk(shown_class)}
+        offenders = []
+        for function in ast.walk(tree):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            if getattr(node.func, "id", None) not in WIDGETS or not node.args:
+            if id(function) in inside_shown:
                 continue
-            first = node.args[0]
-            if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                continue
-            if isinstance(first, ast.JoinedStr) or isinstance(first, ast.BinOp):
-                # An f-string or a concatenation is not a literal we reviewed.
-                offenders.append((node.func.id, node.lineno))
-                continue
-            if (isinstance(first, ast.Call)
-                    and getattr(first.func, "id", None) == "Text"):
-                continue
-            offenders.append((node.func.id, node.lineno))
+            counted = {target.id for node in ast.walk(function)
+                       if isinstance(node, ast.Assign)
+                       and through_shown(node.value)
+                       for target in node.targets
+                       if isinstance(target, ast.Name)}
+            for node in ast.walk(function):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = getattr(node.func, "id", None)
+                if name == "Text" and node.args and not literal(node.args[0]):
+                    offenders.append(("Text", node.lineno))
+                    continue
+                if name not in WIDGETS or not node.args:
+                    continue
+                first = node.args[0]
+                if literal(first) or through_shown(first):
+                    continue
+                if isinstance(first, ast.Name) and first.id in counted:
+                    continue
+                if (isinstance(first, ast.Call)
+                        and getattr(first.func, "id", None) == "Text"
+                        and first.args and literal(first.args[0])):
+                    continue
+                offenders.append((name, node.lineno))
 
         assert not offenders, (
-            f"these renderables are built from non-literals and are not wrapped "
-            f"in Text(...), so textual will parse markup out of them: "
-            f"{offenders}. `markup=False` is honoured since the pin moved to "
-            f"8.2.8 and is still not the answer -- Selection and Button take "
-            f"no such flag, and a per-constructor argument is a thing the "
-            f"next screen has to remember. Wrap the value.")
+            f"these renderables are built from non-literals and do not go "
+            f"through the screen's shown(...), so textual will parse markup "
+            f"out of them and write their control sequences to the terminal: "
+            f"{sorted(set(offenders))}. `markup=False` is honoured since the "
+            f"pin moved to 8.2.8 and is still not the answer -- Selection and "
+            f"Button take no such flag, and a per-constructor argument is a "
+            f"thing the next screen has to remember. Pass the value through "
+            f"the screen's Shown.")
 
 
 # --- batch 54: the prompt box that grows ------------------------------------
@@ -7800,6 +7840,10 @@ class TestTheQuitGesture:
         channel. Quitting was already a dismissal path; batch 57 adds a
         second KEY that reaches it, and it has to funnel through `exit()`
         like the first."""
+        # Pinned like the rest of the class (batch 157): the two presses
+        # straddle a `pilot.pause()`, and on a loaded runner that pause
+        # outlasted the 2.0s arm, so the second press armed again.
+        _mocked_loop.patch("tui.app.QUIT_CONFIRM_S", 30)
         _mocked_loop.patch("core.loop.registry.approval_needed",
                            return_value=True)
         _mocked_loop.patch("core.loop.registry.dispatch")
@@ -10173,9 +10217,10 @@ class TestTheStrippedSequencesAreRecordedOnce:
 
 class TestThePermissionModalShowsWhatDrawsTextOutOfOrder:
     """TECHNICAL_DEBT 104, batch 160: the TUI half of the CLI's
-    `TestAnApprovalShowsWhatDrawsTextOutOfOrder`. `screens.py` imports
-    nothing from the project, so the reveal is applied where the modal is
-    built and the screen is handed text that is already safe to draw."""
+    `TestAnApprovalShowsWhatDrawsTextOutOfOrder`. Since ROADMAP_v3 §145
+    (TM4, batch 333) the SCREEN reveals, through its `Shown`, and the app
+    hands it the text as it came, so the screen's count is the whole count;
+    the first test reads what the screen draws."""
 
     def _screen(self, **kwargs):
         app = _timeout_app()
@@ -10194,15 +10239,26 @@ class TestThePermissionModalShowsWhatDrawsTextOutOfOrder:
             kwargs.get("headline"), kwargs.get("asked_by"), 0)
         return captured["screen"]
 
-    def test_the_headline_and_every_text_field_are_revealed(self):
+    @pytest.mark.asyncio
+    async def test_the_headline_and_every_text_field_are_revealed(self):
+        from textual.app import App
+
         screen = self._screen(headline="ls notes\u202etxt.exe",
                               rationale="safe\u2066",
                               notice="host\u200b",
                               asked_by="scout\ufeff")
-        assert screen._headline == "ls notes<U+202E>txt.exe"
-        assert screen._rationale == "safe<U+2066>"
-        assert screen._notice == "host<U+200B>"
-        assert screen._asked_by == "scout<U+FEFF>"
+        assert screen._headline == "ls notes\u202etxt.exe"
+        host = App()
+        async with host.run_test(size=(120, 50)) as pilot:
+            await host.push_screen(screen)
+            await pilot.pause()
+            drawn = {name: str(screen.query_one(f"#permission-{name}").visual)
+                     for name in ("command", "params", "asker")}
+        assert "ls notes<U+202E>txt.exe" in drawn["command"]
+        assert "safe<U+2066>" in drawn["params"]
+        assert "host<U+200B>" in drawn["params"]
+        assert "scout<U+FEFF>" in drawn["asker"]
+        assert "\u202e" not in drawn["command"]
 
     def test_ordinary_text_reaches_the_screen_unchanged(self):
         """The control, including the None a tool with no headline sends."""

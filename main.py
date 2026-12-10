@@ -29,6 +29,13 @@ import threading
 import time
 from uuid import UUID
 
+# ROADMAP_v3 §146 (BN1). FIRST, before any import below: importing the shell
+# tool already starts `pwsh` by name, and on Windows a program named without
+# a folder is otherwise looked for in the current folder, the workspace.
+from security import program_lookup
+
+program_lookup.keep_current_folder_out()
+
 import config
 import config_edit
 import config_schema
@@ -145,17 +152,34 @@ class _Visible:
         return clean
 
     def warn(self) -> None:
-        """One line per kind, immediately above the question, or nothing."""
-        if self.controls:
-            plural = "" if self.controls == 1 else "s"
-            print(f"  [!] {self.controls} terminal control sequence{plural} "
-                  f"removed from the text above: something in this call "
-                  f"tried to redraw this prompt")
-        if self.revealed:
-            plural = "" if self.revealed == 1 else "s"
-            print(f"  [!] {self.revealed} invisible or reordering "
-                  f"character{plural} shown as <U+...> in the text above: "
-                  f"read it as written, not as drawn")
+        """One line per kind, immediately above the question, or nothing.
+        The words are `core/ansi`'s, which the TUI's modals print too
+        (ROADMAP_v3 §145, TM2)."""
+        for line in (ansi.controls_removed_line(self.controls),
+                     ansi.characters_revealed_line(self.revealed)):
+            if line:
+                print(f"  [!] {line}")
+
+
+#: ROADMAP_v3 §142 (LE3): the warning sign, and what stands in for it.
+WARNING_SIGN = "\N{WARNING SIGN}"
+WARNING_FALLBACK = "(!)"
+
+
+def _warning_mark(stream=None) -> str:
+    """The warning sign, or `(!)` where *stream* (stdout) cannot encode it.
+
+    MEASURED, not assumed: on Windows a redirected stdout is the locale's
+    cp1252, and printing U+26A0 there raises UnicodeEncodeError -- which
+    would end the run on the one prompt that most needs to reach the user.
+    A console stream is UTF-8 and takes it.
+    """
+    stream = sys.stdout if stream is None else stream
+    try:
+        WARNING_SIGN.encode(getattr(stream, "encoding", None) or "ascii")
+    except (LookupError, UnicodeEncodeError):
+        return WARNING_FALLBACK
+    return WARNING_SIGN
 
 
 def _uuid_type(value: str) -> UUID:
@@ -1883,7 +1907,14 @@ def build_attended_provider(honour_run_scope: bool = False,
         # something did. `reveal=True` since batch 160: this is the one
         # prompt where a person authorises what the text says.
         visible = _Visible(reveal=True)
-        print(f"\n[approval] {visible(request.payload.get('tool_name'))}")
+        # ROADMAP_v3 §142 (LE3). A file tool's own request_payload marks a
+        # prompt not to answer on reflex; the mark heads it, and the notice
+        # that names the real file moves up to sit right under it.
+        warned = bool(request.payload.get("warning"))
+        mark = f"{_warning_mark()} " if warned else ""
+        print(f"\n[approval] {mark}{visible(request.payload.get('tool_name'))}")
+        if warned and request.notice:
+            print(f"  {_warning_mark()} {visible(request.notice)}")
         # Under the header, above everything the agent wrote -- see
         # `_asker`, which is the one placement rule for the three kinds.
         _asker(request.payload, visible)
@@ -1902,7 +1933,7 @@ def build_attended_provider(honour_run_scope: bool = False,
             # escape is what did the damage.
             for line in str(headline).splitlines():
                 print(f"  $ {visible(line)}")
-        if request.notice:
+        if request.notice and not warned:
             print(f"  {visible(request.notice)}")
         # §42 (RA6). Same order as the modal -- the computed notice,
         # then the agent's own claim, then the payload. Shown here as

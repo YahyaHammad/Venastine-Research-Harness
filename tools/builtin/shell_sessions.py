@@ -483,7 +483,9 @@ def input_approval_check(tool_name: str, params: dict) -> bool:
     if mode == capability.NEVER:
         return False
     text = params.get("text", "") if isinstance(params, dict) else ""
-    return shell._command_touches_protected(text) is not None
+    # ROADMAP_v3 §143 (HK3): a file git runs asks here as `.git` does.
+    return (shell._command_touches_protected(text) is not None
+            or shell._command_touches_hook(text) is not None)
 
 
 def input_notice(params: dict, context=None) -> str:
@@ -491,6 +493,10 @@ def input_notice(params: dict, context=None) -> str:
     segment = shell._command_touches_protected(text)
     where = (f" It names {segment}, which is protected -- the session's "
              f"own approval does not cover that." if segment else "")
+    hook = shell._command_touches_hook(text)
+    if hook is not None:
+        where += (f" It names {hook}, a file git runs on this machine at a "
+                  f"commit -- the session's own approval does not cover that.")
     return (f"Types into an interactive shell this conversation already "
             f"opened.{where}")
 

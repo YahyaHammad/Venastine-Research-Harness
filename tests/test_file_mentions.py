@@ -343,7 +343,11 @@ class TestMentionInput:
             assert await settle(pilot, lambda: panel.display)
             assert panel.chosen.path == "node_modules/dep.js"
             prompt.value = ""
-            result = file_ops.write_run({"path": str(mention_project / "new.txt"), "content": "new"})
+            # `approved=True`: an absolute path the module's workspace does
+            # not hold, which dispatch() would have asked about first
+            # (ROADMAP_v3 §142, LE6). This test is about the index refresh.
+            result = file_ops.write_run({"path": str(mention_project / "new.txt"), "content": "new"},
+                                        approved=True)
             assert "error" not in result
             assert await settle(pilot, lambda: bool(app._mention_index.matching("new.txt")[0]))
             _touch(mention_project, "manually-added.txt")

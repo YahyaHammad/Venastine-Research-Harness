@@ -66,6 +66,13 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
+- **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
+- **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
+- **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
+- **§144. Under `classified`, a call the harness knows uses the network is the harness's to judge** - **(BUILT in batch 332)** (found by the same security review: the decision model is told the command and the project path and nothing else, so a call that declared `requires_network` was judged local from its text, and `make`, `pytest`, `npm test` and `python build.py` ran unasked with the network on a PASS where `tiered` asked. A call the harness knows uses the network -- declared, or a command it recognises -- now counts as networkedness 1, which below a threshold of 1 fails without the model being asked, and `shell_classifier_on_fail` decides what that does; NK1-NK4)
+- **§143. The files in a repository's working tree that git runs on this machine** - **(BUILT in batch 331)** (found by the same security review: `.git` was the only part of a repository the agent could not write, and a project whose `core.hooksPath` points into the tree took `write .husky/pre-commit` unasked, which the next commit ran on the host. The folder a hooks path names, `.husky`, and pre-commit's and lefthook's configuration now count as files git runs: a `write` or `edit` to one asks with a warning whatever `tool_approvals` says, or is refused under `file_hook_write: refuse`, which hardened sets; a shell command naming one asks; and the container mounts the ones that exist read-only beside `.git`; git is asked where its hooks are, by absolute path; HK1-HK6)
+- **§142. A file-tool path that leaves the workspace through a link** - **(BUILT in batch 330)** (found by a security review and confirmed by probes: the file tools resolved a path to approve it and again to write it, so a link swapped in between sent a write approved as inside the workspace to a file outside it, and a prompt about a path that was a link out of the workspace named only the path the model typed. Each handler now resolves once and touches a target outside the workspace only on a person's yes, reaches a file inside it through handles that follow no link on Linux and macOS, and a link out of the workspace asks with a warning naming the real file, or is refused under `file_link_escape: refuse`, which hardened sets; LE1-LE8)
 - **§141. Presets: hardened, permissive and the shipped default, picked before launch, and `custom` when the file differs** - **(BUILT in batch 327)** (the owner's request: the shipped configuration balances security against working with existing projects, and switching to a stricter or a looser one meant editing config.yaml by hand, key by key. `--preset hardened|permissive|default` or `/config preset` writes a fixed preset's values into the security and tool keys beside `preset:`, later launches keep it, and an edit to one of those keys makes the config `custom (from <preset>)`; hardened turns on every protection that ships off, permissive turns on read, write, edit and shell without the host fallback, and a drift guard makes every new protection a decision about hardened; CP1-CP10)
 - **§140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk** - **(BUILT in batch 322)** (an outside security review, assuming shell on and commands approved without asking, found the container kept `MKNOD` and `SETFCAP`, mounted only the workspace's top `.git` read-only, and had no size limit of any kind; measured, a block-device node and a file capability could be left in the workspace, a vendored checkout's hook rewritten, and the disk filled at 1.4 GB/s, while Docker Desktop ignored `--storage-opt size`. Both capabilities are dropped and each nested repository's `.git` is read-only, by default; a free-space floor stops a command on any route on this machine at 1 GB free; a per-command growth cap and a per-file cap are there to turn on; CD1-CD6)
 - **§139. A claim that cites a workspace file: read by the harness, the run's own writing never evidence, and a project file evidence only for a claim about the project** - **(BUILT in batch 318)** (owner report: a run asked them to supply eighteen files from their own workspace, each "never fetched" under "(no host)". The corpus held only what fetch_url, arxiv_search and web_search returned, so a cited path had no text and the record of wanted sources took it for an address. Codex's uncommitted fix captured `read` results only; in the owner's run Pass 3a read every file it cited with `shell`, and 63 of its 87 workspace citations pointed at files its own Pass 1 wrote. The harness reads a cited file itself now; a file the run wrote or changed is never evidence; and, the owner's decision, a quote found in a file that was there before grounds a claim about the project and is context for a claim about the world)
@@ -3109,6 +3116,412 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §148. `fetch_url` asks about an address the model composed
+
+**Found by the same security review as §142, decided with the owner and built in batch 336**
+(2026-12-10). The default install runs `fetch_url` and `read_project_doc` unasked. A fetched page
+or a search result can tell the model to put what the conversation holds (a project note it read,
+a draft the person pasted) into the query string of an address, and then fetch it. Each step was
+unasked, in chat and in an unattended research pass. Redaction removes key shapes from results and
+the input check refuses a literal key in an argument, but an encoding defeats both, and most private
+text is not key-shaped.
+
+### Decisions (UP1-UP6)
+
+| # | Decision |
+|---|---|
+| **UP1** | **`fetch_url` asks about an address the model composed** (the owner's choice, over asking before every fetch, once per host, or recording the risk). An address is supplied when its text, without its scheme, fragment or trailing slash, appears in a supplied text of the thread; otherwise it was composed. It is a third term of `registry.approval_needed`, read from the thread's memory, which the loop and `dispatch()` both pass, so the two still cannot disagree. Nothing else is normalised: a spelling the model changed asks, which costs a question and never a leak |
+| **UP2** | **Supplied texts** are what the person wrote, and the results of `web_search`, `arxiv_search`, `fetch_url` (whose numbered links are in its result) and `read_source`, the files the person supplied for a research run. Not a harness message or the summary a fold puts first, which a model wrote; not any other tool's result, because a shell command, a todo list or a subagent's answer can echo an address the model chose; never the model's own text or calls |
+| **UP3** | **Attended, the question says why first**: `url_supply.NOTICE`, that the address appeared nowhere it could have come from and that a composed address can carry the conversation's text to the site |
+| **UP4** | **Headless, the call is refused and the model is told what it may fetch**: an address exactly as a result or a page gave it (`url_supply.HINT`), not the generic "vary the arguments" |
+| **UP5** | **Not an `approval_check`**, so `fetch_url` stays grantable by name (`ToolSpec.url_param` instead). A name-level grant, possible only where `config.yaml` gates `fetch_url` by name, answers for every address in the run, as it did before |
+| **UP6** | **A call with no conversation behind it is not asked**: the harness's own re-fetch of a run's recorded sources (`_retry_fetches`) passes no memory, and nothing but that record named the address. `read_project_doc`'s scope is unchanged (the owner's choice) |
+
+### Built (batch 336)
+
+- **`tools/url_supply.py`** (new): `SUPPLYING_TOOLS`, `needle`, `supplied_texts`, `composed`, and the
+  two sentences.
+- **`tools/base.py`**: `ToolSpec.url_param`. **`tools/registry.py`**: `composed_url`, the third term of
+  `approval_needed`, the notice in `approval_notice`, `dispatch()` passing its memory, and
+  `fetch_url` registered with `url_param="url"`.
+- **`core/loop.py`**: `_dispatch_one` passes the thread's memory to both questions, and
+  `_denial_reason` takes `composed` for UP4.
+- **`tests/test_url_supply.py`** (new, 26 tests).
+
+### Gap register (§148)
+
+- **A page that lists many addresses** (one per character, say) can still leak text slowly: each is
+  supplied. This rule raises the cost; it does not close the channel.
+- **A research pass's prompt is the harness's text**, and it can hold addresses earlier passes wrote.
+  They count as supplied, as the person's text does.
+- **A subagent's task is its parent model's text** and is its first message, so an address in it
+  counts as supplied. Spawning a subagent asks by default, with the task shown.
+- **A search query** goes to the search provider unasked. It is not an address, and this check does
+  not see it.
+- **The system prompt is not read**: an address only the hub (`AGENTS.md`) holds asks.
+- **An MCP tool that fetches** is outside this rule; every MCP tool asks by default.
+
+---
+
+## §147. A providers file in the launch folder is named at launch, and not imported
+
+**Found by the same security review as §142, decided with the owner and built in batch 335**
+(2026-12-10). Since §124 an unnamed launch imported a `providers.json` from two places into the
+encrypted store and deleted it: the launch folder, which was the old default, and
+`~/.config/venastine`. It also moved a `chatgpt_auth.json` from beside the imported file when the
+store had no sign-in. Since §123 the launch folder is the workspace by default, which the agent
+writes. An entry imported from there stays in the store after the session, under a name the user
+may later pick, and a sign-in moved from there would sign the harness into someone else's account.
+The launch printed what it imported, so this was disclosed after the fact, never asked.
+
+### Decisions (LI1-LI4)
+
+| # | Decision |
+|---|---|
+| **LI1** | **An unnamed launch imports only `~/.config/venastine/providers.json`** (the owner's choice, over asking at launch or importing only when the launch folder is outside the workspace). `credentials.legacy_files` returns that file alone. Launched from `~/.config/venastine` itself, the launch folder's file is the shared one and is imported |
+| **LI2** | **A provider-shaped file in the launch folder is named at every launch**, with why it was left and where to move it to import it (`credentials.not_imported_line`), whether or not the store opened. An empty file, or one that is not provider-shaped (§130, PL5), is another program's and is not mentioned. The npm doctor says the same |
+| **LI3** | **A `chatgpt_auth.json` is never moved from the launch folder.** The sign-in moves only from beside a file `legacy_files` returned, which is the shared folder |
+| **LI4** | **What does not change**: the shared file's import (read back, kept on a conflict, deleted once every entry reads back; KS4, PL1-PL5), and `AGENT_PROVIDERS_FILE`, which may still name a file in the launch folder and reads it in place, because naming it is the user's choice |
+
+### Built (batch 335)
+
+- **`credentials.py`**: `legacy_files` reads the shared file only; `launch_folder_file` and
+  `not_imported_line` (new); `prepare_store` adds the line, also when the store does not open.
+- **`bin/venastine.mjs`**: the doctor says a launch-folder file is not imported and where to move it.
+- **`tests/conftest.py`**: the store isolation also stubs `launch_folder_file`, which would
+  otherwise read the checkout's own `providers.json`; `real_legacy_files` restores both.
+- **Tests**: `TestTheLaunchFoldersFileIsNamedNotImported` (9) in `tests/test_provider_store.py`,
+  `test_only_the_shared_one` in place of the test that found both files, and the doctor's test in
+  `tests/test_installers.py`.
+
+### Gap register (§147)
+
+- **A user who kept keys in the launch folder** under the old default and has not launched since
+  §124 now moves the file by hand once. The launch says where.
+- **A shared folder the agent can write** would bring the question back. It cannot today: a
+  workspace that contains `~/.config` is refused (§131, SB2), and the container mounts nothing of it.
+
+---
+
+## §146. On Windows, a program named without a folder is never found in the current folder
+
+**Found by the same security review as §142, measured, decided with the owner and built in batch
+334** (2026-12-10). The harness starts several programs by name alone: the container runtime, git,
+the shell probe, the inert route's programs and the commands MCP servers are configured with. Given
+a bare name, Windows' CreateProcess looks in the parent's current folder before it reads PATH, and
+on Windows Python's `shutil.which` does too, with every PATHEXT extension. The harness never changes
+its current folder, and since §123 that folder is the launch folder, which is the workspace by
+default.
+
+### What was measured (2026-12-10, Windows, Python 3.13, Node 22)
+
+- **From a folder holding a copy of `hostname.exe` named `whoami.exe`**, `subprocess.run(["whoami"])`
+  ran the copy and `shutil.which("whoami")` returned `.\whoami.EXE`. With
+  `NoDefaultCurrentDirectoryInExePath` set to `1`, or to `0`, both found the real program. Set to an
+  empty value, the copy ran again: an empty value deletes a variable on Windows.
+- **Node's `spawnSync`** (libuv 1.51) ran the copy too, and did not once `process.env` held the
+  variable. The npm launcher starts `py`, `python` or `python3` by name on every launch to find an
+  interpreter, and `uv` when it builds the runtime.
+- **Importing `main.py` starts programs**: an audit hook saw `pwsh` and `powershell` started while
+  `tools/builtin/shell.py` was imported, to see which shell exists. So setting the variable at the top
+  of `main()` would be too late for those two.
+- **PowerShell**, the host fallback's shell, started without the variable from the same folder, ran
+  the real `whoami` for `& 'whoami'`: it never runs a program from the current location.
+
+### Decisions (BN1-BN5)
+
+| # | Decision |
+|---|---|
+| **BN1** | **On Windows the harness sets `NoDefaultCurrentDirectoryInExePath=1` in its own environment before `main.py` imports anything that can start a program.** `security/program_lookup.keep_current_folder_out()` is called between `main.py`'s standard-library imports and its first own import. The value is always written, because a variable that is there but empty is a deleted one |
+| **BN2** | **The npm launcher sets the same variable at the top of `bin/venastine.mjs`**, before it starts anything, and the harness inherits it through `childEnv()`. The GitHub launcher, `bin/venastine.py`, starts the recorded interpreter by absolute path and needs nothing |
+| **BN3** | **One setting for the whole process, not a resolver per call site** (the owner's choice, of the two the review offered). It covers every start by bare name, including ones added later, and every child that inherits the environment |
+| **BN4** | **What does not change.** §143's `_host_git` still finds git in absolute PATH entries, `.exe` only; `_ssh_binary` still prefers the system's OpenSSH; a host command's scrubbed environment is not given the variable, because its shell is PowerShell, measured above |
+| **BN5** | **Nothing is set on POSIX**, where a bare name is looked up in PATH alone |
+
+### Built (batch 334)
+
+- **`security/program_lookup.py`** (new): `VARIABLE` and `keep_current_folder_out()`. Standard library
+  only, so importing it first starts nothing.
+- **`main.py`**: the call, ahead of its own imports.
+- **`bin/venastine.mjs`**: the variable, set on `win32` before the first `spawnSync`.
+- **`tests/test_program_lookup.py`** (new, 6 tests): the planted program runs without the variable
+  and not with it; the value replaces an empty one; nothing is set elsewhere; a child importing
+  `main.py` has the variable at every program it starts; the npm launcher has it at its first start,
+  recorded by a module preloaded with `--import`.
+
+### Gap register (§146)
+
+- **A PATH with an empty or `.` entry** brings the current folder back on any system, and it is the
+  user's PATH. The harness does not edit it.
+- **`scripts/install.py`** looks `uv` up with `shutil.which` from wherever the installer is run. It is
+  run by a person, once, outside any session, and is not changed here.
+- **The inert route's disclosure** names `shutil.which`'s answer, which reads PATH in order, while
+  CreateProcess reads `System32` before PATH. For a program both hold, such as `whoami`, the two can
+  name different files. This was so before §146 and is not changed by it.
+- **A DLL in the current folder** is a different search, the one a program makes for the libraries it
+  loads. It was not measured here.
+
+---
+
+## §145. A TUI modal draws text from outside the harness without its terminal control sequences
+
+**Found by the same security review as §142, re-measured, decided with the owner and built in batch
+333** (2026-12-10). The CLI's prompts have removed terminal control sequences since batch 152 and
+revealed invisible characters since batch 160. The TUI's modals revealed the invisible characters
+in the permission modal only, and removed nothing anywhere.
+
+### What was measured (2026-12-10, on §144's branch)
+
+- **A conceal sequence reached the terminal from the permission modal.** The real `PermissionScreen`,
+  rendered headless with the headline passed through what `ask_permission_blocking` applied, drew
+  `ESC[8m` raw in `#permission-command`, so a command with one after its first words showed only
+  those words. It did the same in `#permission-params`, where the agent's stated reason is put in
+  front of the JSON as text. The JSON part showed the escaped `\u001b[8m`, because `json.dumps`
+  escapes it.
+- **Textual removes only BEL, BS, VT, FF and CR** from what it draws and writes every other control
+  character to the terminal. So a cursor move or an OSC 52 clipboard write in a model's, a tool's,
+  a file's or an MCP server's text reached the terminal from every modal that drew it: batch 333's
+  tests render all twenty-two cases, and every one wrote the sequence before this batch.
+
+### Decisions (TM1-TM5)
+
+| # | Decision |
+|---|---|
+| **TM1** | **Every string from outside `tui/screens.py` that a modal draws goes through one counting function, `Shown`.** It removes terminal control sequences with `ansi.for_display_counted`, the CLI's own function, and returns `Text`, so RA1's markup rule holds through it. It covers every modal with outside text (the owner's choice): permission, grant, sub-agent sign-off, memory, question, review, sources, the `/init` proposal and confirmation, claims, notice, the pickers, the secret prompt and the provider form, whose rows a model, a tool, a file or a third party can write |
+| **TM2** | **A modal where a person decides says so when anything was removed, above its answers, in the CLI's words.** The words are `ansi.controls_removed_line`, one copy for both shells, and there is one count per modal, not one per field. The attempt is information the person is entitled to while deciding (batch 152). A modal that only shows something, claims or a notice, removes the sequences silently, batch 152's rule for where nothing is decided |
+| **TM3** | **Only the permission modal also reveals invisible and reordering characters as `<U+...>`**, and says how many. This is batch 160's owner ruling that only an approval reveals, because elsewhere those characters are somebody's Arabic, Persian or emoji |
+| **TM4** | **The cleaning lives in the screens.** `ask_permission_blocking` no longer reveals before the screen does, and `/inspect`'s embedder confirmation no longer strips before it, so the screen's count is the whole count. RA1's AST guard now requires every non-literal renderable to be built by the screen's `shown(...)`, and counts a bare `Text(...)` of a non-literal as an offender |
+| **TM5** | **What does not change**: the transcript, tool rows and replay, which strip already; the CLI, which now takes its two sentences from `core/ansi`; and the params block's JSON |
+
+### Built (batch 333)
+
+- **`core/ansi.py`**: `controls_removed_line` and `characters_revealed_line`; `main._Visible.warn`
+  prints them.
+- **`tui/screens.py`**: `Shown`; every screen's non-literal text through one per compose; the
+  warning line (`#modal-cleaned`) above the answers of every modal where a person decides.
+- **`tui/app.py`**: `ask_permission_blocking` and the embedder confirmation hand the screen the text
+  as it came.
+- **`tests/test_modal_text.py`** (new, 54 tests), RA1's guard and the batch 160 reveal test in
+  `tests/test_tui.py`.
+
+### Gap register (§145)
+
+- **A new widget kind that takes text** joins RA1's list by hand. The AST guard holds `Static`,
+  `Label`, `Selection`, `Button` and `Checkbox` to `shown(...)`, and a screen that draws through
+  another constructor is not checked.
+- **A row-builder that strips before the screen sees it** (`usage_run_row`, which collapses a query's
+  whitespace) removes sequences silently, so the picker's warning does not count them. The sequences
+  are still gone; only the sentence is missing.
+
+---
+
+## §144. Under `classified`, a call the harness knows uses the network is the harness's to judge
+
+**Found by the same security review as §142, re-measured, decided with the owner and built in batch
+332** (2026-12-10). §56's decision model answers four questions from the command's text and the
+project path, and nothing else (JV4). One of them is whether the command uses the network, and for
+a call that declared `requires_network` the harness already knows the answer.
+
+### What was measured (2026-12-10, on §143's branch)
+
+- **A declared network never reached the decision model, and a PASS ran it with egress.** With a
+  stand-in decision model on loopback that answered PASS and recorded what it was sent, `make`,
+  `pytest`, `npm test` and `python build.py`, each declaring `requires_network`, asked under `tiered`
+  and did not ask under `classified`. The state the model received was `{"command": "python
+  build.py", "project_path": ...}`. On a PASS the container gets the network. The stand-in passes
+  everything, so this shows the gap in what the model is told, not a real model's verdict; a real
+  model has no way to know that `make` will reach the network.
+
+### Decisions (NK1-NK4)
+
+| # | Decision |
+|---|---|
+| **NK1** | **A contained call the harness KNOWS uses the network -- it declared `requires_network`, or `_needs_network` recognises the command (`network_allowed_commands`) -- counts as networkedness 1, and when `shell_classifier_max_network` is below 1 that fails without the decision model being asked** (owner: "it should always ask if that's what the user's thresholds imply"). `shell_classifier_on_fail` decides what the failure does, as it does for the model's own: ask under `ask`, refuse under `reject` (owner) |
+| **NK2** | **At a threshold of 1 or more no networkedness fails, and the model is asked as before**: the threshold is how a person says a networked command may run on the model's word about the other three questions |
+| **NK3** | **The harness's verdict is held in the classifier's cache like the model's** (`decision_classifier.known_network_verdict`, `verdict_for(..., network_known=)`), so the gate, the handler, the prompt and `/classifier test` read one answer. The prompt says the harness decided and the model was not asked; the refusal under `reject` says the command uses the network and names no number (JV15) |
+| **NK4** | **What does not change**: JV4's state (command and project path, never the declaration or the rationale); `tiered` and `contained`; the other three questions; a call the harness thinks local, whose network question the model still answers |
+
+### Built (batch 332)
+
+- **`core/decision_classifier.py`**: `Verdict.known_network`, `known_network_verdict`, `verdict_for`'s
+  `network_known`, `test_lines` and `describe`.
+- **`tools/builtin/shell.py`**: the gate passes the profile's network fact; `classifier_refusal`'s
+  network refusal; `classifier_network_known` for `/classifier test`.
+- **`config.yaml`, `config_edit.py`**: what `shell_classifier_max_network` now means at 1.
+- **`tests/test_decision_classifier.py`**: `TestANetworkTheHarnessKnows`, against the file's own
+  local server.
+
+### Gap register (§144)
+
+- **The model judges the text, never what the command runs.** A script, a Makefile target, a
+  `conftest.py` or a requirements file is invisible to it. A call that neither declares the network
+  nor names a network command runs with `--network none`, so what it can reach is the container and
+  the workspace, as under `contained`.
+- **A command the harness does not recognise and the call does not declare** is still the model's
+  to judge on its network question too; it runs without egress whatever the model says, because the
+  container's network follows the declaration.
+
+---
+
+## §143. The files in a repository's working tree that git runs on this machine
+
+**Found by the same security review as §142, re-measured, decided with the owner and built in batch
+331** (2026-12-10). `.git` was the only part of a repository the agent could not write, and git runs
+more than what `.git` holds. The review report is in the gitignored `review/` folder.
+
+### What was measured (2026-12-10, on §142's branch, 0.3.44-b.1)
+
+- **A hook written into an in-tree hooks folder ran at the next commit.** In a repository with
+  `core.hooksPath=.husky`, `write .husky/pre-commit` got no refusal and no question (the approval
+  check answered False with `write` unapproved inside the workspace, as permissive ships it), wrote,
+  and the next `git commit` ran it on the host. The same `write` into `.git/hooks/pre-commit` was
+  refused, as WD3 says.
+- **Git reports the folder it runs hooks from.** `git rev-parse --git-path hooks` printed
+  `.husky/_` from the top of a repository whose hooks path was set to that, `../../.husky/_` from two
+  folders down, and `.git/hooks` with the setting removed (git 2.54).
+- **Husky 9 points the hooks path at `.husky/_`, whose scripts run `.husky/<hook>` through `sh`**,
+  so protecting the hooks path alone leaves the file that runs writable, and the executable bit does
+  not matter. pre-commit and lefthook leave a hook in `.git/hooks` that runs the commands a file in
+  the tree names.
+- **A replaced file loses its executable bit** (`json_store.write_text_atomic` creates the temp file
+  0600 and keeps no mode), so on Linux and macOS a plain hook in a `core.hooksPath` folder that the
+  file tools rewrite does not run, while husky's hooks and the two tools' configuration files still
+  take effect. Git for Windows runs a hook whatever its mode.
+
+### Decisions (HK1-HK6)
+
+| # | Decision |
+|---|---|
+| **HK1** | **A "file git runs" is (owner): anything under the folder `core.hooksPath` names when that is not under `.git`; anything under a `.husky` folder; pre-commit's `.pre-commit-config.yaml`; and lefthook's configuration files (`lefthook`, `.lefthook`, `lefthook-local` and `.lefthook-local`, each `.yml`, `.yaml`, `.json`, `.jsonc` or `.toml`).** By name, case-folded and anywhere in the path, for batch 146's reason; asked of the path as resolved and as written, and a hook name at a repository's top that is a LINK makes its target count. Not a Makefile, package scripts or `.envrc`, which run when a person runs them and stay documented risk. `security/git_hooks.py` is the one answer |
+| **HK2** | **A `write` or `edit` to such a file asks whatever `tool_approvals` says, with §142's warning mark and a notice saying git runs it on this machine at the next commit, outside every sandbox, and why; `file_hook_write: ask \| refuse`, shipped `ask`, makes it a refusal (owner).** `refuse` refuses before any prompt and again in the handler, approved or not. A handler reached unapproved with such a file refuses, as LE6's does for a path outside the workspace. `read` and `view_image` are unaffected. An authority key in the frozen posture and a preset key on the `order` scale |
+| **HK3** | **A shell command whose tokens name such a file asks, whatever `allow_git_writes` says, as one naming `.git` does** (owner): `_command_touches_protected`'s token discipline, asked of HK1's answer. It is never sent to the decision model; WSL and SSH refuse it, as they refuse a protected segment; a line typed into an interactive session that names one asks |
+| **HK4** | **The container mounts the ones that EXIST read-only, beside `.git` and under the same `allow_git_writes` switch** (owner): at the top of the workspace's repository and of each nested one §140's bounded search finds, the hooks folder when it is inside the workspace, `.husky` (and the `.husky` a hooks path lies in), and each configuration name at the top and in `.config/`. A name that is a link is mounted at its target when that is inside the workspace. At most 32, the outermost of any nested pair, one search shared with the nested `.git` mounts |
+| **HK5** | **Git is asked, by absolute path.** `git rev-parse --git-path hooks`, with `core.fsmonitor=false`, the location variables (`GIT_DIR` and its siblings) removed and a 5 s limit, once per repository and held until its configuration files or the user's global ones change (by modification time and size). The program is found in an ABSOLUTE `PATH` entry, and only as `git.exe` on Windows, never in the current folder, which is the launch folder the agent writes. A git that is absent, fails or does not answer gives no hooks folder, and the name rules still apply |
+| **HK6** | **Hardened sets `file_hook_write: refuse`; default and permissive keep `ask`** (owner). The launch line says so |
+
+### What §143 deliberately does not change
+
+- **`.git` and `allow_git_writes`.** The refusal under `.git`, its switch and the `.git` mounts are
+  as §123 and §140 left them; HK4's mounts share the switch, and HK2's question does not, because
+  asking costs one prompt and says something a person should know.
+- **Reading.** A hook file reads as any other file in the workspace.
+- **The files a person runs.** A Makefile, package scripts and `.envrc` are still documented risk.
+
+### Built (batch 331)
+
+- **`security/git_hooks.py`** (new): `hook_name`, `hooks_dir_for` with its per-repository cache,
+  `hook_reason`, `hook_paths_in`, `hook_readonly_mounts`, and `_host_git`.
+- **`tools/builtin/file_ops.py`**: `_hook_of`, `_hook_write_error`; the approval check, the notice and
+  `_handler_target` ask HK1's question of the one resolution.
+- **`tools/builtin/shell.py`**, **`tools/builtin/shell_sessions.py`**: `_command_touches_hook` and its
+  five consumers.
+- **`security/sandbox.py`**, **`security/protected_paths.py`**: the mounts, and
+  `nested_git_readonly_mounts` takes the search's answer.
+- **`config.yaml`, `config_schema.py`, `security/posture.py`, `config_edit.py`, `core/presets.py`,
+  `core/reasoning/run_settings.py`**: `file_hook_write`, `HookWriteAnswer`, the hardened value and
+  launch line, and the run record.
+- **`tests/test_git_hooks.py`** (new): one class per decision, the measured chain end to end in
+  husky 9's layout through the real `dispatch()` and `git commit`.
+
+### Gap register (§143)
+
+- **A hook file a contained command creates where none existed is not mounted**: Docker cannot bind
+  what does not exist, and would make a missing source a root-owned folder. A `lefthook-local.yml`
+  beside a `lefthook.yml`, or a hooks folder `core.hooksPath` names before it exists, can be made from
+  the container. The file tools and the shell still ask about it.
+- **A repository past §140's bounds** is covered by the file tools and the shell by name, but its
+  hook files are not mounted read-only.
+- **An include in git's configuration is not followed for the cache**: a hooks path set in an
+  included file is seen when the repository's own configuration next changes, or at the next launch.
+- **`core.fsmonitor` in a `.git` a sandboxed `git init` creates** runs on the host when git runs in
+  that folder, an editor's repository scan included. §140 records that such a `.git` is the agent's,
+  and `docs/SECURITY.md` now says what that costs.
+
+---
+
+## §142. A file-tool path that leaves the workspace through a link
+
+**Found by a security review of the harness, confirmed by probes, decided with the owner and built in
+batch 330** (2026-12-06). Two defects in the file tools, both about a path that is not where it looks.
+The review report is not in the repository: it is in the gitignored `review/` folder, for the
+reasons `docs/REVIEW_MARATHON.md` gives.
+
+### What was measured (2026-12-06, main `1bf3297`, 0.3.44)
+
+- **The handler wrote a different path from the one the approval check approved.**
+  `_file_approval_check` resolved the path, and `write_run` and `edit_run` resolved it again and
+  wrote there, re-testing only the protected segments. In WSL, with a thread standing in for a
+  container process that swaps one link between a folder inside the workspace and one outside it,
+  374 of the 914 writes that ran without asking landed outside; with the folder swapped after the
+  check, every one did. On a Linux host the workspace is a bind mount, so a link a contained
+  command makes is a real link on the host with any target it likes, and under `contained`
+  (the permissive preset) such a command and the writes both run unasked: a prompt-injected page
+  could put a line in a shell start-up file.
+- **A prompt never said where a path really went.** `read`, `view_image`, `write` and `edit` had
+  no `approval_notice`, so the question named the path the model typed. `notes/todo.md`, a link a
+  cloned repository carries to `../../.bashrc`, asked "Allow write? notes/todo.md", and a yes
+  rewrote `~/.bashrc`: measured, the link untouched and the file outside replaced. No shell was
+  needed. Under hardened, where every write asks, such a prompt is routine.
+- **Printing a warning sign to a redirected stdout raised.** On Windows a redirected stdout is
+  cp1252, and `print("\N{WARNING SIGN}")` raised UnicodeEncodeError (measured), which matters for
+  the CLI half of LE3.
+- **Windows has no `dir_fd`**: `os.supports_dir_fd` is empty there and holds `open`, `mkdir`,
+  `rename` and `unlink` under WSL (measured).
+
+### Decisions (LE1-LE8)
+
+| # | Decision |
+|---|---|
+| **LE1** | **"Leaves the workspace through a link" is one predicate, `file_ops.link_escape`**: the path as WRITTEN (the workspace join, normalised, with §96's `/workspace/x` mapping chosen by the same computation as `resolve_path`) is inside the workspace, and the path as RESOLVED is outside it. `link/../x` counts. A path written outside (`/data/x`, `../x`) is not this case, and keeps §6's ask |
+| **LE2** | **`file_link_escape: ask \| refuse`, shipped `ask` (owner), covering `read`, `view_image`, `write` and `edit`.** `refuse` refuses before any prompt, in the refusal_check, and again in the handler, naming the real file and saying that naming it asks. An authority key in the frozen posture; `settings.json` refuses it as it refuses every key it does not know, and `/config` confirms it with its effect |
+| **LE3** | **Under `ask` the prompt asks with a warning (owner): a harness-computed notice names the path as written, says it is a link out of the workspace and names the real file, and both shells mark it.** The TUI's title reads `⚠ Allow write?`, the dialog's border is `$error` rather than the shared `$warning`, and the notice sits in a pinned block under the title instead of in the scrolled payload; the CLI heads the prompt with the sign and prints the notice under it, with `(!)` where stdout cannot encode the sign. No delay on Allow (owner): Deny already has the focus. The notice is ASCII but for the paths, which are shown with every unprintable character as its escape, because a link's NAME is the attacker's to choose |
+| **LE4** | **`file_outside_warning`, shipped off (owner), puts LE3's mark on every file-tool prompt whose real target is outside the workspace, link or not.** Off, a path written outside gets a plain notice naming the resolved file. An authority key, for LE5 |
+| **LE5** | **Hardened sets `file_link_escape: refuse` and `file_outside_warning: true`; default and permissive keep `ask` and `false`** (owner). Both are preset keys with a direction, `file_link_escape` on a new `order` scale read from the schema's own `Literal` (`PRESET_ORDERS`), so CP10's guard holds and an update fills them into a hardened install (CP4) |
+| **LE6** | **The handler decides on the path it uses.** Each of the four handlers resolves the path ONCE (`_handler_target`), asks the protected deny, LE2 and the approval question of that one value, and does its I/O on it. A target outside the workspace is touched only when a PERSON approved this call: `approved`, a name in the registry's `_INJECTABLE_PARAMS`, set by `dispatch()` from its own gate and callback, never from params. It defaults to False, so a caller that says nothing has asked nobody |
+| **LE7** | **On Linux and macOS a file inside the workspace is reached through handles** (owner): `json_store.write_text_beneath` and `open_beneath` open each folder of the resolved path from the workspace root with `O_DIRECTORY \| O_NOFOLLOW`, make a missing one with `mkdir(dir_fd=...)`, create the temp file `O_EXCL \| O_NOFOLLOW` and rename it with `src_dir_fd`/`dst_dir_fd` -- `_replace_through_temp`'s `dir_fd` form, one copy of the mechanics -- and a read opens the file `O_NOFOLLOW` and checks it is regular on the descriptor. A link swapped in after LE6's resolution raises `LinkInPath` and nothing is read or written. A rich format is converted from the bytes the descriptor read. Windows keeps the path-based I/O after LE6's check |
+| **LE8** | **What does not change**: §6's ask for a path written outside the workspace; the `.venastine/` deny and the `.git` write refusal (both now decided on LE6's one resolution); the shell and its classifier; §96's mapping; the TUI's diff after a write |
+
+### What §142 deliberately does not change
+
+- **§6.** An outside path a person can see still asks; only the disguised one is new.
+- **The approval layer's direction.** LE2 refuses and LE3 warns; neither turns an ask into a run.
+- **The shell.** A contained command can still make a link in the workspace; what changed is that
+  the file tools no longer follow one out without a person's yes.
+
+### Built (batch 330)
+
+- **`tools/builtin/file_ops.py`**: `_written_and_resolved` (with `resolve_path` as its second half),
+  `_written_inside`, `link_escape`, `_escape_of`, `_link_escape_error`, `_quoted`, `approval_view`,
+  `approval_notice_for`, `request_payload_for`, `_handler_target`, `_read_bytes_inside`,
+  `_read_file_bytes`, `_read_text`, `_read_rich_resolved`, `_write_text`; the four handlers take
+  `approved`.
+- **`json_store.py`**: `LinkInPath`, `beneath_supported`, `write_text_beneath`, `open_beneath`, and
+  `_replace_through_temp`'s `dir_fd`.
+- **`tools/registry.py`**: `approved` injected; the four tools' notice and request payload.
+- **`tui/screens.py`, `tui/app.py`, `tui/app.tcss`**: the marked modal. **`main.py`**:
+  `_warning_mark` and the marked CLI prompt.
+- **`config.yaml`, `config_schema.py`, `security/posture.py`, `config_edit.py`, `core/presets.py`,
+  `core/reasoning/run_settings.py`**: the two keys, `LinkEscapeAnswer`, `PRESET_ORDERS`, the
+  hardened values and launch line, and the run record.
+- **`tests/test_file_link_escape.py`** (new): one class per decision, the review's deterministic
+  case and a bounded race through the real `dispatch()`, the handles on POSIX, and both shells.
+
+### Gap register (§142)
+
+- **Windows reaches a file by path after LE6's check**, so a link swapped in between that check and
+  the write is followed. A container's link is not one Windows follows (SS45), and making one on
+  the host needs the host shell or a privilege the agent does not have.
+- **A person-approved path outside the workspace is reached by path**: the handles start at the
+  workspace root, and outside it the person's yes, with LE3's notice naming the file, is the
+  control.
+- **A link inside the workspace that points inside it** is followed as before and asks nothing;
+  only one that leaves is LE1's case.
+- **The other host-run files** -- a hooks folder `core.hooksPath` names inside the tree, a Makefile,
+  package scripts -- are the review's next finding, not this section's. §143 (batch 331) took the
+  hooks; a Makefile and package scripts stay documented risk.
+
 ---
 
 ## §141. Presets: hardened, permissive and the shipped default, picked before launch, and `custom` when the file differs

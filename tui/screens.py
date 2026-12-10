@@ -54,6 +54,19 @@ shapes that fail are not the ones a reader expects to be dangerous.
 A literal written in THIS file is left alone: it is ours and it is
 reviewed. The rule is mechanical, so it holds for the next screen
 somebody adds -- test_tui.py walks this file's AST and asserts it.
+
+AND THROUGH A `Shown`, NOT A BARE `Text` (ROADMAP_v3 §145, batch 333).
+Textual removes only BEL, BS, VT, FF and CR from what it draws and writes
+every other control character to the terminal, so `Text(x)` stopped markup
+and nothing else: a conceal sequence in a command hid its end on the
+permission modal's pinned headline (measured), and a cursor move or an
+OSC 52 clipboard write would reach the terminal from any modal. Each screen
+makes one `Shown` per compose and builds every non-literal renderable
+through it, which removes the sequences, counts them, and returns `Text`,
+so RA1 holds through it. The permission modal's also reveals invisible
+characters, batch 160's rule for an approval. A modal where a person
+decides puts `Shown.warnings()` above its buttons (TM2). The AST test now
+asks for a `Shown` where it asked for `Text`.
 """
 
 import json
@@ -77,6 +90,47 @@ from textual.widgets.selection_list import Selection
 from core import ansi
 from core.claims_view import claims_header, render_claims
 from core.replay import thread_row
+
+
+class Shown:
+    """Text from outside this file, as a modal may draw it, and what that
+    cost (ROADMAP_v3 §145, TM1).
+
+    Every terminal control sequence is removed, by the CLI's own
+    `ansi.for_display_counted`. With `reveal` -- the permission modal's,
+    batch 160's owner ruling that only an approval reveals -- invisible and
+    reordering characters are shown as `<U+...>` as well. Returns `Text`, so
+    RA1's markup rule holds through it.
+
+    ONE PER COMPOSE, because the count belongs to the question being asked
+    and a recomposed screen asks it again: `warnings` is what a modal where
+    a person decides shows above its buttons, in the CLI's words (TM2).
+    """
+
+    def __init__(self, reveal: bool = False) -> None:
+        self.controls = 0
+        self.revealed = 0
+        self._reveal = reveal
+
+    def __call__(self, value) -> Text:
+        clean, removed = ansi.for_display_counted(
+            "" if value is None else value)
+        self.controls += removed
+        if self._reveal:
+            clean, shown = ansi.reveal_invisible_counted(clean)
+            self.revealed += shown
+        return Text(clean)
+
+    def warnings(self) -> list:
+        """`[Static]` saying what was removed and revealed, or `[]`."""
+        lines = [line for line in (
+            ansi.controls_removed_line(self.controls),
+            ansi.characters_revealed_line(self.revealed)) if line]
+        if not lines:
+            return []
+        return [Static(Text("\n".join(f"\N{WARNING SIGN} {line}"
+                                      for line in lines)),
+                       id="modal-cleaned")]
 
 
 class ScrollBox(VerticalScroll):
@@ -124,7 +178,7 @@ class ScrollBox(VerticalScroll):
     """
 
 
-def asker_label(asked_by, depth) -> list:
+def asker_label(asked_by, depth, shown) -> list:
     """`[Label]` naming the run that raised a question, or `[]` (§47).
 
     ONE SENTENCE FOR THE THREE MODALS THAT CAN BE ASKED FROM INSIDE A RUN.
@@ -142,12 +196,12 @@ def asker_label(asked_by, depth) -> list:
     a branch, which is what keeps the placement rule (directly under the
     title, above anything the agent wrote) in one shape across the three.
 
-    `Text(...)` for RA1's reason -- an agent name comes from a file whose
-    author is not necessarily this project.
+    Through the screen's `shown` for RA1's reason and §145's -- an agent
+    name comes from a file whose author is not necessarily this project.
     """
     if not asked_by:
         return []
-    return [Label(Text(f"asked by {asked_by} (depth {depth})"),
+    return [Label(shown(f"asked by {asked_by} (depth {depth})"),
                   id="permission-asker")]
 
 
@@ -214,10 +268,19 @@ class PermissionScreen(ModalScreen[bool]):
 
     def __init__(self, tool_name: str, params: dict, notice: str = None,
                  rationale: str = None, headline: str = None,
-                 asked_by: str = None, depth: int = 0):
+                 asked_by: str = None, depth: int = 0,
+                 warning: bool = False):
         super().__init__()
         self._tool_name = tool_name
         self._params = params
+        # ROADMAP_v3 §142 (LE3). The harness judged this call one a person
+        # must not approve on reflex -- a file path a link leads out of the
+        # workspace, or, under `file_outside_warning`, any path outside it.
+        # The title carries the sign, the dialog's border turns from the
+        # shared $warning to $error, and the NOTICE moves out of the
+        # scrolled payload into a pinned block of its own directly under
+        # the title, because it is the sentence that names the real file.
+        self._warning = bool(warning)
         # ROADMAP_v2 §47. WHICH run raised this question, when it was
         # not the conversation itself. A subagent's approvals have
         # always surfaced here -- the channel is inherited -- and the
@@ -269,26 +332,38 @@ class PermissionScreen(ModalScreen[bool]):
         reason = self._rationale or "(none given)"
         rendered = (f"Agent's stated reason (its own words, unverified):\n"
                     f"  {reason}\n\n{rendered}")
-        if self._notice:
+        warned = self._warning and bool(self._notice)
+        if self._notice and not warned:
             rendered = f"{self._notice}\n\n{rendered}"
-        widgets = [Label(Text(f"Allow {self._tool_name}?"),
-                         id="permission-title")]
+        title = (f"⚠ Allow {self._tool_name}?" if self._warning
+                 else f"Allow {self._tool_name}?")
+        # §145 (TM1, TM3). Revealing as well as removing: this is the
+        # screen where a person authorises the bytes.
+        shown = Shown(reveal=True)
+        widgets = [Label(shown(title), id="permission-title")]
         # DIRECTLY under the title, above the headline and everything the
         # agent wrote: RA6's ordering says a harness fact is read before an
         # agent's claim, and which run is asking is the most harness-y fact
         # on the screen. See `asker_label` for the rest.
-        widgets.extend(asker_label(self._asked_by, self._depth))
+        widgets.extend(asker_label(self._asked_by, self._depth, shown))
+        if warned:
+            # §142 (LE3). Pinned, not scrolled: the payload box is seven
+            # rows and a long rationale would push the one sentence that
+            # names the real file below its fold.
+            widgets.append(Static(shown(self._notice),
+                                  id="permission-warning"))
         if self._headline:
-            # `Text(...)` is not optional here (batch 42, RA1). This is
-            # the most attacker-influenced string on the screen -- a
-            # model-authored command shown so a person can vet it --
-            # and `Static` renders a `str` through `Text.from_markup`,
-            # so `sed -i "s/[/]//" f.txt` would raise MarkupError
-            # inside compose(), leaving the screen pushed, unrendered
-            # and its dismissal callback never fired. test_tui.py walks
-            # this file's AST and asserts the wrapping.
+            # `shown(...)` is not optional here (batch 42, RA1; §145).
+            # This is the most attacker-influenced string on the screen --
+            # a model-authored command shown so a person can vet it -- and
+            # `Static` renders a `str` through `Text.from_markup`, so
+            # `sed -i "s/[/]//" f.txt` would raise MarkupError inside
+            # compose(), leaving the screen pushed, unrendered and its
+            # dismissal callback never fired; and a conceal sequence in it
+            # hid the end of the command (measured, batch 333). test_tui.py
+            # walks this file's AST and asserts the wrapping.
             widgets.append(ScrollBox(
-                Static(Text(self._headline), id="permission-command"),
+                Static(shown(self._headline), id="permission-command"),
                 id="permission-command-box"))
         # The id stays on the STATIC and the scroll container is a
         # `-box` sibling, rather than the other way round: a stylesheet
@@ -300,8 +375,10 @@ class PermissionScreen(ModalScreen[bool]):
         # `visual` -- and reading that attribute is how batch 42's
         # markup bug was caught.
         widgets.append(ScrollBox(
-            Static(Text(rendered), id="permission-params"),
+            Static(shown(rendered), id="permission-params"),
             id="permission-params-box"))
+        # §145 (TM2): above the answers, the CLI's place for it.
+        widgets.extend(shown.warnings())
         # ONE bar, centred, holding both answers (batch 49). Two
         # Buttons in a two-column Grid sat at the LEFT of their columns,
         # so a 16-wide Deny left ~22 dead columns beside it while Allow
@@ -322,7 +399,8 @@ class PermissionScreen(ModalScreen[bool]):
         # and this screen composes three children or four. A Vertical
         # does not care how many there are, so the template it guarded
         # against getting wrong is gone rather than documented.
-        yield Vertical(*widgets, id="permission-dialog")
+        yield Vertical(*widgets, id="permission-dialog",
+                       classes="link-warning" if self._warning else "")
 
     def on_mount(self) -> None:
         # ENTER DECLINES (batch 49). Focus lands on the first focusable
@@ -371,9 +449,10 @@ class GrantPickerScreen(ModalScreen[object]):
         # Every option starts UNSELECTED. A pre-ticked list would make the
         # convenient action the permissive one, and this prompt exists
         # precisely because nobody will be watching afterwards.
+        shown = Shown()
         options = [
-            Selection(Text(f"{name}  —  {description}" if description
-                           else name),
+            Selection(shown(f"{name}  —  {description}" if description
+                            else name),
                       name, False)
             for name, description in self._offered
         ]
@@ -385,6 +464,7 @@ class GrantPickerScreen(ModalScreen[object]):
                 "cancels the run. Nothing is saved.",
                 id="grant-help"),
             SelectionList(*options, id="grant-list"),
+            *shown.warnings(),
             # A bar with one button in it. NO focus call here and none on
             # ProjectKindScreen: neither screen HAS a declining button --
             # escape is the decline on both -- so there is nothing to
@@ -439,14 +519,16 @@ class SubagentSignoffScreen(ModalScreen[object]):
         self._depth = depth
 
     def compose(self) -> ComposeResult:
+        shown = Shown()
         if not self._candidates:
             yield Vertical(
-                Label(Text(f"Run {self._agent}?"),
+                Label(shown(f"Run {self._agent}?"),
                       id="permission-title"),
-                *asker_label(self._asked_by, self._depth),
-                Static(Text(f"{self._agent} needs no approval-gated "
-                            f"tools."),
+                *asker_label(self._asked_by, self._depth, shown),
+                Static(shown(f"{self._agent} needs no approval-gated "
+                             f"tools."),
                        id="permission-params"),
+                *shown.warnings(),
                 Horizontal(
                     Button("Run", variant="success", id="signoff-none"),
                     Button("Refuse", variant="error", id="signoff-refuse"),
@@ -454,21 +536,22 @@ class SubagentSignoffScreen(ModalScreen[object]):
                 id="permission-dialog",
             )
             return
-        options = [Selection(Text(name), name, False)
+        options = [Selection(shown(name), name, False)
                    for name in self._candidates]
         yield Vertical(
-            Label(Text(f"What may {self._agent} use without asking again?"),
+            Label(shown(f"What may {self._agent} use without asking again?"),
                   id="grant-title"),
             # BOTH branches, because either can be reached from inside a
             # run -- the no-candidates one is what a nested spawn of an
             # agent with no gated tools shows.
-            *asker_label(self._asked_by, self._depth),
+            *asker_label(self._asked_by, self._depth, shown),
             Static(
                 "Space toggles, then choose. Anything left unticked still "
                 "prompts you if the subagent tries it.\nRunning with none "
                 "selected is fine. Escape refuses the spawn entirely.",
                 id="grant-help"),
             SelectionList(*options, id="signoff-list"),
+            *shown.warnings(),
             Horizontal(
                 Button("Run with selected", variant="success",
                        id="signoff-ok"),
@@ -520,10 +603,12 @@ class MemoryPickerScreen(ModalScreen[object]):
         self._options = list(options)
 
     def compose(self) -> ComposeResult:
-        # Text(...): a memory is text a model proposed, so it must not be
-        # read as Rich markup (RA1's rule for anything this project did
-        # not write itself).
-        rows = [Selection(Text(label), memory_id, False)
+        # `shown(...)`: a memory is text a model proposed, so it must not
+        # be read as Rich markup (RA1's rule for anything this project did
+        # not write itself) or carry a control sequence to the terminal
+        # (§145).
+        shown = Shown()
+        rows = [Selection(shown(label), memory_id, False)
                 for label, memory_id in self._options]
         yield Vertical(
             Label("Forget which memories?", id="grant-title"),
@@ -533,6 +618,7 @@ class MemoryPickerScreen(ModalScreen[object]):
                 "cancels. /forget <id> still removes one by id.",
                 id="grant-help"),
             SelectionList(*rows, id="forget-list"),
+            *shown.warnings(),
             Horizontal(
                 Button("Forget selected", variant="error", id="forget-ok"),
                 Button("Cancel", variant="primary", id="forget-cancel"),
@@ -607,16 +693,17 @@ class QuestionScreen(ModalScreen[object]):
         # The question is the MODEL's, so its length is the one thing
         # this screen does not choose -- bounded and scrollable for the
         # same reason the payload block is.
+        shown = Shown()
         widgets = [Label("The assistant has a question", id="question-title"),
-                   *asker_label(self._asked_by, self._depth),
-                   ScrollBox(Static(Text(self._question), id="question-body"),
+                   *asker_label(self._asked_by, self._depth, shown),
+                   ScrollBox(Static(shown(self._question), id="question-body"),
                              id="question-body-box")]
 
         if self._options and self._multi:
             widgets.append(Static(
                 "Space toggles; several may be chosen.", id="question-help"))
             widgets.append(SelectionList(
-                *[Selection(Text(o), o, False) for o in self._options],
+                *[Selection(shown(o), o, False) for o in self._options],
                 id="question-list"))
             widgets.append(
                 Button("Answer", variant="success", id="question-ok"))
@@ -630,7 +717,7 @@ class QuestionScreen(ModalScreen[object]):
             # CLIPPED, and the same label at `width: 100%` wraps to two
             # centred lines instead.
             #
-            # `Text(option)` for batch 42's reason (RA1), which had
+            # `shown(option)` for batch 42's reason (RA1), which had
             # not reached a Button: these are the MODEL's words, and
             # measured on both the old pin and the new one, a
             # `Button` given a `str` sends it through markup parsing
@@ -639,7 +726,7 @@ class QuestionScreen(ModalScreen[object]):
             # branch above already wraps its `Selection`; this branch
             # simply had not.
             widgets.append(ScrollBox(
-                *[Button(Text(option), variant="primary",
+                *[Button(shown(option), variant="primary",
                          id=f"question-opt-{index}")
                   for index, option in enumerate(self._options)],
                 id="question-options"))
@@ -665,6 +752,7 @@ class QuestionScreen(ModalScreen[object]):
         trailing = [w for w in widgets if getattr(w, "id", "") == "question-ok"]
         for widget in trailing:
             widgets.remove(widget)
+        widgets.extend(shown.warnings())
         widgets.append(Horizontal(
             *trailing,
             Button("Discuss instead", variant="default", id="question-defer"),
@@ -771,18 +859,20 @@ class ReviewScreen(ModalScreen[object]):
         if self._round:
             body = (f"(refinement {self._round} of {self._max_rounds})\n\n"
                     f"{body}")
+        shown = Shown()
         yield Vertical(
             # `[{severity}]` is a MARKUP TAG to Rich, so this title
             # rendered WITHOUT its severity on every review modal from
             # §20 until batch 42 -- `[high]` parsed as an unknown
             # style over a zero-width span. The brackets are wanted
             # here; the parsing never was.
-            Label(Text(f"{kind} correction to {target}  [{severity}]"),
+            Label(shown(f"{kind} correction to {target}  [{severity}]"),
                   id="review-title"),
-            ScrollBox(Static(Text(body), id="review-body"),
+            ScrollBox(Static(shown(body), id="review-body"),
                       id="review-body-box"),
             Input(placeholder="Note for the reviewer (used by Refine)",
                   id="review-note"),
+            *shown.warnings(),
             # FOUR buttons in ONE row (batch 49). Stacked they cost 12 of
             # the 18 rows a dialog has on an 80x24 terminal, so the body
             # and the note pushed three of the four decisions off the
@@ -861,15 +951,17 @@ class ClaimsScreen(ModalScreen[None]):
         # CLI's /claims and this screen cannot disagree about a run.
         header = claims_header(self._title, len(self._claims),
                                self._partial)
+        # §145 (TM2): stripped and SILENT -- nothing is decided here.
+        shown = Shown()
         yield Vertical(
-            Label(Text(header), id="claims-title"),
+            Label(shown(header), id="claims-title"),
             # A ScrollBox, not a `max-height` Static (batch 49). EP3's
             # second rule was right about this one: a Static's
             # virtual_size follows its clamped box, so a run with more
             # claims than fit had the remainder GONE rather than below
             # the fold, on the one screen whose entire purpose is showing
             # all of them.
-            ScrollBox(Static(Text(render_claims(self._claims)),
+            ScrollBox(Static(shown(render_claims(self._claims)),
                              id="claims-body"),
                       id="claims-body-box"),
             id="claims-dialog",
@@ -902,17 +994,21 @@ class ConfirmScreen(ModalScreen[bool]):
         self._confirm_label = confirm_label
 
     def compose(self) -> ComposeResult:
+        shown = Shown()
+        # Before the warning is counted, since it is drawn below it.
+        confirm = shown(self._confirm_label)
         yield Vertical(
-            Label(Text(self._title), id="permission-title"),
+            Label(shown(self._title), id="permission-title"),
             # The body is a DIFF (/init's file list), so it is the one
             # here most able to outgrow the dialog -- 30 files measured at
             # 36 rows of content in a 16-row box, which took both buttons
             # off the bottom with it. Bounded and scrollable like the
             # payload block, for the same reason.
-            ScrollBox(Static(Text(self._body), id="permission-params"),
+            ScrollBox(Static(shown(self._body), id="permission-params"),
                       id="permission-params-box"),
+            *shown.warnings(),
             Horizontal(
-                Button(Text(self._confirm_label), variant="success",
+                Button(confirm, variant="success",
                        id="allow"),
                 Button("No", variant="error", id="deny"),
                 id="permission-buttons"),
@@ -953,12 +1049,14 @@ class NoticeScreen(ModalScreen[None]):
         self._button_label = button_label
 
     def compose(self) -> ComposeResult:
+        # §145 (TM2): stripped and SILENT -- nothing is decided here.
+        shown = Shown()
         yield Vertical(
-            Label(Text(self._title), id="permission-title"),
-            ScrollBox(Static(Text(self._body), id="permission-params"),
+            Label(shown(self._title), id="permission-title"),
+            ScrollBox(Static(shown(self._body), id="permission-params"),
                       id="permission-params-box"),
             Horizontal(
-                Button(Text(self._button_label), variant="primary",
+                Button(shown(self._button_label), variant="primary",
                        id="notice-ok"),
                 id="permission-buttons"),
             id="permission-dialog",
@@ -1004,11 +1102,12 @@ class ProjectKindScreen(ModalScreen[object]):
                            f"{self._reason}. Change it if that is wrong.")
         else:
             explanation = "Which kind of project is this?"
+        shown = Shown()
         yield Vertical(
             Label("Set up documentation for which kind of project?",
                   id="permission-title"),
             ScrollBox(Static(
-                Text(
+                shown(
                     f"{explanation}\n\n"
                     "software — ARCHITECTURE, ROADMAP, DEVLOG, "
                     "TECHNICAL_DEBT, DOCUMENTATION_STANDARDS, "
@@ -1018,6 +1117,7 @@ class ProjectKindScreen(ModalScreen[object]):
                     "OPEN_QUESTIONS, DOCUMENTATION_STANDARDS"),
                 id="permission-params"),
                 id="permission-params-box"),
+            *shown.warnings(),
             Horizontal(
                 Button("Software", variant="success", id="kind-software"),
                 Button("Research", variant="primary", id="kind-research"),
@@ -1056,19 +1156,20 @@ class AgentPickerScreen(ModalScreen[object]):
         self._runs = runs
 
     def compose(self) -> ComposeResult:
+        shown = Shown()
         items = [
             # Indented by the LINEAGE LEVEL the app read off
             # `widgets.lineage_rows`, which is the walk the sidebar
             # indents by -- not `AgentRow.depth`, which is the spawn
             # bound and parts company with the column wherever a span
             # adds a display level without adding a spawn level.
-            # `Text(...)` for RA1's reason: an agent name comes from a
+            # `shown(...)` for RA1's reason: an agent name comes from a
             # file this project did not necessarily write. Finished
             # runs read muted: they open like any other row, so the
             # mark is de-emphasis rather than a warning, and `live`
             # defaults True so a hand-built row renders as running.
             ListItem(
-                Label(Text(
+                Label(shown(
                     f"{'  ' * run.get('level', 0)}{run['label']}")),
                 classes="" if run.get("live", True) else "finished")
             for run in self._runs
@@ -1080,6 +1181,7 @@ class AgentPickerScreen(ModalScreen[object]):
             children.append(Static(
                 "Nothing is running, and this conversation has not "
                 "started yet.", id="agent-picker-empty"))
+        children.extend(shown.warnings())
         yield Vertical(*children, id="agent-picker-dialog")
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -1121,13 +1223,15 @@ class SessionKillScreen(ModalScreen[object]):
         self._rows = rows
 
     def compose(self) -> ComposeResult:
-        items = [ListItem(Label(Text(row["label"]))) for row in self._rows]
+        shown = Shown()
+        items = [ListItem(Label(shown(row["label"]))) for row in self._rows]
         children = [Label("Stop which session?", id="session-kill-title")]
         if items:
             children.append(ListView(*items, id="session-kill-list"))
         else:
             children.append(Static("Nothing is running.",
                                    id="session-kill-empty"))
+        children.extend(shown.warnings())
         yield Vertical(*children, id="session-kill-dialog")
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -1168,16 +1272,18 @@ class ThreadPickerScreen(ModalScreen[object]):
         self._note = note
 
     def compose(self) -> ComposeResult:
-        items = [ListItem(Label(Text(thread_row(t))))
+        shown = Shown()
+        items = [ListItem(Label(shown(thread_row(t))))
                  for t in self._threads]
         children = [Label("Resume which thread?", id="thread-title")]
         if self._note:
-            children.append(Static(Text(self._note),
+            children.append(Static(shown(self._note),
                                    id="thread-note"))
         if items:
             children.append(ListView(*items, id="thread-list"))
         else:
             children.append(Static("No saved threads yet.", id="thread-empty"))
+        children.extend(shown.warnings())
         yield Vertical(*children, id="thread-dialog")
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -1247,14 +1353,16 @@ class _RunPicker:
         raise NotImplementedError
 
     def compose(self) -> ComposeResult:
-        items = [ListItem(Label(Text(self.row(r)))) for r in self._runs]
-        children = [Label(Text(self.TITLE_TEXT), id="thread-title")]
+        shown = Shown()
+        items = [ListItem(Label(shown(self.row(r)))) for r in self._runs]
+        children = [Label(shown(self.TITLE_TEXT), id="thread-title")]
         if self._note:
-            children.append(Static(Text(self._note), id="thread-note"))
+            children.append(Static(shown(self._note), id="thread-note"))
         if items:
             children.append(ListView(*items, id="thread-list"))
         else:
-            children.append(Static(Text(self.EMPTY_TEXT), id="thread-empty"))
+            children.append(Static(shown(self.EMPTY_TEXT), id="thread-empty"))
+        children.extend(shown.warnings())
         yield Vertical(*children, id="thread-dialog")
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -1332,14 +1440,19 @@ class SecretScreen(ModalScreen[object]):
         self._confirm_label = confirm_label
 
     def compose(self) -> ComposeResult:
-        widgets = [Label(Text(self._title), id="permission-title")]
+        # The title and body can carry a prompt an `ssh` or `sudo` on
+        # the other end wrote (§145).
+        shown = Shown()
+        confirm = shown(self._confirm_label)
+        widgets = [Label(shown(self._title), id="permission-title")]
         if self._body:
             widgets.append(
-                ScrollBox(Static(Text(self._body), id="permission-params"),
+                ScrollBox(Static(shown(self._body), id="permission-params"),
                           id="permission-params-box"))
         widgets.append(Input(password=True, id="secret-value"))
+        widgets.extend(shown.warnings())
         widgets.append(Horizontal(
-            Button(Text(self._confirm_label), variant="success",
+            Button(confirm, variant="success",
                    id="secret-ok"),
             Button("Cancel", variant="error", id="secret-cancel"),
             id="permission-buttons"))
@@ -1390,19 +1503,22 @@ class SourcesScreen(ModalScreen[object]):
 
     def compose(self) -> ComposeResult:
         # The body names URLs a model asked for, so it is Text, never
-        # markup, and bounded and scrollable: 111 of them is a real list.
+        # markup, with no control sequence (§145), and bounded and
+        # scrollable: 111 of them is a real list.
+        shown = Shown()
         yield Vertical(
-            Label(Text(self._title), id="sources-title"),
-            ScrollBox(Static(Text(self._body), id="sources-body"),
+            Label(shown(self._title), id="sources-title"),
+            ScrollBox(Static(shown(self._body), id="sources-body"),
                       id="sources-body-box"),
             # Compact, one row each: all three answers stay in view beside a
             # list that takes the rest of the dialog.
-            Vertical(*[Button(Text(label), variant="primary", compact=True,
+            Vertical(*[Button(shown(label), variant="primary", compact=True,
                               id=f"sources-opt-{index}")
                        for index, label in enumerate(self._labels)],
                      id="sources-options"),
             Input(placeholder="...or write your own answer (a note for the "
                               "next attempt)", id="sources-text"),
+            *shown.warnings(),
             Horizontal(Button("Answer", variant="success", id="sources-ok"),
                        id="sources-buttons"),
             id="sources-dialog")
@@ -1454,12 +1570,14 @@ class ProviderPickerScreen(ModalScreen[object]):
         self._rows = list(rows)
 
     def compose(self) -> ComposeResult:
-        items = [ListItem(Label(Text(label))) for _name, label in self._rows]
-        items.append(ListItem(Label(Text("+ New provider")),
+        shown = Shown()
+        items = [ListItem(Label(shown(label))) for _name, label in self._rows]
+        items.append(ListItem(Label(shown("+ New provider")),
                               classes="new-provider"))
         yield Vertical(
             Label("Edit which provider?", id="provider-picker-title"),
             ListView(*items, id="provider-picker-list"),
+            *shown.warnings(),
             id="provider-picker-dialog")
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -1496,12 +1614,15 @@ class AccountPickerScreen(ModalScreen[object]):
         self._rows = list(rows)
 
     def compose(self) -> ComposeResult:
-        items = [ListItem(Label(Text(label))) for _account, label in self._rows]
-        items.append(ListItem(Label(Text("+ Add another account")),
+        shown = Shown()
+        items = [ListItem(Label(shown(label)))
+                 for _account, label in self._rows]
+        items.append(ListItem(Label(shown("+ Add another account")),
                               classes="new-account"))
         yield Vertical(
             Label("Use which ChatGPT account?", id="account-picker-title"),
             ListView(*items, id="account-picker-list"),
+            *shown.warnings(),
             id="account-picker-dialog")
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -1570,6 +1691,7 @@ class ProviderFormScreen(ModalScreen[object]):
     def compose(self) -> ComposeResult:
         title = ("New provider (OpenAI-compatible)" if self.is_new
                  else f"Edit {self._name}")
+        shown = Shown()
         fields = []
         if self.is_new:
             fields += [Label("Name"),
@@ -1588,7 +1710,7 @@ class ProviderFormScreen(ModalScreen[object]):
             key_words = "API key -- leave empty to keep the stored one"
         else:
             key_words = "API key -- none stored"
-        fields += [Label(Text(key_words)),
+        fields += [Label(shown(key_words)),
                    Input(password=True, placeholder="optional",
                          id="provider-key", compact=True)]
         if has_key:
@@ -1597,7 +1719,7 @@ class ProviderFormScreen(ModalScreen[object]):
         for flag, words in PROVIDER_FLAGS:
             if flag == "echoes_reasoning" and not self._echoes:
                 continue
-            fields.append(Checkbox(Text(words), bool(self._entry.get(flag)),
+            fields.append(Checkbox(shown(words), bool(self._entry.get(flag)),
                                    id=f"provider-flag-{flag}", compact=True))
         buttons = [Button("Save", variant="success", id="provider-save")]
         if not self.is_new:
@@ -1605,9 +1727,10 @@ class ProviderFormScreen(ModalScreen[object]):
                                   id="provider-delete"))
         buttons.append(Button("Cancel", id="provider-cancel"))
         yield Vertical(
-            Label(Text(title), id="permission-title"),
+            Label(shown(title), id="permission-title"),
             ScrollBox(*fields, id="provider-fields"),
             Static("", id="provider-error"),
+            *shown.warnings(),
             Horizontal(*buttons, id="permission-buttons"),
             id="permission-dialog")
 
@@ -1640,7 +1763,8 @@ class ProviderFormScreen(ModalScreen[object]):
         answer = self._answer()
         problem = self._validate(answer)
         if problem:
-            self.query_one("#provider-error", Static).update(Text(problem))
+            self.query_one("#provider-error", Static).update(
+                Shown()(problem))
             return
         self.dismiss(answer)
 

@@ -864,8 +864,13 @@ class TestTheRunHandsFetchUrlItsCorpus:
             return {"url": URL, "content": "text"}
 
         mocker.patch("core.loop.registry.dispatch", side_effect=dispatch)
+        # The address is in the thread, as a pass's sources are; one no
+        # message holds is refused (ROADMAP_v3 §148).
+        memory = FakeMemory()
+        memory._next_messages.append({"role": "user",
+                                      "content": f"read {URL}"})
         run_to_completion(RunAgentLoop._run(
-            memory=FakeMemory(), system_prompt="s", provider_name="ANTHROPIC",
+            memory=memory, system_prompt="s", provider_name="ANTHROPIC",
             model="m", context=None, max_steps=4, max_total_tokens=None,
             **_authorization_kwargs(RunAuthorization(corpus=corpus))))
 

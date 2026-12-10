@@ -579,6 +579,36 @@ workspace_dir: .
 # work inside a project you launched from -- that is already the project.
 workspace_is_project: false
 
+# AUTHORITY -- part of the frozen security posture (ROADMAP_v3 §142). What
+# read, view_image, write and edit do with a path that is inside the
+# workspace as written and outside it once its links are followed --
+# `notes/todo.md` that is really a link to ~/.bashrc, from a cloned
+# repository or made by a sandboxed command:
+#   ask     ask you, with a warning: the prompt is marked with a warning
+#           sign and names the real file outside the workspace
+#   refuse  refuse it without asking; the agent is told the real path, and
+#           naming that path asks you as any outside path does
+# A path you can see is outside (/data/x, ../x) is not this case: it asks.
+file_link_escape: ask
+
+# AUTHORITY -- part of the frozen security posture (ROADMAP_v3 §142). On,
+# every read, view_image, write or edit prompt about a file outside the
+# workspace carries that same warning, link or not. Off, only a path a link
+# leads out of the workspace does, and an outside path you named gets a
+# plain line naming the file.
+file_outside_warning: false
+
+# AUTHORITY -- part of the frozen security posture (ROADMAP_v3 §143). What
+# write and edit do with a file git runs on this machine, outside every
+# sandbox, at your next commit: anything in the folder core.hooksPath names
+# (when that is not .git/hooks), in a .husky folder, or a
+# .pre-commit-config.yaml or lefthook configuration file:
+#   ask     ask you, with a warning saying git runs the file
+#   refuse  refuse it without asking
+# A shell command that names one of these asks either way, and the sandbox
+# mounts the ones that exist read-only, as it does .git.
+file_hook_write: ask
+
 # Hard reject before opening, in both directions (25 MB).
 max_file_size_bytes: 25000000
 
@@ -720,16 +750,19 @@ network_host_min_interval_s: 1.0
 #               sandbox_max_disk_growth_mb 4096, sandbox_max_file_mb 1024,
 #               and write and edit ask. Best on a fresh setup: chown,
 #               changing a file an earlier root command made and installing
-#               into the image fail (a venv in the workspace or /tmp works)
+#               into the image fail (a venv in the workspace or /tmp works).
+#               A file path a link leads out of the workspace is refused,
+#               and every file prompt about a path outside it is marked
 #   permissive  read, write, edit, view_image, shell and the shell
 #               sessions on, shell_approval_mode contained, allow_git_writes
 #               on. The host fallback and its auto-approve stay off
 # Run with --preset NAME, or /config preset NAME in the TUI, to apply one:
 # it WRITES that preset's value into each of the keys it covers, here, and
 # sets this line, and later launches keep it. The keys it covers are the
-# shell_approval_mode, allow_*, sandbox_* flag and disk keys and
-# redact_tool_outputs below, the tool_permissions entries that ship false,
-# and tool_approvals write and edit -- never the classifier's settings, the
+# shell_approval_mode, allow_*, sandbox_* flag and disk keys,
+# redact_tool_outputs, file_link_escape, file_outside_warning and
+# file_hook_write, the tool_permissions entries that ship false, and
+# tool_approvals write and edit -- never the classifier's settings, the
 # provider rosters, or anything else in this file.
 # Edit one of those keys afterwards, by hand or with /config, and the
 # config is `custom (from <this preset>)`: run exactly as the file says,
@@ -925,7 +958,11 @@ shell_classifier_max_risk: 0.25
 shell_classifier_max_modification: 0.5
 
 # AUTHORITY -- networkedness: the probability it uses the network. Passes
-# at or below it.
+# at or below it. A command the harness KNOWS uses the network -- the call
+# declared requires_network, or it is a command that does -- counts as 1, so
+# below 1 it fails without the decision model being asked, and
+# shell_classifier_on_fail decides what that does (ROADMAP_v3 §144). At 1, a
+# networked command may run on the model's word about the other three.
 shell_classifier_max_network: 0.5
 
 # The image sandboxed commands run in, under Docker or Podman (whichever

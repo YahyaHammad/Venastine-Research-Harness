@@ -17,6 +17,19 @@ not here: only where `tiered` would ask (JV11), and only for a single
 command that runs in the container (JV12, ROADMAP_v2 §28's two recorded
 limits). This module knows nothing about shells.
 
+WHAT THE HARNESS ALREADY KNOWS IS NOT ASKED (ROADMAP_v3 §144, NK1). The
+state never says the call declared `requires_network`, and JV4 keeps it
+that way; so the model answered "will this use the network?" from the
+command's text, and `make` with a declared network looked local. Measured
+(batch 332): `make`, `pytest`, `npm test` and `python build.py`, each
+declaring the network, ran unasked under `classified` on a PASS where
+`tiered` asked. Now a call the harness knows uses the network -- declared,
+or a command it recognises as networked -- counts as networkedness 1, and
+when `shell_classifier_max_network` is below 1 that fails without the model
+being asked (`known_network_verdict`); `on_fail` decides what a failure
+does, as it does for the model's own. At 1 or above no value fails, and the
+model is asked as before.
+
 IT NEVER RAISES, and nothing it returns can mean "run unasked" except a
 PASS (JV10). A model that is slow, unreachable, misconfigured or malformed
 gives ERROR, and the gate asks on ERROR (JV13). `classify` is total for that
@@ -187,6 +200,9 @@ class Verdict:
     model: str = ""
     elapsed_s: float = 0.0
     at: float = 0.0             # time.monotonic() when it was made
+    # ROADMAP_v3 §144 (NK1): the harness decided this from the network it
+    # knows the call uses, and the model was not asked.
+    known_network: bool = False
 
     def asks(self, settings: Settings) -> bool:
         """The gate's question: must a human say yes? PASS is the only
@@ -226,6 +242,24 @@ def judge(values: dict, settings: Settings, model: str = "",
     return Verdict(outcome=FAIL if failed else PASS, values=tuple(ordered),
                    failed=tuple(failed), model=model, elapsed_s=elapsed_s,
                    at=time.monotonic())
+
+
+def known_network_verdict(settings: Settings) -> Optional[Verdict]:
+    """The verdict for a call the harness KNOWS uses the network, without
+    asking the model, or None when the model should be asked (ROADMAP_v3
+    §144, NK1, NK2).
+
+    Networkedness is then a fact, 1, rather than a guess from the text.
+    Below a threshold of 1 that fails, and nothing the model says about the
+    other three questions could make it pass, so the model is not asked. At
+    1 or above no value fails it: a person who set that has said a networked
+    command may run on the model's word, and the model is asked as before.
+    """
+    if settings.threshold("network") >= 1.0:
+        return None
+    return Verdict(outcome=FAIL, values=(("network", 1.0),),
+                   failed=("network",), at=time.monotonic(),
+                   known_network=True)
 
 
 def _error(text: str, elapsed_s: float = 0.0) -> Verdict:
@@ -636,12 +670,19 @@ CACHE = VerdictCache()
 
 
 def verdict_for(key: tuple, command: str, project_path: str,
-                settings: Settings) -> Verdict:
-    """The gate's entry point: the held verdict, or a fresh one, stored."""
+                settings: Settings, network_known: bool = False) -> Verdict:
+    """The gate's entry point: the held verdict, or a fresh one, stored.
+
+    *network_known* is the harness's own network fact for the call (§144,
+    NK1): when it holds and the threshold is below 1, the verdict is the
+    harness's, held like the model's so the gate, the handler and the
+    prompt read one answer."""
     held = CACHE.get(key)
     if held is not None:
         return held
-    verdict = classify(command, project_path, settings)
+    verdict = known_network_verdict(settings) if network_known else None
+    if verdict is None:
+        verdict = classify(command, project_path, settings)
     CACHE.store(key, verdict)
     return verdict
 
@@ -724,7 +765,11 @@ def test_lines(command: str) -> list:
     if key is None:
         lines.append(f"Not sent to the decision model: {why}.")
         return lines
-    verdict = classify(command, config.WORKSPACE_DIR, settings)
+    verdict = None
+    if shell.classifier_network_known(command):
+        verdict = known_network_verdict(settings)
+    if verdict is None:
+        verdict = classify(command, config.WORKSPACE_DIR, settings)
     CACHE.store(key, verdict)
     lines.append(describe(verdict, settings))
     if verdict.outcome == PASS:
@@ -764,6 +809,12 @@ def describe(verdict: Verdict, settings: Settings) -> str:
         return (f"The decision model gave no verdict ({verdict.error}), so "
                 f"this asks, as tiered would. This command keeps asking "
                 f"until /classifier clear.")
+    if verdict.known_network:
+        return (f"The harness knows this command uses the network (the call "
+                f"declared it, or the command is one that does), so "
+                f"networkedness is 1.00 (needs <= "
+                f"{settings.threshold('network'):.2f}, FAILS) and the "
+                f"decision model was not asked.")
     parts = []
     for metric in METRICS:
         value = verdict.value(metric.name)
