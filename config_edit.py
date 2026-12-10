@@ -221,6 +221,12 @@ AUTHORITY_EFFECT = {
         "whether every file-tool prompt about a path outside the workspace "
         "carries a warning, or only one a link leads out of it. Off, a path "
         "you named outside the workspace is asked about with a plain line."),
+    # ROADMAP_v3 §143 (HK2). `ask` is the looser answer.
+    "file_hook_write": (
+        "what write and edit do with a file git runs on this machine at a "
+        "commit -- a folder core.hooksPath names, .husky/, "
+        ".pre-commit-config.yaml or a lefthook configuration: `ask` asks "
+        "you with a warning, `refuse` refuses it without asking."),
     "ensemble_models": (
         "which providers N research passes are sent to. Every entry is a "
         "provider that receives your research content."),

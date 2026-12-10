@@ -66,6 +66,8 @@ _POSTURE_KEYS = {
     # ROADMAP_v3 §142 (LE5).
     "file_link_escape": "file_link_escape",
     "file_outside_warning": "file_outside_warning",
+    # ROADMAP_v3 §143 (HK2).
+    "file_hook_write": "file_hook_write",
 }
 _HARDENING_KEYS = {
     "no_new_privileges": "sandbox_no_new_privileges",
@@ -260,6 +262,8 @@ class TestEveryKnobIsPlaced:
             # ROADMAP_v3 §142 (LE5), the owner's choice.
             "file_link_escape": "refuse",
             "file_outside_warning": True,
+            # ROADMAP_v3 §143 (HK2), the owner's choice.
+            "file_hook_write": "refuse",
         }
 
     def test_an_order_key_reads_its_values_from_the_schema(self):
@@ -362,8 +366,9 @@ class TestTheStateIsWorkedOutFromTheValues:
         state = config_schema.preset_state(_document(
             "default", **{name.replace(".", "__"): value for name, value in
                           config_schema.PRESETS["hardened"].items()}))
-        assert len(state.differs) == 10
-        assert state.describe().endswith(", and 6 more)")
+        # 11 since batch 331: `file_hook_write` (ROADMAP_v3 §143, HK2).
+        assert len(state.differs) == 11
+        assert state.describe().endswith(", and 7 more)")
 
     def test_the_validated_config_answers_as_the_document_does(self):
         cfg = config_schema.validate(_document(

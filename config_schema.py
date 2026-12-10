@@ -173,6 +173,10 @@ ShellClassifierOnFail = Literal["ask", "reject"]
 #: Loosest first, which is the order `PRESET_ORDERS` reads.
 LinkEscapeAnswer = Literal["ask", "refuse"]
 
+#: ROADMAP_v3 §143 (HK2): what `write` and `edit` do with a file git runs on
+#: this machine (security/git_hooks.py). Loosest first, for `PRESET_ORDERS`.
+HookWriteAnswer = Literal["ask", "refuse"]
+
 
 def _http_url_or_empty(value: Any) -> Any:
     """Empty, or an http(s) URL. A typo in the endpoint that decides
@@ -434,6 +438,9 @@ class HarnessConfig(_Model):
     # path outside it says so. Frozen into the posture beside the rest.
     file_link_escape: LinkEscapeAnswer
     file_outside_warning: StrictBool
+    # ROADMAP_v3 §143 (HK2). AUTHORITY: whether a write or an edit to a file
+    # git runs on this machine asks, with a warning, or is refused.
+    file_hook_write: HookWriteAnswer
     max_file_size_bytes: PositiveInt
     max_read_lines: PositiveInt
     max_read_chars: PositiveInt
@@ -793,6 +800,8 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     # through a link, and the warning on a prompt about any outside path.
     "file_link_escape",
     "file_outside_warning",
+    # ROADMAP_v3 §143 (HK2): a write or an edit to a file git runs.
+    "file_hook_write",
     "ensemble_models",
     "critic_model",
     "embedder_model",
@@ -1184,6 +1193,8 @@ PRESET_SCALARS = (
     # ROADMAP_v3 §142 (LE5).
     "file_link_escape",
     "file_outside_warning",
+    # ROADMAP_v3 §143 (HK2).
+    "file_hook_write",
 )
 
 #: The table entries a preset sets (CP2): every tool that ships off, which
@@ -1252,6 +1263,7 @@ _DEFAULT_PRESET = {
     "redact_tool_outputs": True,
     "file_link_escape": "ask",
     "file_outside_warning": False,
+    "file_hook_write": "ask",
     "tool_permissions.read": False,
     "tool_permissions.view_image": False,
     "tool_permissions.write": False,
@@ -1285,6 +1297,9 @@ PRESETS = MappingProxyType({
         # outside it carries the warning.
         "file_link_escape": "refuse",
         "file_outside_warning": True,
+        # ROADMAP_v3 §143 (HK2), the owner's choice: a write or an edit to
+        # a file git runs on this machine is refused.
+        "file_hook_write": "refuse",
     }),
     # CP6, the owner's list: the tools a casual user turns on anyway, a
     # contained command unasked, and a writable .git. The host fallback and
@@ -1332,6 +1347,7 @@ PRESET_DIRECTION = MappingProxyType({
     "redact_tool_outputs": "on",
     "file_link_escape": "order",
     "file_outside_warning": "on",
+    "file_hook_write": "order",
     "tool_permissions.read": "off",
     "tool_permissions.view_image": "off",
     "tool_permissions.write": "off",
@@ -1355,6 +1371,7 @@ SHELL_MODE_STRICTNESS = ("never", "contained", "classified", "tiered",
 #: whose order says so (ROADMAP_v3 §142, LE5).
 PRESET_ORDERS = MappingProxyType({
     "file_link_escape": get_args(LinkEscapeAnswer),
+    "file_hook_write": get_args(HookWriteAnswer),
 })
 
 #: Preset keys whose shipped value is the loose one and that hardened

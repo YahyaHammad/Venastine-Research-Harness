@@ -942,6 +942,14 @@ Before §142 such a path asked as any outside path does, and the question named 
 
 **An AUTHORITY key** in the frozen posture and a preset key: hardened sets `true` (LE5).
 
+### `file_hook_write`
+
+`ask` or `refuse`; shipped `ask` (ROADMAP_v3 §143, HK2, batch 331). What `write` and `edit` do with a file git runs on this machine at a commit, outside every sandbox: anything in the folder `core.hooksPath` names when that is not under `.git`, anything in a `.husky` folder, pre-commit's `.pre-commit-config.yaml`, and lefthook's configuration files (`security/git_hooks.py` holds the list).
+
+Before §143 such a write ran unasked wherever writes inside the workspace did -- `.git` was the only part of a repository refused -- and the next commit ran it on the host. `ask` asks every time, whatever `tool_approvals` says, with the warning mark §142 introduced and a notice saying why; `refuse` refuses it before anyone is asked, and again in the handler. `read` is unaffected. A shell command naming such a file asks under either answer, and the container mounts the ones that exist read-only beside `.git` while `allow_git_writes` is off.
+
+**An AUTHORITY key** in the frozen posture, and a preset key on the `order` scale: hardened sets `refuse` (HK6).
+
 ### `max_file_size_bytes`
 
 25 MB — hard reject before opening
@@ -1244,7 +1252,7 @@ not which.
 `default`. The owner's request (batch 327): the shipped values are a balance
 between security and working with existing projects, and moving to a stricter
 or a looser one meant editing this file key by key. A preset is a fixed value
-for every key it covers -- the seventeen frozen-posture keys, the
+for every key it covers -- the eighteen frozen-posture keys, the
 `tool_permissions` entries that ship false, and `tool_approvals` `write` and
 `edit` -- and `config_schema.PRESETS` holds all three: `default` is the
 shipped values (a test holds the two together), `hardened` turns on every

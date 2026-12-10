@@ -36058,3 +36058,107 @@ folder `core.hooksPath` names, a Makefile, package scripts) are the review's nex
 
 The branch is 0.3.44-b.1.file-link-escape: it changes code, so a merge releases it as the next
 patch.
+
+## Batch 331 -- the files in a repository's working tree that git runs (ROADMAP_v3 §143, HK1-HK6) (2026-12-10)
+
+**Found.** The security review batch 330 came from found a third defect: `.git` was the only part of
+a repository the agent could not write, and git runs more than `.git` holds. Re-measured on §142's
+branch (0.3.44-b.1) before anything changed: in a repository with `core.hooksPath=.husky`,
+`write .husky/pre-commit` was neither refused nor asked about with `write` unapproved inside the
+workspace, as permissive ships it; it wrote, and the next `git commit` ran it on the host. The same
+write under `.git/hooks` was refused, as WD3 says.
+
+**Decided with the owner**, every answer in §143's record: a "file git runs" is the folder
+`core.hooksPath` names, anything under `.husky`, and pre-commit's and lefthook's configuration (HK1),
+not a Makefile, package scripts or `.envrc`; a `write` or `edit` to one asks with §142's warning, and
+a new key makes it a refusal (`file_hook_write`, shipped `ask`; HK2), which hardened sets (HK6); a
+shell command naming one asks, as one naming `.git` does (HK3); and the container mounts the ones
+that exist read-only beside `.git` (HK4).
+
+**Built.**
+- **One answer** (HK1, HK5): `security/git_hooks.py`. `hook_name` is the name rule, case-folded and
+  anywhere in the path; `hooks_dir_for` asks git itself, `git rev-parse --git-path hooks`, once per
+  repository, and holds the answer until the repository's configuration files or the user's global
+  ones change; `hook_reason` asks both of the path as resolved and as written, and treats the target
+  of a hook name that is a link at the repository's top as the hook. Git is found in an absolute
+  `PATH` entry, only as `git.exe` on Windows, and run with `core.fsmonitor=false`, the location
+  variables removed and a 5 s limit; a git that is absent, fails or does not answer gives no hooks
+  folder, and the name rules still apply.
+- **The file tools** (HK2): `_file_approval_check` asks for a `write` or `edit` to such a file
+  whatever `tool_approvals` says; `approval_view` adds a marked notice saying git runs it at the next
+  commit and why, beside §142's link and outside notices rather than instead of them;
+  `_hook_write_error` refuses under `file_hook_write: refuse`, in the refusal_check and both writing
+  handlers; and `_handler_target` refuses one it reaches unapproved. `read` and `view_image` are
+  unaffected.
+- **The shell** (HK3): `_command_touches_hook` reads a command's tokens as
+  `_command_touches_protected` does and asks HK1's question of each. The gate asks, the decision
+  model is never sent it, the prompt says why, WSL and SSH refuse it, and a line typed into an
+  interactive session asks.
+- **The container** (HK4): `git_hooks.hook_readonly_mounts` binds each hook folder and file that
+  exists read-only, from the one nested search the `.git` mounts use
+  (`nested_git_readonly_mounts` takes its answer), under `allow_git_writes`: the hooks folder when it
+  is inside the workspace, `.husky` (and the `.husky` a hooks path lies in), and each configuration
+  name at a repository's top and in `.config/`, a link's target in place of the link, at most 32.
+- **The key** (HK2, HK6): `HookWriteAnswer`, the schema, `config.yaml`, the frozen posture,
+  `HARNESS_AUTHORITY_KEYS`, `PRESET_SCALARS` on the `order` scale, `config_edit.AUTHORITY_EFFECT`,
+  hardened's value and launch line, and the research run's settings record.
+
+**Measured on the way.** `git rev-parse --git-path hooks` printed `.husky/_` at the top of a
+repository whose hooks path was set to that, `../../.husky/_` two folders down, and `.git/hooks`
+with the setting removed (git 2.54). Husky 9 points the hooks path at `.husky/_`, whose scripts run
+`.husky/<hook>` through `sh`, so protecting the hooks path alone would leave the file that runs
+writable. `json_store.write_text_atomic` keeps no mode, so on Linux and macOS a plain hook the file
+tools rewrite loses its executable bit and git skips it, while husky's hooks and the configuration
+files still take effect; git for Windows runs a hook whatever its mode.
+
+**Not changed here** (§143's gap register): a hook file a contained command creates where none
+existed is not mounted, since Docker cannot bind what does not exist; a repository past §140's search
+bounds is covered by name in the file tools and the shell but not mounted; an include in git's
+configuration is not followed for the cache; and `core.fsmonitor` in a `.git` a sandboxed `git init`
+makes, which `docs/SECURITY.md` now names. A Makefile, package scripts and `.envrc` stay documented
+risk.
+
+**Verification.**
+- **Against §142's production code** (`b134f1c`: every production file this batch changed put back,
+  the new `security/git_hooks.py` kept so the tests run against the old behaviour rather than a
+  missing import, and the one new shell name the test file imports stubbed) 29 of the 73 new tests
+  fail in WSL and 28 on Windows, where three link tests skip. They fail on the defect itself: the
+  end-to-end test's commit RAN the payload the unasked write planted, `dispatch()` raised no
+  question for `.husky/pre-commit`, the approval check answered False, the shell ran
+  `cat .husky/pre-commit` unasked, and the argv held no hook mount. The ones that pass test the new
+  module itself (the names, git's answer and its cache, the absolute-path lookup) or are controls.
+- **Mutation pass**, on a copy of the tree, one or more per decision: 29 mutations (the `.husky` name
+  dropped or not folded; the hooks path, the written path or a linked name's target ignored; the
+  approval check, the refusal or the handler's backstop dropped, `refuse` always on, reads asking
+  too, the warning mark dropped; the shell gate, the `=` tail, the classifier, WSL, SSH or an
+  interactive session ignoring it; no mounts, mounts outside the `allow_git_writes` switch, mounts
+  writable, nested mounts kept, a subfolder's `.husky` not brought in, the cap ignored; relative
+  `PATH` entries or `git.bat` taken; the cache never refreshed or never held; a timeout escaping;
+  hardened asking). All 29 killed, each by the test it targets while the rest of the file passed.
+  One ran on Windows (`git.bat`), the rest in WSL.
+- **The review's probe, rerun on this branch**: `.husky/pre-commit` now asks, `write_run` reached
+  unapproved refuses it, and the commit ran nothing.
+- **New tests**: Windows 70 passed and 3 skipped (no symlink privilege); WSL 72 passed and 1 skipped
+  (the `git.bat` test is Windows's). Writing the mutation pass found three decisions with no test
+  aimed at them -- a `.husky` link below a repository's top seen only as written, husky 9's hooks
+  path mounted once through its parent, and `git.bat` ahead of the real git on PATH -- and each got
+  one before the pass ran.
+- **The first full run failed one test**, `test_every_memo_in_production_is_reset_or_exempt`: the
+  hooks cache is process state, and the census found it unaccounted for. It is now in
+  `tests/conftest.py`'s `PROCESS_MEMOS`, cleared before and after every test through
+  `git_hooks.clear_cache`. That costs a git call in every shell test whose workspace is the
+  checkout, and measured it costs nothing visible: the run after took 3:34 against 3:40.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12766 passed, 153 skipped, none failed,
+  in 3:34.
+- ruff (0.15.21) is clean after one fix (a quoted annotation). bandit (1.9.4) finds nothing outside
+  the baseline, against a copy with its filenames in the form bandit prints on Windows; its first run
+  caught the new test file's `subprocess` import and call and three `chmod 0o755`, now each marked
+  with its reason. `scripts/bandit-count-check.py` reports that none of the baseline's 62 (file, test) pairs grew. pip-audit finds nothing in the three requirement files. No workflow or
+  requirements file is in the diff.
+- The scratchpad venv had lost its interpreter again since batch 330, and was rebuilt from the uv
+  cache with the same direct pins (four indirect packages came in a patch newer). Exports and the
+  suite's worktree take `providers.json` from `providers.json.example`.
+
+The branch is `hooks-network-modals`, stacked on `file-link-escape` and versioned on its own:
+0.3.44-b.1.hooks-network-modals. It changes code, so a merge releases it as the next patch.

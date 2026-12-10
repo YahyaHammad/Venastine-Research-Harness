@@ -43,7 +43,8 @@ def _hardened_says() -> str:
         f"has used {values['sandbox_max_disk_growth_mb']:,} MB of disk, and "
         f"no file it writes may pass {values['sandbox_max_file_mb']:,} MB; "
         "a file path a link leads out of the workspace is refused, and every "
-        "file prompt about a path outside it carries a warning")
+        "file prompt about a path outside it carries a warning; and a write "
+        "or an edit to a file git runs at a commit is refused")
 
 
 _SAYS = {

@@ -131,6 +131,7 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             "allow_git_writes": security.allow_git_writes,
             "file_link_escape": security.file_link_escape,
             "file_outside_warning": security.file_outside_warning,
+            "file_hook_write": security.file_hook_write,
             "redact_tool_outputs": security.redact_tool_outputs and not security.redact_off_env,
             "container_hardening": asdict(security.container_hardening),
         },

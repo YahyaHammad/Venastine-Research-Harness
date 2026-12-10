@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§143. The files in a repository's working tree that git runs on this machine** - **(BUILT in batch 331)** (found by the same security review: `.git` was the only part of a repository the agent could not write, and a project whose `core.hooksPath` points into the tree took `write .husky/pre-commit` unasked, which the next commit ran on the host. The folder a hooks path names, `.husky`, and pre-commit's and lefthook's configuration now count as files git runs: a `write` or `edit` to one asks with a warning whatever `tool_approvals` says, or is refused under `file_hook_write: refuse`, which hardened sets; a shell command naming one asks; and the container mounts the ones that exist read-only beside `.git`; git is asked where its hooks are, by absolute path; HK1-HK6)
 - **§142. A file-tool path that leaves the workspace through a link** - **(BUILT in batch 330)** (found by a security review and confirmed by probes: the file tools resolved a path to approve it and again to write it, so a link swapped in between sent a write approved as inside the workspace to a file outside it, and a prompt about a path that was a link out of the workspace named only the path the model typed. Each handler now resolves once and touches a target outside the workspace only on a person's yes, reaches a file inside it through handles that follow no link on Linux and macOS, and a link out of the workspace asks with a warning naming the real file, or is refused under `file_link_escape: refuse`, which hardened sets; LE1-LE8)
 - **§141. Presets: hardened, permissive and the shipped default, picked before launch, and `custom` when the file differs** - **(BUILT in batch 327)** (the owner's request: the shipped configuration balances security against working with existing projects, and switching to a stricter or a looser one meant editing config.yaml by hand, key by key. `--preset hardened|permissive|default` or `/config preset` writes a fixed preset's values into the security and tool keys beside `preset:`, later launches keep it, and an edit to one of those keys makes the config `custom (from <preset>)`; hardened turns on every protection that ships off, permissive turns on read, write, edit and shell without the host fallback, and a drift guard makes every new protection a decision about hardened; CP1-CP10)
 - **§140. What a sandboxed command could still leave on this machine: a device node, a file capability, a nested repository's hooks and a full disk** - **(BUILT in batch 322)** (an outside security review, assuming shell on and commands approved without asking, found the container kept `MKNOD` and `SETFCAP`, mounted only the workspace's top `.git` read-only, and had no size limit of any kind; measured, a block-device node and a file capability could be left in the workspace, a vendored checkout's hook rewritten, and the disk filled at 1.4 GB/s, while Docker Desktop ignored `--storage-opt size`. Both capabilities are dropped and each nested repository's `.git` is read-only, by default; a free-space floor stops a command on any route on this machine at 1 GB free; a per-command growth cap and a per-file cap are there to turn on; CD1-CD6)
@@ -3112,6 +3113,82 @@ leaked PID.
   `AGENTS.md` names by name.
 ---
 
+## §143. The files in a repository's working tree that git runs on this machine
+
+**Found by the same security review as §142, re-measured, decided with the owner and built in batch
+331** (2026-12-10). `.git` was the only part of a repository the agent could not write, and git runs
+more than what `.git` holds. The review report is in the gitignored `review/` folder.
+
+### What was measured (2026-12-10, on §142's branch, 0.3.44-b.1)
+
+- **A hook written into an in-tree hooks folder ran at the next commit.** In a repository with
+  `core.hooksPath=.husky`, `write .husky/pre-commit` got no refusal and no question (the approval
+  check answered False with `write` unapproved inside the workspace, as permissive ships it), wrote,
+  and the next `git commit` ran it on the host. The same `write` into `.git/hooks/pre-commit` was
+  refused, as WD3 says.
+- **Git reports the folder it runs hooks from.** `git rev-parse --git-path hooks` printed
+  `.husky/_` from the top of a repository whose hooks path was set to that, `../../.husky/_` from two
+  folders down, and `.git/hooks` with the setting removed (git 2.54).
+- **Husky 9 points the hooks path at `.husky/_`, whose scripts run `.husky/<hook>` through `sh`**,
+  so protecting the hooks path alone leaves the file that runs writable, and the executable bit does
+  not matter. pre-commit and lefthook leave a hook in `.git/hooks` that runs the commands a file in
+  the tree names.
+- **A replaced file loses its executable bit** (`json_store.write_text_atomic` creates the temp file
+  0600 and keeps no mode), so on Linux and macOS a plain hook in a `core.hooksPath` folder that the
+  file tools rewrite does not run, while husky's hooks and the two tools' configuration files still
+  take effect. Git for Windows runs a hook whatever its mode.
+
+### Decisions (HK1-HK6)
+
+| # | Decision |
+|---|---|
+| **HK1** | **A "file git runs" is (owner): anything under the folder `core.hooksPath` names when that is not under `.git`; anything under a `.husky` folder; pre-commit's `.pre-commit-config.yaml`; and lefthook's configuration files (`lefthook`, `.lefthook`, `lefthook-local` and `.lefthook-local`, each `.yml`, `.yaml`, `.json`, `.jsonc` or `.toml`).** By name, case-folded and anywhere in the path, for batch 146's reason; asked of the path as resolved and as written, and a hook name at a repository's top that is a LINK makes its target count. Not a Makefile, package scripts or `.envrc`, which run when a person runs them and stay documented risk. `security/git_hooks.py` is the one answer |
+| **HK2** | **A `write` or `edit` to such a file asks whatever `tool_approvals` says, with §142's warning mark and a notice saying git runs it on this machine at the next commit, outside every sandbox, and why; `file_hook_write: ask \| refuse`, shipped `ask`, makes it a refusal (owner).** `refuse` refuses before any prompt and again in the handler, approved or not. A handler reached unapproved with such a file refuses, as LE6's does for a path outside the workspace. `read` and `view_image` are unaffected. An authority key in the frozen posture and a preset key on the `order` scale |
+| **HK3** | **A shell command whose tokens name such a file asks, whatever `allow_git_writes` says, as one naming `.git` does** (owner): `_command_touches_protected`'s token discipline, asked of HK1's answer. It is never sent to the decision model; WSL and SSH refuse it, as they refuse a protected segment; a line typed into an interactive session that names one asks |
+| **HK4** | **The container mounts the ones that EXIST read-only, beside `.git` and under the same `allow_git_writes` switch** (owner): at the top of the workspace's repository and of each nested one §140's bounded search finds, the hooks folder when it is inside the workspace, `.husky` (and the `.husky` a hooks path lies in), and each configuration name at the top and in `.config/`. A name that is a link is mounted at its target when that is inside the workspace. At most 32, the outermost of any nested pair, one search shared with the nested `.git` mounts |
+| **HK5** | **Git is asked, by absolute path.** `git rev-parse --git-path hooks`, with `core.fsmonitor=false`, the location variables (`GIT_DIR` and its siblings) removed and a 5 s limit, once per repository and held until its configuration files or the user's global ones change (by modification time and size). The program is found in an ABSOLUTE `PATH` entry, and only as `git.exe` on Windows, never in the current folder, which is the launch folder the agent writes. A git that is absent, fails or does not answer gives no hooks folder, and the name rules still apply |
+| **HK6** | **Hardened sets `file_hook_write: refuse`; default and permissive keep `ask`** (owner). The launch line says so |
+
+### What §143 deliberately does not change
+
+- **`.git` and `allow_git_writes`.** The refusal under `.git`, its switch and the `.git` mounts are
+  as §123 and §140 left them; HK4's mounts share the switch, and HK2's question does not, because
+  asking costs one prompt and says something a person should know.
+- **Reading.** A hook file reads as any other file in the workspace.
+- **The files a person runs.** A Makefile, package scripts and `.envrc` are still documented risk.
+
+### Built (batch 331)
+
+- **`security/git_hooks.py`** (new): `hook_name`, `hooks_dir_for` with its per-repository cache,
+  `hook_reason`, `hook_paths_in`, `hook_readonly_mounts`, and `_host_git`.
+- **`tools/builtin/file_ops.py`**: `_hook_of`, `_hook_write_error`; the approval check, the notice and
+  `_handler_target` ask HK1's question of the one resolution.
+- **`tools/builtin/shell.py`**, **`tools/builtin/shell_sessions.py`**: `_command_touches_hook` and its
+  five consumers.
+- **`security/sandbox.py`**, **`security/protected_paths.py`**: the mounts, and
+  `nested_git_readonly_mounts` takes the search's answer.
+- **`config.yaml`, `config_schema.py`, `security/posture.py`, `config_edit.py`, `core/presets.py`,
+  `core/reasoning/run_settings.py`**: `file_hook_write`, `HookWriteAnswer`, the hardened value and
+  launch line, and the run record.
+- **`tests/test_git_hooks.py`** (new): one class per decision, the measured chain end to end in
+  husky 9's layout through the real `dispatch()` and `git commit`.
+
+### Gap register (§143)
+
+- **A hook file a contained command creates where none existed is not mounted**: Docker cannot bind
+  what does not exist, and would make a missing source a root-owned folder. A `lefthook-local.yml`
+  beside a `lefthook.yml`, or a hooks folder `core.hooksPath` names before it exists, can be made from
+  the container. The file tools and the shell still ask about it.
+- **A repository past §140's bounds** is covered by the file tools and the shell by name, but its
+  hook files are not mounted read-only.
+- **An include in git's configuration is not followed for the cache**: a hooks path set in an
+  included file is seen when the repository's own configuration next changes, or at the next launch.
+- **`core.fsmonitor` in a `.git` a sandboxed `git init` creates** runs on the host when git runs in
+  that folder, an editor's repository scan included. §140 records that such a `.git` is the agent's,
+  and `docs/SECURITY.md` now says what that costs.
+
+---
+
 ## §142. A file-tool path that leaves the workspace through a link
 
 **Found by a security review of the harness, confirmed by probes, decided with the owner and built in
@@ -3190,7 +3267,8 @@ reasons `docs/REVIEW_MARATHON.md` gives.
 - **A link inside the workspace that points inside it** is followed as before and asks nothing;
   only one that leaves is LE1's case.
 - **The other host-run files** -- a hooks folder `core.hooksPath` names inside the tree, a Makefile,
-  package scripts -- are the review's next finding, not this section's.
+  package scripts -- are the review's next finding, not this section's. §143 (batch 331) took the
+  hooks; a Makefile and package scripts stay documented risk.
 
 ---
 

@@ -598,6 +598,17 @@ file_link_escape: ask
 # plain line naming the file.
 file_outside_warning: false
 
+# AUTHORITY -- part of the frozen security posture (ROADMAP_v3 §143). What
+# write and edit do with a file git runs on this machine, outside every
+# sandbox, at your next commit: anything in the folder core.hooksPath names
+# (when that is not .git/hooks), in a .husky folder, or a
+# .pre-commit-config.yaml or lefthook configuration file:
+#   ask     ask you, with a warning saying git runs the file
+#   refuse  refuse it without asking
+# A shell command that names one of these asks either way, and the sandbox
+# mounts the ones that exist read-only, as it does .git.
+file_hook_write: ask
+
 # Hard reject before opening, in both directions (25 MB).
 max_file_size_bytes: 25000000
 
@@ -749,9 +760,9 @@ network_host_min_interval_s: 1.0
 # it WRITES that preset's value into each of the keys it covers, here, and
 # sets this line, and later launches keep it. The keys it covers are the
 # shell_approval_mode, allow_*, sandbox_* flag and disk keys,
-# redact_tool_outputs, file_link_escape and file_outside_warning, the
-# tool_permissions entries that ship false,
-# and tool_approvals write and edit -- never the classifier's settings, the
+# redact_tool_outputs, file_link_escape, file_outside_warning and
+# file_hook_write, the tool_permissions entries that ship false, and
+# tool_approvals write and edit -- never the classifier's settings, the
 # provider rosters, or anything else in this file.
 # Edit one of those keys afterwards, by hand or with /config, and the
 # config is `custom (from <this preset>)`: run exactly as the file says,

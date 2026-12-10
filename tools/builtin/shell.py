@@ -82,7 +82,7 @@ from pydantic import BaseModel, Field, StrictBool
 
 import config
 from core import decision_classifier, presets
-from security import capability, posture
+from security import capability, git_hooks, posture
 from security.capability import (
     UNAVAILABLE,
     UNCONTAINED,
@@ -423,6 +423,40 @@ def _command_touches_protected(command: str) -> str | None:
     return None
 
 
+def _command_touches_hook(command: str) -> str | None:
+    """The token of *command* that names a file git runs on this machine,
+    or None (ROADMAP_v3 §143, HK3).
+
+    `_command_touches_protected`'s token discipline exactly -- raw
+    whitespace tokens, the tail after a first `=`, and each one's realpath
+    against WORKSPACE_DIR -- asked of `security.git_hooks` instead of a
+    segment list: a `.husky` folder, a pre-commit or lefthook configuration
+    file, or the folder `core.hooksPath` names. An always-ASK trigger, never
+    a deny, for G2's reason, and placed beside the protected-segment step
+    for `.git`'s: on the host fallback or in WSL a write there is a hook
+    that runs at the next commit, and the container mounts only the ones
+    that already exist read-only.
+    """
+    if not isinstance(command, str):
+        return None
+    for token in command.split():
+        candidates = [token]
+        if "=" in token:
+            candidates.append(token.split("=", 1)[1])
+        for candidate in candidates:
+            if git_hooks.hook_name(candidate) is not None:
+                return candidate
+            try:
+                written = os.path.normpath(
+                    os.path.join(config.WORKSPACE_DIR, candidate))
+                resolved = os.path.realpath(written)
+            except (OSError, ValueError):
+                continue
+            if git_hooks.hook_reason(resolved, written) is not None:
+                return candidate
+    return None
+
+
 #: What a command's tokens may name only with a human asked: the segments
 #: the file tools deny outright, and `.git` (ROADMAP_v3 §123, WD3), which
 #: they only refuse to write. One ask for both, because the shell cannot
@@ -516,6 +550,9 @@ def classifier_question(command, backend: str, network: bool = False,
         return None, "it runs as root, which always asks"
     if _command_touches_protected(command) is not None:
         return None, "it names a protected path, which always asks"
+    if _command_touches_hook(command) is not None:
+        return None, ("it names a file git runs on this machine, which "
+                      "always asks")
     if not single_command(command):
         return None, ("it is not a single command: it contains a shell "
                       "metacharacter, a quote, an escape or a control "
@@ -720,6 +757,10 @@ def _shell_approval_check(tool_name: str, params: dict) -> bool:
     segment = _command_touches_protected(command)
     if segment is not None:
         return True
+    # ROADMAP_v3 §143 (HK3): and so does a file git runs, for `.git`'s
+    # reason, whatever `allow_git_writes` says.
+    if _command_touches_hook(command) is not None:
+        return True
 
     # The pre-§28 fallback steps, preserved exactly. For a non-inert tier,
     # UNCONTAINED can only mean "Docker is down AND the insecure fallback
@@ -829,6 +870,10 @@ def _shell_approval_notice(params: dict, _context=None) -> str:
         # look like a false positive to the person answering.
         notice += (f" It names {segment}/, a protected path that always "
                    "requires approval.")
+    hook = _command_touches_hook(command)
+    if hook is not None:
+        notice += (f" It names {hook}, a file git runs on this machine at a "
+                   "commit, which always requires approval.")
     # ROADMAP_v3 §56 (JV15). The verdict is for the person answering, and
     # this prompt is the one place they read it -- the model's result never
     # carries it. Read from the cache the gate filled, never fetched here.
@@ -928,6 +973,10 @@ def _interactive_approval_notice(params: dict, _context=None) -> str:
     segment = _command_touches_protected(first)
     if segment is not None:
         text += f" That first line names {segment}, which is protected."
+    hook = _command_touches_hook(first)
+    if hook is not None:
+        text += (f" That first line names {hook}, a file git runs on this "
+                 f"machine at a commit.")
     return text
 
 
@@ -1028,6 +1077,17 @@ def uncontained_refusal(command: str, backend: str,
                 f"so it cannot tell whether that path is its own authority "
                 f"files. Run it in the container, or do the work somewhere "
                 f"inside the workspace.")
+        hook = _command_touches_hook(command)
+        if hook is not None:
+            # ROADMAP_v3 §143 (HK3), for SS54's reason: `ssh localhost` is
+            # this machine, and this harness cannot tell.
+            return (
+                f"This command names {hook}, a file git runs at a commit, "
+                f"and a command over SSH is refused rather than asked about "
+                f"when it does: this harness cannot tell whether the remote "
+                f"host is this machine, where git would run it outside "
+                f"every sandbox. Run it in the container, or leave that "
+                f"file as it is.")
         return None
     if backend != BACKEND_WSL:
         return None
@@ -1044,6 +1104,16 @@ def uncontained_refusal(command: str, backend: str,
             f"harness's own authority files and would only be noticed at "
             f"the next launch. Run it in the container, or do the work "
             f"somewhere inside the workspace.")
+    hook = _command_touches_hook(command)
+    if hook is not None:
+        # ROADMAP_v3 §143 (HK3), for SS40's reason: WSL mounts nothing.
+        return (
+            f"This command names {hook}, a file git runs on this machine at "
+            f"a commit, and a command in WSL is refused rather than asked "
+            f"about when it does. In the container the ones that exist are "
+            f"mounted read-only; WSL mounts nothing, so a write there would "
+            f"change what runs outside every sandbox at your next commit. "
+            f"Run it in the container, or leave that file as it is.")
     return None
 
 

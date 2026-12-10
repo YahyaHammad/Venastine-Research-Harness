@@ -1201,6 +1201,12 @@ PROCESS_MEMOS = (
     # An unlocked store's plaintext, through the one function that zeroes
     # it (SS60's single exit). A test must never inherit an unlocked store.
     ("security.secrets", ("_state",), lambda module: module.lock()),
+    # ROADMAP_v3 §143 (HK5): git's answer for each repository's hooks
+    # folder, held until its configuration changes. Keyed on the file
+    # stamps, so a leftover is usually right -- and wrong for two same-size
+    # writes inside one timestamp tick, `config_edit`'s case above.
+    ("security.git_hooks", ("_cache",),
+     lambda module: module.clear_cache()),
 )
 
 

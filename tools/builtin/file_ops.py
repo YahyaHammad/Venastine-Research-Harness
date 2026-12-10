@@ -47,6 +47,14 @@ SECURITY MODEL (ROADMAP §6, deviated per user decision):
   Windows has no such handles and keeps the path-based I/O after the check;
   a link a container makes is not one Windows follows (ROADMAP_v3 SS45).
 
+  A FILE GIT RUNS (ROADMAP_v3 §143, batch 331). `.git` is refused to
+  `write` and `edit`, and git also runs files the working tree holds: the
+  folder `core.hooksPath` names, a `.husky` folder, and pre-commit's and
+  lefthook's configuration (`security/git_hooks.py` says which). A write
+  or an edit to one asks whatever `tool_approvals` says, with a warning
+  naming why, or is refused under `file_hook_write: refuse` (hardened); a
+  handler reached unapproved with one refuses. `read` is unaffected.
+
   `/workspace/x` IS INSIDE (ROADMAP_v3 §96, batch 263): it is the
   container's name for `<workspace>/x`, and resolve_path maps it there
   while a tool that starts shell commands is enabled. Every other path
@@ -118,6 +126,7 @@ import config
 import credentials
 import json_store
 from json_store import write_text_atomic
+from security import git_hooks
 from security.protected_paths import (
     hardlinked_segment,
     protected_segment,
@@ -290,10 +299,20 @@ def _file_approval_check(tool_name: str, params: dict) -> bool:
     path = params.get("path", "")
     if not isinstance(path, str):
         return True
-    if not _is_within_workspace(path):
+    paths = _written_and_resolved(path)
+    if not _inside(paths[1]):
+        return True
+    # ROADMAP_v3 §143 (HK2). A write or an edit to a file git runs on this
+    # machine asks whatever `tool_approvals` says: inside the workspace is
+    # not inside the sandbox for a file the next commit runs.
+    if tool_name in _WRITING_TOOLS and _hook_of(paths) is not None:
         return True
     approvals = config.ToolApprovals()
     return getattr(approvals, tool_name, False)
+
+
+#: The file tools that write, which the hook rule (§143) applies to.
+_WRITING_TOOLS = frozenset({"write", "edit"})
 
 
 # ===========================================================================
@@ -339,7 +358,10 @@ def _protected_path_error(user_path: str, *, writing: bool = False,
         segment = hardlinked_segment(resolved, _protected_roots())
         via = "the path is a hard link to a file in"
     if segment is None:
-        refused = _git_write_error(resolved) if writing else None
+        refused = None
+        if writing:
+            refused = (_git_write_error(resolved)
+                       or _hook_write_error(user_path, paths))
         return refused or _link_escape_error(user_path, paths)
     return (
         f"Refused: {via} '{segment}/', which holds this "
@@ -369,6 +391,36 @@ def _git_write_error(resolved: str) -> Optional[str]:
         f"and outside any sandbox, so a file written there can run at the "
         f"next git command. The file tools read it but do not write it; "
         f"allow_git_writes in config.yaml lifts this."
+    )
+
+
+def _hook_of(paths: tuple[str, str]) -> Optional[str]:
+    """Why the file a `(written, resolved)` pair names is one git runs on
+    this machine, or None (ROADMAP_v3 §143, HK1): asked of the resolved
+    path and of the path as written, so a `.husky` that is a link still
+    counts."""
+    return git_hooks.hook_reason(paths[1], paths[0])
+
+
+def _hook_write_error(user_path: str,
+                      paths: tuple[str, str]) -> Optional[str]:
+    """Why a WRITE to *user_path* is refused for being a file git runs, or
+    None (ROADMAP_v3 §143, HK2). Only under `file_hook_write: refuse`,
+    which hardened sets; under `ask` the same write asks, with the warning
+    `approval_view` builds. In the funnel the refusal_check and both
+    writing handlers share, `_link_escape_error`'s shape."""
+    from security import posture
+
+    if posture.current().file_hook_write != posture.HOOK_WRITE_REFUSE:
+        return None
+    reason = _hook_of(paths)
+    if reason is None:
+        return None
+    return (
+        f"Refused: {_quoted(user_path)} is a file git runs on this machine at "
+        f"the next commit, outside every sandbox ({reason}), and "
+        f"file_hook_write in config.yaml is set to refuse writing such a "
+        f"file. Leave it as it is, or ask the user to make the change."
     )
 
 
@@ -439,20 +491,36 @@ def approval_view(tool_name: str, params) -> tuple[Optional[str], bool]:
         return None, False
     path = params["path"]
     verb = _VERBS.get(tool_name, "uses")
-    escape = link_escape(path)
+    paths = _written_and_resolved(path)
+    resolved = paths[1]
+    notices: list[str] = []
+    warning = False
+    escape = _escape_of(paths)
     if escape is not None:
-        return (
+        notices.append(
             f"WARNING: {_quoted(path)} is a link out of the workspace. It is "
             f"inside the workspace as written, but this call {verb} "
             f"{_quoted(escape[1])}, which is OUTSIDE it. Allow it only if "
-            f"that is the file you mean.", True)
-    resolved = resolve_path(path)
-    if _inside(resolved):
-        return None, False
-    if posture.current().file_outside_warning:
-        return (f"WARNING: this call {verb} {_quoted(resolved)}, which is "
-                f"OUTSIDE the workspace.", True)
-    return f"This call {verb} {_quoted(resolved)}, outside the workspace.", False
+            f"that is the file you mean.")
+        warning = True
+    elif not _inside(resolved):
+        if posture.current().file_outside_warning:
+            notices.append(f"WARNING: this call {verb} {_quoted(resolved)}, "
+                           f"which is OUTSIDE the workspace.")
+            warning = True
+        else:
+            notices.append(f"This call {verb} {_quoted(resolved)}, outside "
+                           f"the workspace.")
+    # ROADMAP_v3 §143 (HK2): the warning says what makes this file different
+    # from any other in the workspace.
+    hook = _hook_of(paths) if tool_name in _WRITING_TOOLS else None
+    if hook is not None:
+        notices.append(
+            f"WARNING: this call {verb} {_quoted(path)}, a file git runs on "
+            f"this machine at your next commit, outside every sandbox: "
+            f"{hook}. Allow it only if you mean to change what runs there.")
+        warning = True
+    return (" ".join(notices) or None), warning
 
 
 def approval_notice_for(tool_name: str):
@@ -495,6 +563,17 @@ def _handler_target(user_path: str, approved: bool, *,
     if refused is not None:
         return None, refused
     resolved = paths[1]
+    # ROADMAP_v3 §143 (HK2). The approval check asks about every write to a
+    # file git runs, so one that reached here unapproved is one whose path
+    # became such a file after the check, or a caller that skipped the gate.
+    if writing and not approved:
+        hook = _hook_of(paths)
+        if hook is not None:
+            return None, (
+                f"Refused: {_quoted(user_path)} is a file git runs on this "
+                f"machine at the next commit, outside every sandbox ({hook}), "
+                f"and this call was not approved by the user, so nothing was "
+                f"written.")
     if _inside(resolved) or approved:
         return resolved, None
     action = "written" if writing else "read"

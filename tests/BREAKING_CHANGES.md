@@ -112,6 +112,17 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## The files in a repository's working tree that git runs (batch 331, ROADMAP_v3 §143)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A `write` or `edit` to a file git runs asks whatever `tool_approvals` says** | `test_a_write_asks_where_writes_run_unasked`, `test_a_write_into_the_hooks_path_asks` | HK2. A test that writes `.husky/...`, a `.pre-commit-config.yaml` or a lefthook file through `dispatch()` needs an approval callback, and one that calls `write_run` or `edit_run` directly passes `approved=True` |
+| **Such a file's prompt carries a notice and `warning`** | `test_the_prompt_is_marked_and_says_why` | HK2. The notice for an ordinary path inside the workspace is still None |
+| **`file_hook_write` is an authority key and a preset key** | `test_the_config_command_gates_every_posture_key`, `test_every_posture_field_maps_to_a_preset_key`, `test_a_long_list_is_cut`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | HK2, HK6. 34 authority keys, 191 settable scalars, and hardened differs from default in 11 keys. A test document built by hand needs it |
+| **A shell command naming such a file asks, and WSL and SSH refuse it** | `test_a_command_naming_one_asks`, `test_wsl_refuses_it`, `test_ssh_refuses_it` | HK3. An INERT `cat lefthook.yml` that ran unasked now asks |
+| **`_docker_argv` binds the hook files that exist read-only; `nested_git_readonly_mounts` takes the search's answer** | `test_the_argv_binds_them_read_only_at_their_place` | HK4. An argv test in a workspace holding a `.husky` or a hook configuration file sees one more `-v` per file |
+| **12919 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 73 of `test_git_hooks.py`, which has its own line in ARCHITECTURE.md's tree |
+
 ## A file-tool path that leaves the workspace through a link (batch 330, ROADMAP_v3 §142)
 
 | Change | Test | Fix |

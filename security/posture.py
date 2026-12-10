@@ -248,6 +248,11 @@ def classifier_from_config() -> ClassifierSettings:
 LINK_ESCAPE_ASK = "ask"
 LINK_ESCAPE_REFUSE = "refuse"
 
+#: ROADMAP_v3 §143 (HK2): `file_hook_write`'s two answers, as the schema's
+#: `HookWriteAnswer` spells them.
+HOOK_WRITE_ASK = "ask"
+HOOK_WRITE_REFUSE = "refuse"
+
 
 @dataclass(frozen=True)
 class Posture:
@@ -323,6 +328,10 @@ class Posture:
     # ROADMAP_v3 §142 (LE4). Whether every file prompt about a path outside
     # the workspace carries the warning, link or not.
     file_outside_warning: bool = False
+    # ROADMAP_v3 §143 (HK2). "ask" or "refuse": what write and edit do with
+    # a file git runs on this machine (security/git_hooks.py). Defaulted to
+    # the shipped value for the classifier's reason.
+    file_hook_write: str = "ask"
 
     def unsafe_reasons(self) -> list[tuple[str, str]]:
         """Every active posture that weakens the shipped defaults, as
@@ -527,6 +536,7 @@ def _from_config() -> Posture:
         disk_bounds=disk_bounds_from_config(),
         file_link_escape=str(config.FILE_LINK_ESCAPE),
         file_outside_warning=bool(config.FILE_OUTSIDE_WARNING),
+        file_hook_write=str(config.FILE_HOOK_WRITE),
     )
 
 
