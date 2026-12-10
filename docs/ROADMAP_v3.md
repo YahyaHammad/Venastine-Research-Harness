@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT: designed with the owner in batch 338)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
 - **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
 - **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
@@ -3116,6 +3117,110 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §149. SSH targets: saved, switched and unlocked from `/ssh`
+
+**The owner's request, designed with the owner in batch 338 (2026-12-11); not yet built.** Setting up
+the SSH backend meant seven flat `ssh_*` keys in `config.yaml`, each a separate row in `/config` that
+says nothing about how it relates to the others, and secret entries in `/secrets` whose names
+(`ssh.<host>.key_passphrase`, `ssh.<host>.login`, `ssh.<host>.sudo`) nothing in the TUI or the wiki
+names. Three questions had no written answer: whether a key passphrase can be stored (it can, since
+slice 5a, while `config.yaml`, the refusal text and the README still say the harness never holds
+one), whether a `~/.ssh/config` alias's key is inherited (it is not: the backend runs `ssh -F none`,
+SS51), and where a sudo password goes. The owner asked for a menu like `/providers`, where one form
+holds a target's address, settings and secrets, and several targets can be saved and switched
+between.
+
+### What was measured before the forks were put
+
+- `-F none` still offers ssh's built-in default keys when no key file is set: `~/.ssh/id_rsa`,
+  `id_ecdsa`, `id_ecdsa_sk`, `id_ed25519`, `id_ed25519_sk`, `id_xmss` and `id_dsa`, and whatever the
+  agent holds (`ssh -F none -G`, OpenSSH for Windows 9.5p2). An alias's `IdentityFile` is never read.
+- `ssh -G <alias>` RUNS the config's `Match exec` commands (a file the command wrote appeared), and
+  the exec's result changed the resolved `User`. Reading an alias by asking `ssh` would run the user's
+  commands.
+- The secrets store is unlocked only by `/secrets` or `--secrets`. With it locked,
+  `_ssh_stored_secrets()` answers empty, so a target that needs a password silently drops to slice 4's
+  key-only argv and fails with "this harness never asks for a passphrase and never holds one".
+- `config_update.py`'s merge runs before `main.py` (from `bin/venastine.mjs`) and drops a user value
+  for a key "not a setting in this version". A release that removed the `ssh_*` keys would lose the
+  user's host before any launch-time import could read it.
+- SS46 says every `ssh_*` key is a `HARNESS_AUTHORITY_KEYS` entry. Only `allow_ssh_backend` is.
+  Nothing depends on the difference, since `settings.json` has no key for any of them, and ST9
+  retires the rest.
+
+### Decisions (ST1-ST11)
+
+| # | Decision |
+|---|---|
+| **ST1** | **`/ssh` is the command** (the owner's choice, over `/remotes` and `/hosts`). It opens a picker of saved targets with "+ New target", and each target opens one form, the shape of `/providers` (§125, PE1, PE2). Typed by a person, never a tool, so nothing in a context window drives it -- `/secrets`'s argument. Refused in a shared hosted session, for `/secrets`'s reason (HD4, HD12) |
+| **ST2** | **A target is a named record in `~/.config/venastine/ssh_targets.json`** (the owner's choice, over one keystore-sealed store and over an `ssh_targets:` map in `config.yaml`, which would need a restart for every edit). Its fields: name, host, user, port, key file (optional), remote folder (required, SS52 unchanged), the pinned host-key line, and which secrets the store holds for it -- three booleans, never a value. The file holds no secret, so it is plain JSON written atomically through `json_store`, readable without a passphrase, and the picker lists targets without unlocking anything, as the provider store lists providers. `AGENT_SSH_TARGETS_FILE` redirects it, resolved at call time like `AGENT_SECRETS_FILE`. `ssh_binary` stays in `config.yaml`: which `ssh` program runs is a fact about this machine, not about a target. This is the "named map of hosts" SS46 said its shape did not block, moved out of `config.yaml` |
+| **ST3** | **The secrets stay in `secrets.json` under the master passphrase** (the owner's choice: SS56 is kept, and the OS keystore was declined again for SS56's reason -- it decrypts for any process running as the user, which includes an agent command on WSL or the host fallback). **SS58 is amended: a secret's name says which TARGET it unlocks**, `ssh.<target>.key_passphrase`, `ssh.<target>.login` and `ssh.<target>.sudo`; names built from the host collided for two users on one host. The form writes them, so nobody types an entry name. Its masked fields follow `ProviderFormScreen`: empty keeps what is stored, a "Remove" box clears it, and a value never reaches a label or a reactive. "sudo uses the login password" writes one value to two entries, SS58's twin, still two entries so rotating one stays a visible edit. Renaming a target renames its entries, which needs the store open. `/secrets` stays, for `wsl.<distro>.sudo` and as a names-only view |
+| **ST4** | **A target can hold all three secrets** (the owner's choice, over dropping the login password): the key passphrase, the login password and the sudo password. Their mechanics are slice 5a's and 5b's, unchanged: askpass forced (SS63, SS64), a refused credential quarantined for the run, and a root command asking every time (SS65-SS72) |
+| **ST5** | **The master passphrase is asked for at first use** (the owner's choice, over at launch and by hand only). A command bound for the active target, whose record says the store holds a secret for it, while the store is locked, asks for the master passphrase through the §23 SECRET request -- the masked modal in the TUI, `readline_masked` in the CLI (SS59) -- before the approval. No answer, a dismissal or a headless run REFUSES the command and names `/ssh`; nothing drops to key-only. "Nothing stored" is read from the record's booleans, never from a locked store answering empty, so SS63's pin holds as written: with nothing stored, the argv is slice 4's option for option. A session that never uses SSH is never asked |
+| **ST6** | **A `~/.ssh/config` alias is imported once, never honoured at run time** (the owner's choice, over honouring aliases live and over ignoring the file). The form's "Import from ~/.ssh/config" takes an alias and copies its `HostName`, `User`, `Port` and `IdentityFile` into the fields, for the person to check and save. The harness reads the file itself: `Host` blocks in file order with the first value for each keyword winning, as ssh's own rule is, `Include` followed, and `Match` blocks skipped and named. Never `ssh -G`, which measured runs `Match exec`. An alias that needs `ProxyJump` or `ProxyCommand` is reported as not supported. Every run keeps `-F none` (SS51 unchanged). The form and the docs say plainly that with no key file the default keys and the agent are offered |
+| **ST7** | **The host key is fetched and confirmed in the form** (the owner's choice, over paste-only and trust on first use). "Fetch host key" runs `ssh-keyscan` from beside the `ssh` the backend resolves, never PATH first (§146's reason), on the target's host and port with a bound, and shows each key's type and SHA256 fingerprint with the command that prints the same on the server. The person confirms one, and it is pinned. "Copy from ~/.ssh/known_hosts" takes the entry for that host and port, hashed entries included, for a host already trusted by hand. Run time is SS49 unchanged: the pinned line in a file the harness owns, `StrictHostKeyChecking=yes`, and an unknown or changed key refused with no prompt |
+| **ST8** | **One target is active, picked by the person and remembered** (the owner's choice, over the agent choosing among targets and over a choice that lasts one session). `/ssh use NAME` or the form's "Use this target" sets it, stored in `ssh_targets.json`. The agent still asks for `backend: "ssh"` and never names a machine (SS35, SS46 unchanged). While `allow_ssh_backend` is on, the startup banner and the TUI badge show `SSH: name (user@host)`, and the approval notice and the result name the target (SS50's disclosure). A switch resets the probe, the quarantine and the harness's known_hosts file, and applies from the next command; a session already open keeps the target it started on until it ends. The backend on with no active target refuses and names `/ssh` |
+| **ST9** | **The `ssh_*` keys are imported, then retired** (the owner's choice, over keeping `config.yaml` as a fixed target and over a clean break). The first launch of the version that ships `/ssh` turns a set `ssh_host` into a target named after the host -- so its `ssh.<host>.*` secrets resolve under ST3's names without a rename -- makes it active, blanks `ssh_host`, `ssh_user`, `ssh_port`, `ssh_identity_file`, `ssh_remote_workspace` and `ssh_host_key` through `config_edit`'s comment-preserving writer, and says once that `/ssh` holds them. The six keys stay KNOWN, retired and defaulting empty, so the update merge carries a user's value into the version that imports it (ROADMAP_v2 E4's precedent for `ensemble_n`); a later version removes them. A retired key set again after the import is not read, and the launch says so. `/config` shows the six as retired and points at `/ssh`. `allow_ssh_backend` (posture, frozen at launch, in the presets) and `ssh_binary` stay where they are |
+| **ST10** | **The TUI and the CLI both manage targets, and no variable picks one** (the owner's choice, over TUI only and over an `AGENT_SSH_TARGET` variable). The TUI has `/ssh`. The CLI has `--ssh list`, `--ssh use NAME`, `--ssh add`, `--ssh edit NAME` and `--ssh delete NAME`, asking with masked prompts on the one stdin reader as `--secrets` does (SS59; `getpass` refused). `--ssh-target NAME` picks a saved target for one launch without remembering it, and reaches the TUI too (§101); `--ssh` with `--tui` is refused and names `/ssh`, as `--secrets` is (LF5). `AGENT_SSH_TARGETS_FILE` is the file seam for tests and the hosted image, as `AGENT_PROVIDERS_FILE` is |
+| **ST11** | **The text that tells users the harness holds no secret is corrected with the build.** `config.yaml`'s `ssh_identity_file` comment and `_ssh_connect_failure_reason`'s "never asks for a passphrase and never holds one" have been false since slice 5a. README's settings row says "key-or-agent only -- see below" with no section below, and its credentials table never names `secrets.json`. The wiki's Shell and Sandbox page names the keys but not the secret entries, `-F none` or the default keys. Each is rewritten for `/ssh`, the wiki page gets a step-by-step setup, and the wiki is pushed only on the owner's word. SS46's statement that every `ssh_*` key is an authority key is corrected to what was measured |
+
+### What §149 does not change
+
+- **SS48**: nothing on the SSH route is auto-approved, under any mode.
+- **SS49**: the pin is the whole host-key policy at run time; ST7 only fills it in.
+- **SS50**: the remote must answer as POSIX; a Windows OpenSSH remote stays deferred.
+- **SS51** and **SS52**: one `shlex.quote` boundary, `bash --norc --noprofile`, `-F none`, and a
+  required remote folder.
+- **SS63**'s argv pin with nothing stored, and the askpass mechanics of SS63 and SS64.
+- **SS65-SS72**: root commands, and `wsl.<distro>.sudo` in `/secrets`.
+- **`allow_ssh_backend`** stays a frozen-posture key, set in `config.yaml`, `/config` or a preset,
+  never from `/ssh`.
+
+### Gap register (§149)
+
+- **No jump host.** An alias that needs `ProxyJump` or `ProxyCommand` cannot be reached. A jump host
+  as a field naming another saved target is a later addition this shape does not block.
+- **`ssh_targets.json` is plain, as `config.yaml` is.** A process running as the user outside the
+  container (an approved command on WSL or the host fallback) can rewrite a pinned host key or a
+  host, as it can rewrite `config.yaml` today. Nothing in the container or the file tools reaches
+  it: `~/.config/venastine` is a critical path.
+- **Unattended runs and stored secrets.** ST5 asks a person, so a headless run on a target that needs
+  a stored secret is refused. Key-and-agent targets are unaffected.
+- **The import reads one file's simple form.** A config whose answer depends on `Match` gets the
+  fields without what `Match` would have set, and the import says so.
+
+### Plan (batches 339 onward)
+
+Numbered after main's DEVLOG (337) and this design batch. Recheck main before each commit; on a
+collision the unmerged side renumbers.
+
+1. **Batch 339 -- the target store and the backend reading it** (ST2, ST3's names, ST8's switch,
+   ST9). A root module `ssh_targets.py` (load, validate, save, the active name,
+   `AGENT_SSH_TARGETS_FILE`), isolated for every test in the root conftest as the provider store is.
+   `security/sandbox.py` reads the active target instead of `config.SSH_*`, names secrets per target,
+   and resets the probe, the quarantine and the known_hosts file on a switch. The import at launch,
+   the retired keys and their notices. Pinned: the argv for a migrated key-and-agent setup is
+   byte-identical to the one built from the old keys.
+2. **Batch 340 -- the passphrase at first use** (ST5). The SECRET request in both shells before the
+   approval, once per call although the gate is asked twice (JV14's shape), and the refusal naming
+   `/ssh`. Measured against a password-auth sshd in WSL.
+3. **Batch 341 -- `/ssh` in the TUI** (ST1, ST3's fields, ST4, ST8). Picker and form on
+   `ProviderPickerScreen` and `ProviderFormScreen`'s patterns, text drawn through `Shown` (§145), the
+   badge and the banner. A new modal moves `_DECISION_CASES`, so AGENTS.md's 105 moves with it.
+4. **Batch 342 -- the import and the host key** (ST6, ST7). The ssh config reader, `ssh-keyscan`
+   beside the resolved `ssh`, fingerprints, and known_hosts entries hashed or not. Measured on this
+   machine and in WSL.
+5. **Batch 343 -- the CLI** (ST10). `--ssh` and its verbs on the one stdin reader, `--ssh-target`, and
+   `test_cli.py`'s flag census.
+6. **Batch 344 -- the words** (ST11). `config.yaml`, the refusal text, README's SSH section and
+   credentials table, `CONFIG_ARCHITECTURE.md`, AGENTS.md, and the wiki page, pushed on the owner's
+   word.
+
+Every batch runs the full suite in the pinned venv and the branch-only CI checks (ruff, bandit with
+its count check, pip-audit, gitleaks), and a revert check for each guard it adds.
+
 ---
 
 ## §148. `fetch_url` asks about an address the model composed

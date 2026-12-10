@@ -36485,3 +36485,56 @@ the old route passes on Windows and fails on Linux, so a batch that changes a PO
 the full suite on Linux as well.
 
 The branch is 0.3.44-b.7.hooks-network-modals.
+
+## Batch 338 -- SSH targets: the design of `/ssh`, decided with the owner (ROADMAP_v3 §149, ST1-ST11) (2026-12-11)
+
+**Asked.** The owner found the SSH backend hard to set up from the TUI and from the wiki: secrets
+were not intuitive, and the `ssh_*` keys read as ambiguous in `/config`. Their questions: how to add
+a key passphrase, whether a key path is needed or inherited from a `~/.ssh/config` alias, and where
+a sudo password goes. They asked for a menu like `/providers` that holds a target's address,
+settings and key together, with several targets kept apart and switched between, and redundant
+keys deprecated. Design only: nothing is built until the owner asks.
+
+**Mapped, from the code.**
+- Seven flat keys in `config.yaml` (`ssh_host`, `ssh_user`, `ssh_port`, `ssh_identity_file`,
+  `ssh_remote_workspace`, `ssh_host_key`, `ssh_binary`) behind the posture key `allow_ssh_backend`.
+  No variable and no `settings.json` key reaches them, and `/config` shows each as a separate row.
+- `security/sandbox.py` runs `ssh -F none`, so `~/.ssh/config` is never read; the host key is
+  pinned in a file the harness owns.
+- Secrets live in `secrets.json` under a master passphrase (SS56), which rejected the OS keystore
+  because it decrypts for any process running as the user. The provider store made the opposite
+  trade (§124). The entry names, `ssh.<host>.key_passphrase`, `.login` and `.sudo`, appear in no
+  TUI text, and the store opens only through `/secrets`.
+- `config.yaml`'s `ssh_identity_file` comment, the refusal for a refused key and README's settings
+  row still say the harness never holds a passphrase, which slice 5a changed. README's "see below"
+  points at no section. The wiki's Shell and Sandbox page names the keys but not the entries.
+
+**Measured.**
+- `ssh -F none -G` (OpenSSH for Windows 9.5p2): with no key file, ssh still offers its built-in
+  default keys (`~/.ssh/id_rsa`, `id_ecdsa`, `id_ed25519` and four more) and the agent's.
+- `ssh -G <alias>` against a throwaway config ran its `Match exec` command (the file it wrote
+  appeared), and the result changed the resolved `User`. An import must read the file itself.
+- With the store locked, a target with a stored password drops to the key-only argv and fails
+  with the "never holds a passphrase" refusal: nothing asks for the master passphrase at run time.
+- `config_update.py`'s merge, run before `main.py`, drops a value for a key the new version does not
+  know, so the keys cannot simply be removed in the release that imports them.
+- SS46 says every `ssh_*` key is an authority key; `HARNESS_AUTHORITY_KEYS` holds only
+  `allow_ssh_backend`.
+
+**Decided with the owner**, nine forks, each with a recommendation, all taken as recommended:
+`/ssh` (ST1); a target record in `~/.config/venastine/ssh_targets.json` (ST2); secrets kept under
+the master passphrase, named per target (ST3); key passphrase, login and sudo passwords all
+supported (ST4); the master passphrase asked for at first use (ST5); a `~/.ssh/config` alias
+imported once, never honoured at run time (ST6); the host key fetched with `ssh-keyscan` or copied
+from `known_hosts`, then confirmed and pinned (ST7); one active target the person picks, remembered
+(ST8); the old keys imported, then retired (ST9); and CLI parity with no variable picking a target
+(ST10). ST11 records the text corrections. §149 holds the plan for batches 339-344.
+
+**Changed.** `docs/ROADMAP_v3.md` (§149 and its index row), AGENTS.md's documentation map (§149's
+status and the ST family), and README's Status (§149 is still to build). No code changed, so the
+version is unchanged.
+
+**Verification.** `tests/test_docs_consistency.py` passes (105 passed, 1 skipped), and it reads
+ST1-ST11 both as defined in the record and as claimed by the map. Full suite on Windows in a
+fresh venv from the pinned requirements, with `providers.json` from the example and an LF
+`config.yaml`, `AGENT_WORKSPACE` unset: 12870 passed, 156 skipped, none failed, in 4:36.
