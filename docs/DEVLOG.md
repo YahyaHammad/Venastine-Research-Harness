@@ -36286,3 +36286,59 @@ modal with outside text. The rest follows the rules the CLI already keeps:
   workflow or requirements file is in the diff.
 
 The branch is 0.3.44-b.3.hooks-network-modals.
+
+## Batch 334 -- on Windows, a program named without a folder is never found in the current folder (ROADMAP_v3 §146, BN1-BN5) (2026-12-10)
+
+**Found.** The same security review found, while building §143, that the harness starts programs by
+name alone and that Windows looks for such a name in the current folder before PATH. Python's
+`shutil.which` does the same on Windows. The harness's current folder is the launch folder, the
+workspace by default. Measured before anything changed, from a folder holding a copy of
+`hostname.exe` named `whoami.exe`:
+- `subprocess.run(["whoami"])` ran the copy, and `shutil.which` returned `.\whoami.EXE`.
+- With `NoDefaultCurrentDirectoryInExePath` set, to `1` or to `0`, both found the real program.
+  Set to an empty value, the copy ran: an empty value deletes a Windows variable.
+- Node 22's `spawnSync` ran the copy, and did not once `process.env` held the variable. The npm
+  launcher starts `py`, `python` or `python3` by name on every launch.
+- An audit hook showed that importing `main.py` starts `pwsh` and `powershell`, from
+  `tools/builtin/shell.py`'s shell probe, so the top of `main()` is too late.
+- PowerShell, started without the variable from the same folder, ran the real `whoami`.
+
+**Decided with the owner**, in §146's record. Of the review's two fixes, the owner chose the
+variable at startup over resolving each program to an absolute path.
+
+**Built.**
+- **`security/program_lookup.py`** (new, BN1): `keep_current_folder_out()` writes `1` to the
+  variable on Windows, always, and does nothing elsewhere.
+- **`main.py`** calls it between its standard-library imports and its own, so nothing it imports can
+  start a program first.
+- **`bin/venastine.mjs`** (BN2) sets it on `win32` before its first `spawnSync`; the harness inherits
+  it through `childEnv()`.
+
+**Verification.**
+- **`tests/test_program_lookup.py`** (6 tests). On Windows it plants the same copy and checks that it
+  runs without the variable and not with it, and that an empty value is replaced. It also runs a
+  child that imports `main.py` under an audit hook and checks that the variable was there at every
+  program the child started. And it runs the npm launcher with a module preloaded by `--import` that
+  records the variable at the launcher's first `spawnSync`.
+- **The first version of the test passed against the old code.** On Windows `os.environ` keeps its
+  keys upper-cased, so the filter that was meant to unset the variable for the child compared names
+  case-sensitively. And `monkeypatch.delenv` of an absent name records nothing to undo, so an earlier
+  test's setting leaked into the later ones. Both are fixed in the test, and the revert check below is
+  of the fixed version.
+- **Against §145's code** (`64669d7`, with `main.py` and `bin/venastine.mjs` put back and the new
+  module present), the two entry-point tests fail; the three that check the mechanism pass, as they
+  should.
+- **Mutation pass**, on a copy of the tree, 8 mutations, all killed, each by the test it targets
+  while the rest passed: the call removed, or moved into `main()`; the platform test inverted; an
+  empty value; a misspelt variable; an existing value kept; the launcher's line removed, or moved
+  after `findPython()`.
+- **WSL** (Ubuntu, Python 3.14): the POSIX half passes, with nothing set.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12837 passed, 154 skipped, none failed,
+  in 4:05.
+- ruff is clean. bandit finds no new issue against the baseline across the tree, and
+  `scripts/bandit-count-check.py` reports that none of its 62 (file, test) pairs grew; gitleaks finds
+  nothing. pip-audit finds nothing in the three requirement files. No workflow or requirements file
+  is in the diff.
+
+The branch is 0.3.44-b.4.hooks-network-modals.

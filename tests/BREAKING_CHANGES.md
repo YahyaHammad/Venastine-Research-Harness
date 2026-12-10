@@ -112,6 +112,13 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## A program named without a folder is never found in the current folder (batch 334, ROADMAP_v3 §146)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Importing `main.py` sets `NoDefaultCurrentDirectoryInExePath` on Windows** | none changed | BN1. A test that imports `main.py` on Windows has the variable in its process afterwards; a test that needs the current folder searched unsets it, as `test_a_git_planted_in_the_current_folder_is_never_run` does |
+| **12991 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 6 of `test_program_lookup.py` |
+
 ## A TUI modal draws no terminal control sequence from outside the harness (batch 333, ROADMAP_v3 §145)
 
 | Change | Test | Fix |

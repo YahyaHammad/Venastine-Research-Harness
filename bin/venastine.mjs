@@ -36,6 +36,13 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+// ROADMAP_v3 §146 (BN2). On Windows a program named without a folder (`py`,
+// `python`, `uv`) is looked for in the current folder first -- the launch
+// folder, which is the agent's workspace -- unless this variable exists.
+// Node honours it (measured, Node 22). Set before the first program this
+// file starts, and the harness inherits it through childEnv().
+if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 const REQUIREMENTS = path.join(ROOT, 'requirements.txt');

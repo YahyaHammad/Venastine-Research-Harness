@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
 - **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
 - **§144. Under `classified`, a call the harness knows uses the network is the harness's to judge** - **(BUILT in batch 332)** (found by the same security review: the decision model is told the command and the project path and nothing else, so a call that declared `requires_network` was judged local from its text, and `make`, `pytest`, `npm test` and `python build.py` ran unasked with the network on a PASS where `tiered` asked. A call the harness knows uses the network -- declared, or a command it recognises -- now counts as networkedness 1, which below a threshold of 1 fails without the model being asked, and `shell_classifier_on_fail` decides what that does; NK1-NK4)
 - **§143. The files in a repository's working tree that git runs on this machine** - **(BUILT in batch 331)** (found by the same security review: `.git` was the only part of a repository the agent could not write, and a project whose `core.hooksPath` points into the tree took `write .husky/pre-commit` unasked, which the next commit ran on the host. The folder a hooks path names, `.husky`, and pre-commit's and lefthook's configuration now count as files git runs: a `write` or `edit` to one asks with a warning whatever `tool_approvals` says, or is refused under `file_hook_write: refuse`, which hardened sets; a shell command naming one asks; and the container mounts the ones that exist read-only beside `.git`; git is asked where its hooks are, by absolute path; HK1-HK6)
@@ -3113,6 +3114,66 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §146. On Windows, a program named without a folder is never found in the current folder
+
+**Found by the same security review as §142, measured, decided with the owner and built in batch
+334** (2026-12-10). The harness starts several programs by name alone: the container runtime, git,
+the shell probe, the inert route's programs and the commands MCP servers are configured with. Given
+a bare name, Windows' CreateProcess looks in the parent's current folder before it reads PATH, and
+on Windows Python's `shutil.which` does too, with every PATHEXT extension. The harness never changes
+its current folder, and since §123 that folder is the launch folder, which is the workspace by
+default.
+
+### What was measured (2026-12-10, Windows, Python 3.13, Node 22)
+
+- **From a folder holding a copy of `hostname.exe` named `whoami.exe`**, `subprocess.run(["whoami"])`
+  ran the copy and `shutil.which("whoami")` returned `.\whoami.EXE`. With
+  `NoDefaultCurrentDirectoryInExePath` set to `1`, or to `0`, both found the real program. Set to an
+  empty value, the copy ran again: an empty value deletes a variable on Windows.
+- **Node's `spawnSync`** (libuv 1.51) ran the copy too, and did not once `process.env` held the
+  variable. The npm launcher starts `py`, `python` or `python3` by name on every launch to find an
+  interpreter, and `uv` when it builds the runtime.
+- **Importing `main.py` starts programs**: an audit hook saw `pwsh` and `powershell` started while
+  `tools/builtin/shell.py` was imported, to see which shell exists. So setting the variable at the top
+  of `main()` would be too late for those two.
+- **PowerShell**, the host fallback's shell, started without the variable from the same folder, ran
+  the real `whoami` for `& 'whoami'`: it never runs a program from the current location.
+
+### Decisions (BN1-BN5)
+
+| # | Decision |
+|---|---|
+| **BN1** | **On Windows the harness sets `NoDefaultCurrentDirectoryInExePath=1` in its own environment before `main.py` imports anything that can start a program.** `security/program_lookup.keep_current_folder_out()` is called between `main.py`'s standard-library imports and its first own import. The value is always written, because a variable that is there but empty is a deleted one |
+| **BN2** | **The npm launcher sets the same variable at the top of `bin/venastine.mjs`**, before it starts anything, and the harness inherits it through `childEnv()`. The GitHub launcher, `bin/venastine.py`, starts the recorded interpreter by absolute path and needs nothing |
+| **BN3** | **One setting for the whole process, not a resolver per call site** (the owner's choice, of the two the review offered). It covers every start by bare name, including ones added later, and every child that inherits the environment |
+| **BN4** | **What does not change.** §143's `_host_git` still finds git in absolute PATH entries, `.exe` only; `_ssh_binary` still prefers the system's OpenSSH; a host command's scrubbed environment is not given the variable, because its shell is PowerShell, measured above |
+| **BN5** | **Nothing is set on POSIX**, where a bare name is looked up in PATH alone |
+
+### Built (batch 334)
+
+- **`security/program_lookup.py`** (new): `VARIABLE` and `keep_current_folder_out()`. Standard library
+  only, so importing it first starts nothing.
+- **`main.py`**: the call, ahead of its own imports.
+- **`bin/venastine.mjs`**: the variable, set on `win32` before the first `spawnSync`.
+- **`tests/test_program_lookup.py`** (new, 6 tests): the planted program runs without the variable
+  and not with it; the value replaces an empty one; nothing is set elsewhere; a child importing
+  `main.py` has the variable at every program it starts; the npm launcher has it at its first start,
+  recorded by a module preloaded with `--import`.
+
+### Gap register (§146)
+
+- **A PATH with an empty or `.` entry** brings the current folder back on any system, and it is the
+  user's PATH. The harness does not edit it.
+- **`scripts/install.py`** looks `uv` up with `shutil.which` from wherever the installer is run. It is
+  run by a person, once, outside any session, and is not changed here.
+- **The inert route's disclosure** names `shutil.which`'s answer, which reads PATH in order, while
+  CreateProcess reads `System32` before PATH. For a program both hold, such as `whoami`, the two can
+  name different files. This was so before §146 and is not changed by it.
+- **A DLL in the current folder** is a different search, the one a program makes for the libraries it
+  loads. It was not measured here.
+
 ---
 
 ## §145. A TUI modal draws text from outside the harness without its terminal control sequences
