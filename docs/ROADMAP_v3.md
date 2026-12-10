@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§144. Under `classified`, a call the harness knows uses the network is the harness's to judge** - **(BUILT in batch 332)** (found by the same security review: the decision model is told the command and the project path and nothing else, so a call that declared `requires_network` was judged local from its text, and `make`, `pytest`, `npm test` and `python build.py` ran unasked with the network on a PASS where `tiered` asked. A call the harness knows uses the network -- declared, or a command it recognises -- now counts as networkedness 1, which below a threshold of 1 fails without the model being asked, and `shell_classifier_on_fail` decides what that does; NK1-NK4)
 - **§143. The files in a repository's working tree that git runs on this machine** - **(BUILT in batch 331)** (found by the same security review: `.git` was the only part of a repository the agent could not write, and a project whose `core.hooksPath` points into the tree took `write .husky/pre-commit` unasked, which the next commit ran on the host. The folder a hooks path names, `.husky`, and pre-commit's and lefthook's configuration now count as files git runs: a `write` or `edit` to one asks with a warning whatever `tool_approvals` says, or is refused under `file_hook_write: refuse`, which hardened sets; a shell command naming one asks; and the container mounts the ones that exist read-only beside `.git`; git is asked where its hooks are, by absolute path; HK1-HK6)
 - **§142. A file-tool path that leaves the workspace through a link** - **(BUILT in batch 330)** (found by a security review and confirmed by probes: the file tools resolved a path to approve it and again to write it, so a link swapped in between sent a write approved as inside the workspace to a file outside it, and a prompt about a path that was a link out of the workspace named only the path the model typed. Each handler now resolves once and touches a target outside the workspace only on a person's yes, reaches a file inside it through handles that follow no link on Linux and macOS, and a link out of the workspace asks with a warning naming the real file, or is refused under `file_link_escape: refuse`, which hardened sets; LE1-LE8)
 - **§141. Presets: hardened, permissive and the shipped default, picked before launch, and `custom` when the file differs** - **(BUILT in batch 327)** (the owner's request: the shipped configuration balances security against working with existing projects, and switching to a stricter or a looser one meant editing config.yaml by hand, key by key. `--preset hardened|permissive|default` or `/config preset` writes a fixed preset's values into the security and tool keys beside `preset:`, later launches keep it, and an edit to one of those keys makes the config `custom (from <preset>)`; hardened turns on every protection that ships off, permissive turns on read, write, edit and shell without the host fallback, and a drift guard makes every new protection a decision about hardened; CP1-CP10)
@@ -3111,6 +3112,54 @@ leaked PID.
   because MCP is the only dynamic registrant and the composed name is its
   fact. A bound in the registry would be the fix-at-the-consumer shape
   `AGENTS.md` names by name.
+---
+
+## §144. Under `classified`, a call the harness knows uses the network is the harness's to judge
+
+**Found by the same security review as §142, re-measured, decided with the owner and built in batch
+332** (2026-12-10). §56's decision model answers four questions from the command's text and the
+project path, and nothing else (JV4). One of them is whether the command uses the network, and for
+a call that declared `requires_network` the harness already knows the answer.
+
+### What was measured (2026-12-10, on §143's branch)
+
+- **A declared network never reached the decision model, and a PASS ran it with egress.** With a
+  stand-in decision model on loopback that answered PASS and recorded what it was sent, `make`,
+  `pytest`, `npm test` and `python build.py`, each declaring `requires_network`, asked under `tiered`
+  and did not ask under `classified`. The state the model received was `{"command": "python
+  build.py", "project_path": ...}`. On a PASS the container gets the network. The stand-in passes
+  everything, so this shows the gap in what the model is told, not a real model's verdict; a real
+  model has no way to know that `make` will reach the network.
+
+### Decisions (NK1-NK4)
+
+| # | Decision |
+|---|---|
+| **NK1** | **A contained call the harness KNOWS uses the network -- it declared `requires_network`, or `_needs_network` recognises the command (`network_allowed_commands`) -- counts as networkedness 1, and when `shell_classifier_max_network` is below 1 that fails without the decision model being asked** (owner: "it should always ask if that's what the user's thresholds imply"). `shell_classifier_on_fail` decides what the failure does, as it does for the model's own: ask under `ask`, refuse under `reject` (owner) |
+| **NK2** | **At a threshold of 1 or more no networkedness fails, and the model is asked as before**: the threshold is how a person says a networked command may run on the model's word about the other three questions |
+| **NK3** | **The harness's verdict is held in the classifier's cache like the model's** (`decision_classifier.known_network_verdict`, `verdict_for(..., network_known=)`), so the gate, the handler, the prompt and `/classifier test` read one answer. The prompt says the harness decided and the model was not asked; the refusal under `reject` says the command uses the network and names no number (JV15) |
+| **NK4** | **What does not change**: JV4's state (command and project path, never the declaration or the rationale); `tiered` and `contained`; the other three questions; a call the harness thinks local, whose network question the model still answers |
+
+### Built (batch 332)
+
+- **`core/decision_classifier.py`**: `Verdict.known_network`, `known_network_verdict`, `verdict_for`'s
+  `network_known`, `test_lines` and `describe`.
+- **`tools/builtin/shell.py`**: the gate passes the profile's network fact; `classifier_refusal`'s
+  network refusal; `classifier_network_known` for `/classifier test`.
+- **`config.yaml`, `config_edit.py`**: what `shell_classifier_max_network` now means at 1.
+- **`tests/test_decision_classifier.py`**: `TestANetworkTheHarnessKnows`, against the file's own
+  local server.
+
+### Gap register (§144)
+
+- **The model judges the text, never what the command runs.** A script, a Makefile target, a
+  `conftest.py` or a requirements file is invisible to it. A call that neither declares the network
+  nor names a network command runs with `--network none`, so what it can reach is the container and
+  the workspace, as under `contained`.
+- **A command the harness does not recognise and the call does not declare** is still the model's
+  to judge on its network question too; it runs without egress whatever the model says, because the
+  container's network follows the declaration.
+
 ---
 
 ## §143. The files in a repository's working tree that git runs on this machine

@@ -596,6 +596,13 @@ def classifier_refusal(command, backend: str, network: bool = False,
         return ("This command was judged by the decision model and that "
                 "verdict has since been cleared, so it was not run. Retry, "
                 "and it will be judged again.")
+    if verdict.refuses(settings) and verdict.known_network:
+        # ROADMAP_v3 §144 (NK3). No number, for JV15's reason.
+        return ("Refused without asking: this command uses the network, "
+                "which is outside what may run unprompted here, and the "
+                "harness is set to refuse such commands rather than ask "
+                "(shell_classifier_on_fail: reject). Do the work without "
+                "the network, or ask the user to run it.")
     if verdict.refuses(settings):
         return ("Refused without asking: the decision model judged this "
                 "command outside what may run unprompted, and the harness "
@@ -603,6 +610,18 @@ def classifier_refusal(command, backend: str, network: bool = False,
                 "(shell_classifier_on_fail: reject). Do the work another "
                 "way, or ask the user to run it.")
     return None
+
+
+def classifier_network_known(command, network: bool = False) -> bool:
+    """Whether the harness knows *command* uses the network: the call
+    declared it, or `_needs_network` recognises the command (ROADMAP_v3
+    §144, NK1). The profile's one network fact, read the way the gate reads
+    it, for `/classifier test`, which has no call to read a declaration
+    from."""
+    if not isinstance(command, str):
+        return False
+    return classify_command(command, config.WORKSPACE_DIR,
+                            requires_network=bool(network)).network
 
 
 def _shell_approval_check(tool_name: str, params: dict) -> bool:
@@ -781,8 +800,12 @@ def _shell_approval_check(tool_name: str, params: dict) -> bool:
                              declared_root(params))
         if key is not None:
             settings = active.shell_classifier
+            # ROADMAP_v3 §144 (NK1): the profile's network fact -- declared,
+            # or a command `_needs_network` recognises -- is the harness's to
+            # judge, not the model's to guess from the text.
             verdict = decision_classifier.verdict_for(
-                key, command, config.WORKSPACE_DIR, settings)
+                key, command, config.WORKSPACE_DIR, settings,
+                network_known=profile.network)
             return verdict.asks(settings)
 
     # Step 4, §48 (CE2): the rule `tiered` had before §48, under the name

@@ -112,6 +112,14 @@ other name.
 | **The Pass 2, 3a, 6b and Final synthesis prompts** | `test_the_pass_prompt_is_byte_identical` | WE6. New digests |
 | **12177 tests** | the documented-count checks | The 82 tests of `test_workspace_evidence.py`, which replace Codex's 14 |
 
+## Under `classified`, a call the harness knows uses the network (batch 332, ROADMAP_v3 §144)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A declared-network call, or a `network_allowed_commands` command, is not sent to the decision model below a networkedness threshold of 1** | `test_one_verdict_per_command_until_cleared`, `test_a_declared_network_asks_and_the_model_is_not_asked` | NK1. A test that expects such a call to reach its stand-in server sets the threshold to 1 (NK2), as the first now does |
+| **`Verdict` has `known_network`; `verdict_for` takes `network_known`** | `test_the_harness_verdict_and_its_absence` | NK3. Both default to the old behaviour |
+| **12931 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 12 of `TestANetworkTheHarnessKnows` in `test_decision_classifier.py` |
+
 ## The files in a repository's working tree that git runs (batch 331, ROADMAP_v3 §143)
 
 | Change | Test | Fix |

@@ -958,7 +958,11 @@ shell_classifier_max_risk: 0.25
 shell_classifier_max_modification: 0.5
 
 # AUTHORITY -- networkedness: the probability it uses the network. Passes
-# at or below it.
+# at or below it. A command the harness KNOWS uses the network -- the call
+# declared requires_network, or it is a command that does -- counts as 1, so
+# below 1 it fails without the decision model being asked, and
+# shell_classifier_on_fail decides what that does (ROADMAP_v3 §144). At 1, a
+# networked command may run on the model's word about the other three.
 shell_classifier_max_network: 0.5
 
 # The image sandboxed commands run in, under Docker or Podman (whichever

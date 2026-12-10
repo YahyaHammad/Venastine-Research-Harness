@@ -146,7 +146,8 @@ AUTHORITY_EFFECT = {
     "shell_classifier_max_network": (
         "how likely a command may be to use the network, by the "
         "classifier's judgement, and still run without asking you. Higher "
-        "lets more through."),
+        "lets more through; at 1, a command the harness knows uses the "
+        "network may run on the model's word."),
     "allow_insecure_sandbox_fallback": (
         "whether a shell command may run WITHOUT the container when neither "
         "Docker nor Podman can run one -- on the host, with your files."),

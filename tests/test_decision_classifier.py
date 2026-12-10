@@ -516,7 +516,13 @@ class TestTheGate:
         ran.assert_not_called()
         assert "cleared" in result["error"]
 
-    def test_one_verdict_per_command_until_cleared(self, classified):
+    def test_one_verdict_per_command_until_cleared(self, classified,
+                                                   monkeypatch):
+        # A networkedness threshold of 1, so the declared-network call below
+        # is still the model's to judge (ROADMAP_v3 §144, NK2): this test is
+        # about the network being part of the key.
+        set_posture(monkeypatch, shell_classifier=settings(
+            classified.url, thresholds={"network": 1.0}))
         for _ in range(3):
             _shell_approval_check("shell", {"command": "python x.py"})
         assert len(classified.requests) == 1
@@ -645,6 +651,104 @@ class TestWhatTheModelNeverSees:
 def test_single_command(command, single):
     assert single_command(command) is single
 
+
+
+
+# ---------------------------------------------------------------------------
+# ---- ROADMAP_v3 §144: what the harness already knows is not asked ----------
+# ---------------------------------------------------------------------------
+
+
+class TestANetworkTheHarnessKnows:
+    """NK1-NK3. The state never says a call declared the network (JV4), so
+    the model answered "will this use the network?" from the text, and
+    `make` with a declared network looked local. Measured (batch 332, the
+    review's probe, against this file's own server): the four commands
+    below ran unasked under `classified` on a PASS where `tiered` asked."""
+
+    @pytest.mark.parametrize("command", ["make", "pytest", "npm test",
+                                         "python build.py"])
+    def test_a_declared_network_asks_and_the_model_is_not_asked(
+            self, classified, command):
+        params = {"command": command, "requires_network": True}
+        assert _shell_approval_check("shell", params) is True
+        assert classified.requests == []
+
+    def test_without_the_declaration_the_model_still_decides(self,
+                                                            classified):
+        assert _shell_approval_check("shell", {"command": "make"}) is False
+        assert len(classified.requests) == 1
+
+    def test_a_command_the_harness_knows_is_networked_asks_too(
+            self, classified):
+        """`pip` is in `network_allowed_commands`: known without being
+        declared."""
+        assert _shell_approval_check(
+            "shell", {"command": "pip install requests"}) is True
+        assert classified.requests == []
+
+    def test_under_reject_it_is_refused_without_a_number(self, classified,
+                                                         monkeypatch):
+        _reject(monkeypatch, classified)
+        params = {"command": "make", "requires_network": True}
+        assert _shell_approval_check("shell", params) is False
+        refusal = shell.classifier_refusal("make", shell.BACKEND_CONTAINER,
+                                           network=True)
+        assert "uses the network" in refusal
+        assert not any(ch.isdigit() for ch in refusal)
+        with patch("tools.builtin.shell.run_sandboxed") as ran:
+            result = shell.run(params)
+        ran.assert_not_called()
+        assert "uses the network" in result["error"]
+        assert classified.requests == []
+
+    def test_a_threshold_of_one_leaves_it_to_the_model(self, classified,
+                                                       monkeypatch):
+        """NK2: at 1 no networkedness fails, so a person who set it has said
+        a networked command may run on the model's word."""
+        set_posture(monkeypatch, shell_classifier=settings(
+            classified.url, thresholds={"network": 1.0}))
+        params = {"command": "make", "requires_network": True}
+        assert _shell_approval_check("shell", params) is False
+        assert len(classified.requests) == 1
+
+    def test_the_state_is_still_the_command_and_the_path(self, classified):
+        """JV4 is unchanged: the declaration does not reach the model."""
+        at_one = settings(classified.url, thresholds={"network": 1.0})
+        verdict = dc.verdict_for(("k",), "make", "/proj", at_one,
+                                 network_known=True)
+        assert verdict.outcome == dc.PASS
+        (request,) = classified.requests
+        assert request["body"]["state"] == {"command": "make",
+                                            "project_path": "/proj"}
+
+    def test_one_verdict_is_held_for_the_gate_the_handler_and_the_prompt(
+            self, classified):
+        params = {"command": "make", "requires_network": True}
+        assert _shell_approval_check("shell", params) is True
+        key = shell.classifier_key("make", shell.BACKEND_CONTAINER, True)
+        held = dc.CACHE.get(key)
+        assert held.known_network and held.outcome == dc.FAIL
+        notice = _shell_approval_notice(params)
+        assert "knows this command uses the network" in notice
+        assert "decision model was not asked" in notice
+
+    def test_classifier_test_says_what_it_would_do(self, classified):
+        lines = dc.test_lines("pip install requests")
+        assert any("knows this command uses the network" in line
+                   for line in lines)
+        assert lines[-1] == ("Under `classified` it asks you, with this "
+                             "verdict in the prompt.")
+        assert classified.requests == []
+
+    def test_the_harness_verdict_and_its_absence(self):
+        assert dc.known_network_verdict(
+            settings("http://127.0.0.1:1", thresholds={"network": 1.0})) \
+            is None
+        verdict = dc.known_network_verdict(settings("http://127.0.0.1:1"))
+        assert (verdict.outcome, verdict.failed, verdict.value("network"),
+                verdict.known_network) == (dc.FAIL, ("network",), 1.0, True)
+        assert dc.Verdict(outcome=dc.PASS).known_network is False
 
 # ---------------------------------------------------------------------------
 # ---- The mode, the posture and the config ----------------------------------

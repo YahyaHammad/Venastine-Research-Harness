@@ -36162,3 +36162,59 @@ risk.
 
 The branch is `hooks-network-modals`, stacked on `file-link-escape` and versioned on its own:
 0.3.44-b.1.hooks-network-modals. It changes code, so a merge releases it as the next patch.
+
+## Batch 332 -- under `classified`, a call the harness knows uses the network is the harness's to judge (ROADMAP_v3 §144, NK1-NK4) (2026-12-10)
+
+**Found.** The same security review found that §56's decision model answered "will this use the
+network?" from the command's text alone: the state is the command and the project path (JV4), so a
+call that declared `requires_network` looked local. Re-measured on §143's branch before anything
+changed, with a stand-in decision model on loopback that answered PASS and recorded what it was
+sent: `make`, `pytest`, `npm test` and `python build.py`, each declaring the network, asked under
+`tiered` and did not ask under `classified`, and the state the model received held no network
+field. On a PASS the container gets the network. The stand-in passes everything, so this shows the
+gap in what the model is told, not a real model's verdict.
+
+**Decided with the owner**, in §144's record. Asked what a call the harness knows uses the network
+should do, the owner answered: "it should always ask if that's what the user's thresholds imply";
+and, asked about `shell_classifier_on_fail: reject`, to follow `on_fail` as for the model's own
+FAIL. So the network the harness knows counts as networkedness 1: below a threshold of 1 that fails
+without the model being asked, and `on_fail` decides (NK1); at 1 the model is asked as before
+(NK2). JV4's state does not change (NK4).
+
+**Built.**
+- **The harness's verdict** (NK1, NK2): `decision_classifier.known_network_verdict` returns a FAIL
+  on networkedness 1 when the threshold is below 1, or None, and `verdict_for` takes
+  `network_known`, which the gate fills from the profile's one network fact -- the declaration, or a
+  command `_needs_network` recognises. `Verdict.known_network` marks it.
+- **One answer** (NK3): the verdict is held in the cache like the model's, so the gate, the handler,
+  the prompt and `/classifier test` read it. `describe` says the harness decided and the model was
+  not asked; `classifier_refusal` under `reject` says the command uses the network and names no
+  number (JV15); `shell.classifier_network_known` gives `/classifier test` the same fact.
+- **`config.yaml` and `config_edit`** say what a threshold of 1 now means.
+
+**Not changed here** (§144's gap register). The model still judges the text and never what a
+command runs -- a script, a Makefile target, a `conftest.py`. A call that neither declares the
+network nor names a network command runs with `--network none` whatever the model says.
+
+**Verification.**
+- **Against §143's production code** (`7163051`, the four production files this batch changed put
+  back) 10 of the 12 new tests fail, the behavioural ones on the defect itself: `make` with a
+  declared network and `pip install requests` were not asked about, the stand-in was asked, and
+  under `reject` nothing refused the call. The two that pass are controls (an undeclared `make` is
+  the model's; at a threshold of 1 the model is asked).
+- **One existing test changed**: `test_one_verdict_per_command_until_cleared` expected a
+  declared-network call to reach the stand-in; it now runs at a threshold of 1, so it still shows
+  that the network is part of the cache's key.
+- **Mutation pass**, on a copy of the tree: 9 mutations (the gate never passing the fact, or only
+  the declaration; the harness's verdict a PASS; the threshold ignored, or compared strictly; the
+  verdict not held; the refusal blaming the model; `describe` without its branch; `/classifier test`
+  asking the model). All 9 killed, each by the test it targets while the rest of the class passed.
+- **The review's probe, rerun on this branch**: all four commands now ask under `classified`, and
+  the stand-in received nothing.
+- **Full suite** on Windows, in a detached worktree of the staged tree with `providers.json` from the
+  example and an LF `config.yaml`, `AGENT_WORKSPACE` unset: 12778 passed, 153 skipped, none failed,
+  in 3:31.
+- ruff (0.15.21) is clean. `scripts/bandit-count-check.py` reports that none of the baseline's 62 (file, test) pairs grew; gitleaks finds nothing. pip-audit finds nothing in the three requirement files. No
+  workflow or requirements file is in the diff.
+
+The branch is 0.3.44-b.2.hooks-network-modals.

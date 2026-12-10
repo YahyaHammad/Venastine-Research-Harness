@@ -1569,6 +1569,15 @@ Containedness passes at or ABOVE its number; the other three at or below.
 threshold tuned against one model is a different policy against another,
 and a vendor alias (`jev-latest`) moves.
 
+A call the harness KNOWS uses the network -- it declared `requires_network`,
+or its command is in `network_allowed_commands` -- counts as networkedness 1
+(ROADMAP_v3 §144, NK1, batch 332). Below a `shell_classifier_max_network` of
+1 that fails without the model being asked, and `shell_classifier_on_fail`
+decides what the failure does; at 1, no networkedness fails, and the model is
+asked about such a call as about any other (NK2). Before §144 the model was
+asked whether `make` would use the network with nothing to tell it that the
+call had declared it would.
+
 ### `sandbox_docker_image`
 
 The image both runtimes run: Docker, or Podman when Docker cannot run a
