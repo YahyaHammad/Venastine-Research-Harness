@@ -1,9 +1,9 @@
 """
 ssh_targets.py
 
-ROADMAP_v3 §149 (ST2, ST3, ST8, ST9, ST12-ST15, ST18). The SSH backend's saved
-targets: where a command with `backend: "ssh"` goes, kept as named records in
-`~/.config/venastine/ssh_targets.json`, one of them active.
+ROADMAP_v3 §149 (ST2, ST3, ST8, ST9, ST12-ST15, ST18, ST22, ST23). The SSH
+backend's saved targets: where a command with `backend: "ssh"` goes, kept as
+named records in `~/.config/venastine/ssh_targets.json`, one of them active.
 
 WHAT A TARGET IS (ST2). A name, a host, a user, a port, an optional key file,
 the remote folder every command starts in, the pinned host-key line, and which
@@ -14,8 +14,9 @@ passphrase, named after the TARGET (`ssh.<target>.key_passphrase`, `.login`,
 The file holds nothing secret, so it is plain JSON, readable without a
 passphrase, and a list of targets costs no unlock.
 
-WHO WRITES IT. A person, through `/ssh` and `--ssh` (later batches of §149),
-and the launch that imports the retired `ssh_*` keys of `config.yaml` (ST9).
+WHO WRITES IT. A person, through the TUI's `/ssh` and the CLI's `--ssh` (a
+later batch of §149), whose save rules are `form_problem`'s; and the launch that
+imports the retired `ssh_*` keys of `config.yaml` (ST9).
 Never the agent: it asks for `backend: "ssh"` and gets the active target, and
 `~/.config/venastine` is a critical path, so neither the container nor the
 file tools reach this file.
@@ -40,11 +41,16 @@ it is on disk, and every other record still works.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import copy
 import dataclasses
+import hashlib
+import hmac
 import json
 import logging
 import os
+import re
 import unicodedata
 from collections.abc import Callable
 from typing import Any, Optional
@@ -288,6 +294,150 @@ def validate(target: Target) -> str:
     return ""
 
 
+def _host_key_entries(text: str) -> list:
+    """`(hosts, type, key bytes)` for each key line of *text*, the format
+    `ssh-keyscan` prints and `known_hosts` holds; `#` lines are skipped, as
+    the backend skips them. `TargetsError` names the first line that is not
+    one."""
+    entries = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split()
+        if fields[0].startswith("@"):
+            raise TargetsError(
+                f"its host key line starts with {fields[0]}, a marker this "
+                f"harness does not read")
+        if len(fields) < 3:
+            raise TargetsError(
+                "its host key line is not `host type key`, the line "
+                "`ssh-keyscan` prints")
+        hosts, kind, encoded = fields[:3]
+        try:
+            blob = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            raise TargetsError(f"its {kind} host key is not base64") from None
+        # The key's bytes begin with its own type, length-prefixed: a line
+        # whose two disagree was cut or pasted from two places.
+        length = int.from_bytes(blob[:4], "big") if len(blob) >= 4 else -1
+        if blob[4:4 + length] != kind.encode("ascii", "replace"):
+            raise TargetsError(f"its {kind} host key is not a {kind} key")
+        entries.append((hosts, kind, blob))
+    return entries
+
+
+def _hashed_host_matches(entry: str, name: str) -> bool:
+    """A `known_hosts` hashed name, `|1|salt|hash`: HMAC-SHA1 of the name
+    under the salt."""
+    parts = entry.split("|")
+    if len(parts) != 4 or parts[1] != "1":
+        return False
+    try:
+        salt = base64.b64decode(parts[2], validate=True)
+        wanted = base64.b64decode(parts[3], validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    got = hmac.new(salt, name.encode("utf-8"), hashlib.sha1).digest()
+    return hmac.compare_digest(got, wanted)
+
+
+def _hosts_name(hosts: str, host: str, port: int) -> bool:
+    """Whether a key line's host field matches the name `ssh` looks the key
+    up by: the host, or `[host]:port` off port 22."""
+    name = (host if port == DEFAULT_PORT else f"[{host}]:{port}").lower()
+    for pattern in hosts.split(","):
+        if pattern.startswith("!"):
+            continue
+        if pattern.startswith("|"):
+            if _hashed_host_matches(pattern, name):
+                return True
+        elif _wildcard_matches(name, pattern.lower()):
+            return True
+    return False
+
+
+def _wildcard_matches(name: str, pattern: str) -> bool:
+    """`known_hosts`' patterns: `*` and `?` are the only wildcards. Not
+    `fnmatch`, which reads the brackets of `[host]:2222` as a character
+    class and would never match the name they spell."""
+    regex = "".join(".*" if ch == "*" else "." if ch == "?" else re.escape(ch)
+                    for ch in pattern)
+    return re.fullmatch(regex, name) is not None
+
+
+def host_key_problem(text: str, host: str, port: int) -> str:
+    """Why *text* cannot be the pinned host key of *host* on *port*, or "".
+    Empty text is no problem here: a target may be saved before its key is
+    pinned, and the backend refuses until it is (ST22)."""
+    if not text.strip():
+        return ""
+    try:
+        entries = _host_key_entries(text)
+    except TargetsError as exc:
+        return str(exc)
+    if not entries:
+        return "its host key has comment lines and no key line"
+    keyscan = (f"ssh-keyscan {host}" if port == DEFAULT_PORT
+               else f"ssh-keyscan -p {port} {host}")
+    for hosts, _kind, _blob in entries:
+        if not _hosts_name(hosts, host, port):
+            return (f"its host key line is for {hosts}, and ssh looks this "
+                    f"target's key up as "
+                    f"{host if port == DEFAULT_PORT else f'[{host}]:{port}'}: "
+                    f"paste what `{keyscan}` prints")
+    return ""
+
+
+def host_key_fingerprints(text: str) -> list:
+    """`type SHA256:...` for each key line, the hash `ssh-keygen -lf` prints
+    for the same key; empty for text that does not parse."""
+    try:
+        entries = _host_key_entries(text)
+    except TargetsError:
+        return []
+    return [f"{kind} SHA256:"
+            f"{base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip('=')}"
+            for _hosts, kind, blob in entries]
+
+
+def form_problem(target: Target) -> str:
+    """Why `/ssh` cannot save *target*, or "" -- a whole sentence, shown
+    under the form while it is still open (ST22, ST23).
+
+    The host, the user and the remote folder are required, the host key is
+    not: it can be pinned later, and the backend refuses until it is. The
+    folder is an absolute path because the backend quotes it (SS51), so a
+    `~` there would never be expanded. A key file is checked on THIS
+    machine, where `ssh` reads it.
+    """
+    problem = name_problem(target.name)
+    if problem:
+        return f"The target cannot be saved: {problem}."
+    if not target.host:
+        return "A target needs a host."
+    if not target.user:
+        return "A target needs the user to log in as."
+    if not target.remote_workspace:
+        return ("A target needs a remote folder: the absolute path on the "
+                "remote host that every command starts in.")
+    problem = validate(target)
+    if problem:
+        return f"The target cannot be saved: {problem}."
+    if not target.remote_workspace.startswith("/"):
+        return ("The remote folder must be an absolute path starting with "
+                "`/`: it is quoted when sent, so `~` would not be expanded.")
+    if target.identity_file and not os.path.isfile(
+            os.path.expanduser(target.identity_file)):
+        return (f"The key file {target.identity_file} is not a file on this "
+                f"machine. Leave it empty to offer ssh's default keys and "
+                f"the agent's.")
+    problem = host_key_problem(target.host_key, target.host, target.port)
+    if problem:
+        return f"The target cannot be saved: {problem}."
+    return ""
+
+
 # ---------------------------------------------------------------------------
 # ---- Reading and writing -----------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -414,6 +564,29 @@ def use(name: Optional[str]) -> None:
         raise TargetsError(f"There is no SSH target called `{name}`.")
     data = _document(store)
     data["active"] = name
+    _write(store, data)
+
+
+def rename(old: str, target: Target) -> None:
+    """Save *target* in place of the record *old*, in ONE write, keeping it
+    active when *old* was (ST3). Its secrets move separately and first,
+    through `security.secrets.update`: this file holds none."""
+    problem = validate(target)
+    if problem:
+        raise TargetsError(f"The SSH target `{target.name}` was not saved: "
+                           f"{problem}.")
+    store = load()
+    _writable(store)
+    data = _document(store)
+    if old not in data["targets"]:
+        raise TargetsError(f"There is no SSH target called `{old}`.")
+    if target.name != old and target.name in data["targets"]:
+        raise TargetsError(f"There is already an SSH target called "
+                           f"`{target.name}`.")
+    del data["targets"][old]
+    data["targets"][target.name] = target.to_record()
+    if data.get("active") == old:
+        data["active"] = target.name
     _write(store, data)
 
 

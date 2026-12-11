@@ -187,6 +187,15 @@
     padding: 1 0 0 0;
 }
 
+/* ROADMAP_v3 §149 (ST8, ST24). Where SSH commands go, directly under the
+   posture badge whose "ssh backend" line it completes, so in its colour;
+   not bold, because it names a machine rather than warning. Hidden while
+   the backend is off. */
+#ssh-target-line {
+    height: auto;
+    color: $error;
+}
+
 /* Batch 59's agent stack. Auto height and hidden until there is an active
    agent or a running spawn, so it costs no rows in the ordinary case --
    the same shape #posture-badge and #usage-line already use. No colours
@@ -712,6 +721,68 @@ AccountPickerScreen {
 }
 
 ProviderFormScreen {
+    align: center middle;
+}
+
+/* ROADMAP_v3 §149 (ST1): /ssh's picker, the provider picker's shape: a row
+   is a name, an address, a folder and which secrets are held. */
+#ssh-picker-dialog {
+    width: 80;
+    height: auto;
+    max-height: 20;
+    padding: 1 2;
+    border: thick $accent;
+    background: $surface;
+}
+
+#ssh-picker-title {
+    text-style: bold;
+    padding-bottom: 1;
+}
+
+#ssh-picker-list {
+    height: auto;
+    max-height: 14;
+}
+
+#ssh-picker-list .new-target {
+    color: $accent;
+}
+
+SshPickerScreen {
+    align: center middle;
+}
+
+/* §149 (ST3, ST4): one target's form, inside #permission-dialog, the
+   provider form's shape: its fields are a ScrollBox bounded by
+   `max-height`, never a definite height (batch 49), so the buttons stay
+   inside the dialog. The rows add up to #permission-dialog's 22: border
+   and padding 4, the title 2, these fields 10, the reason under them 3 at
+   most and the buttons 3 -- so a long refusal (ST19) cannot push the
+   buttons out. The host key box is a definite few rows, enough for
+   `ssh-keyscan`'s comment and a key line or two. Four buttons at their
+   default 16 columns do not fit an 80-column terminal's dialog, so they
+   size to their words. */
+#ssh-fields {
+    height: auto;
+    max-height: 10;
+}
+
+#ssh-host-key {
+    height: 4;
+}
+
+#ssh-error {
+    height: auto;
+    max-height: 3;
+    color: $error;
+}
+
+.ssh-buttons Button {
+    min-width: 8;
+}
+
+SshFormScreen {
     align: center middle;
 }
 

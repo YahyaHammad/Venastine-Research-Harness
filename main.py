@@ -520,6 +520,16 @@ as `core.shell_sessions.sessions`.
 """
 
 
+def _ssh_target_line() -> str:
+    """The `[ssh]` launch line naming where SSH commands go (ROADMAP_v3
+    §149, ST8), or "" while the backend is off. The sentence is
+    `sandbox.ssh_target_status`'s, which the TUI's sidebar line reads too."""
+    from security.sandbox import ssh_target_status
+
+    _label, detail = ssh_target_status()
+    return f"[ssh] {detail}" if detail else ""
+
+
 def _import_retired_ssh_keys() -> list:
     """The launch lines for `config.yaml`'s retired SSH keys (ROADMAP_v3
     §149, ST9 and ST14): the import, when they name a host and no target is
@@ -4329,6 +4339,13 @@ def main(argv=None) -> int:
     # deployment either, whose config.yaml is the image's.
     if not hosted.is_shared():
         startup_notices.extend(_import_retired_ssh_keys())
+        # ST8. While the backend is on, every launch says which target SSH
+        # commands go to: AFTER the import, so an imported target is the
+        # one named, and on this channel for the preset line's reason.
+        ssh_line = _ssh_target_line()
+        if ssh_line:
+            logger.info("%s", ssh_line)
+            startup_notices.append(ssh_line)
 
     # The user tier has TWO plausible homes -- the harness root and
     # ~/.config/venastine -- and nothing in a running session says which

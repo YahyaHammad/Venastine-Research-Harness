@@ -54,6 +54,7 @@ import config
 import config_edit
 import config_schema
 import config_update
+import ssh_targets
 import storage
 from agents import tui_commands as agent_commands
 from agents.tui_commands import register_agent_commands
@@ -120,7 +121,9 @@ from tui.commands import registry as commands
 from tui.screens import (
     NEW_ACCOUNT,
     NEW_PROVIDER,
+    NEW_SSH_TARGET,
     PROVIDER_FLAGS,
+    SSH_SECRET_WORDS,
     AccountPickerScreen,
     AgentPickerScreen,
     ClaimsScreen,
@@ -137,6 +140,8 @@ from tui.screens import (
     SecretScreen,
     SessionKillScreen,
     SourcesScreen,
+    SshFormScreen,
+    SshPickerScreen,
     SubagentSignoffScreen,
     ThreadPickerScreen,
     UsageRunPickerScreen,
@@ -160,6 +165,7 @@ from tui.widgets import (
     SessionPanel,
     SessionSelected,
     SlashSuggest,
+    SshTargetLine,
     ThinkingIndicator,
     ThreadCrumb,
     ThreadSelected,
@@ -1452,6 +1458,10 @@ class VenastineApp(App):
                 # transcript where it would scroll away.
                 yield PostureBadge(posture.current().unsafe_reasons(),
                                    id="posture-badge")
+                # ROADMAP_v3 §149 (ST8, ST24). Where SSH commands go, under
+                # the badge that says the backend is on, and redrawn by /ssh
+                # (`refresh_ssh_line`). Hidden while the backend is off.
+                yield SshTargetLine(_ssh_target_label(), id="ssh-target-line")
                 # Batch 59. Under the posture badge, which §40 put above
                 # the ravens' siblings and wants kept in view; above the
                 # usage line, so "who is working" sits with the ravens
@@ -2074,6 +2084,16 @@ class VenastineApp(App):
             self._meter.completion(elapsed, self._turn_output_tokens,
                                    generating))
         self._turn_output_tokens = None
+
+    def refresh_ssh_line(self) -> None:
+        """Redraw the sidebar's SSH line after `/ssh` changed the targets
+        (ROADMAP_v3 §149, ST24): the badge above it is drawn once, for a
+        posture frozen at launch, and the target is not."""
+        try:
+            line = self.query_one("#ssh-target-line", SshTargetLine)
+        except NoMatches:
+            return
+        line.show(_ssh_target_label())
 
     def refresh_status(self) -> None:
         """Keep the header showing which provider/model turns will use.
@@ -9931,6 +9951,487 @@ def _confirm_provider_delete(app: "VenastineApp", name: str) -> None:
         f"else it was copied.{note}", confirm_label="Delete"), confirmed)
 
 
+# ---------------------------------------------------------------------------
+# /ssh (ROADMAP_v3 §149)
+# ---------------------------------------------------------------------------
+
+_SSH_USAGE = "Usage: /ssh  or  /ssh use NAME"
+
+
+def _ssh_target_label() -> str:
+    """The sidebar line's words, or "" while the SSH backend is off (ST24):
+    `sandbox.ssh_target_status`'s short half, the launch line's source."""
+    from security.sandbox import ssh_target_status
+
+    label, _detail = ssh_target_status()
+    return label
+
+
+def _ssh_rows(argument: str) -> list:
+    """The panel's offers after `/ssh `: `use NAME` for each saved target.
+    Nothing in a shared demo, which refuses the command."""
+    if hosted.is_shared():
+        return []
+    typed = argument.lstrip()
+    rows = []
+    for target in ssh_targets.load().targets:
+        offer = f"use {target.name}"
+        if offer.startswith(typed):
+            rows.append(SlashCommand(f"ssh {offer}", target.address, _cmd_ssh))
+    return rows
+
+
+def _cmd_ssh(app: "VenastineApp", args: str) -> None:
+    """Add, edit, delete and switch SSH targets in the TUI (ROADMAP_v3 §149,
+    ST1, ST8).
+
+    `/ssh` opens a picker of saved targets and "+ New target"; a target
+    opens one form holding its address, settings and secrets (ST3, ST4).
+    `/ssh use NAME` makes a target the active one, which the next SSH
+    command goes to. Every write lands in `ssh_targets.json`, and the
+    secrets in the encrypted store under the master passphrase, asked for
+    only when a save or a delete has a secret to touch (ST19, ST20).
+
+    NOT MODEL-REACHABLE, `/secrets`' property: a slash command is typed by a
+    person. Refused in a shared demo, for `/secrets`' reason (HD4, HD12), and
+    while a turn runs (ST25), so a turn's later commands never go to a
+    machine it did not start on. A background session already open keeps
+    its connection (ST8), so a live one does not refuse it.
+
+    CALLBACKS, NOT BLOCKING ASKS: a command handler runs on the UI thread,
+    `_cmd_secrets`' reason.
+    """
+    err = app._transcript.write_error
+    parts = args.split()
+    if parts and not (len(parts) == 2 and parts[0].lower() == "use"):
+        err(_SSH_USAGE)
+        return
+    if hosted.is_shared():
+        err("/ssh is off in this shared demo: the shell tools it sets up are "
+            "off here, and a shared server is no place to type a password. "
+            "It works in a local install and in a private single-user "
+            "deployment.")
+        return
+    if app.refuse_if_occupied("edit SSH targets", by_sessions=False):
+        return
+    if parts:
+        _ssh_use(app, parts[1])
+        return
+    store = ssh_targets.load()
+    if store.unreadable:
+        err(f"The SSH targets file {store.path} cannot be read: "
+            f"{store.unreadable}. Fix it or move it aside: /ssh never writes "
+            f"over it, because that would lose the targets saved in it.")
+        return
+    rows = [(name, _ssh_row(store, name)) for name in store.names]
+    app.push_screen(SshPickerScreen(rows),
+                    lambda chosen: _ssh_chosen(app, chosen))
+
+
+def _ssh_secret_words(flags) -> str:
+    """Which secrets a target's flags say the store holds, in words."""
+    held = [words.lower() for (_suffix, words), flag
+            in zip(SSH_SECRET_WORDS, flags) if flag is True]
+    unknown = any(flag is None for flag in flags)
+    if held:
+        said = "stored: " + ", ".join(held)
+        return said + ("; the rest unchecked" if unknown else "")
+    if unknown:
+        return "secrets unchecked (the store is locked)"
+    return "keys or agent only"
+
+
+def _ssh_row(store, name: str) -> str:
+    """One picker row: never a secret, only which ones are held."""
+    if name in store.problems:
+        return f"{name} -- cannot be read: {store.problems[name]}"
+    target = store.get(name)
+    active = " (active)" if store.active == name else ""
+    folder = target.remote_workspace or "no remote folder"
+    key = "" if target.host_key.strip() else "; no host key"
+    return (f"{name}{active} -- {target.address}:{target.port} in {folder}; "
+            f"{_ssh_secret_words(target.stored)}{key}")
+
+
+def _ssh_fields(target) -> dict:
+    """A saved target as the form's fields."""
+    return {"name": target.name, "host": target.host, "user": target.user,
+            "port": str(target.port), "identity_file": target.identity_file,
+            "remote_workspace": target.remote_workspace,
+            "host_key": target.host_key}
+
+
+def _ssh_open_form(app: "VenastineApp", name, fields: dict, stored,
+                   error: str = "") -> None:
+    """Push the form for *name* (None for a new target), and continue in
+    `_ssh_answered` when it closes."""
+    store = ssh_targets.load()
+    active = name is not None and store.active == name
+    app.push_screen(
+        SshFormScreen(name, fields, stored=stored, active=active,
+                      validate=lambda answer: _ssh_refusal(answer, name,
+                                                           stored),
+                      error=error),
+        lambda answer: _ssh_answered(app, name, answer, stored))
+
+
+def _ssh_chosen(app: "VenastineApp", chosen) -> None:
+    if chosen is None:
+        app._transcript.write_system("No SSH target changed.")
+        return
+    if chosen is NEW_SSH_TARGET:
+        _ssh_open_form(app, None, {"port": str(ssh_targets.DEFAULT_PORT)},
+                       (False, False, False))
+        return
+    store = ssh_targets.load()
+    if chosen in store.problems:
+        app._transcript.write_error(
+            f"The SSH target `{chosen}` in {store.path} cannot be read: "
+            f"{store.problems[chosen]}. Fix it in the file, or remove it "
+            f"there.")
+        return
+    target = store.get(chosen)
+    if target is None:
+        app._transcript.write_error(f"The SSH target `{chosen}` is no longer "
+                                    f"saved.")
+        return
+    _ssh_open_form(app, chosen, _ssh_fields(target), target.stored)
+
+
+def _ssh_form_target(answer: dict) -> tuple:
+    """`(Target, "")`, or `(None, why)` for a port that is not one."""
+    port_text = answer.get("port") or str(ssh_targets.DEFAULT_PORT)
+    if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
+        return None, "The port is a whole number from 1 to 65535."
+    return ssh_targets.Target(
+        name=answer["name"], host=answer["host"], user=answer["user"],
+        port=int(port_text), identity_file=answer["identity_file"],
+        remote_workspace=answer["remote_workspace"],
+        host_key=answer["host_key"]), ""
+
+
+def _ssh_refusal(answer: dict, old, stored):
+    """The form's refusal, or None (ST22, ST23): `form_problem`'s rules, a
+    name not already saved, each typed secret by the store's own rules,
+    and a sudo password that has a login password to copy."""
+    from security import secrets
+
+    target, problem = _ssh_form_target(answer)
+    if problem:
+        return problem
+    problem = ssh_targets.form_problem(target)
+    if problem:
+        return problem
+    if target.name != old and target.name in ssh_targets.load().names:
+        return (f"There is already an SSH target called `{target.name}`; "
+                f"choose it from the list to edit it.")
+    typed = answer["secrets"]
+    for suffix, words in SSH_SECRET_WORDS:
+        if typed.get(suffix):
+            problem = secrets.value_problem(typed[suffix])
+            if problem:
+                return f"The {words.lower()} cannot be stored: {problem}."
+    if answer.get("sudo_from_login"):
+        if typed.get("sudo"):
+            return ("Type a sudo password or tick \"sudo uses the login "
+                    "password\", not both.")
+        login_held = stored[ssh_targets.SECRET_SUFFIXES.index("login")]
+        if typed.get("login") == "" or (typed.get("login") is None
+                                        and login_held is False):
+            return "There is no login password for sudo to use: type one."
+    return None
+
+
+def _ssh_secret_plan(answer: dict, old, new: str, stored) -> tuple:
+    """`(values, copies, remove)` for `secrets.update`, before the store is
+    open: names only, filtered against what it holds once it is. A rename
+    moves only what the flags say may be there (ST13), so renaming a
+    key-only target asks for nothing."""
+    values, copies, remove = {}, {}, []
+    source = old or new
+    renamed = old is not None and old != new
+    typed = answer["secrets"]
+    for suffix, held in zip(ssh_targets.SECRET_SUFFIXES, stored):
+        entry = ssh_targets.secret_name(new, suffix)
+        if suffix == "sudo" and answer.get("sudo_from_login"):
+            if typed.get("login"):
+                values[entry] = typed["login"]
+            else:
+                copies[entry] = ssh_targets.secret_name(source, "login")
+            if renamed and held is not False:
+                remove.append(ssh_targets.secret_name(old, suffix))
+            continue
+        value = typed.get(suffix)
+        if value:
+            values[entry] = value
+        elif value == "":
+            remove.append(ssh_targets.secret_name(source, suffix))
+        elif renamed and held is not False:
+            copies[entry] = ssh_targets.secret_name(old, suffix)
+        if renamed and held is not False and value != "":
+            remove.append(ssh_targets.secret_name(old, suffix))
+    return values, copies, remove
+
+
+def _ssh_with_store(app: "VenastineApp", why: str, create: bool, then,
+                    refused) -> None:
+    """Call `then()` with the secrets store open, asking for the master
+    passphrase -- or a new one when *create* and there is no store -- or
+    `refused(sentence)` when it stays shut (ST19, ST20)."""
+    from security import secrets
+
+    if secrets.is_unlocked():
+        then()
+        return
+    if not secrets.exists():
+        if not create:
+            then()
+            return
+
+        def created(first) -> None:
+            if not first:
+                refused("No master passphrase was chosen, so no secrets "
+                        "store was made.")
+                return
+            try:
+                secrets.create(first)
+            except secrets.SecretsError as exc:
+                refused(f"The secrets store could not be made: {exc}.")
+                return
+            then()
+
+        app.push_screen(SecretScreen(
+            "Choose a master passphrase",
+            f"{why} It encrypts the secrets store at {secrets.store_path()}. "
+            f"There is no recovery: if you forget it, delete the file and "
+            f"start again.", confirm_label="Create"), created)
+        return
+
+    def opened(answer) -> None:
+        if not answer:
+            refused("The secrets store stayed locked.")
+            return
+        try:
+            secrets.unlock(answer)
+        except secrets.WrongPassphrase:
+            refused("That passphrase did not open the secrets store.")
+            return
+        except secrets.SecretsError as exc:
+            refused(f"The secrets store could not be opened: {exc}.")
+            return
+        then()
+
+    app.push_screen(SecretScreen(
+        "Unlock the secrets store",
+        f"{why} Stored at {secrets.store_path()}."), opened)
+
+
+def _ssh_answered(app: "VenastineApp", old, answer, stored) -> None:
+    from security import secrets
+
+    say = app._transcript.write_system
+    err = app._transcript.write_error
+    if answer is None:
+        say("No SSH target changed.")
+        return
+    if answer["action"] == "delete":
+        _confirm_ssh_delete(app, old)
+        return
+    target, _problem = _ssh_form_target(answer)  # validated while open
+    new = target.name
+    store = ssh_targets.load()
+    if store.unreadable:
+        err(f"The SSH target `{new}` was not saved: {store.path} cannot be "
+            f"read: {store.unreadable}.")
+        return
+    values, copies, remove = _ssh_secret_plan(answer, old, new, stored)
+    renamed = old is not None and old != new
+    needs_store = bool(values or copies or remove)
+    reopen_fields = {key: answer[key] for key in (
+        "name", "host", "user", "port", "identity_file", "remote_workspace",
+        "host_key")}
+
+    def write() -> None:
+        flags = stored
+        if secrets.is_unlocked():
+            try:
+                held = set(secrets.names())
+                sudo = ssh_targets.secret_name(new, "sudo")
+                if answer.get("sudo_from_login") and sudo in copies \
+                        and copies[sudo] not in held:
+                    refused("There is no stored login password for sudo to "
+                            "use.")
+                    return
+                plan = ({k: v for k, v in copies.items() if v in held},
+                        [name for name in remove if name in held])
+                if values or plan[0] or plan[1]:
+                    secrets.update(values, plan[0], plan[1])
+                held = set(secrets.names())
+            except secrets.SecretsError as exc:
+                err(f"The SSH target `{new}` was not saved: {exc}.")
+                return
+            flags = tuple(ssh_targets.secret_name(new, suffix) in held
+                          for suffix in ssh_targets.SECRET_SUFFIXES)
+        elif not secrets.exists():
+            flags = (False, False, False)
+        saved = replace(target, stored=flags)
+        try:
+            if renamed:
+                ssh_targets.rename(old, saved)
+            else:
+                ssh_targets.put(saved)
+            if answer.get("use"):
+                ssh_targets.use(new)
+        except ssh_targets.TargetsError as exc:
+            err(str(exc))
+            return
+        say(_ssh_saved_words(old, saved, answer, renamed))
+        app.refresh_ssh_line()
+
+    def refused(why: str) -> None:
+        # ST19: nothing is saved, and the form comes back with what was
+        # typed apart from the secrets.
+        _ssh_open_form(app, old, reopen_fields, stored,
+                       error=f"{why} Nothing was saved: type the secrets "
+                             f"again and save.")
+
+    if not needs_store:
+        write()
+        return
+    _ssh_with_store(
+        app, f"Saving the SSH target `{new}` writes its secrets there.",
+        create=bool(values), then=write, refused=refused)
+
+
+def _ssh_saved_words(old, saved, answer: dict, renamed: bool) -> str:
+    """What a save did, in words -- never a value."""
+    parts = []
+    if old is None:
+        parts.append(f"Saved the new SSH target `{saved.name}` "
+                     f"({saved.address}, port {saved.port})")
+    elif renamed:
+        parts.append(f"Renamed the SSH target `{old}` to `{saved.name}` and "
+                     f"saved it ({saved.address}, port {saved.port})")
+    else:
+        parts.append(f"Saved the SSH target `{saved.name}` ({saved.address}, "
+                     f"port {saved.port})")
+    typed = answer["secrets"]
+    for suffix, words in SSH_SECRET_WORDS:
+        if suffix == "sudo" and answer.get("sudo_from_login"):
+            parts.append("sudo password set to the login password")
+        elif typed.get(suffix):
+            parts.append(f"{words.lower()} stored")
+        elif typed.get(suffix) == "":
+            parts.append(f"{words.lower()} removed")
+    if not saved.host_key.strip():
+        parts.append("no host key pinned yet, so commands are refused until "
+                     "one is")
+    sentence = ", ".join(parts) + "."
+    if answer.get("use"):
+        sentence += (f" It is the active target: SSH commands go there from "
+                     f"the next one.{_ssh_backend_off()}")
+    return sentence
+
+
+def _ssh_backend_off() -> str:
+    """The clause for a target picked while the backend is off."""
+    if posture.current().allow_ssh_backend:
+        return ""
+    return (" The SSH backend is off: allow_ssh_backend in config.yaml or "
+            "/config turns it on, from the next launch.")
+
+
+def _ssh_use(app: "VenastineApp", name: str) -> None:
+    """`/ssh use NAME` (ST8): the next SSH command goes to *name*."""
+    store = ssh_targets.load()
+    if store.active == name and store.get(name) is not None:
+        app._transcript.write_system(f"`{name}` is already the active SSH "
+                                     f"target.")
+        return
+    try:
+        ssh_targets.use(name)
+    except ssh_targets.TargetsError as exc:
+        app._transcript.write_error(str(exc))
+        return
+    target = ssh_targets.load().get(name)
+    app._transcript.write_system(
+        f"SSH commands now go to `{name}` ({target.address}), from the next "
+        f"one.{_ssh_backend_off()}")
+    app.refresh_ssh_line()
+
+
+def _confirm_ssh_delete(app: "VenastineApp", name: str) -> None:
+    """Asked; the target's secrets go with it (ST20), so the master
+    passphrase is asked for when the store may hold one and is locked, and
+    a refusal deletes nothing. The active target may be deleted, and the
+    question says what that leaves (ST21)."""
+    from security import secrets
+
+    store = ssh_targets.load()
+    target = store.get(name)
+    flags = target.stored if target is not None else (None, None, None)
+    address = f" ({target.address})" if target is not None else ""
+    may_hold = any(flag is not False for flag in flags)
+    active = store.active == name
+    body = f"This removes `{name}`{address} from {store.path}"
+    if may_hold:
+        body += (", and the secrets the store holds for it "
+                 f"({_ssh_secret_words(flags)})")
+    body += "."
+    if active:
+        body += (" It is the active target: SSH commands are refused, naming "
+                 "/ssh, until another is picked.")
+
+    def go() -> None:
+        removed = []
+        if secrets.is_unlocked():
+            ours = {ssh_targets.secret_name(name, suffix)
+                    for suffix in ssh_targets.SECRET_SUFFIXES}
+            try:
+                removed = [entry for entry in secrets.names() if entry in ours]
+                if removed:
+                    secrets.update(remove=removed)
+            except secrets.SecretsError as exc:
+                app._transcript.write_error(f"`{name}` was not deleted: "
+                                            f"{exc}.")
+                return
+        try:
+            existed = ssh_targets.delete(name)
+        except ssh_targets.TargetsError as exc:
+            app._transcript.write_error(str(exc))
+            return
+        if not existed:
+            app._transcript.write_error(f"The SSH target `{name}` was not "
+                                        f"saved.")
+            return
+        said = f"Deleted the SSH target `{name}`"
+        if removed:
+            said += f" and its {len(removed)} stored secret" + (
+                "s" if len(removed) != 1 else "")
+        said += "."
+        if active:
+            said += (" No target is active now: SSH commands are refused "
+                     "until one is picked with /ssh.")
+        app._transcript.write_system(said)
+        app.refresh_ssh_line()
+
+    def confirmed(yes) -> None:
+        if not yes:
+            app._transcript.write_system(f"`{name}` is kept.")
+            return
+        if may_hold and secrets.exists() and not secrets.is_unlocked():
+            _ssh_with_store(
+                app, f"Deleting `{name}` deletes its secrets too.",
+                create=False, then=go,
+                refused=lambda why: app._transcript.write_error(
+                    f"`{name}` was not deleted: {why}"))
+            return
+        go()
+
+    app.push_screen(ConfirmScreen(f"Delete the SSH target {name}?", body,
+                                  confirm_label="Delete"), confirmed)
+
+
 def _cmd_mentions(app: VenastineApp, args: str) -> None:
     if args and args not in ("ignored on", "ignored off"):
         app._transcript.write_error("Usage: /mentions [ignored on|off]")
@@ -9973,6 +10474,7 @@ def register_builtin_commands() -> None:
         bind("classifier", _cmd_classifier),
         bind("config", _cmd_config, complete=_config_rows),
         bind("secrets", _cmd_secrets),
+        bind("ssh", _cmd_ssh, complete=_ssh_rows),
         bind("claims", _cmd_claims),
         bind("copy", _cmd_copy),
         bind("threads", _cmd_threads),

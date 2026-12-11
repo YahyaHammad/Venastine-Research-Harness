@@ -105,6 +105,12 @@ DECIDING = {
     "accounts": lambda: screens.AccountPickerScreen([("a", HOSTILE)]),
     "provider-form": lambda: screens.ProviderFormScreen(
         HOSTILE, {"API_URL": "https://x"}),
+    # ROADMAP_v3 §149. A row and a refusal are the app's sentences about a
+    # file a person or a process may have written; the name and the host
+    # are drawn in the title and the host key's words as well as a field.
+    "ssh-picker": lambda: screens.SshPickerScreen([("t", HOSTILE)]),
+    "ssh-form": lambda: screens.SshFormScreen(
+        HOSTILE, {"host": HOSTILE, "host_key": HOSTILE}, error=HOSTILE),
 }
 
 # Nothing is decided on these, so they strip SILENTLY (batch 152's rule).

@@ -84,9 +84,11 @@ from textual.widgets import (
     ListView,
     SelectionList,
     Static,
+    TextArea,
 )
 from textual.widgets.selection_list import Selection
 
+import ssh_targets
 from core import ansi
 from core.claims_view import claims_header, render_claims
 from core.replay import thread_row
@@ -1775,6 +1777,263 @@ class ProviderFormScreen(ModalScreen[object]):
         if event.button.id == "provider-save":
             self._save()
         elif event.button.id == "provider-delete":
+            self.dismiss({"action": "delete"})
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+#: What an SshPickerScreen answers for its last row.
+NEW_SSH_TARGET = object()
+
+
+class SshPickerScreen(ModalScreen[object]):
+    """Pick an SSH target to edit, or make a new one (ROADMAP_v3 §149, ST1).
+
+    ProviderPickerScreen's shape. Dismisses with a target's name,
+    NEW_SSH_TARGET, or None. The rows are the app's `(name, label)`, where
+    the label says the address, the folder, which secrets the store holds
+    and which target is active -- never a secret.
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, rows: list):
+        super().__init__()
+        self._rows = list(rows)
+
+    def compose(self) -> ComposeResult:
+        shown = Shown()
+        # Static, not Label: a row names an address, a folder and what is
+        # held, and a Label is cut at the dialog's edge where Static wraps.
+        items = [ListItem(Static(shown(label))) for _name, label in self._rows]
+        items.append(ListItem(Static(shown("+ New target")),
+                              classes="new-target"))
+        yield Vertical(
+            Label("Edit which SSH target?", id="ssh-picker-title"),
+            ListView(*items, id="ssh-picker-list"),
+            *shown.warnings(),
+            id="ssh-picker-dialog")
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        index = event.list_view.index
+        if index is None:
+            self.dismiss(None)
+        elif index == len(self._rows):
+            self.dismiss(NEW_SSH_TARGET)
+        elif 0 <= index < len(self._rows):
+            self.dismiss(self._rows[index][0])
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+#: A target's three secrets (ST4), in `ssh_targets.SECRET_SUFFIXES`' order,
+#: with the words the form names them by.
+SSH_SECRET_WORDS = (
+    ("key_passphrase", "Key passphrase"),
+    ("login", "Login password"),
+    ("sudo", "sudo password"),
+)
+
+
+class SshFormScreen(ModalScreen[object]):
+    """One SSH target's settings and secrets, to save or to delete
+    (ROADMAP_v3 §149, ST1, ST3, ST4).
+
+    Dismisses with None (cancelled), `{"action": "delete"}`, or
+    `{"action": "save", "use", "name", "host", "user", "port",
+    "identity_file", "remote_workspace", "host_key", "secrets",
+    "sudo_from_login"}`. `port` is the text typed. `secrets` maps each of
+    the three to None to keep what is stored, `""` to remove it, or the new
+    value; `sudo_from_login` writes the login password to the sudo entry as
+    well (SS58's twin, still two entries). `use` is the "Save and use"
+    button (ST8).
+
+    THE SECRETS ARE ProviderFormScreen's KEY: masked, read from the widget
+    at submit and handed straight out, never put in a reactive or a label,
+    and an empty field KEEPS what is stored. Each one's words say whether the
+    store holds it -- from the target's flags (ST13), never from the store,
+    so the form opens without the master passphrase, which is asked for
+    only when a save has a secret to write (ST19).
+
+    `fields` fills the form: a target being edited, or -- with `error`, the
+    sentence drawn under it -- what was typed before a save the store
+    refused, secrets left out (ST19). The host key is a box of several lines
+    rather than an Input, because Textual's Input keeps only the first line
+    of a paste and `ssh-keyscan` prints a comment above its keys.
+
+    VALIDATION IS THE CALLER'S, ProviderFormScreen's reason:
+    `validate(answer) -> str|None`, with the refusal shown under the form.
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, name=None, fields=None, *, stored=(None, None, None),
+                 active: bool = False, validate=None, error: str = ""):
+        super().__init__()
+        self._name = name
+        self._fields = dict(fields or {})
+        self._stored = tuple(stored)
+        self._active = active
+        self._validate = validate or (lambda answer: None)
+        self._error = error
+
+    @property
+    def is_new(self) -> bool:
+        return self._name is None
+
+    def _field(self, key: str, default="") -> str:
+        value = self._fields.get(key, default)
+        return "" if value is None else str(value)
+
+    def compose(self) -> ComposeResult:
+        shown = Shown()
+        # A field's value is drawn by its Input, which writes a control
+        # sequence through as Label does (§145). What is saved is checked
+        # for them when it is read, so this is the same cleaning, counted,
+        # for a value a later caller fills the form with.
+        clean = {key: shown(self._field(key, default)).plain
+                 for key, default in (("name", self._name or ""),
+                                      ("host", ""), ("user", ""),
+                                      ("port", 22), ("identity_file", ""),
+                                      ("remote_workspace", ""),
+                                      ("host_key", ""))}
+        if self.is_new:
+            title = "New SSH target"
+        else:
+            title = f"Edit {self._name}" + (" (active)" if self._active
+                                            else "")
+        host = clean["host"]
+        port = clean["port"]
+        keyscan = (f"ssh-keyscan {host or 'HOST'}" if port in ("", "22")
+                   else f"ssh-keyscan -p {port} {host or 'HOST'}")
+        pinned = ssh_targets.host_key_fingerprints(clean["host_key"])
+        if pinned:
+            key_words = (f"Host key -- pinned: {'; '.join(pinned)}. Paste "
+                         f"what `{keyscan}` prints to replace it")
+        else:
+            key_words = (f"Host key -- none pinned. Paste what `{keyscan}` "
+                         f"prints; commands are refused until one is")
+        # The notes are Static, which wraps; a Label is cut at the dialog's
+        # edge, measured at 80 columns.
+        fields = [
+            Label("Name"),
+            Input(value=clean["name"], placeholder="build-box",
+                  id="ssh-name", compact=True),
+            Label("Host"),
+            Input(value=host, placeholder="host.example.org",
+                  id="ssh-host", compact=True),
+            Label("User"),
+            Input(value=clean["user"], id="ssh-user", compact=True),
+            Label("Port"),
+            Input(value=port, restrict=r"[0-9]*", max_length=5,
+                  id="ssh-port", compact=True),
+            Static("Key file -- leave empty to offer ssh's default keys "
+                   "(~/.ssh/id_ed25519, id_rsa and the rest) and the agent's"),
+            Input(value=clean["identity_file"], placeholder="optional",
+                  id="ssh-identity", compact=True),
+            Static("Remote folder -- the absolute path every command starts "
+                   "in"),
+            Input(value=clean["remote_workspace"],
+                  placeholder="/home/me/work", id="ssh-folder", compact=True),
+            Static(shown(key_words)),
+            TextArea(clean["host_key"], soft_wrap=True, compact=True,
+                     id="ssh-host-key"),
+            Static("Secrets are kept in the encrypted secrets store, under "
+                   "the master passphrase, which is asked for when you save "
+                   "one."),
+        ]
+        for (suffix, words), held in zip(SSH_SECRET_WORDS, self._stored):
+            dash = suffix.replace("_", "-")
+            if held is True:
+                state = f"{words} -- stored; leave empty to keep it"
+            elif held is None:
+                state = (f"{words} -- may be stored (the secrets store is "
+                         f"locked); leave empty to keep it")
+            else:
+                state = f"{words} -- none stored"
+            fields += [Static(shown(state)),
+                       Input(password=True, placeholder="optional",
+                             id=f"ssh-secret-{dash}", compact=True)]
+            if held is not False:
+                fields.append(Checkbox(shown(f"Remove the stored "
+                                             f"{words[0].lower()}{words[1:]}"),
+                                       id=f"ssh-clear-{dash}", compact=True))
+            if suffix == "sudo":
+                fields.append(Checkbox("sudo uses the login password",
+                                       id="ssh-sudo-from-login", compact=True))
+        buttons = [Button("Save", variant="success", id="ssh-save")]
+        if not self._active:
+            buttons.append(Button("Save and use", variant="primary",
+                                  id="ssh-save-use"))
+        if not self.is_new:
+            buttons.append(Button("Delete", variant="error", id="ssh-delete"))
+        buttons.append(Button("Cancel", id="ssh-cancel"))
+        yield Vertical(
+            Label(shown(title), id="permission-title"),
+            ScrollBox(*fields, id="ssh-fields"),
+            Static(shown(self._error), id="ssh-error"),
+            *shown.warnings(),
+            Horizontal(*buttons, id="permission-buttons",
+                       classes="ssh-buttons"),
+            id="permission-dialog")
+
+    def on_mount(self) -> None:
+        first = "#ssh-name" if self.is_new else "#ssh-host"
+        self.query_one(first, Input).focus()
+
+    def _text(self, widget_id: str) -> str:
+        return self.query_one(f"#{widget_id}", Input).value.strip()
+
+    def _answer(self, use: bool) -> dict:
+        typed = {}
+        for suffix, _words in SSH_SECRET_WORDS:
+            dash = suffix.replace("_", "-")
+            value = self.query_one(f"#ssh-secret-{dash}", Input).value
+            clear = self.query(f"#ssh-clear-{dash}")
+            if clear and clear.first(Checkbox).value:
+                typed[suffix] = ""
+            elif value.strip():
+                typed[suffix] = value
+            else:
+                typed[suffix] = None
+        return {
+            "action": "save",
+            "use": use,
+            "name": self._text("ssh-name"),
+            "host": self._text("ssh-host"),
+            "user": self._text("ssh-user"),
+            "port": self._text("ssh-port"),
+            "identity_file": self._text("ssh-identity"),
+            "remote_workspace": self._text("ssh-folder"),
+            "host_key": self.query_one("#ssh-host-key", TextArea).text.strip(),
+            "secrets": typed,
+            "sudo_from_login": self.query_one("#ssh-sudo-from-login",
+                                              Checkbox).value,
+        }
+
+    def _save(self, use: bool = False) -> None:
+        answer = self._answer(use)
+        problem = self._validate(answer)
+        if problem:
+            self.query_one("#ssh-error", Static).update(Shown()(problem))
+            return
+        self.dismiss(answer)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self._save()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "ssh-save":
+            self._save()
+        elif event.button.id == "ssh-save-use":
+            self._save(use=True)
+        elif event.button.id == "ssh-delete":
             self.dismiss({"action": "delete"})
         else:
             self.dismiss(None)

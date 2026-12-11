@@ -116,7 +116,7 @@ from security.sandbox import (
     run_sandboxed,
     single_command,
     ssh_enabled,
-    ssh_target,
+    ssh_target_named,
     ssh_unavailable_reason,
     ssh_unlock_for,
     sudo_refusal,
@@ -892,8 +892,10 @@ def _shell_approval_notice(params: dict, _context=None) -> str:
     # is equally true of the host fallback and means something different
     # here -- and because a prompt that does not say which machine is
     # about to run something is not a prompt anyone can answer.
+    # ROADMAP_v3 §149 (ST8): by the target's name as well as its address.
     if backend == BACKEND_SSH:
-        where = (f"on {ssh_target() or 'the configured remote host'} over "
+        where = (f"on {ssh_target_named() or 'the configured remote host'} "
+                 f"over "
                  f"SSH -- ANOTHER MACHINE, not a sandbox and not this "
                  f"one: no isolation, no memory or process limit, the "
                  f"network on, and nothing here can see its filesystem, "

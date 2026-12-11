@@ -36739,3 +36739,111 @@ and a `subprocess` import in the new test file (bandit B404); both were fixed be
 `bandit-count-check.py`: 62 pairs, none grew; `pip-audit` on both requirements files: no known
 vulnerabilities; gitleaks on an export of the index and on the staged change: no leaks. Version:
 `0.3.45-b.2.ssh-targets.r8ee5fb69e13a`.
+
+## Batch 341 -- SSH targets: `/ssh` in the TUI (ROADMAP_v3 §149, ST1, ST3, ST4, ST8, ST19-ST26) (2026-12-11)
+
+**Asked.** The owner asked to take batch 341, §149's third build batch: the `/ssh` menu the original
+request was for -- a picker of saved targets and one form holding a target's address, settings and
+secrets together, shaped like `/providers` -- with the sidebar and the launch naming the active
+target.
+
+**Decided with the owner**, eight forks the build turned up, each taken as recommended and recorded
+as ST19-ST26:
+- **ST19.** A save that has a secret to write, with the store locked, asks for the master
+  passphrase; a dismissal or a wrong one saves NOTHING, and the form comes back with what was typed
+  apart from the secrets and the reason under it.
+- **ST20.** Deleting a target deletes its `ssh.<target>.*` entries; the passphrase is asked for when
+  the flags say the store may hold one and it is locked, and a refusal deletes nothing. Left behind,
+  they would attach to the next target given the name.
+- **ST21.** The active target may be deleted, after a question that says SSH commands are refused,
+  naming `/ssh`, until another is picked.
+- **ST22.** The form needs a host, a user and a remote folder; the host key may be pasted later
+  (ST7's fetch is batch 342), and the backend refuses until it is.
+- **ST23.** A key file that is not on this machine is refused while the form is open.
+- **ST24.** The active target is its own sidebar line under the posture badge, redrawn after every
+  `/ssh` change, rather than a word in the badge, which is drawn once for a posture frozen at launch.
+- **ST25.** `/ssh` is refused while a turn runs, as `/providers` is, so a turn's later commands never
+  go to a machine it did not start on.
+- **ST26.** A new target saved with no secret typed records nothing stored, even with a locked store
+  beside it, so it runs on keys from its first command with no prompt. ST13's "not yet checked"
+  stays the import's reading.
+
+**Built.**
+- `/ssh` (TUI only until the CLI's `--ssh`, batch 343; refused in a shared demo for `/secrets`'
+  reason). `SshPickerScreen`: a row per target with its address, port, folder, which secrets are
+  held -- never a value -- the active mark and a missing host key, and "+ New target".
+  `SshFormScreen`: name, host, user, port, key file (its words say that with none, ssh's default keys
+  and the agent's are offered), remote folder, the host key in a box of several lines (Textual's
+  Input keeps only the first line of a paste, and `ssh-keyscan` prints a comment first) with each
+  pinned key's fingerprint, and the three secrets masked, each saying whether it is stored from the
+  target's flags, with a Remove box and "sudo uses the login password" (SS58's twin). Save, Save and
+  use, Delete, Cancel. `/ssh use NAME` switches, completed from the saved names.
+- The rules a save is held to are `ssh_targets.form_problem`, where the CLI's `--ssh` will find them:
+  ST22's fields, an absolute folder (SS51 quotes it, so `~` never expands), ST23's key file, and a
+  pasted host key that parses -- `host type key` lines, base64 whose embedded type agrees -- and names
+  the host as ssh looks it up, `[host]:port` off port 22, plain, with `*` and `?`, or hashed (HMAC-SHA1
+  under the salt, checked against `ssh-keygen -H`'s own output). `host_key_fingerprints` matches
+  `ssh-keygen -lf`, measured.
+- One write each: `secrets.update` sets, copies and removes entries together -- a rename moves a
+  target's secrets without a value leaving the module -- under `put`'s rules (memory follows disk,
+  nothing zeroed until the write lands); `ssh_targets.rename` moves the record and the active mark.
+  `secrets.value_problem` is `put`'s value rules, asked while the form is still open.
+- ST8's naming: the approval says `on name (user@host) over SSH`, an SSH result carries
+  `ssh_target`, read before the run, and while `allow_ssh_backend` is on the sidebar line and an
+  `[ssh]` launch line say where commands go -- both from `sandbox.ssh_target_status`, UN3's one
+  source with a short half and a sentence. The launch line comes after the import of the retired
+  keys, so an imported target is the one named.
+
+**Found on the way.** The modal-text test, given a hostile name and host in the form, found the
+values an `Input` and a `TextArea` are filled with written to the terminal raw, as §145 measured for
+a Label. What `/ssh` fills them from is checked for control characters when it is read, so nothing
+reaches them today; every prefilled value now goes through the screen's `Shown` all the same, and is
+counted. The modal sweep found the form's buttons clipped at every size with a 14-row fields box;
+bounded to 10, and its reason to 3 -- what the permission dialog's 22 rows leave -- they are inside
+it at all three sizes. Rendered at 80 columns, a `Label` cut the form's longer notes and the
+picker's rows at the dialog's edge, losing "stored: login password" from a row whose point it is;
+they are `Static`, which wraps. And the test of renaming an unchecked target found the save's "no
+login password for sudo to use" check firing on a plain rename, which copies the sudo entry too; it
+applies only when that box is ticked.
+
+**Tests.** `tests/test_ssh_menu.py`, 83 tests: the save rules and the host key's (keyscan output
+with its comment, another port's line refused with the command to run, a hashed line measured from
+`ssh-keygen -H`, a wildcard, brackets that are not a character class, five broken lines, the
+fingerprint `ssh-keygen` prints); `rename`; `secrets.update` (a copy, one write, on disk, `put`'s
+refusals writing nothing, a failed write leaving memory as it was, zeroing after the write, one
+notification); and through the app, every flow: refusals in a shared demo and mid-turn, the usage,
+an unreadable file kept, the picker naming what is held and never a value, completion; a new target
+with keys only (no prompt, nothing stored), Save and use, a typed password asking for the master
+passphrase, no store making one, refusals kept in the open form; ST19's three answers reopening the
+form with the fields and no secret; an edit asking nothing, a Remove box, a rename moving the
+secrets and the active mark, a key-only rename asking nothing, a declined rename changing nothing,
+sudo from a typed and from a stored login, and the form never holding a stored value; ST20's
+delete with its secrets and a declined one deleting nothing, ST21's active delete, a key-only one;
+ST24's line hidden, named, empty, not ready and redrawn by `use`; ST8's approval, result and launch
+line. The picker and the form join both modal tables in `test_tui.py` (a new target, an edited one
+with every Remove box, a long picker, a form reopened with a long reason and a three-line key) and
+`test_modal_text.py`.
+
+**Revert checks.** Thirty-nine guards removed one at a time, each turning its test red: the save
+rules (a user, an absolute folder, ST23's key file, the host key checked at all); the host key's (the
+host field matched, a hashed entry matched by its HMAC rather than always, brackets read literally,
+the key's embedded type, comment-only text, an `@` marker); `rename` keeping the active mark and
+refusing a taken name; `secrets.update` writing once, holding values to `put`'s rules, refusing a
+copy from nothing, restoring memory after a failed write and zeroing what it replaced; the refusals
+in a shared demo and mid-turn (ST25); the form refusing a taken name, a secret the store would
+refuse and sudo with no login password; the save refusing a sudo copy from nothing and filtering a
+rename's copies to what is there; ST26's nothing-stored record, the store opened only for a save
+with a secret to touch, and a key-only rename asking nothing; ST19's dismissal and wrong passphrase
+each saving; ST20's delete keeping its secrets, never asking and deleting when declined; ST21's
+question leaving the active target unsaid; `/ssh use` leaving the sidebar stale and the line shown
+with the backend off or an incomplete target called ready (ST24); the approval and the result naming
+the address only, or nothing (ST8); and the form's prefilled values drawn raw.
+
+**Verification.** Full suite in the pinned venv (anthropic 2.5.0, openai 3.45.0, pydantic 2.14.2) with
+`AGENT_WORKSPACE` unset, run on the staged tree: 13120 passed, 158 skipped, none failed, 4:13 --
+13278 collected (13289, 11 deselected). ruff 0.15.21 clean; bandit 1.9.4 as CI runs it, 47
+findings, none outside the baseline and none new, and the count check's 62 pairs, none grew;
+pip-audit 2.10.1 on both requirements files, no known vulnerabilities; gitleaks 8.30.1 on an
+export of the tracked files and on the staged change, no leaks. The picker and the form were
+rendered headless at 80x24 and read, the form scrolled to both ends. main rechecked before the
+commit: still febc7c0, its DEVLOG ending at batch 337.

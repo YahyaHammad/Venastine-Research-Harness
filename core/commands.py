@@ -159,6 +159,10 @@ _SPECS = (
                 absent={CLI: "not yet; run venastine --secrets status."}),
     CommandSpec("skill", "activate a skill for this session",
                 "[name|off <name>|clear]"),
+    # ROADMAP_v3 §149 (ST1, ST10). TUI only until the CLI's `--ssh` verbs,
+    # /providers' reason: the editor is a form.
+    CommandSpec("ssh", "add, edit and switch SSH targets", "[use NAME]",
+                absent={CLI: _IN_THE_TUI}),
     # ROADMAP_v3 §57: both shells (SM11), since the pair it stores reaches
     # either shell's spawns.
     CommandSpec("submodel", "run spawned subagents on another model",

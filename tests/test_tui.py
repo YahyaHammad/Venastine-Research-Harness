@@ -3686,6 +3686,8 @@ def _modal_cases():
         SecretScreen,
         SessionKillScreen,
         SourcesScreen,
+        SshFormScreen,
+        SshPickerScreen,
         SubagentSignoffScreen,
         ThreadPickerScreen,
         UsageRunPickerScreen,
@@ -3768,6 +3770,24 @@ def _modal_cases():
          lambda: ProviderFormScreen(
              "LOCAL", {"API_URL": "http://localhost:1234/v1",
                        "has_key": True, "is_v1_compatible": True}),
+         "#permission-dialog"),
+        # ROADMAP_v3 §149 (ST1). /ssh's picker, and its form at its two
+        # shapes: a new target with nothing stored, and an edited one that
+        # may hold all three secrets, so every Remove box is drawn.
+        ("ssh-picker",
+         lambda: SshPickerScreen(
+             [("box", "box (active) -- me@box.example:22 in /home/me; "
+                      "keys or agent only")]),
+         "#ssh-picker-dialog"),
+        ("ssh-form-new",
+         lambda: SshFormScreen(None, {"port": "22"},
+                               stored=(False, False, False)),
+         "#permission-dialog"),
+        ("ssh-form-edit",
+         lambda: SshFormScreen(
+             "box", {"name": "box", "host": "box.example", "user": "me",
+                     "port": "22", "remote_workspace": "/home/me"},
+             stored=(None, True, True)),
          "#permission-dialog"),
     ]
 
@@ -3952,6 +3972,8 @@ def _overflowing_modal_cases():
         QuestionScreen,
         ReviewScreen,
         SecretScreen,
+        SshFormScreen,
+        SshPickerScreen,
         SubagentSignoffScreen,
     )
 
@@ -4025,6 +4047,23 @@ def _overflowing_modal_cases():
              [(f"user-{i}", f"{'x' * 90}{i}@example.com — signed in")
               for i in range(30)]),
          "#account-picker-dialog"),
+        # ROADMAP_v3 §149: thirty targets at long hosts, and a form reopened
+        # after a refused save (ST19) with a long reason under it and a
+        # host key of three long lines.
+        ("ssh-picker-long",
+         lambda: SshPickerScreen(
+             [(f"t{i}", f"t{i} -- me@{'x' * 90}.example:22 in /srv; "
+                        f"stored: login password") for i in range(30)]),
+         "#ssh-picker-dialog"),
+        ("ssh-form-refused",
+         lambda: SshFormScreen(
+             "box", {"name": "box", "host": "x" * 120, "user": "me",
+                     "port": "2222", "remote_workspace": "/" + "y" * 120,
+                     "host_key": "\n".join("[box]:2222 ssh-ed25519 " + "A" * 200
+                                           for _ in range(3))},
+             stored=(True, True, True),
+             error="The secrets store stayed locked. " * 6),
+         "#permission-dialog"),
     ]
 
 

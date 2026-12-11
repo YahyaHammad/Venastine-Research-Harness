@@ -1186,6 +1186,47 @@ def ssh_target() -> str:
     return record.address if record is not None else ""
 
 
+def ssh_target_named() -> str:
+    """`name (user@host)` of the target the next SSH command goes to, read
+    without probing, or "" when there is none (ROADMAP_v3 §149, ST8).
+
+    The approval and the result name the TARGET and not only its address,
+    because two saved targets can share one -- the same machine as two
+    users, or behind two ports -- and the name is the one the person picked
+    in `/ssh`.
+    """
+    record, _ = _ssh_active()
+    return f"{record.name} ({record.address})" if record is not None else ""
+
+
+def ssh_target_status() -> tuple:
+    """`(label, detail)` naming where SSH commands go, for the TUI's sidebar
+    line and the launch banner (ST8, ST24); `("", "")` while the backend is
+    off.
+
+    §40's UN3 shape -- one source, a short half for the twenty-column
+    sidebar and a sentence for the banner -- so the two never describe the
+    target differently. Read as the backend reads it (ST12): the target the
+    NEXT command uses, which a change made by another process does not move
+    until the next launch.
+    """
+    if not ssh_enabled():
+        return "", ""
+    record, reason = _ssh_active()
+    if record is None:
+        return ("SSH: no target -- /ssh",
+                f"SSH commands are refused: {reason}.")
+    named = f"{record.name} ({record.address})"
+    missing = _ssh_config_reason()
+    if missing:
+        return (f"SSH: {named}, not ready -- /ssh",
+                f"SSH commands go to the target {named} and are refused "
+                f"until it is complete: {missing}.")
+    return (f"SSH: {named}",
+            f"SSH commands go to the target {named}, port {record.port}, "
+            f"starting in {record.remote_workspace}.")
+
+
 def ssh_unavailable_reason() -> str:
     """Why an SSH call cannot run, as a whole sentence for the model.
 
@@ -3798,9 +3839,15 @@ def run_sandboxed(
         # `ran_on` is "ssh", not the host and not a container. `_annotate`
         # already takes it as a string, so the disclosure costs nothing
         # here -- what it buys is that a result can never imply the
-        # command ran on this machine.
-        return _annotate(_run_ssh(command, workspace_dir, needs_root),
-                         profile, "ssh", needs_root)
+        # command ran on this machine. ROADMAP_v3 §149 (ST8): and WHICH
+        # machine, by the target's name, read before the run so a switch
+        # landing during it cannot relabel it.
+        named = ssh_target_named()
+        result = _annotate(_run_ssh(command, workspace_dir, needs_root),
+                           profile, "ssh", needs_root)
+        if isinstance(result, dict) and "ran_on" in result and named:
+            result["ssh_target"] = named
+        return result
 
     # HOST_READ names a file the container cannot see, so it has exactly
     # one backend and takes it before Docker is even considered.
