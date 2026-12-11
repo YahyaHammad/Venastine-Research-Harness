@@ -497,10 +497,11 @@ class HarnessConfig(_Model):
     # this one is true.
     allow_wsl_backend: StrictBool
     wsl_distro: str
-    # ROADMAP_v3 §49 slice 4 (SS46). One host, flat scalars -- SS36's
-    # shape, because a remote host is a fact about this machine's
-    # situation and not about any one command. The agent says
-    # `backend: "ssh"` and gets THE configured host; it never names one.
+    # ROADMAP_v3 §49 slice 4 (SS46). The agent says `backend: "ssh"` and
+    # gets the active target; it never names one. Since §149 the targets
+    # live in `ssh_targets.py`, and the six `ssh_*` keys below are
+    # RETIRED_KEYS: known, so an update carries a user's values to the
+    # launch that imports them, and read by nothing else.
     allow_ssh_backend: StrictBool
     # ROADMAP_v3 §123 (WD5). Whether the workspace's .git is the agent's to
     # write. Beside the backends because it is the same kind of fact: what
@@ -749,6 +750,26 @@ HARNESS_ENV_VARS = tuple(sorted(
 #: of the two inputs `derived_values` reads to compute it, and the other is
 #: an environment variable no key can stand in for.
 DERIVED_VALUES = ("OUTPUT_DIR", "WORKSPACE_DIR_EXPLICIT")
+
+#: ROADMAP_v3 §149 (ST9). Keys still KNOWN and no longer READ: SSH targets
+#: are kept by `ssh_targets.py` and edited with `/ssh`. Known, because
+#: `config_update`'s merge runs before every launch and drops a value for a
+#: key this version does not have, so removing them would lose a user's host
+#: before the launch that imports it could read it -- ROADMAP_v2 E4's
+#: argument for `ensemble_n`, on the file the launcher merges. Each maps to
+#: the value it holds when it is not set; `/config` writes nothing else to
+#: one (ST15). A later version removes them.
+RETIRED_KEYS = {
+    "ssh_host": "",
+    "ssh_user": "",
+    "ssh_port": 22,
+    "ssh_identity_file": "",
+    "ssh_remote_workspace": "",
+    "ssh_host_key": "",
+}
+
+#: Where the retired keys' job went, for `/config` to point at.
+RETIRED_TO = "/ssh"
 
 #: Keys that need a human at the keyboard. No UNATTENDED surface may write
 #: them -- not a settings file, not an environment variable, not a tool

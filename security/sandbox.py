@@ -76,6 +76,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import config
+import ssh_targets
 from security import (
     askpass,
     disk_guard,
@@ -756,6 +757,17 @@ class SshProbe:
 _ssh_probe: Optional[SshProbe] = None
 _ssh_lock = threading.Lock()
 _ssh_known_hosts_path: Optional[str] = None
+#: The pinned text `_ssh_known_hosts_path` holds, so a file written for one
+#: target's key is never handed to a command bound for another.
+_ssh_known_hosts_key = ""
+#: `(target, reason)` from `ssh_targets.active()`, read at the first SSH
+#: question and again only after this process changes the store (ROADMAP_v3
+#: §149, ST12). None until then.
+_ssh_active_memo: Optional[tuple] = None
+_ssh_active_lock = threading.Lock()
+#: Counts the store changes this process has made, so a read or a probe that
+#: began before one does not store its answer over the change (ST8).
+_ssh_generation = 0
 
 
 def ssh_enabled() -> bool:
@@ -794,13 +806,14 @@ def _write_known_hosts(host_key: str) -> str:
     banner comment above the key, so a user who pastes the whole thing gets
     the same result as one who pastes the key line.
     """
-    global _ssh_known_hosts_path
+    global _ssh_known_hosts_path, _ssh_known_hosts_key
     lines = [ln.strip() for ln in host_key.splitlines()]
     lines = [ln for ln in lines if ln and not ln.startswith("#")]
     handle, path = tempfile.mkstemp(prefix="venastine_known_hosts_")
     with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
     _ssh_known_hosts_path = path
+    _ssh_known_hosts_key = host_key.strip()
     # REMOVED ON EXIT (batch 117). One file per process, not per call --
     # `_ssh_known_hosts()` reuses the path once it is set -- so this never
     # grew unbounded, but every SSH-using run left a
@@ -828,34 +841,94 @@ def _remove_known_hosts(path: str) -> None:
         pass  # already gone; nothing worth reporting at shutdown
 
 
-def _ssh_config_reason() -> str:
-    """The first thing missing from the configured host, or "".
+def _ssh_active() -> tuple:
+    """`(target, reason)`: the active SSH target, or None and why there is
+    none to use (ROADMAP_v3 §149, ST8).
 
-    Answered before any IO, so a machine with nothing configured pays
-    nothing for the answer, and each sentence says what to put where.
+    READ ONCE, and again only after this process changes the store (ST12,
+    the owner's choice): `_ssh_target_changed` forgets it. A change another
+    process makes applies at the next launch, as a `config.yaml` edit does,
+    so a command approved for one machine cannot be sent to another by a
+    rewrite landing between the approval and the run.
+
+    Its own lock, not `_ssh_lock`: `_ssh()` holds that one across the probe,
+    which asks this.
     """
-    if not (config.SSH_HOST or "").strip():
-        return ("no host is configured. Set `ssh_host` (and `ssh_user`) in "
-                "config.yaml")
-    if not (config.SSH_USER or "").strip():
-        return ("no remote user is configured. Set `ssh_user` in config.yaml")
-    if not (config.SSH_REMOTE_WORKSPACE or "").strip():
+    global _ssh_active_memo
+    memo = _ssh_active_memo
+    if memo is not None:
+        return memo
+    with _ssh_active_lock:
+        memo = _ssh_active_memo
+        if memo is None:
+            generation = _ssh_generation
+            memo = ssh_targets.active()
+            if generation == _ssh_generation:
+                _ssh_active_memo = memo
+    return memo
+
+
+def _ssh_target_changed() -> None:
+    """This process changed the SSH targets store (ROADMAP_v3 §149, ST8).
+
+    When the ACTIVE target is no longer the one the backend read -- another
+    was picked, or its record was edited -- the probe, the quarantines and
+    the known_hosts file are forgotten, so the next command probes the
+    target now in force. A change to another target resets nothing: the
+    quarantine exists so a refused password is not tried again, and adding
+    an unrelated target is no reason to try it.
+
+    The known_hosts file is FORGOTTEN, not deleted: a session started a
+    moment before may still be connecting with it, and `atexit` removes it.
+    Nothing read yet means nothing is stale, so a probe a caller installed
+    before any SSH question is left alone.
+    """
+    global _ssh_generation, _ssh_active_memo, _ssh_probe
+    global _ssh_known_hosts_path, _ssh_known_hosts_key, _ssh_auth_rejected
+    with _ssh_active_lock:
+        _ssh_generation += 1
+        before = _ssh_active_memo
+        if before is None:
+            return
+        after = ssh_targets.active()
+        if after == before:
+            return
+        _ssh_active_memo = None
+        _ssh_probe = None
+        _ssh_known_hosts_path = None
+        _ssh_known_hosts_key = ""
+        _ssh_auth_rejected = ""
+        _sudo_rejected.pop(BACKEND_SSH, None)
+    logger.info("ssh: the active target changed; the next command probes it")
+
+
+def _ssh_config_reason() -> str:
+    """The first thing missing from the active target, or "".
+
+    Answered before any network IO, so a machine with nothing set up pays a
+    file read for the answer, and each sentence says what to put where.
+    """
+    target, reason = _ssh_active()
+    if target is None:
+        return reason
+    if not target.user:
+        return (f"the SSH target `{target.name}` has no remote user. Set "
+                f"one with `/ssh`")
+    if not target.remote_workspace:
         # SS52. Not a default, deliberately: a backend that silently picks
         # the remote login home would run approved work somewhere nobody
         # named, and on a machine this process cannot look at.
-        return ("no remote working directory is configured. Set "
-                "`ssh_remote_workspace` in config.yaml to an absolute path "
-                "on the remote host -- it is not defaulted, because a "
-                "command that runs somewhere nobody named is the failure "
-                "this backend is most able to cause")
-    if not (config.SSH_HOST_KEY or "").strip():
-        host = (config.SSH_HOST or "").strip()
-        port = str(config.SSH_PORT or 22).strip()
-        return ("no host key is pinned. Run `ssh-keyscan -p " + port + " "
-                + host + "` and put its output in `ssh_host_key` in "
-                "config.yaml. It is pinned rather than trusted on first "
-                "use so that a host key that CHANGES is refused instead of "
-                "quietly accepted")
+        return (f"the SSH target `{target.name}` has no remote folder. Set "
+                f"one with `/ssh` to an absolute path on the remote host -- "
+                f"it is not defaulted, because a command that runs "
+                f"somewhere nobody named is the failure this backend is "
+                f"most able to cause")
+    if not target.host_key.strip():
+        return (f"no host key is pinned for the SSH target `{target.name}`. "
+                f"Run `ssh-keyscan -p {target.port} {target.host}` and pin "
+                f"its output with `/ssh`. It is pinned rather than trusted "
+                f"on first use so that a host key that CHANGES is refused "
+                f"instead of quietly accepted")
     if not _ssh_binary():
         return ("no `ssh` program was found. Set `ssh_binary` in "
                 "config.yaml to its full path")
@@ -876,11 +949,10 @@ def _probe_ssh() -> SshProbe:
         return SshProbe(None, reason=reason)
 
     binary = _ssh_binary()
-    user = (config.SSH_USER or "").strip()
-    host = (config.SSH_HOST or "").strip()
-    target = f"{user}@{host}"
+    record, _ = _ssh_active()
+    target = record.address
     try:
-        known = _write_known_hosts(config.SSH_HOST_KEY or "")
+        known = _write_known_hosts(record.host_key)
     except OSError as exc:
         return SshProbe(None, binary=binary,
                         reason=f"the pinned host key could not be written "
@@ -959,22 +1031,35 @@ def _ssh_connect_failure_reason(target: str, detail: str) -> str:
     rather than instead of it.
     """
     lowered = detail.lower()
+    record, _ = _ssh_active()
+    which = (f"the SSH target `{record.name}`" if record is not None
+             else "the active SSH target")
     if "permission denied" in lowered:
-        return (f"{target} refused the key. The backend only ever offers a "
-                f"key (SS47): check `ssh_identity_file`, and if the key is "
-                f"encrypted, load it into an agent with `ssh-add` first -- "
-                f"this harness never asks for a passphrase and never holds "
-                f"one, so an encrypted key with no agent cannot connect. "
-                f"ssh said: {detail}")
+        # ROADMAP_v3 §149 (ST11). This said the harness never asks for a
+        # passphrase and never holds one, which stopped being true when
+        # slice 5a stored them; the key names it gave are retired (ST9).
+        stored = ""
+        if record is not None:
+            stored = (
+                f" (`{ssh_targets.secret_name(record.name, 'key_passphrase')}`"
+                f"; a password login needs "
+                f"`{ssh_targets.secret_name(record.name, 'login')}`)")
+        return (f"{target} refused the login. Check the key file of {which} "
+                f"in `/ssh`: with none set, ssh offers its default keys "
+                f"(~/.ssh/id_ed25519, id_rsa and the rest) and whatever an "
+                f"agent holds. An encrypted key needs its passphrase stored "
+                f"for the target{stored}, or the key loaded into an agent "
+                f"with `ssh-add`. A stored secret is used only while the "
+                f"secrets store is unlocked. ssh said: {detail}")
     if "host key verification failed" in lowered or "known_hosts" in lowered:
         return (f"{target} presented a host key that is not the one pinned "
-                f"in `ssh_host_key`. This is refused rather than accepted: "
-                f"either the host was rebuilt and the pin needs updating, "
-                f"or the connection is not reaching the host you think. "
-                f"ssh said: {detail}")
+                f"for {which}. This is refused rather than accepted: either "
+                f"the host was rebuilt and the pin needs updating in "
+                f"`/ssh`, or the connection is not reaching the host you "
+                f"think. ssh said: {detail}")
     if "connection refused" in lowered:
-        return (f"nothing is listening for SSH at {target}. Check "
-                f"`ssh_host` and `ssh_port`. ssh said: {detail}")
+        return (f"nothing is listening for SSH at {target}. Check the host "
+                f"and port of {which} in `/ssh`. ssh said: {detail}")
     if "timed out" in lowered or "timeout" in lowered:
         return (f"{target} did not answer within {_SSH_CONNECT_TIMEOUT_S}s. "
                 f"ssh said: {detail}")
@@ -990,11 +1075,20 @@ def _ssh() -> SshProbe:
     which asks `ssh_enabled()` first.
     """
     global _ssh_probe
-    if _ssh_probe is None:
-        with _ssh_lock:
-            if _ssh_probe is None:
-                _ssh_probe = _probe_ssh()
-    return _ssh_probe
+    probe = _ssh_probe
+    if probe is not None:
+        return probe
+    with _ssh_lock:
+        probe = _ssh_probe
+        if probe is None:
+            generation = _ssh_generation
+            probe = _probe_ssh()
+            # A target switched while this probed (ROADMAP_v3 §149, ST8):
+            # the answer is about the target the caller asked about, and
+            # the next command probes the new one.
+            if generation == _ssh_generation:
+                _ssh_probe = probe
+    return probe
 
 
 def _reset_ssh_probe() -> None:
@@ -1005,9 +1099,13 @@ def _reset_ssh_probe() -> None:
     every test (TECHNICAL_DEBT 27). Like `_reset_wsl_probe`, it owns more
     than the memo, which is why the fixture goes through it.
     """
-    global _ssh_probe, _ssh_known_hosts_path
+    global _ssh_probe, _ssh_known_hosts_path, _ssh_known_hosts_key
+    global _ssh_active_memo, _ssh_generation
     with _ssh_lock:
         _ssh_probe = None
+        _ssh_active_memo = None
+        _ssh_generation = 0
+        _ssh_known_hosts_key = ""
         if _ssh_known_hosts_path:
             try:
                 os.unlink(_ssh_known_hosts_path)
@@ -1034,9 +1132,8 @@ def ssh_target() -> str:
     probe = _ssh_probe
     if probe is not None and probe.target:
         return probe.target
-    user = (config.SSH_USER or "").strip()
-    host = (config.SSH_HOST or "").strip()
-    return f"{user}@{host}" if (user and host) else host
+    record, _ = _ssh_active()
+    return record.address if record is not None else ""
 
 
 def ssh_unavailable_reason() -> str:
@@ -1073,13 +1170,17 @@ _ssh_auth_rejected = ""
 
 
 def _ssh_secret_name(suffix: str) -> str:
-    """Where this host's secrets live (SS58).
+    """Where the active target's secrets live, or "" with none active.
 
-    The NAME says which machine it unlocks, and it is built from the
-    configured host rather than from the target, so changing `ssh_user`
-    does not silently orphan the entry the user typed.
+    ROADMAP_v3 §149 (ST3) amends SS58: the NAME says which TARGET it
+    unlocks, `ssh.<target>.<suffix>`, so two users of one host do not share
+    an entry. A target imported from the retired keys is named after its
+    host (ST9), so the names slice 5a's users stored resolve unchanged.
     """
-    return "ssh.%s.%s" % ((config.SSH_HOST or "").strip(), suffix)
+    record, _ = _ssh_active()
+    if record is None:
+        return ""
+    return ssh_targets.secret_name(record.name, suffix)
 
 
 def _ssh_stored_secrets() -> dict:
@@ -1097,7 +1198,7 @@ def _ssh_stored_secrets() -> dict:
     """
     if _ssh_auth_rejected:
         return {}
-    if not (config.SSH_HOST or "").strip():
+    if _ssh_active()[0] is None:
         return {}
     found = {}
     try:
@@ -1142,6 +1243,11 @@ def _reset_ssh_auth_quarantine() -> None:
     """Tests only."""
     global _ssh_auth_rejected
     _ssh_auth_rejected = ""
+
+
+# ROADMAP_v3 §149 (ST8, ST12): a change this process writes to the targets
+# store reaches the backend before its next command.
+ssh_targets.on_change(_ssh_target_changed)
 
 
 def _ssh_env() -> dict:
@@ -1258,7 +1364,8 @@ def _ssh_connection_argv(binary: str, target: str, known: str) -> list[str]:
         "-o", f"ServerAliveInterval={_SSH_ALIVE_INTERVAL_S}",
         "-o", f"ServerAliveCountMax={_SSH_ALIVE_COUNT_MAX}",
     ]
-    identity = (config.SSH_IDENTITY_FILE or "").strip()
+    record, _ = _ssh_active()
+    identity = record.identity_file.strip() if record is not None else ""
     if identity:
         argv += ["-i", identity]
         # Only meaningful WITH an identity: it restricts ssh to the keys
@@ -1266,7 +1373,8 @@ def _ssh_connection_argv(binary: str, target: str, known: str) -> list[str]:
         # it would rule out the agent, which SS47 explicitly allows as the
         # other way to authenticate without this harness holding a secret.
         argv += ["-o", "IdentitiesOnly=yes"]
-    argv += ["-p", str(config.SSH_PORT or 22), target]
+    port = record.port if record is not None else ssh_targets.DEFAULT_PORT
+    argv += ["-p", str(port), target]
     return argv
 
 
@@ -1335,11 +1443,12 @@ def _ssh_known_hosts() -> str:
     probe = _ssh_probe
     if probe is not None and probe.known_hosts:
         return probe.known_hosts
-    if _ssh_known_hosts_path:
-        return _ssh_known_hosts_path
-    pinned = (config.SSH_HOST_KEY or "").strip()
+    record, _ = _ssh_active()
+    pinned = record.host_key.strip() if record is not None else ""
     if not pinned:
         return ""
+    if _ssh_known_hosts_path and _ssh_known_hosts_key == pinned:
+        return _ssh_known_hosts_path
     try:
         return _write_known_hosts(pinned)
     except OSError:
@@ -1356,7 +1465,8 @@ def _ssh_argv(command: str, *,
     """
     probe = _ssh_probe
     known = _ssh_known_hosts()
-    workspace = (config.SSH_REMOTE_WORKSPACE or "").strip()
+    record, _ = _ssh_active()
+    workspace = record.remote_workspace.strip() if record is not None else ""
     binary = (probe.binary if probe is not None and probe.binary
               else _ssh_binary())
     return _ssh_connection_argv(binary, ssh_target(), known) + [
@@ -1422,7 +1532,7 @@ def _sudo_secret_name(backend: str) -> str:
     if backend == BACKEND_WSL:
         return "wsl.%s.sudo" % (wsl_distro() or "")
     if backend == BACKEND_SSH:
-        return "ssh.%s.sudo" % ((config.SSH_HOST or "").strip())
+        return _ssh_secret_name("sudo")
     return ""
 
 
@@ -3082,12 +3192,13 @@ def _ssh_workspace_refusal(stderr: str) -> str:
     (SS52), because either alone is guessable: 125 is inside `timeout`'s
     own vocabulary, and a command is free to print any string it likes.
     """
-    workspace = (config.SSH_REMOTE_WORKSPACE or "").strip()
+    record, _ = _ssh_active()
+    workspace = record.remote_workspace.strip() if record is not None else ""
     detail = " ".join(stderr.split())[:200]
     return (f"The remote working directory {workspace!r} could not be "
             f"entered on {ssh_target()}, so nothing was run. This is "
-            f"refused rather than run somewhere else -- `ssh_remote_"
-            f"workspace` names where approved work happens, and a command "
+            f"refused rather than run somewhere else -- the target's remote "
+            f"folder names where approved work happens, and a command "
             f"that silently ran in the login home would report success "
             f"from a place nobody named. The remote said: {detail}")
 
@@ -3106,7 +3217,7 @@ def _run_ssh(command: str, workspace_dir: str,
     """Run a command on the configured remote host (ROADMAP_v3 §49, slice 4).
 
     *workspace_dir* is the LOCAL workspace and is deliberately unused: the
-    command runs in `ssh_remote_workspace`, on a filesystem this process
+    command runs in the active target's remote folder, on a filesystem this process
     cannot see. That gap is the trap this backend is most able to set --
     `write` saves a file locally and a shell here cannot read it -- and it
     is disclosed in the tool description and the approval notice rather

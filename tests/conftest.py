@@ -1264,9 +1264,7 @@ def _sandbox_probe_defaults():
             "`wsl.exe -l -q` did not answer, so WSL is not installed or "
             "its service is not running"),
         ssh=sandbox.SshProbe(
-            None,
-            reason="no host is configured. Set `ssh_host` (and `ssh_user`) "
-                   "in config.yaml"),
+            None, reason="no SSH target is set up. Add one with `/ssh`"),
     )
 
 
@@ -1523,6 +1521,47 @@ def isolate_provider_store(tmp_path_factory, monkeypatch):
     provider_store.close_all()
     yield keystore
     provider_store.close_all()
+
+
+def save_ssh_target(**fields):
+    """Save one SSH target and make it the active one (ROADMAP_v3 §149).
+
+    What a test did by setting the `config.SSH_*` attributes before those
+    keys were retired. `name` defaults to the host, as the import of the
+    retired keys names a target, and `stored` to "nothing stored", the state
+    slice 4's tests were written against. Goes through the store's own
+    `put` and `use`, so the backend hears of it as it would of `/ssh`.
+    """
+    import ssh_targets
+
+    fields.setdefault("name", fields.get("host"))
+    fields.setdefault("stored", (False, False, False))
+    target = ssh_targets.Target(**fields)
+    ssh_targets.put(target)
+    ssh_targets.use(target.name)
+    return target
+
+
+@pytest.fixture(autouse=True)
+def isolate_ssh_targets(tmp_path_factory, monkeypatch):
+    """The SSH targets store (ROADMAP_v3 §149), a file per test that
+    nothing has made yet.
+
+    `ssh_targets.store_path()` resolves `~/.config/venastine` at call time,
+    so a test that saved a target without this would write into the root
+    conftest's throwaway home -- which `nothing_written_to_home` fails the
+    test for -- and the next test on the worker would find it there. Named
+    through the variable the module reads, `AGENT_SSH_TARGETS_FILE`, so a
+    test of the default path deletes it. The sandbox's read of the active
+    target is forgotten by `isolate_sandbox_probes`, through
+    `_reset_ssh_probe`.
+    """
+    import ssh_targets
+
+    path = (tmp_path_factory.getbasetemp()
+            / f"ssh-targets-{next(_ui_prefs_counter)}" / "ssh_targets.json")
+    monkeypatch.setenv(ssh_targets.FILE_VARIABLE, str(path))
+    return path
 
 
 @pytest.fixture

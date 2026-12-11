@@ -49,7 +49,7 @@ from security.sandbox import (
     SandboxUnavailable,
     declared_root,
 )
-from tests.conftest import set_posture
+from tests.conftest import save_ssh_target, set_posture
 from tools.builtin import shell, shell_sessions
 
 # `subprocess` is reached through `sandbox.subprocess` rather than
@@ -151,12 +151,10 @@ def wsl_on(monkeypatch):
 
 @pytest.fixture
 def ssh_on(monkeypatch):
-    monkeypatch.setattr(config, "SSH_HOST", HOST)
-    monkeypatch.setattr(config, "SSH_USER", USER)
-    monkeypatch.setattr(config, "SSH_PORT", PORT)
-    monkeypatch.setattr(config, "SSH_IDENTITY_FILE", "")
-    monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE", REMOTE_WS)
-    monkeypatch.setattr(config, "SSH_HOST_KEY", HOST_KEY)
+    # ROADMAP_v3 §149: a saved target named after its host, as the import
+    # of the retired keys names one, so `ssh.<host>.sudo` is its entry.
+    save_ssh_target(host=HOST, user=USER, port=PORT, identity_file="",
+                    remote_workspace=REMOTE_WS, host_key=HOST_KEY)
     # `run_sandboxed` resolves a host shell for every route but WSL, and
     # on this one it is deliberately UNUSED -- the command runs in the
     # remote's own login shell. Set so the resolution does not probe
@@ -1117,22 +1115,26 @@ class TestAgainstARealRootCommand:
     a real pipe, and batch 102's live test found a defect all 122 mocked
     ones were structurally unable to see."""
 
+    @staticmethod
+    def _target(**over):
+        """The VEN_TEST_SSH_* host as the active target (ROADMAP_v3
+        §149), *over* applied."""
+        fields = dict(host=_env("VEN_TEST_SSH_HOST"),
+                      user=_env("VEN_TEST_SSH_USER"),
+                      port=int(_env("VEN_TEST_SSH_PORT", "22")),
+                      identity_file=_env("VEN_TEST_SSH_KEY") or "",
+                      remote_workspace=_env("VEN_TEST_SSH_WS"),
+                      host_key=open(_env("VEN_TEST_SSH_HOSTKEY"),
+                                    encoding="utf-8").read())
+        fields.update(over)
+        return save_ssh_target(**fields)
+
     @pytest.fixture
     def live(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(config, "SSH_HOST", _env("VEN_TEST_SSH_HOST"))
-        monkeypatch.setattr(config, "SSH_USER", _env("VEN_TEST_SSH_USER"))
-        monkeypatch.setattr(config, "SSH_PORT",
-                            int(_env("VEN_TEST_SSH_PORT", "22")))
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE",
-                            _env("VEN_TEST_SSH_KEY"))
-        monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE",
-                            _env("VEN_TEST_SSH_WS"))
         # A FILE holding the pinned key, as test_ssh_backend.py reads it:
         # this site pinned the variable's value itself, the path, so no
         # one environment could pass both files (batch 226).
-        monkeypatch.setattr(
-            config, "SSH_HOST_KEY",
-            open(_env("VEN_TEST_SSH_HOSTKEY"), encoding="utf-8").read())
+        self._target()
         monkeypatch.setattr(config, "SANDBOX_TIMEOUT_SECONDS", 60)
         set_posture(monkeypatch, allow_ssh_backend=True,
                     shell_approval_mode="tiered")
@@ -1190,8 +1192,8 @@ class TestAgainstARealRootCommand:
 
     def test_the_workspace_guard_still_fires_before_sudo(self, live,
                                                          monkeypatch):
-        monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE",
-                            "/no/such/directory/104")
+        self._target(remote_workspace="/no/such/directory/104")
+        sandbox._reset_ssh_probe()
         with pytest.raises(SandboxUnavailable) as excinfo:
             sandbox.run_sandboxed(
                 "id -u", live, profile=_profile(),

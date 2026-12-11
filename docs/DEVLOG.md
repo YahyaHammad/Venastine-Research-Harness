@@ -36538,3 +36538,99 @@ version is unchanged.
 ST1-ST11 both as defined in the record and as claimed by the map. Full suite on Windows in a
 fresh venv from the pinned requirements, with `providers.json` from the example and an LF
 `config.yaml`, `AGENT_WORKSPACE` unset: 12870 passed, 156 skipped, none failed, in 4:36.
+
+## Batch 339 -- SSH targets: the store, the backend reading it, and the retired keys imported (ROADMAP_v3 §149, ST2, ST3, ST8, ST9, ST12-ST15) (2026-12-11)
+
+**Asked.** The owner asked to start building §149 on a new branch from main. This is the plan's
+first batch: the target store and the backend reading it. The branch is `ssh-targets`, made from
+`main` (0.3.45) plus batch 338's design commit.
+
+**Decided with the owner**, four forks the build turned up that §149 did not settle, each taken as
+recommended and recorded as ST12-ST15:
+- **ST12.** The backend reads the active target at the first SSH question and again only after
+  this process writes the store. A change another process makes applies at the next launch, as a
+  `config.yaml` edit does. Read before every command, a rewrite between an approval that named one
+  machine and its run could send the command to another.
+- **ST13.** A target imported while a secrets store exists records its three secrets as "not yet
+  checked" (null), since a locked store cannot say what it holds. Batch 340's prompt treats null
+  as "may hold", asks once, and corrects the flags.
+- **ST14.** The retired keys are imported into an empty store, whenever that is. Once any target is
+  saved, a launch that finds one set says it is not read.
+- **ST15.** `/config` takes a retired key only back to empty; a value is refused with a sentence
+  naming `/ssh`.
+
+**Built.**
+- `ssh_targets.py`, a new root module (and a `package.json` `files` entry). A target is a frozen
+  record: name, host, user, port, key file, remote folder, pinned host-key line, and three
+  true/false/null flags for the secrets the store holds. `~/.config/venastine/ssh_targets.json`,
+  or the file `AGENT_SSH_TARGETS_FILE` names, read at call time. Plain JSON through `json_store`,
+  sorted, with the one active name. Every field is checked when read as well as when written: no
+  whitespace or control characters, no `@` in a host, and no leading `-` in a name, host or user,
+  since the target is one argv element and `-oProxyCommand=...` there would be read by ssh as an
+  option. A record that does not validate is reported by name and kept as it is on disk; the rest
+  still work. A file that cannot be read (not JSON, another version) is reported and never written
+  over. `secret_name()` builds `ssh.<target>.<suffix>` (ST3). `on_change()` is how the backend
+  hears of a write this process makes.
+- `security/sandbox.py` reads the active target through `_ssh_active()`, memoised (ST12), instead
+  of `config.SSH_*`: the reason, the probe, `ssh_target()`, the secret names (SSH login and sudo),
+  the connection argv, the known_hosts fallback, the command argv and the workspace refusal.
+  `_ssh_target_changed()` runs after every write: when the ACTIVE target changed, it forgets the
+  probe, the SSH login and sudo quarantines and the known_hosts file (forgotten, not deleted, since
+  a session may still be connecting with it; `atexit` removes it). A change to another target
+  forgets nothing. A probe or a read that began before a change does not store its answer. The
+  known_hosts fallback is kept against the key it holds, so one target's file is never handed to
+  another.
+- The refusal for a refused login (`_ssh_connect_failure_reason`) no longer says the harness never
+  holds a passphrase (one of ST11's corrections, made here because the key names it gave were
+  retired here). It names the default keys ssh offers with no key file and the target's secret
+  entries. The other two sentences name the target and `/ssh` instead of the retired keys.
+- The retired keys (ST9). `config_schema.RETIRED_KEYS` lists the six with their unset values: still
+  schema fields, so `config_update`'s merge carries a user's host to the launch that imports it.
+  `main._import_retired_ssh_keys()` runs where the preset line is made, outside a shared
+  deployment, and its lines join the startup notices. Into an empty store it saves a target named
+  after the host, so slice 5a's `ssh.<host>.*` entries resolve unchanged, makes it active, and
+  clears the six keys through `config_edit.clear_retired()`, one validated, comment-keeping write.
+  A clear that fails keeps the import and says to clear them by hand. `config.yaml`'s six comments
+  are replaced by one RETIRED block; `allow_ssh_backend`'s says the active target.
+- `/config` (ST15): `KeyRow.retired`, a `retired, see /ssh` summary, a sentence in `explain()`, and
+  `propose()` refusing any value but the unset one.
+
+**What is not here yet.** `/ssh` itself (batch 341) and `--ssh` (343): until they land, a target is
+made only by the import or by editing the file, and the sentences that name `/ssh` point at a
+command this branch does not have yet. The master passphrase is still asked only by `/secrets`
+(batch 340), so the flags are written and not yet read. `--init` and `--summary` exit before the
+import runs; the next chat or TUI launch imports.
+
+**Tests.** `tests/test_ssh_targets.py`, 82 tests: the path and the variable; a round trip; the
+flags, and a record without them reading as null; each field that could change what runs refused,
+in both directions; one bad record not taking the rest with it and surviving a write; an
+unreadable file never written over; the reasons `active()` gives; the secret names; the backend
+reading once, seeing its own writes, and a switch against an unrelated write; a probe that raced a
+switch; the known_hosts fallback across two targets; the import's seven outcomes and main's half
+of it; `/config`'s rows, refusals and clears; and THE PIN the batch was planned around: an
+imported key-and-agent setup builds slice 4's argv byte for byte, against a literal. In
+`test_ssh_backend.py` and `test_sudo.py`, every `config.SSH_*` setting became a saved target
+(`conftest.save_ssh_target`), and two tests were added: a target not named after its host has its
+own entries, and the refused-login sentence names them. `isolate_ssh_targets` points
+`AGENT_SSH_TARGETS_FILE` at a file per test, and both state censuses account for the new names.
+
+**Revert checks.** Thirteen guards removed one at a time, each turning its test red:
+a leading `-` allowed; an unreadable file written over; a write that drops a record it cannot read;
+the target re-read at every question (ST12); any write resetting the backend; a switch resetting
+nothing; a probe that raced a switch keeping its answer; the known_hosts fallback reused across
+keys; the import over a non-empty store (ST14); secret names built from the host; `/config` writing
+any value (ST15); `clear_retired` taking any key; and the refused-login sentence claiming again
+that no passphrase is held. The known_hosts check first stayed green: its test switched before the
+file was written, so the switch had already forgotten it. Rewritten to the case the check is for,
+a probe of the old target finishing after the switch, it goes red.
+
+**Verification.** Full suite on Windows in the pinned venv (anthropic 2.5.0, openai 3.45.0,
+pydantic 2.14.2), `AGENT_WORKSPACE` unset, `providers.json` from the example and an LF `config.yaml`,
+with the new files staged: 12954 passed, 156 skipped, none failed (13110 collected, the count README,
+AGENTS.md and ARCHITECTURE.md now state), in 9:15. `ruff check .` clean; bandit as CI runs it, 0
+findings outside the baseline, and `bandit-count-check.py`: 62 pairs, none grew; `pip-audit` on
+both requirements files: no known vulnerabilities; gitleaks on an export of the index and on the
+staged change: no leaks. One docs gate moved with the tests: the live fixtures now read the pinned
+host key through one helper per file, so `test_every_live_test_reads_its_pinned_host_key_from_a_file`
+counts three sites, each still opened from a file. Version: the branch's first identity,
+`0.3.45-b.1.ssh-targets.r8ee5fb69e13a`.

@@ -132,6 +132,9 @@ RESET_ELSEWHERE = {
     ("security/sandbox.py", "_ssh_known_hosts_path"):
         "isolate_sandbox_probes",
     ("security/sandbox.py", "_ssh_auth_rejected"): "isolate_sandbox_probes",
+    ("security/sandbox.py", "_ssh_active_memo"): "isolate_sandbox_probes",
+    ("security/sandbox.py", "_ssh_known_hosts_key"): "isolate_sandbox_probes",
+    ("security/sandbox.py", "_ssh_generation"): "isolate_sandbox_probes",
     ("security/sandbox.py", "_sudo_rejected"): "isolate_sandbox_probes",
     # ROADMAP_v3 §124: the data keys this process opened, and why the store
     # is not open -- both set back by the provider store's own fixture.
@@ -163,6 +166,10 @@ EXEMPT = {
         "the thread that loop runs in",
     ("prompts/system_prompts.py", "passes_source_files"):
         "a constant table, pass id to file name; nothing mutates it",
+    ("ssh_targets.py", "_listeners"):
+        "the callbacks told of a change to the SSH targets store; the one "
+        "entry is the sandbox's, registered at its import and never "
+        "removed, and it holds no answer -- each call reads the store",
     ("security/posture.py", "_posture"):
         "bound at import from config, and every seam that changes it "
         "restores it: `set_posture` and `rebind_posture` through "

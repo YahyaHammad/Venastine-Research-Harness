@@ -2841,7 +2841,10 @@ def test_every_live_test_reads_its_pinned_host_key_from_a_file():
             sites += 1
             assert text[:m.start()].rstrip().endswith("open("), (
                 f"{name}: {m.group(0)} is used as the key, not opened")
-    assert sites >= 4
+    # Three since batch 339 (ROADMAP_v3 §149): the live fixtures save a
+    # target through one helper per file, `_live_target` and
+    # `TestAgainstARealRootCommand._target`, plus the stacked server's.
+    assert sites >= 3
 
 
 def test_the_workflow_never_deploys_unverified():

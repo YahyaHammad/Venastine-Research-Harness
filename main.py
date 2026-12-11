@@ -520,6 +520,30 @@ as `core.shell_sessions.sessions`.
 """
 
 
+def _import_retired_ssh_keys() -> list:
+    """The launch lines for `config.yaml`'s retired SSH keys (ROADMAP_v3
+    §149, ST9 and ST14): the import, when they name a host and no target is
+    saved, or the sentence saying they are not read. Empty when none is set.
+
+    The values are the ones this process bound at import -- the file as the
+    launcher's merge left it, which is what carries a user's host to this
+    launch. Whether a secrets store exists decides what the imported target
+    records about its secrets (ST13): a locked store cannot say.
+    """
+    import ssh_targets
+    from security import secrets
+
+    values = {name: getattr(config, name.upper())
+              for name in config_schema.RETIRED_KEYS}
+    lines = ssh_targets.import_retired_keys(
+        values, config_schema.RETIRED_KEYS,
+        secrets_exist=secrets.exists(),
+        clear=config_edit.clear_retired)
+    for line in lines:
+        logger.info("%s", line)
+    return lines
+
+
 def _quit_confirmed() -> bool:
     """SS6: quitting with sessions still running confirms first.
 
@@ -4297,6 +4321,14 @@ def main(argv=None) -> int:
         preset_line = presets.launch_line()
         logger.info("%s", preset_line)
         startup_notices.append(preset_line)
+
+    # ROADMAP_v3 §149 (ST9, ST14). The retired `ssh_*` keys become a saved
+    # target the first launch they name a host while none is saved, and are
+    # cleared; after that, a launch that finds one set says it is not read.
+    # On this channel for the preset line's reason, and not in a shared
+    # deployment either, whose config.yaml is the image's.
+    if not hosted.is_shared():
+        startup_notices.extend(_import_retired_ssh_keys())
 
     # The user tier has TWO plausible homes -- the harness root and
     # ~/.config/venastine -- and nothing in a running session says which
