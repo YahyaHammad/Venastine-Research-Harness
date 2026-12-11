@@ -66,7 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
-- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
+- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- BUILT in batch 340)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
 - **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
 - **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
@@ -3122,8 +3122,9 @@ leaked PID.
 ## §149. SSH targets: saved, switched and unlocked from `/ssh`
 
 **The owner's request, designed with the owner in batch 338 (2026-12-11). Batch 339 built the target
-store, the backend reading it and the import of the retired keys, and decided ST12-ST15 with the owner;
-the rest is not yet built.** Setting up
+store, the backend reading it and the import of the retired keys, and decided ST12-ST15 with the owner.
+Batch 340 built the master passphrase at first use and decided ST16-ST18; the rest is not yet
+built.** Setting up
 the SSH backend meant seven flat `ssh_*` keys in `config.yaml`, each a separate row in `/config` that
 says nothing about how it relates to the others, and secret entries in `/secrets` whose names
 (`ssh.<host>.key_passphrase`, `ssh.<host>.login`, `ssh.<host>.sudo`) nothing in the TUI or the wiki
@@ -3152,7 +3153,7 @@ between.
   Nothing depends on the difference, since `settings.json` has no key for any of them, and ST9
   retires the rest.
 
-### Decisions (ST1-ST15)
+### Decisions (ST1-ST18)
 
 | # | Decision |
 |---|---|
@@ -3171,6 +3172,9 @@ between.
 | **ST13** | **An imported target's secrets are "not yet checked" when a secrets store exists** (the owner's choice in batch 339, over recording nothing stored). Each of a target's three flags is true, false, or null for not yet checked, and a record without them reads as null: the reading that asks rather than the one that guesses. The import records null when `secrets.json` exists, since a locked store cannot say what it holds, and false when there is none. ST5's prompt (batch 340) treats null as "may hold": the first command bound for the target asks for the master passphrase once, and the flags are then corrected from the names the store holds, then and whenever it is open |
 | **ST14** | **The retired keys are imported into an EMPTY store, whenever that is** (the owner's choice in batch 339, over the first launch only). A launch whose retired keys name a host while no target is saved imports them, so a user who sets `ssh_host` from an old guide still gets a target; once any target is saved, a launch that finds one set says it is not read until it is cleared. Keys set without `ssh_host` import nothing and are said to be unread. Nothing is written for a user who never set them, so no marker is kept |
 | **ST15** | **`/config` writes a retired key only back to empty** (the owner's choice in batch 339, over refusing every write and over writing any value with a warning). A value is refused with a sentence naming `/ssh`, since nothing would read it. The clear is taken, which is what stops the launch line about a set retired key. The six rows show `retired, see /ssh` |
+| **ST16** | **A command asks only for the secrets it would use** (the owner's choice in batch 340, over any secret the target holds). The login password and the key passphrase for every command, the sudo password only for a command declared to run as root (`needs_root`, the only call this harness supplies one to, SS40's asymmetry). A target holding only a sudo password runs its ordinary commands on its key without asking. A secret quarantined this run is not asked for: the command is refused for the quarantine whatever is typed |
+| **ST17** | **A refusal is the command's, and the next command asks again** (the owner's choice in batch 340, over re-asking a wrong passphrase within one command and over not asking again this session). No answer, a dismissal or a wrong passphrase refuses the command with a sentence naming `/ssh`, and nothing is sent. Every command over SSH already asks for approval (SS48), so asking again adds no new kind of repeated prompt, and a session that stopped asking would need a way back in that nobody would find |
+| **ST18** | **Correcting the flags is not a switch** (the owner's choice in batch 340, over counting any change). ST12's switch compares the active target WITHOUT its three flags -- name, host, user, port, key file, remote folder and host key. The flags are corrected whenever the store opens or changes (ST13), and counted as a switch that correction would clear the quarantine and try a refused password again, which is what ST12 keeps the quarantine for. The corrected record replaces the one read, so the next command does not ask again |
 
 ### What §149 does not change
 
@@ -3212,7 +3216,17 @@ collision the unmerged side renumbers.
    byte-identical to the one built from the old keys.
 2. **Batch 340 -- the passphrase at first use** (ST5). The SECRET request in both shells before the
    approval, once per call although the gate is asked twice (JV14's shape), and the refusal naming
-   `/ssh`. Measured against a password-auth sshd in WSL.
+   `/ssh`. Measured against a password-auth sshd in WSL. **BUILT in batch 340**, with ST16-ST18
+   decided on the way. The asking is a `prepare` hook on the four tools that start a command, called
+   by the loop once per call ahead of the gate and the refusal check (both read the store it
+   opens); the gate, the probe and the run each refuse with the store still locked, so a call that
+   reaches `dispatch()` unprepared is refused, never sent key-only. The prompt carries the target's
+   name, address and what the store holds for it, and NOT the command: the model wrote that, and the
+   approval shows it next. Measured, at the owner's choice, against an sshd run as the WSL user with
+   a passphrase-protected key (no root, no account); the password half runs in CI's live-ssh job.
+   **The measurement found the probe never served the stored secrets** (since slice 5a): with one
+   stored it turned `BatchMode` off with no askpass behind it, waited 20 s on the console and kept
+   "did not answer" for the process. Fixed here, since nothing in ST5 works without it.
 3. **Batch 341 -- `/ssh` in the TUI** (ST1, ST3's fields, ST4, ST8). Picker and form on
    `ProviderPickerScreen` and `ProviderFormScreen`'s patterns, text drawn through `Shown` (§145), the
    badge and the banner. A new modal moves `_DECISION_CASES`, so AGENTS.md's 105 moves with it.

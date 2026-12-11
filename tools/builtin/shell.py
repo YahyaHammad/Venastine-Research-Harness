@@ -81,7 +81,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, StrictBool
 
 import config
-from core import decision_classifier, presets
+from core import decision_classifier, interaction, presets
 from security import capability, git_hooks, posture
 from security.capability import (
     UNAVAILABLE,
@@ -118,6 +118,7 @@ from security.sandbox import (
     ssh_enabled,
     ssh_target,
     ssh_unavailable_reason,
+    ssh_unlock_for,
     sudo_refusal,
     wsl_distro,
     wsl_enabled,
@@ -818,6 +819,35 @@ def _shell_approval_check(tool_name: str, params: dict) -> bool:
         return False
 
     return not auto_approved(profile, containment)
+
+
+def shell_prepare(params, _context=None, response_channel=None):
+    """The master passphrase, asked before the gate (ROADMAP_v3 §149, ST5).
+
+    The `prepare` hook of the four tools that can start a command over SSH.
+    The loop calls it once per call, BEFORE it asks the gate, because the
+    gate's answer reads the secrets store: the probe connects with what the
+    store holds, and a root command's refusal is "no sudo password" when it
+    holds none. So the gate is asked twice for one call -- by the loop and
+    again by `dispatch()` -- and this once, ahead of both (JV14's shape).
+
+    Returns the sentence that refuses the call, or None. TOTAL over any JSON
+    object, like the gate. A command naming a protected segment is refused
+    over SSH whatever the store holds (SS54), so it is not asked about.
+    """
+    if not isinstance(params, dict) or declared_backend(params) != BACKEND_SSH:
+        return None
+    command = params.get("command", "")
+    if isinstance(command, str) and \
+            _command_touches_protected(command) is not None:
+        return None
+    ask = None
+    if response_channel is not None:
+        def ask(title, body):
+            return interaction.ask(response_channel, interaction.Request(
+                interaction.SECRET,
+                {"title": title, "body": body, "confirm_label": "Unlock"}))
+    return ssh_unlock_for(declared_root(params), ask)
 
 
 def _shell_approval_notice(params: dict, _context=None) -> str:

@@ -73,6 +73,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Callable
 from typing import Optional
 
 from cryptography.exceptions import InvalidTag
@@ -532,6 +533,35 @@ def is_unlocked() -> bool:
         return _state is not None
 
 
+#: ROADMAP_v3 §149 (ST13). Called with the sorted entry NAMES -- never a
+#: value -- after the store opens and after each `put` and `delete`, so the
+#: SSH targets' "stored" flags say what the store holds whenever it is open.
+#: Registered once, by `security/sandbox.py` at import.
+_listeners: list = []
+
+
+def on_change(callback: Callable[[list], None]) -> None:
+    """Call *callback(names)* when the store opens and after each change."""
+    if callback not in _listeners:
+        _listeners.append(callback)
+
+
+def _notify() -> None:
+    """Hand the listeners the names, OUTSIDE `_state_lock`: a listener writes
+    another file and takes that module's own lock, and holding this one
+    across it would order the two locks in a way nothing else does. Never
+    raises -- the change it reports has already happened."""
+    try:
+        entries = names()
+    except SecretsError:
+        return  # locked again in between; the next opening reports
+    for callback in list(_listeners):
+        try:
+            callback(entries)
+        except Exception:  # noqa: BLE001 - a listener's failure must not undo an unlock or a write that happened
+            logger.exception("secrets: a change listener failed")
+
+
 def lock(reason: str = "") -> bool:
     """Drop every plaintext this process holds. Returns whether anything
     was actually held.
@@ -593,6 +623,7 @@ def unlock(passphrase: str) -> None:
             {name: Secret(value) for name, value in entries.items()},
             _stamp_of(path))
     logger.info("secrets: unlocked, %d entries", len(entries))
+    _notify()
 
 
 def create(passphrase: str) -> None:
@@ -762,6 +793,7 @@ def put(name: str, value: str) -> None:
         # on disk.
         if previous is not None:
             previous.zero()
+    _notify()
 
 
 def delete(name: str) -> bool:
@@ -780,7 +812,8 @@ def delete(name: str) -> bool:
             state.entries[name] = secret
             raise
         secret.zero()
-        return True
+    _notify()
+    return True
 
 
 def _flush(state: _Unlocked) -> None:

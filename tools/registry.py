@@ -761,6 +761,29 @@ class ToolRegistry:
             return declared
         return GRANT_ANYWHERE if tool_name.startswith("mcp__") else GRANT_NEVER
 
+    def prepare(
+        self, tool_name: str, params: dict,
+        context: Optional["ToolContext"] = None,
+        response_channel=None,
+    ) -> Optional[str]:
+        """Ask what the call needs before its gate answers, or None
+        (ROADMAP_v3 §149, ST5): the refusal, or nothing to stop it.
+
+        FAILS CLOSED. A hook that raises refuses the call with a sentence
+        that says so, rather than letting it reach a gate that would read a
+        store nobody opened -- and unlike a gate's exception, it does not
+        end the turn, since this one runs before anything is decided.
+        """
+        spec = self._tools.get(tool_name)
+        if spec is None or spec.prepare is None:
+            return None
+        try:
+            return spec.prepare(params, context, response_channel)
+        except Exception:  # noqa: BLE001 - fail closed, never end the turn
+            logger.exception("prepare for %r failed", tool_name)
+            return (f"{tool_name} could not ask what it needed before "
+                    f"running, so nothing ran. The error is in the log.")
+
     def request_payload(
         self, tool_name: str, params: dict,
         context: Optional["ToolContext"] = None,
@@ -1078,7 +1101,7 @@ registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run,
 # §28: approval_notice carries the capability profile into the prompt.
 # The command text is already in the params; what it does not show is
 # WHERE it runs, and "cat /etc/shadow" does not look like a host read.
-registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check=shell._shell_approval_check, approval_notice=shell._shell_approval_notice, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command"))
+registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell._shell_approval_notice, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command"))
 # ROADMAP_v3 §49 (SS11, SS16, SS17). Five tools over background and monitor
 # sessions, and the two that START one are `shell` with a lifetime: the same
 # approval_check OBJECT, because a session runs a command and a second gate
@@ -1098,14 +1121,14 @@ registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check
 # four lines, and on twenty for an interactive session that is typed into
 # twenty times, which makes "the line that started it" stop meaning
 # anything.
-registry.register(ToolSpec("shell_background", shell_sessions.BACKGROUND_TOOL_SCHEMA, shell_sessions.background_run, approval_check=shell._shell_approval_check, approval_notice=shell_sessions.background_notice, refusal_check=shell_sessions.background_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
-registry.register(ToolSpec("shell_monitor", shell_sessions.MONITOR_TOOL_SCHEMA, shell_sessions.monitor_run, approval_check=shell._shell_approval_check, approval_notice=shell_sessions.monitor_notice, refusal_check=shell_sessions.monitor_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
+registry.register(ToolSpec("shell_background", shell_sessions.BACKGROUND_TOOL_SCHEMA, shell_sessions.background_run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.background_notice, refusal_check=shell_sessions.background_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
+registry.register(ToolSpec("shell_monitor", shell_sessions.MONITOR_TOOL_SCHEMA, shell_sessions.monitor_run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.monitor_notice, refusal_check=shell_sessions.monitor_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
 # Slice 2. Its gate is NOT shell's: `_interactive_approval_check` asks
 # about the session being opened rather than about its first line, because
 # the yes covers every line that follows (SS29, SS32). The assert below
 # holds it to that function by identity, exactly as it holds the three
 # above to theirs.
-registry.register(ToolSpec("shell_interactive", shell_sessions.INTERACTIVE_TOOL_SCHEMA, shell_sessions.interactive_run, approval_check=shell._interactive_approval_check, approval_notice=shell_sessions.interactive_notice, refusal_check=shell_sessions.interactive_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
+registry.register(ToolSpec("shell_interactive", shell_sessions.INTERACTIVE_TOOL_SCHEMA, shell_sessions.interactive_run, approval_check=shell._interactive_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.interactive_notice, refusal_check=shell_sessions.interactive_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
 # Typing into a session is NOT a start, so `opens_session` is False: one
 # session would otherwise be the target of every line sent to it, which is
 # the same reason `shell_output` and `shell_kill` are not armed. It keeps

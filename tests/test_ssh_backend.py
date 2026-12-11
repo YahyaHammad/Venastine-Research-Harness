@@ -1080,13 +1080,29 @@ class TestNothingStoredIsExactlySliceFour:
     def test_the_connection_argv_is_byte_identical(self, ssh_on, no_store):
         assert _connection_argv() == SLICE_4_ARGV
 
-    def test_a_LOCKED_store_is_the_same_as_no_store(self, ssh_on,
-                                                    ssh_secrets):
-        """The secrets exist and this process has closed them. Slice 4's
-        argv is the right answer: turning `BatchMode` off with nothing to
-        serve would re-open SS47's hang for no benefit at all."""
+    def test_a_LOCKED_store_with_nothing_flagged_is_the_same_as_no_store(
+            self, ssh_on, ssh_secrets):
+        """The secrets exist, this process has closed them, and the
+        target's flags say none is its own. Slice 4's argv is the right
+        answer: turning `BatchMode` off with nothing to serve would re-open
+        SS47's hang for no benefit at all. ROADMAP_v3 §149 (ST5) reads
+        "nothing stored" from the flags, never from the locked store."""
         ssh_secrets.lock()
+        _target(stored=(False, False, False))
         assert _connection_argv() == SLICE_4_ARGV
+
+    def test_a_LOCKED_store_the_target_needs_refuses_rather_than_key_only(
+            self, ssh_on, ssh_secrets):
+        """ROADMAP_v3 §149 (ST5). Until batch 340 this was the case above:
+        the store answered empty while locked, the argv dropped to key-only,
+        and a target that needs its password failed with a sentence about
+        keys. Its flags say what it holds, so the command is refused and
+        nothing is sent."""
+        ssh_secrets.lock()
+        with pytest.raises(SandboxUnavailable) as caught:
+            _connection_argv()
+        assert "secrets store is locked" in str(caught.value)
+        assert "/ssh" in str(caught.value)
 
     def test_a_store_holding_ANOTHER_hosts_secrets_changes_nothing(
             self, ssh_on, ssh_secrets):
@@ -1154,10 +1170,19 @@ class TestTheStoredSecretsLookup:
         assert set(found) == {askpass.KEY_PASSPHRASE, askpass.LOGIN}
         assert found[askpass.LOGIN].reveal() == b"the-login-password"
 
-    def test_a_locked_store_finds_nothing_and_does_not_raise(self, ssh_on,
-                                                             ssh_secrets):
+    def test_a_locked_store_finds_nothing_when_nothing_is_flagged(
+            self, ssh_on, ssh_secrets):
         ssh_secrets.lock()
+        _target(stored=(False, False, False))
         assert sandbox._ssh_stored_secrets() == {}
+
+    def test_a_locked_store_the_flags_name_raises_instead(self, ssh_on,
+                                                          ssh_secrets):
+        """ROADMAP_v3 §149 (ST5): empty would build the key-only argv and
+        send the command anyway."""
+        ssh_secrets.lock()
+        with pytest.raises(SandboxUnavailable):
+            sandbox._ssh_stored_secrets()
 
     def test_no_active_target_finds_nothing(self, ssh_on, ssh_secrets):
         import ssh_targets
@@ -1654,6 +1679,53 @@ class TestAgainstARealHostWithStoredCredentials:
         with pytest.raises(SandboxUnavailable):
             sandbox._run_ssh("id -un", _env("VEN_TEST_SSH_WS"))
         assert time.monotonic() - started < 15
+
+    @staticmethod
+    def _unlock_at_first_use(live):
+        """Lock the store, then do what the loop does before the gate
+        (ROADMAP_v3 §149, ST5): the shell tool's `prepare` hook, answered
+        with the master passphrase the fixture created the store with."""
+        from core import interaction
+
+        live.lock()
+        sandbox._reset_ssh_probe()
+        assert not sandbox.ssh_available(), \
+            "probed with the store locked: the key-only drop ST5 removes"
+        asked = []
+        refusal = shell.shell_prepare(
+            {"command": "id -un", "backend": "ssh"}, None,
+            interaction.ResponseChannel(ask=lambda request: (
+                asked.append(request.kind), "a live master passphrase")[1]))
+        assert refusal is None
+        assert asked == [interaction.SECRET]
+        assert live.is_unlocked()
+        # The probe runs now, with the store open. One made while it was
+        # locked would have failed key-only and been kept for the process.
+        assert sandbox.ssh_available(), sandbox.ssh_unavailable_reason()
+
+    @pytest.mark.skipif(not os.environ.get("VEN_TEST_SSH_ENCKEY"),
+                        reason="no encrypted key configured")
+    def test_a_locked_stores_key_passphrase_is_asked_for_then_used(
+            self, live, monkeypatch):
+        """ROADMAP_v3 §149 (ST5) end to end. Before batch 340 this command
+        went out key-only and failed in 0.12 s, the passphrase it needed
+        sitting in a store nobody was asked to open."""
+        _live_target(identity_file=_env("VEN_TEST_SSH_ENCKEY"))
+        live.put(self._name("key_passphrase"), _env("VEN_TEST_SSH_KEYPASS"))
+        self._unlock_at_first_use(live)
+        result = sandbox._run_ssh("id -un", _env("VEN_TEST_SSH_WS"))
+        assert result["return_code"] == 0
+        assert result["stdout"].strip() == _env("VEN_TEST_SSH_USER")
+
+    @pytest.mark.skipif(not os.environ.get("VEN_TEST_SSH_PASSWORD"),
+                        reason="no account password configured")
+    def test_a_locked_stores_login_password_is_asked_for_then_used(
+            self, live, monkeypatch):
+        live.put(self._name("login"), _env("VEN_TEST_SSH_PASSWORD"))
+        self._unlock_at_first_use(live)
+        result = sandbox._run_ssh("id -un", _env("VEN_TEST_SSH_WS"))
+        assert result["return_code"] == 0
+        assert result["stdout"].strip() == _env("VEN_TEST_SSH_USER")
 
     @pytest.mark.skipif(not os.environ.get("VEN_TEST_SSH_PASSWORD"),
                         reason="no account password configured")

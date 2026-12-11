@@ -36634,3 +36634,108 @@ staged change: no leaks. One docs gate moved with the tests: the live fixtures n
 host key through one helper per file, so `test_every_live_test_reads_its_pinned_host_key_from_a_file`
 counts three sites, each still opened from a file. Version: the branch's first identity,
 `0.3.45-b.1.ssh-targets.r8ee5fb69e13a`.
+
+## Batch 340 -- SSH targets: the master passphrase at first use (ROADMAP_v3 §149, ST5, ST13, ST16-ST18) (2026-12-11)
+
+**Asked.** The owner asked to start batch 340, §149's second build batch: the master passphrase asked
+for at the first command that needs it, instead of a locked store reading as "nothing stored" and
+the command going out key-only.
+
+**Decided with the owner**, three forks the build turned up, each taken as recommended and recorded
+as ST16-ST18, and the way it was to be measured:
+- **ST16.** A command asks only for the secrets it would use: the login password and the key
+  passphrase for every command, the sudo password only for one declared to run as root. A target
+  holding only a sudo password runs ordinary commands on its key without asking.
+- **ST17.** No answer, a dismissal or a wrong passphrase refuses that command, naming `/ssh`, and the
+  next command asks again. Every SSH command already asks for approval, so this adds no new kind of
+  repeated prompt.
+- **ST18.** Correcting a target's three flags is not a switch: ST12's reset compares the target
+  without them. Counted as one, the correction after an unlock would clear the quarantine and try a
+  refused password again.
+- **The measurement**: an sshd run as the WSL user with a passphrase-protected key, no root and no
+  account made; the password half is left to CI's live-ssh job.
+
+**Built.**
+- `ToolSpec.prepare` and `registry.prepare()`: what a call must ask a person for before its gate can
+  answer. The loop calls it once per call, for a call that parsed and that its context allows, ahead
+  of both the gate and the tool's refusal check, since each reads the store it opens; its refusal is
+  the call's result and nothing is asked after it. A hook that raises refuses the call. `dispatch()`
+  does not call it: a call that reaches it unprepared meets the backstops below.
+- `shell.shell_prepare`, the hook on `shell`, `shell_background`, `shell_monitor` and
+  `shell_interactive` (not `shell_input`, which writes to a session already connected). For a call
+  bound for SSH it asks through the §23 SECRET request; a protected segment, refused over SSH
+  whatever the store holds, is not asked about. The prompt carries the target's name, its address
+  and what the store holds for it, and NOT the command: the model wrote that, and the approval shows
+  it next.
+- `sandbox.ssh_store_wanted()` reads "nothing stored" from the flags (ST5): all False is never asked
+  about and builds slice 4's argv option for option (SS63's pin); True or null ("not yet checked",
+  ST13) is. No store file means nothing can be stored. `sandbox.ssh_unlock_for()` asks, opens the
+  store, and returns the refusal for no answer, a dismissal, a wrong passphrase, an unreadable store
+  or a run with nobody to ask. A lock held across the question makes two commands at once (two
+  subagents) put ONE question.
+- The backstops, each refusing rather than sending key-only: `ssh_available()` and
+  `ssh_unavailable_reason()` answer the lock BEFORE the probe, since a probe made with the store
+  locked fails key-only and is kept for the process; `_ssh_stored_secrets()` raises instead of
+  answering empty when the flags say the store may hold a connection secret; and `sudo_refusal`
+  says the store is locked rather than "no sudo password is stored".
+- ST13's correction: `secrets.on_change()` hands its listener the entry NAMES, never a value, when
+  the store opens and after each put and delete, outside the store's lock; the sandbox's listener
+  calls `ssh_targets.correct_stored()`, which sets every target's flags in one write, only when
+  something changed, leaving a record that does not validate as it is on disk and an unreadable file
+  unwritten. ST18: `Target.connection` is a target without its flags, and `_ssh_target_changed`
+  replaces the record read, without forgetting anything, when only the flags moved.
+
+**Found by the live check, on main since slice 5a: the probe never served the stored secrets.**
+With a key passphrase or a login password stored, the probe's argv turned `BatchMode` off for
+askpass, and no askpass stood behind it, so ssh waited on the console: 20 s, "did not answer", kept
+for the process. Every SSH command goes through that probe, so a stored secret has never worked
+through the route a command takes. No test probed with one stored: each live test calls `_run_ssh`,
+which builds its own argv and never probes. The probe now serves the stored secrets inside
+`askpass.serving`, as `_run_ssh` and the session start do (EP6: the connection the probe measures is
+the one a command gets), and a refusal of what it served is quarantined as a command's is (SS63).
+Fixed here because nothing in ST5 works without it.
+
+**Tests.** `tests/test_ssh_unlock.py`, 56 tests: the flags following the open store; ST18's
+correction keeping both quarantines while a connection change still resets them; which commands ask;
+the prompt's words and its four refusals, the next command asking again, and two commands at once
+putting one question; the hook on the four tools and none of the command in the prompt; through the
+real loop, SECRET before APPROVAL and the hook run once although the gate is asked twice; the three
+backstops; the probe serving its secrets and quarantining a refusal; and the CLI and the TUI each
+rendering the request, the first producer of one. In `test_ssh_backend.py` the two tests that
+pinned the old reading -- a locked store finding nothing, and a locked store building slice 4's argv
+-- became two pairs: all-False flags still find nothing and build slice 4's argv, and flagged ones
+refuse. Two live tests join the stored-credentials class: a locked store's key passphrase, and its
+login password, each asked for through the hook and then used, with the probe answering first. The
+secrets store's listener list joins the state census as exempt.
+
+**Revert checks.** Thirty guards removed one at a time, each turning its test red: the lock asked
+before the probe, and named in the reason; a locked store read as empty; a root refusal saying
+nothing is stored; the flags ignored (SS63's pin); a missing store file still asking; the sudo
+password wanted without root (ST16); a quarantined login still asked for; no lock across the
+question; asking with nobody to ask; a dismissal and a wrong passphrase each going on; the command's
+text in the prompt; a protected segment and another backend asked about; a raising hook letting the
+call on; the loop dropping the hook's refusal, asking after the gate, and asking for a tool its
+context forbids; the flags counted as a switch (ST18), the corrected record not read, and
+`Target.connection` keeping the flags; a write when nothing changed; an unlock, a put and a delete
+each telling no listener; a listener's failure escaping; the flag listener not registered; the
+probe serving no askpass; and a refusal of what it served not quarantined. A thirty-first stayed
+green: `correct_stored` checked for an unreadable file, which loads no targets, so nothing could
+change and nothing could be written. The check is gone and its test stays. The probe's own fix was
+also checked live: without it, the live test fails with "did not answer within 20s".
+
+**Verification.** Live, at the owner's choice: an sshd run as the WSL user on 127.0.0.1:2222 with
+every file under `/tmp`, a plain and a passphrase-protected client key made for the run, and the
+`VEN_TEST_SSH_*` variables set for the test process only: `test_ssh_backend.py`, `test_sudo.py` and
+the new file, 375 passed and 11 skipped (the account password, stacked auth and sudo, which need
+root). The server, its files and the keys were removed afterwards. Full suite on Windows in the
+pinned venv (anthropic 2.5.0, openai 3.45.0, pydantic 2.14.2), `AGENT_WORKSPACE` unset, with the
+change staged: 13012 passed, 158 skipped, none failed (13170 collected, the count README, AGENTS.md
+and ARCHITECTURE.md now state), in 10:41. A first run, made while bandit and gitleaks ran beside
+it, failed `test_a_timed_out_call_is_STOPPED_not_merely_abandoned` with "the child never ran" -- the
+load flake batch 266's entry records, on a path this batch does not touch; it passed three of three
+alone and on the final run. That first round of checks also found a quoted annotation (ruff UP037)
+and a `subprocess` import in the new test file (bandit B404); both were fixed before the final run.
+`ruff check .` clean; bandit as CI runs it, 0 findings outside the baseline, and
+`bandit-count-check.py`: 62 pairs, none grew; `pip-audit` on both requirements files: no known
+vulnerabilities; gitleaks on an export of the index and on the staged change: no leaks. Version:
+`0.3.45-b.2.ssh-targets.r8ee5fb69e13a`.

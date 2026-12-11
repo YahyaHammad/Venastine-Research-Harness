@@ -170,6 +170,10 @@ EXEMPT = {
         "the callbacks told of a change to the SSH targets store; the one "
         "entry is the sandbox's, registered at its import and never "
         "removed, and it holds no answer -- each call reads the store",
+    ("security/secrets.py", "_listeners"):
+        "the callbacks told the entry names when the secrets store opens or "
+        "changes; the one entry is the sandbox's flag correction, registered "
+        "at its import and never removed, and it holds no answer",
     ("security/posture.py", "_posture"):
         "bound at import from config, and every seam that changes it "
         "restores it: `set_posture` and `rebind_posture` through "

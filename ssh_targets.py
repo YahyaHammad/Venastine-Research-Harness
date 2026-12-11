@@ -1,7 +1,7 @@
 """
 ssh_targets.py
 
-ROADMAP_v3 §149 (ST2, ST3, ST8, ST9, ST12-ST15). The SSH backend's saved
+ROADMAP_v3 §149 (ST2, ST3, ST8, ST9, ST12-ST15, ST18). The SSH backend's saved
 targets: where a command with `backend: "ssh"` goes, kept as named records in
 `~/.config/venastine/ssh_targets.json`, one of them active.
 
@@ -102,6 +102,14 @@ class Target:
     def holds(self, suffix: str) -> Optional[bool]:
         """Whether the secrets store holds this target's *suffix* secret."""
         return self.stored[SECRET_SUFFIXES.index(suffix)]
+
+    @property
+    def connection(self) -> Target:
+        """This target with its secret flags blanked: what says WHERE a
+        command goes and as WHOM (ST18). A change to the active target that
+        leaves this equal is not a switch -- correcting the flags after an
+        unlock must not forget a quarantined password."""
+        return dataclasses.replace(self, stored=(None, None, None))
 
     def to_record(self) -> dict:
         """The JSON object this target is written as, without its name."""
@@ -407,6 +415,34 @@ def use(name: Optional[str]) -> None:
     data = _document(store)
     data["active"] = name
     _write(store, data)
+
+
+def correct_stored(names) -> list:
+    """Set every target's three flags from the secrets store's entry *names*
+    (ST13): True where `ssh.<target>.<suffix>` is there, False where it is
+    not. Returns the targets whose flags changed, written in one write.
+
+    Called with the store OPEN -- after an unlock and after each change to it
+    -- so the flags say what it holds, and a null ("not yet checked") becomes
+    an answer. Names only, never a value. A record that does not validate is
+    left as it is on disk. An unreadable file is not written: it loads no
+    targets, so nothing changes -- which is why there is no check for it here
+    (one was written, and the revert check showed it could never fire).
+    """
+    held = set(names)
+    store = load()
+    changed = []
+    data = _document(store)
+    for target in store.targets:
+        flags = tuple(secret_name(target.name, suffix) in held
+                      for suffix in SECRET_SUFFIXES)
+        if flags != target.stored:
+            data["targets"][target.name] = dataclasses.replace(
+                target, stored=flags).to_record()
+            changed.append(target.name)
+    if changed:
+        _write(store, data)
+    return changed
 
 
 def active() -> tuple:

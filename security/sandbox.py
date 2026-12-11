@@ -868,6 +868,15 @@ def _ssh_active() -> tuple:
     return memo
 
 
+def _same_connection(before: tuple, after: tuple) -> bool:
+    """Whether two `(target, reason)` reads send a command to the same place
+    as the same user -- everything but the secret flags (ST18)."""
+    (old, old_reason), (new, new_reason) = before, after
+    if old is None or new is None:
+        return old is new and old_reason == new_reason
+    return old.connection == new.connection
+
+
 def _ssh_target_changed() -> None:
     """This process changed the SSH targets store (ROADMAP_v3 §149, ST8).
 
@@ -882,6 +891,13 @@ def _ssh_target_changed() -> None:
     moment before may still be connecting with it, and `atexit` removes it.
     Nothing read yet means nothing is stale, so a probe a caller installed
     before any SSH question is left alone.
+
+    THE FLAGS ARE NOT THE TARGET (ST18, the owner's choice in batch 340).
+    The three "stored" flags are corrected from the secrets store whenever
+    it opens, and a change to them alone is not a switch: the record read
+    is replaced, so the next command sees the corrected flags, and nothing
+    is forgotten. Counted as a switch, the correction that follows an
+    unlock would clear the quarantine and try a refused password again.
     """
     global _ssh_generation, _ssh_active_memo, _ssh_probe
     global _ssh_known_hosts_path, _ssh_known_hosts_key, _ssh_auth_rejected
@@ -892,6 +908,9 @@ def _ssh_target_changed() -> None:
             return
         after = ssh_targets.active()
         if after == before:
+            return
+        if _same_connection(before, after):
+            _ssh_active_memo = after
             return
         _ssh_active_memo = None
         _ssh_probe = None
@@ -970,22 +989,43 @@ def _probe_ssh() -> SshProbe:
 
     identity = "uname -s; command -v bash; command -v timeout"
     argv = _ssh_connection_argv(binary, target, known) + [identity]
-    try:
-        result = subprocess.run(argv, capture_output=True,  # nosec B603 - ssh identity probe; the remote command is the literal assembled two lines up
-                                stdin=subprocess.DEVNULL,
-                                timeout=_SSH_PROBE_TIMEOUT_S,
-                                env=_ssh_env())
-    except subprocess.TimeoutExpired:
-        return SshProbe(None, binary=binary, version=version, known_hosts=known,
-                        reason=f"{target} did not answer within "
-                               f"{_SSH_PROBE_TIMEOUT_S}s")
-    except OSError as exc:
-        return SshProbe(None, binary=binary, version=version, known_hosts=known,
-                        reason=f"`{binary}` could not be run ({exc})")
+    # THE PROBE SERVES THE STORED SECRETS AS A COMMAND DOES (batch 340). It
+    # did not: with a key passphrase or a login password stored, the argv
+    # above turns `BatchMode` off for askpass, and with no askpass behind it
+    # ssh waited on the console -- measured against a real sshd, 20 s and
+    # "did not answer", kept for the process. No test probed with a secret
+    # stored, because each live one calls `_run_ssh`, which never probes. The
+    # connection the probe measures is the connection a command gets (EP6),
+    # and a refusal of what it served is quarantined like a command's (SS63).
+    #
+    # Every exit inside the block is a `return`, never an escape, so a probe
+    # that times out does not lock the store (askpass.serving's SS60 rule
+    # is for an UNKNOWN state, and a timeout is a known one).
+    stored = _ssh_stored_secrets()
+    env = _ssh_env()
+    with askpass.serving(stored) if stored \
+            else contextlib.nullcontext() as live:
+        if live is not None:
+            env.update(live.env)
+        try:
+            result = subprocess.run(argv, capture_output=True,  # nosec B603 - ssh identity probe; the remote command is the literal assembled above
+                                    stdin=subprocess.DEVNULL,
+                                    timeout=_SSH_PROBE_TIMEOUT_S,
+                                    env=env)
+        except subprocess.TimeoutExpired:
+            return SshProbe(None, binary=binary, version=version,
+                            known_hosts=known,
+                            reason=f"{target} did not answer within "
+                                   f"{_SSH_PROBE_TIMEOUT_S}s")
+        except OSError as exc:
+            return SshProbe(None, binary=binary, version=version,
+                            known_hosts=known,
+                            reason=f"`{binary}` could not be run ({exc})")
 
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
         detail = " ".join(detail.split())[:300]
+        _note_ssh_auth_failure(detail, bool(stored))
         return SshProbe(
             None, binary=binary, version=version, known_hosts=known,
             reason=_ssh_connect_failure_reason(target, detail))
@@ -1116,10 +1156,20 @@ def _reset_ssh_probe() -> None:
 
 def ssh_available() -> bool:
     """Whether an SSH command could run: enabled AND a host answered AND
-    the stored credentials have not already been refused."""
+    the stored credentials have not already been refused AND none it may
+    need is behind a locked store (ROADMAP_v3 §149, ST5).
+
+    The lock is asked BEFORE the probe, and that order is the point: a probe
+    made with the store locked would connect key-only, and its failure is
+    remembered for the process -- the silent drop ST5 removes."""
     if _ssh_auth_rejected:
         return False
-    return ssh_enabled() and _ssh().target is not None
+    if not ssh_enabled() or _ssh_locked_reason():
+        return False
+    try:
+        return _ssh().target is not None
+    except SandboxUnavailable:
+        return False  # the store locked during the probe; nothing was stored
 
 
 def ssh_target() -> str:
@@ -1152,7 +1202,13 @@ def ssh_unavailable_reason() -> str:
     if _ssh_auth_rejected:
         return ("The SSH backend is on, but no command can run: "
                 f"{_ssh_auth_rejected}.")
-    reason = _ssh().reason
+    locked = _ssh_locked_reason()
+    if locked:
+        return f"The SSH backend is on, but this command cannot run: {locked}."
+    try:
+        reason = _ssh().reason
+    except SandboxUnavailable as exc:
+        return f"The SSH backend is on, but this command cannot run: {exc}"
     return (f"The SSH backend is on, but no command can run: {reason}."
             if reason else "")
 
@@ -1183,14 +1239,167 @@ def _ssh_secret_name(suffix: str) -> str:
     return ssh_targets.secret_name(record.name, suffix)
 
 
-def _ssh_stored_secrets() -> dict:
-    """`{askpass logical name -> Secret}` for the configured host.
+#: ROADMAP_v3 §149 (ST16). The secrets every connection may use; the sudo
+#: password is wanted only by a command that runs as root.
+_SSH_CONNECTION_SECRETS = ("key_passphrase", "login")
+_SSH_SECRET_WORDS = {"key_passphrase": "key passphrase",
+                     "login": "login password",
+                     "sudo": "sudo password"}
+#: Held across the master-passphrase prompt, so two commands arriving at
+#: once (two subagents) put ONE question: the second waits, then finds the
+#: store open.
+_ssh_unlock_lock = threading.Lock()
 
-    Empty means "nothing is stored, or the store is locked", and empty is
-    what keeps slice 4's behaviour EXACTLY as it shipped: `_ssh_connection_argv`
-    reads this and, with nothing here, builds the argv it always built,
-    option for option. A user on key-and-agent auth is not moved by this
-    batch at all.
+
+def _ssh_secrets_wanted(record, as_root: bool) -> tuple:
+    """The suffixes of *record*'s secrets that this command would use and
+    the store may hold (ST16): flagged True or not yet checked (ST13), and
+    not quarantined this run."""
+    wanted = () if _ssh_auth_rejected else _SSH_CONNECTION_SECRETS
+    if as_root and not _sudo_rejected.get(BACKEND_SSH):
+        wanted += ("sudo",)
+    return tuple(s for s in wanted if record.holds(s) is not False)
+
+
+def ssh_store_wanted(as_root: bool = False):
+    """`(target, suffixes)` when a command bound for the active target needs
+    the secrets store opened first, else None (ROADMAP_v3 §149, ST5, ST16).
+
+    "Nothing stored" is read from the target's flags, never from a locked
+    store answering empty, so a key-and-agent target -- all three False --
+    is never asked about and gets slice 4's argv option for option (SS63).
+    No store file means nothing can be stored, whatever stale flags say.
+    """
+    if not ssh_enabled():
+        return None
+    record, _ = _ssh_active()
+    if record is None or secrets.is_unlocked() or not secrets.exists():
+        return None
+    held = _ssh_secrets_wanted(record, as_root)
+    return (record, held) if held else None
+
+
+def _ssh_secret_words(suffixes) -> str:
+    words = [_SSH_SECRET_WORDS[s] for s in suffixes]
+    return words[0] if len(words) == 1 else (
+        ", ".join(words[:-1]) + " and " + words[-1])
+
+
+def _ssh_locked_reason(as_root: bool = False) -> str:
+    """Why this command cannot be sent while the store is locked, or "".
+
+    The BACKSTOP to the prompt: the loop asks for the master passphrase
+    before the gate does (ST5), so this is reached with the store still
+    locked only when nobody opened it -- `dispatch()` called directly, or the
+    store locked again in between. Nothing drops to key-only."""
+    wanted = ssh_store_wanted(as_root)
+    if wanted is None:
+        return ""
+    record, held = wanted
+    return (f"the secrets store is locked, and the SSH target "
+            f"`{record.name}` may need its {_ssh_secret_words(held)} from "
+            f"it, so nothing was sent to {record.address}. The person is "
+            f"asked for the master passphrase when a command bound for the "
+            f"target comes up for approval; `/secrets list` also opens the "
+            f"store, and `/ssh` shows the target")
+
+
+def ssh_unlock_for(as_root: bool, ask) -> Optional[str]:
+    """Open the secrets store at the first command that needs it (ST5).
+
+    *ask(title, body)* puts the §23 SECRET request to the person and returns
+    what they typed, or None for no answer, a dismissal, or no one to ask;
+    it is None itself when the run has no channel at all. Returns the
+    sentence that refuses this command, or None to go on -- with the store
+    open, or with nothing to open.
+
+    Asked BEFORE the gate, because the gate's answer depends on it: a root
+    command's refusal and the probe both read the store. A refusal is never
+    followed by a key-only attempt (ST5), and the next command asks again
+    (ST17, the owner's choice in batch 340): every command over SSH already
+    asks for approval, so this adds no new kind of repeated prompt.
+
+    The prompt names the target, its address and what the store may hold for
+    it -- the target file's words, which a person wrote -- and NOT the
+    command, which the model wrote and which the approval right after it
+    shows: a passphrase prompt is no place for text a model chose.
+    """
+    with _ssh_unlock_lock:
+        wanted = ssh_store_wanted(as_root)
+        if wanted is None:
+            return None
+        record, held = wanted
+        words = _ssh_secret_words(held)
+        if ask is None:
+            return (f"This command needs the secrets store, which is locked: "
+                    f"the SSH target `{record.name}` may need its {words} "
+                    f"from it, and this run has no one to ask for the master "
+                    f"passphrase. Nothing was sent to {record.address}. A "
+                    f"target whose stored secrets are needed cannot be used "
+                    f"unattended; one that signs in with a key or the agent "
+                    f"can (`/ssh`). Do not retry it in this run.")
+        verb = "holds" if all(record.holds(s) for s in held) else "may hold"
+        answer = ask(
+            f"Unlock the secrets store for the SSH target {record.name}",
+            f"The next command runs on {record.address} (SSH target "
+            f"{record.name}), and the secrets store {verb} its {words}. Type "
+            f"the master passphrase to open the store for this session; the "
+            f"command is then shown for approval. Dismiss this to refuse the "
+            f"command: nothing is sent.\n\nStored at {secrets.store_path()}.")
+        if not answer:
+            return (f"The person was asked for the master passphrase that "
+                    f"opens the secrets store for the SSH target "
+                    f"`{record.name}` and did not give it, so nothing was sent "
+                    f"to {record.address}. Do not retry unless they ask you "
+                    f"to: the next command bound for the target asks again, "
+                    f"and `/ssh` shows what it holds.")
+        try:
+            secrets.unlock(answer)
+        except secrets.NoStore:
+            return None  # removed while asking: nothing can be stored now
+        except secrets.WrongPassphrase:
+            return (f"The master passphrase typed did not open the secrets "
+                    f"store, so nothing was sent to {record.address}. The "
+                    f"next command bound for the SSH target `{record.name}` "
+                    f"asks again.")
+        except secrets.SecretsError as exc:
+            return (f"The secrets store could not be opened ({exc}), so "
+                    f"nothing was sent to {record.address}. `/secrets status` "
+                    f"says what state it is in.")
+        finally:
+            answer = None
+        logger.info("ssh: the secrets store was opened for target %s",
+                    record.name)
+        return None
+
+
+def _correct_ssh_flags(names: list) -> None:
+    """`secrets.on_change`'s listener: the targets' flags from the names the
+    open store holds (ST13). A file that cannot be written is logged, never
+    raised -- the unlock or the write that called this has happened."""
+    try:
+        changed = ssh_targets.correct_stored(names)
+    except ssh_targets.TargetsError as exc:
+        logger.warning("ssh: the targets' stored flags were not corrected: %s",
+                       exc)
+        return
+    if changed:
+        logger.info("ssh: stored flags corrected for %s", ", ".join(changed))
+
+
+def _ssh_stored_secrets() -> dict:
+    """`{askpass logical name -> Secret}` for the active target.
+
+    Empty means "nothing is stored", and empty is what keeps slice 4's
+    behaviour EXACTLY as it shipped: `_ssh_connection_argv` reads this and,
+    with nothing here, builds the argv it always built, option for option.
+    A user on key-and-agent auth is not moved at all.
+
+    A LOCKED STORE IS NOT "NOTHING STORED" (ROADMAP_v3 §149, ST5). Read with
+    the store locked, a target whose flags say it may hold a key passphrase
+    or a login password raises `SandboxUnavailable` rather than answering
+    empty: empty would build the key-only argv and send the command anyway.
+    A target whose flags are all False answers empty, as it always did.
 
     Reads through `secrets` rather than holding anything: this module never
     stores a plaintext, and the `Secret`s handed out live only for the
@@ -1217,8 +1426,16 @@ def _ssh_stored_secrets() -> dict:
         # the one kept: the store can lock BETWEEN a check and a read --
         # the askpass listener refuses on its own thread, and a file that
         # changed on disk locks inside `secrets.get` itself -- and no
-        # check above can cover that gap. Nothing stored is the safe
-        # reading, and it is also the true one.
+        # check above can cover that gap.
+        #
+        # Since ROADMAP_v3 §149 (ST5) "nothing stored" is read from the
+        # target's flags: all False is slice 4, and anything the store may
+        # hold refuses the command instead of sending it key-only.
+        locked = _ssh_locked_reason()
+        if locked:
+            raise SandboxUnavailable(
+                f"The SSH backend is on, but this command cannot run: "
+                f"{locked}.") from None
         return {}
     return found
 
@@ -1248,6 +1465,9 @@ def _reset_ssh_auth_quarantine() -> None:
 # ROADMAP_v3 §149 (ST8, ST12): a change this process writes to the targets
 # store reaches the backend before its next command.
 ssh_targets.on_change(_ssh_target_changed)
+# ST13: whenever the secrets store opens or changes, the targets' flags are
+# corrected from the names it holds.
+secrets.on_change(_correct_ssh_flags)
 
 
 def _ssh_env() -> dict:
@@ -1585,6 +1805,15 @@ def sudo_refusal(backend: str):
         quarantined = _sudo_rejected.get(backend)
         if quarantined:
             return quarantined
+        # ROADMAP_v3 §149 (ST5): a sudo password the active target's flags
+        # say the store may hold, behind a locked store, is not "no sudo
+        # password". The loop asks for the master passphrase before the gate
+        # reads this; here it was not given.
+        locked = (_ssh_locked_reason(as_root=True)
+                  if backend == BACKEND_SSH else "")
+        if locked:
+            return ("This command asked to run as root and cannot run: "
+                    f"{locked}.")
         if _sudo_secret(backend) is None:
             name = _sudo_secret_name(backend)
             return (
