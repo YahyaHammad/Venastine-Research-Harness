@@ -37277,3 +37277,30 @@ main rechecked: febc7c0.
 
 Built as 0.3.45-b.1.stdin-console-check from main. Carried onto `ssh-targets` as its seventh batch,
 the branch is 0.3.45-b.7.ssh-targets.
+
+## Batch 346 -- PR #327's CI: three CodeQL alerts that read a secret's label as a secret (2026-12-12)
+
+PR #327's first CI run passed every workflow job, on both the push and the pull-request runs. The
+one red check was GitHub's `CodeQL` result: three new high alerts, all
+`py/clear-text-logging-sensitive-data` in `main.py`, the first analysis of the `--ssh` CLI's
+prompts. Batch 158's shape again (A66). The pull-request analysis's SARIF names each source, and
+each is a label, a count or a constant, never a value:
+
+| # | site | sources | what reaches the terminal | verdict |
+|---|---|---|---|---|
+| 250 | `main.py:2517`, `print` in `_ssh_print` | `ssh_targets.SECRET_WORDS` (its `("key_passphrase", "Key passphrase")` entry), `secrets.MIN_SECRET_LENGTH`, `delete_with_secrets`' return, `secret_words(flags)` | a secret's label, `value_problem`'s fixed sentence with the 4 in it, "its 2 stored secrets", "stored: key passphrase" | false positive |
+| 251 | `main.py:3072`, `_SshPrompts._secret_value` | `SECRET_WORDS` | "Nothing was typed, so the key passphrase is unchanged." | false positive |
+| 252 | `main.py:3076`, the same | `SECRET_WORDS`, `MIN_SECRET_LENGTH` | "The key passphrase cannot be stored: " and `value_problem`'s sentence | false positive |
+
+`secrets.value_problem` returns one of three fixed sentences, the only variable in them
+`MIN_SECRET_LENGTH`; nothing of the value it checks. The value itself is read at a masked prompt and
+never printed. The same analysis drew the same sources into `readline` and `readline_masked`'s
+prompts (`main.py:1647` and `:1792`), which match alerts dismissed in batch 158 and raised nothing
+new.
+
+By A66 the three are dismissed as false positives with those reasons -- not renamed, not suppressed
+inline, not configured away (ROADMAP_v3 §75).
+The owner gave the go-ahead, and the three were dismissed through the API on 2026-12-12;
+none is open on the pull request's merge ref.
+
+No harness code changed. The branch is 0.3.45-b.7.ssh-targets.
