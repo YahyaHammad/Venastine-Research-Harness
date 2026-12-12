@@ -74,6 +74,7 @@ import json
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
@@ -1832,6 +1833,110 @@ class SshPickerScreen(ModalScreen[object]):
         self.dismiss(None)
 
 
+class SshAliasScreen(ModalScreen[object]):
+    """Pick an alias of `~/.ssh/config` to fill the SSH form from
+    (ROADMAP_v3 §149, ST6, ST29).
+
+    Dismisses with the chosen `ssh_targets.Alias`, or None. A row says
+    what `ssh NAME` would connect to; an alias that reaches its host
+    through another says so instead, and the form refuses it when picked.
+    The names and addresses come from a file nobody here wrote, so they are
+    drawn through `Shown`.
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, aliases: list):
+        super().__init__()
+        self._aliases = list(aliases)
+
+    def compose(self) -> ComposeResult:
+        shown = Shown()
+        items = [ListItem(Static(shown(f"{alias.name} -- {alias.summary}")))
+                 for alias in self._aliases]
+        yield Vertical(
+            Label("Import which alias from ~/.ssh/config?",
+                  id="ssh-alias-title"),
+            ListView(*items, id="ssh-alias-list"),
+            Static("Copies its HostName, User, Port and IdentityFile into "
+                   "the form, to check before you save. Commands still run "
+                   "without the file.", id="ssh-alias-note"),
+            *shown.warnings(),
+            id="ssh-alias-dialog")
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        index = event.list_view.index
+        if index is not None and 0 <= index < len(self._aliases):
+            self.dismiss(self._aliases[index])
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class SshHostKeyScreen(ModalScreen[object]):
+    """Confirm one host key for the SSH form to pin (ROADMAP_v3 §149, ST7,
+    ST28, ST31, ST33).
+
+    Dismisses with the chosen key's line, or None. Each row is a key's
+    type, its SHA256 fingerprint, and the command that prints the same
+    fingerprint on the server, which is the check a person makes before
+    picking. When something is pinned already and none of these keys is
+    it, the screen says so above the list, naming the pinned fingerprint:
+    the server's key has changed since, and picking one replaces the pin
+    only when the form is saved (ST33).
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, keys: list, *, where: str, pinned: str = ""):
+        super().__init__()
+        self._keys = list(keys)
+        self._where = where
+        self._pinned = pinned
+
+    def compose(self) -> ComposeResult:
+        shown = Shown()
+        held = {(k.kind, k.fingerprint)
+                for k in ssh_targets.host_keys(self._pinned)}
+        widgets = [Label(shown(f"Pin which host key of {self._where}?"),
+                         id="ssh-keys-title")]
+        if held and ssh_targets.pinned_among(self._pinned, self._keys) \
+                is False:
+            pinned = "; ".join(f"{kind} {fingerprint}"
+                               for kind, fingerprint in sorted(held))
+            widgets.append(Static(
+                shown(f"None of these is the key pinned now ({pinned}). The "
+                      f"server's key has changed since it was pinned -- a "
+                      f"reinstall, or someone in the middle -- so check on "
+                      f"the server before you pick one."),
+                id="ssh-keys-changed"))
+        items = []
+        for key in self._keys:
+            now = ("  (pinned now)" if (key.kind, key.fingerprint) in held
+                   else "")
+            items.append(ListItem(Static(shown(
+                f"{key.kind}  {key.fingerprint}{now}\n"
+                f"  on the server: {key.server_check}"))))
+        widgets += [
+            ListView(*items, id="ssh-keys-list"),
+            Static("Pick the one whose fingerprint the server prints. "
+                   "Saving the form pins it.", id="ssh-keys-note"),
+            *shown.warnings()]
+        yield Vertical(*widgets, id="ssh-keys-dialog")
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        index = event.list_view.index
+        if index is not None and 0 <= index < len(self._keys):
+            self.dismiss(self._keys[index].line)
+        else:
+            self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 #: A target's three secrets (ST4), in `ssh_targets.SECRET_SUFFIXES`' order,
 #: with the words the form names them by.
 SSH_SECRET_WORDS = (
@@ -1867,9 +1972,27 @@ class SshFormScreen(ModalScreen[object]):
     rather than an Input, because Textual's Input keeps only the first line
     of a paste and `ssh-keyscan` prints a comment above its keys.
 
+    WHAT FILLS IT FOR YOU (ST6, ST7). "Import from ~/.ssh/config" picks an
+    alias (`SshAliasScreen`) and copies its address into the fields, with
+    notes on what was not carried. "Fetch host key" asks the server, in a
+    worker thread since it waits on the network, and "Copy from
+    ~/.ssh/known_hosts" reads the user's own file; either offers the keys
+    found for the person to confirm one (`SshHostKeyScreen`), which goes
+    into the box. Nothing is pinned until the form is saved, so Cancel
+    still leaves the target as it was.
+
     VALIDATION IS THE CALLER'S, ProviderFormScreen's reason:
     `validate(answer) -> str|None`, with the refusal shown under the form.
     """
+
+    class KeysFetched(Message):
+        """The fetch's answer, posted from its worker thread."""
+
+        def __init__(self, where: str, text: str, problem: str) -> None:
+            super().__init__()
+            self.where = where
+            self.text = text
+            self.problem = problem
 
     BINDINGS = [("escape", "cancel", "Cancel")]
 
@@ -1910,18 +2033,12 @@ class SshFormScreen(ModalScreen[object]):
                                             else "")
         host = clean["host"]
         port = clean["port"]
-        keyscan = (f"ssh-keyscan {host or 'HOST'}" if port in ("", "22")
-                   else f"ssh-keyscan -p {port} {host or 'HOST'}")
-        pinned = ssh_targets.host_key_fingerprints(clean["host_key"])
-        if pinned:
-            key_words = (f"Host key -- pinned: {'; '.join(pinned)}. Paste "
-                         f"what `{keyscan}` prints to replace it")
-        else:
-            key_words = (f"Host key -- none pinned. Paste what `{keyscan}` "
-                         f"prints; commands are refused until one is")
         # The notes are Static, which wraps; a Label is cut at the dialog's
         # edge, measured at 80 columns.
         fields = [
+            Button("Import from ~/.ssh/config", id="ssh-import",
+                   compact=True),
+            Static("", id="ssh-note"),
             Label("Name"),
             Input(value=clean["name"], placeholder="build-box",
                   id="ssh-name", compact=True),
@@ -1941,9 +2058,14 @@ class SshFormScreen(ModalScreen[object]):
                    "in"),
             Input(value=clean["remote_workspace"],
                   placeholder="/home/me/work", id="ssh-folder", compact=True),
-            Static(shown(key_words)),
+            Static(shown(self._key_words(clean["host_key"])),
+                   id="ssh-key-words"),
             TextArea(clean["host_key"], soft_wrap=True, compact=True,
                      id="ssh-host-key"),
+            Horizontal(Button("Fetch host key", id="ssh-fetch", compact=True),
+                       Button("Copy from ~/.ssh/known_hosts",
+                              id="ssh-known-hosts", compact=True),
+                       id="ssh-key-buttons"),
             Static("Secrets are kept in the encrypted secrets store, under "
                    "the master passphrase, which is asked for when you save "
                    "one."),
@@ -1984,8 +2106,142 @@ class SshFormScreen(ModalScreen[object]):
             id="permission-dialog")
 
     def on_mount(self) -> None:
+        self.query_one("#ssh-note", Static).display = False
         first = "#ssh-name" if self.is_new else "#ssh-host"
         self.query_one(first, Input).focus()
+
+    @staticmethod
+    def _key_words(text: str, picked: bool = False) -> str:
+        """The words above the host key box: what is in it, and the ways
+        to fill it."""
+        fingerprints = "; ".join(ssh_targets.host_key_fingerprints(text))
+        if picked:
+            return f"Host key -- picked: {fingerprints}. Save pins it"
+        if fingerprints:
+            return (f"Host key -- pinned: {fingerprints}. Fetch or copy it "
+                    f"again to replace it, or paste a known_hosts line")
+        return ("Host key -- none pinned; commands are refused until one is. "
+                "Fetch it, copy it from ~/.ssh/known_hosts, or paste a "
+                "known_hosts line")
+
+    def _say(self, words: str) -> None:
+        self.query_one("#ssh-error", Static).update(Shown()(words))
+
+    def _address(self) -> tuple:
+        """`(host, port, user, problem)` from what is typed now."""
+        host, user = self._text("ssh-host"), self._text("ssh-user")
+        port_text = self._text("ssh-port") or str(ssh_targets.DEFAULT_PORT)
+        if not host:
+            return host, 0, user, "Type the host first."
+        if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
+            return host, 0, user, "The port is a whole number from 1 to 65535."
+        return host, int(port_text), user, ""
+
+    def _import(self) -> None:
+        path = ssh_targets.ssh_config_path()
+        try:
+            aliases = ssh_targets.config_aliases()
+        except FileNotFoundError:
+            self._say(f"There is no {path} to import from.")
+            return
+        except OSError as exc:
+            self._say(f"{path} could not be read ({exc.strerror or exc}).")
+            return
+        if not aliases:
+            self._say(f"{path} names no host without a wildcard, so there is "
+                      f"nothing to import.")
+            return
+        self.app.push_screen(SshAliasScreen(aliases), self._imported)
+
+    def _imported(self, alias) -> None:
+        if alias is None:
+            return
+        shown = Shown()
+        if alias.refusal:
+            self._say(f"{alias.name} was not imported: it {alias.refusal}. "
+                      f"Nothing was filled in.")
+            return
+        name = self.query_one("#ssh-name", Input)
+        if not name.value.strip():
+            name.value = shown(alias.name).plain
+        for widget_id, value in (("ssh-host", alias.host),
+                                 ("ssh-user", alias.user),
+                                 ("ssh-port", str(alias.port)),
+                                 ("ssh-identity", alias.identity_file)):
+            self.query_one(f"#{widget_id}", Input).value = shown(value).plain
+        note = self.query_one("#ssh-note", Static)
+        note.update(shown(" ".join(
+            (f"Filled in from {alias.name} in ~/.ssh/config; check it "
+             f"before you save.",) + alias.notes)))
+        note.display = True
+        self._say("")
+
+    def _fetch(self) -> None:
+        host, port, user, problem = self._address()
+        if not problem and not user:
+            problem = ("Type the user first: the fetch connects as that user "
+                       "and stops before logging in.")
+        if problem:
+            self._say(problem)
+            return
+        where = ssh_targets.lookup_name(host, port)
+        self.query_one("#ssh-fetch", Button).disabled = True
+        self._say(f"Fetching the host keys of {where}...")
+
+        def work() -> None:
+            from security import sandbox
+            try:
+                text, problem = sandbox.fetch_host_keys(host, port, user)
+            except Exception as exc:  # noqa: BLE001 - shown under the form
+                text, problem = "", f"No host key was fetched: {exc}"
+            self.post_message(self.KeysFetched(where, text, problem))
+
+        self.run_worker(work, thread=True, exit_on_error=False,
+                        name="ssh-fetch", group="ssh-fetch")
+
+    def on_ssh_form_screen_keys_fetched(self, message: KeysFetched) -> None:
+        self.query_one("#ssh-fetch", Button).disabled = False
+        keys = ssh_targets.host_keys(message.text)
+        if message.problem or not keys:
+            self._say(message.problem or f"No host key was fetched from "
+                                         f"{message.where}.")
+            return
+        self._say("")
+        self._offer(keys, message.where)
+
+    def _copy_known(self) -> None:
+        host, port, _user, problem = self._address()
+        if problem:
+            self._say(problem)
+            return
+        path = ssh_targets.known_hosts_path()
+        where = ssh_targets.lookup_name(host, port)
+        try:
+            keys = ssh_targets.known_host_keys(host, port)
+        except FileNotFoundError:
+            self._say(f"There is no {path}.")
+            return
+        except OSError as exc:
+            self._say(f"{path} could not be read ({exc.strerror or exc}).")
+            return
+        if not keys:
+            self._say(f"{path} holds no key for {where}.")
+            return
+        self._say("")
+        self._offer(keys, where)
+
+    def _offer(self, keys: list, where: str) -> None:
+        pinned = self.query_one("#ssh-host-key", TextArea).text
+        self.app.push_screen(SshHostKeyScreen(keys, where=where,
+                                              pinned=pinned), self._picked)
+
+    def _picked(self, line) -> None:
+        if line is None:
+            return
+        self.query_one("#ssh-host-key", TextArea).text = line
+        self.query_one("#ssh-key-words", Static).update(
+            Shown()(self._key_words(line, picked=True)))
+        self._say("")
 
     def _text(self, widget_id: str) -> str:
         return self.query_one(f"#{widget_id}", Input).value.strip()
@@ -2035,6 +2291,12 @@ class SshFormScreen(ModalScreen[object]):
             self._save(use=True)
         elif event.button.id == "ssh-delete":
             self.dismiss({"action": "delete"})
+        elif event.button.id == "ssh-import":
+            self._import()
+        elif event.button.id == "ssh-fetch":
+            self._fetch()
+        elif event.button.id == "ssh-known-hosts":
+            self._copy_known()
         else:
             self.dismiss(None)
 

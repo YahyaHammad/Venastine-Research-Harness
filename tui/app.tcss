@@ -786,6 +786,60 @@ SshFormScreen {
     align: center middle;
 }
 
+/* §149 (ST6, ST7): what fills the form for you. The import's notes say
+   what was not carried; the fetch and copy buttons sit under the key box,
+   compact, inside the scrolling fields, so the dialog's budget above is
+   unchanged. */
+#ssh-note {
+    height: auto;
+    color: $warning;
+}
+
+#ssh-key-buttons {
+    height: auto;
+}
+
+#ssh-key-buttons Button {
+    margin-right: 2;
+}
+
+/* The alias and host key lists, the target picker's shape: a row is a
+   name and an address, or a key, its fingerprint and the server's check. */
+#ssh-alias-dialog, #ssh-keys-dialog {
+    width: 80;
+    height: auto;
+    max-height: 22;
+    padding: 1 2;
+    border: thick $accent;
+    background: $surface;
+}
+
+#ssh-alias-title, #ssh-keys-title {
+    text-style: bold;
+    padding-bottom: 1;
+}
+
+#ssh-alias-list, #ssh-keys-list {
+    height: auto;
+    max-height: 12;
+}
+
+#ssh-keys-changed {
+    height: auto;
+    color: $error;
+    padding-bottom: 1;
+}
+
+#ssh-alias-note, #ssh-keys-note {
+    height: auto;
+    color: $text-muted;
+    padding-top: 1;
+}
+
+SshAliasScreen, SshHostKeyScreen {
+    align: center middle;
+}
+
 #thread-dialog {
     width: 70;
     height: auto;

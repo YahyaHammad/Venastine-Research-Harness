@@ -45,6 +45,8 @@ import base64
 import binascii
 import copy
 import dataclasses
+import getpass
+import glob
 import hashlib
 import hmac
 import json
@@ -342,19 +344,27 @@ def _hashed_host_matches(entry: str, name: str) -> bool:
     return hmac.compare_digest(got, wanted)
 
 
+def lookup_name(host: str, port: int) -> str:
+    """The name `ssh` looks a host's key up by, and writes it under: the
+    host, or `[host]:port` off port 22, in lower case as ssh writes it."""
+    return (host if port == DEFAULT_PORT else f"[{host}]:{port}").lower()
+
+
 def _hosts_name(hosts: str, host: str, port: int) -> bool:
     """Whether a key line's host field matches the name `ssh` looks the key
-    up by: the host, or `[host]:port` off port 22."""
-    name = (host if port == DEFAULT_PORT else f"[{host}]:{port}").lower()
+    up by (`lookup_name`). A negated pattern that matches rules the line
+    out, whatever else matches, as it does for ssh."""
+    name = lookup_name(host, port)
+    matched = False
     for pattern in hosts.split(","):
         if pattern.startswith("!"):
-            continue
-        if pattern.startswith("|"):
-            if _hashed_host_matches(pattern, name):
-                return True
+            if _wildcard_matches(name, pattern[1:].lower()):
+                return False
+        elif pattern.startswith("|"):
+            matched = matched or _hashed_host_matches(pattern, name)
         elif _wildcard_matches(name, pattern.lower()):
-            return True
-    return False
+            matched = True
+    return matched
 
 
 def _wildcard_matches(name: str, pattern: str) -> bool:
@@ -378,15 +388,17 @@ def host_key_problem(text: str, host: str, port: int) -> str:
         return str(exc)
     if not entries:
         return "its host key has comment lines and no key line"
-    keyscan = (f"ssh-keyscan {host}" if port == DEFAULT_PORT
-               else f"ssh-keyscan -p {port} {host}")
     for hosts, _kind, _blob in entries:
         if not _hosts_name(hosts, host, port):
             return (f"its host key line is for {hosts}, and ssh looks this "
-                    f"target's key up as "
-                    f"{host if port == DEFAULT_PORT else f'[{host}]:{port}'}: "
-                    f"paste what `{keyscan}` prints")
+                    f"target's key up as {lookup_name(host, port)}: fetch "
+                    f"the key again, or paste the line for that name")
     return ""
+
+
+def _fingerprint(blob: bytes) -> str:
+    return ("SHA256:" + base64.b64encode(hashlib.sha256(blob).digest())
+            .decode().rstrip("="))
 
 
 def host_key_fingerprints(text: str) -> list:
@@ -396,9 +408,101 @@ def host_key_fingerprints(text: str) -> list:
         entries = _host_key_entries(text)
     except TargetsError:
         return []
-    return [f"{kind} SHA256:"
-            f"{base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip('=')}"
-            for _hosts, kind, blob in entries]
+    return [f"{kind} {_fingerprint(blob)}" for _hosts, kind, blob in entries]
+
+
+#: Where a stock OpenSSH server keeps each type's public host key, for the
+#: command that prints the same fingerprint there (ST7).
+_SERVER_KEY_FILES = {
+    "ssh-ed25519": "ssh_host_ed25519_key.pub",
+    "ecdsa-sha2-nistp256": "ssh_host_ecdsa_key.pub",
+    "ecdsa-sha2-nistp384": "ssh_host_ecdsa_key.pub",
+    "ecdsa-sha2-nistp521": "ssh_host_ecdsa_key.pub",
+    "ssh-rsa": "ssh_host_rsa_key.pub",
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class HostKey:
+    """One key offered for a target to pin (ST7, ST28, ST31): the line to
+    pin, its type, its fingerprint, and the command that prints the same
+    fingerprint on the server."""
+
+    line: str
+    kind: str
+    fingerprint: str
+    server_check: str
+
+
+def host_keys(text: str) -> list:
+    """A `HostKey` for each key line of *text*, in order, a repeated key
+    once; empty for text that does not parse."""
+    try:
+        entries = _host_key_entries(text)
+    except TargetsError:
+        return []
+    keys, seen = [], set()
+    for hosts, kind, blob in entries:
+        if (kind, blob) in seen:
+            continue
+        seen.add((kind, blob))
+        file = _SERVER_KEY_FILES.get(kind)
+        check = (f"ssh-keygen -lf /etc/ssh/{file}" if file else
+                 "for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "
+                 "\"$f\"; done")
+        line = f"{hosts} {kind} {base64.b64encode(blob).decode()}"
+        keys.append(HostKey(line, kind, _fingerprint(blob), check))
+    return keys
+
+
+def pinned_among(pinned: str, keys: list) -> Optional[bool]:
+    """Whether the key pinned in *pinned* is one of *keys*: None when
+    nothing is pinned, False when the server's keys no longer include it
+    (ST33)."""
+    held = {(k.kind, k.fingerprint) for k in host_keys(pinned)}
+    if not held:
+        return None
+    return any((k.kind, k.fingerprint) in held for k in keys)
+
+
+def known_hosts_path() -> str:
+    """The user's `known_hosts`, where ssh records a host trusted by hand."""
+    return os.path.join(os.path.expanduser("~"), ".ssh", "known_hosts")
+
+
+def known_host_keys(host: str, port: int, path: Optional[str] = None) -> list:
+    """The keys `~/.ssh/known_hosts` holds for *host* on *port*, each a
+    `HostKey` whose line is pinned under the plain `lookup_name` -- even
+    for an entry that was hashed or a wildcard, so the pin says which host
+    it is for (ST31). `OSError` when the file cannot be read.
+
+    Matched as ssh matches: plain names, `*` and `?`, negation, and hashed
+    `|1|` entries. A `@cert-authority` line is not a key of the host, and a
+    key on a `@revoked` line is never offered, whatever other line holds
+    it. A line that does not parse is skipped, as ssh skips it.
+    """
+    text = read_regular_text(path or known_hosts_path())
+    name = lookup_name(host, port)
+    found, revoked = [], set()
+    for raw in text.splitlines():
+        fields = raw.split()
+        if not fields or fields[0].startswith("#"):
+            continue
+        marker = fields.pop(0) if fields[0].startswith("@") else ""
+        if len(fields) < 3 or not _hosts_name(fields[0], host, port):
+            continue
+        try:
+            (_hosts, kind, blob), = _host_key_entries(
+                f"{name} {fields[1]} {fields[2]}")
+        except (TargetsError, ValueError):
+            continue
+        if marker == "@revoked":
+            revoked.add(blob)
+        elif not marker:
+            found.append((kind, blob))
+    lines = "\n".join(f"{name} {kind} {base64.b64encode(blob).decode()}"
+                      for kind, blob in found if blob not in revoked)
+    return host_keys(lines)
 
 
 def form_problem(target: Target) -> str:
@@ -436,6 +540,319 @@ def form_problem(target: Target) -> str:
     if problem:
         return f"The target cannot be saved: {problem}."
     return ""
+
+
+# ---------------------------------------------------------------------------
+# ---- An alias from ~/.ssh/config (ST6, ST29, ST30, ST32) ---------------------
+# ---------------------------------------------------------------------------
+#
+# IMPORTED ONCE, NEVER HONOURED AT RUN TIME (ST6). The form copies an alias's
+# address into its fields for a person to check and save; every command still
+# runs with `-F none`. The file is read HERE rather than by `ssh -G`, which
+# measured runs `Match exec` -- a command from the file, on this machine,
+# before anyone has looked at it.
+#
+# ssh's rules, as measured against `ssh -G` on synthetic files: lines before
+# the first `Host` apply to every host; a `Host` line applies when one of its
+# patterns matches the name AS TYPED (case counts) and no `!` pattern does;
+# the first value of a keyword wins, except `IdentityFile`, whose values add
+# up in order; `Include` reads its files (sorted, `~/.ssh` for a relative
+# path) in the state of the block it sits in, so an `Include` inside a block
+# that does not apply reads nothing, not even the file's own `Host` blocks.
+# `Match` is not evaluated: its block is skipped and named.
+
+#: The keywords a target carries, by ssh_config's lower-case name.
+_CARRIED = ("hostname", "user", "port", "identityfile")
+#: An alias that sets one of these reaches its host through another (ST6).
+_INDIRECT = ("proxyjump", "proxycommand")
+#: Keywords that shape the file rather than set anything.
+_STRUCTURE = ("host", "match", "include")
+#: ssh's own limit on nested `Include` (READCONF_MAX_DEPTH).
+_MAX_INCLUDE_DEPTH = 16
+#: A keyword, then blanks or one `=`, then the value (OpenSSH's `strdelim`).
+_CONFIG_LINE = re.compile(r"\s*([^\s=]+)\s*=?\s*(.*)\Z", re.S)
+
+
+@dataclasses.dataclass(frozen=True)
+class Alias:
+    """What `ssh NAME` would connect to, as far as a target can carry it
+    (ST6): the four fields, the sentence that refuses the import when the
+    alias reaches its host through another, and notes for the form (ST30,
+    ST32)."""
+
+    name: str
+    host: str
+    user: str
+    port: int = DEFAULT_PORT
+    identity_file: str = ""
+    refusal: str = ""
+    notes: tuple = ()
+
+    @property
+    def summary(self) -> str:
+        """What the alias resolves to, in a few words, for the picker."""
+        if self.refusal:
+            return self.refusal
+        where = f"{self.user}@{self.host}"
+        if self.port != DEFAULT_PORT:
+            where += f":{self.port}"
+        key = (f"key {self.identity_file}" if self.identity_file
+               else "default keys and the agent")
+        return f"{where}, {key}"
+
+
+def ssh_config_path() -> str:
+    """The user's `~/.ssh/config`, the one file the import reads (ST6)."""
+    return os.path.join(os.path.expanduser("~"), ".ssh", "config")
+
+
+def _config_words(text: str) -> list:
+    """A value split as ssh splits it (OpenSSH's `argv_split`): words
+    between blanks, single or double quotes grouping, a backslash escaping
+    only a quote, a backslash or an unquoted blank, and a `#` that starts a
+    word ending the line. Any other backslash stays, so a Windows path
+    survives as written."""
+    words, word, quote, started = [], [], "", False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if not quote and ch in " \t\r\n":
+            if started:
+                words.append("".join(word))
+                word, started = [], False
+        elif not quote and not started and ch == "#":
+            break
+        elif ch == "\\" and i + 1 < len(text) and (
+                text[i + 1] in "'\"\\" or (not quote and text[i + 1] == " ")):
+            i += 1
+            word.append(text[i])
+            started = True
+        elif quote and ch == quote:
+            quote = ""
+        elif not quote and ch in "'\"":
+            quote, started = ch, True
+        else:
+            word.append(ch)
+            started = True
+        i += 1
+    if started:
+        words.append("".join(word))
+    return words
+
+
+def _host_line_matches(patterns: list, name: str) -> bool:
+    matched = False
+    for pattern in patterns:
+        if pattern.startswith("!"):
+            if _wildcard_matches(name, pattern[1:]):
+                return False
+        elif _wildcard_matches(name, pattern):
+            matched = True
+    return matched
+
+
+def _literal(pattern: str) -> bool:
+    """Whether a `Host` pattern names one host rather than many."""
+    return not pattern.startswith("!") and not set(pattern) & set("*?")
+
+
+class _ConfigReader:
+    """One pass over the file for one name, or -- with no name -- for the
+    literal names every `Host` line spells, following every `Include`."""
+
+    def __init__(self, name: Optional[str], config_dir: str, texts: dict):
+        self.name = name
+        self.dir = config_dir
+        self.texts = texts
+        self.first: dict = {}      # keyword -> (order, spelling, words)
+        self.identity: list = []   # every IdentityFile value, in order
+        self.own = False           # a Host line naming the alias applied
+        self.matches: list = []    # where each skipped Match block is
+        self.unread: list = []     # sentences about files not read
+        self.names: list = []      # literal Host names, in file order
+
+    def _text(self, path: str) -> str:
+        if path not in self.texts:
+            try:
+                self.texts[path] = read_regular_text(path)
+            except OSError as exc:
+                self.texts[path] = exc
+        text = self.texts[path]
+        if isinstance(text, OSError):
+            raise text
+        return text
+
+    def read(self, path: str, depth: int = 0, active: bool = True,
+             never: bool = False) -> None:
+        text = self._text(path)
+        for number, raw in enumerate(text.splitlines(), 1):
+            match = _CONFIG_LINE.match(raw)
+            if not match or match.group(1).startswith("#"):
+                continue
+            spelling, words = match.group(1), _config_words(match.group(2))
+            keyword = spelling.lower()
+            if not words:
+                continue
+            if keyword == "host":
+                self.names += [w for w in words if _literal(w)]
+                active = (not never and self.name is not None
+                          and _host_line_matches(words, self.name))
+                self.own = self.own or (active and self.name in words)
+            elif keyword == "match":
+                active = False
+                if not never:
+                    self.matches.append(f"{path} line {number}")
+            elif keyword == "include":
+                for word in words:
+                    self._include(word, depth, never or not active)
+            elif active:
+                if keyword == "identityfile":
+                    self.identity.append(words[0])
+                elif keyword not in self.first:
+                    self.first[keyword] = (len(self.first), spelling, words)
+
+    def _include(self, word: str, depth: int, never: bool) -> None:
+        if self.name is None:
+            never = False          # the listing follows every Include
+        if depth + 1 > _MAX_INCLUDE_DEPTH:
+            self.unread.append(f"Include {word} nests more than "
+                               f"{_MAX_INCLUDE_DEPTH} files deep and was not "
+                               f"read.")
+            return
+        pattern = os.path.expanduser(word)
+        if not os.path.isabs(pattern):
+            pattern = os.path.join(self.dir, pattern)
+        for path in sorted(glob.glob(pattern)):
+            try:
+                self.read(path, depth + 1, not never, never)
+            except OSError as exc:
+                self.unread.append(f"Include {path} could not be read "
+                                   f"({exc.strerror or exc}).")
+
+    def value(self, keyword: str) -> str:
+        entry = self.first.get(keyword)
+        return " ".join(entry[2]) if entry else ""
+
+
+def _login_name() -> str:
+    """This machine's login name, ssh's default User and its `%u`."""
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError, ImportError):
+        return ""
+
+
+def _expand_tokens(value: str, tokens: dict) -> tuple:
+    """*value* with ssh's `%` tokens in *tokens* filled in, and the tokens
+    it uses that are not."""
+    out, unknown, i = [], [], 0
+    while i < len(value):
+        if value[i] == "%" and i + 1 < len(value):
+            key = value[i + 1]
+            if key in tokens:
+                out.append(tokens[key])
+                i += 2
+                continue
+            unknown.append("%" + key)
+        out.append(value[i])
+        i += 1
+    return "".join(out), unknown
+
+
+def _alias(reader: _ConfigReader, name: str) -> Alias:
+    notes = []
+    host, unknown = _expand_tokens(reader.value("hostname") or name,
+                                   {"%": "%", "h": name})
+    if unknown:
+        notes.append(f"Its HostName uses {', '.join(unknown)}, which the "
+                     f"import does not fill in.")
+    user = reader.value("user")
+    if not user:
+        user = _login_name()
+        notes.append("It sets no User, so this is ssh's default: your login "
+                     "name on this machine.")
+    port, port_text = DEFAULT_PORT, reader.value("port")
+    if port_text:
+        if port_text.isdigit() and 1 <= int(port_text) <= 65535:
+            port = int(port_text)
+        else:
+            notes.append(f"Its Port {port_text} is not a port number, so the "
+                         f"port is left at {DEFAULT_PORT}.")
+
+    refusal = ""
+    indirect = sorted((reader.first[k] for k in _INDIRECT if k in reader.first),
+                      key=lambda entry: entry[0])
+    if indirect and indirect[0][2][0].lower() != "none":
+        _order, spelling, words = indirect[0]
+        refusal = (f"needs {spelling} {' '.join(words)}, and a target "
+                   f"connects straight to its host")
+
+    tokens = {"%": "%", "d": os.path.expanduser("~"), "h": host, "n": name,
+              "p": str(port), "r": user, "u": _login_name()}
+    files, odd = [], []
+    for value in reader.identity:
+        text, unknown = _expand_tokens(value, tokens)
+        text = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
+                      lambda m: os.environ.get(m.group(1), m.group(0)), text)
+        files.append(text)
+        odd += [token for token in unknown if token not in odd]
+    present = [f for f in files if os.path.isfile(os.path.expanduser(f))]
+    identity = present[0] if present else (files[0] if files else "")
+    if len(files) > 1:
+        others = ", ".join(f for f in files if f != identity)
+        where = ("the first on this machine" if present
+                 else "the first listed, and none is on this machine")
+        notes.append(f"It names {len(files)} key files and a target holds "
+                     f"one: {identity} is {where}. ssh would also try "
+                     f"{others}.")
+    if odd:
+        notes.append(f"Its IdentityFile uses {', '.join(odd)}, which the "
+                     f"import does not fill in.")
+
+    skipped = [entry[1] for entry in sorted(reader.first.values())
+               if entry[1].lower() not in _CARRIED + _INDIRECT + _STRUCTURE]
+    if skipped:
+        notes.append(f"Not carried, since commands run with `-F none`: "
+                     f"{', '.join(skipped)}.")
+    if reader.matches:
+        notes.append(f"Match blocks are not read, so anything set at "
+                     f"{'; '.join(reader.matches)} is not here.")
+    notes += reader.unread
+    return Alias(name=name, host=host, user=user, port=port,
+                 identity_file=identity, refusal=refusal, notes=tuple(notes))
+
+
+def resolve_alias(name: str, path: Optional[str] = None,
+                  texts: Optional[dict] = None) -> Alias:
+    """What `ssh NAME` would connect to, read from *path* (`~/.ssh/config`)
+    by ssh's rules (ST6). `OSError` when the file cannot be read."""
+    path = path or ssh_config_path()
+    reader = _ConfigReader(name, os.path.dirname(path),
+                           {} if texts is None else texts)
+    reader.read(path)
+    return _alias(reader, name)
+
+
+def config_aliases(path: Optional[str] = None) -> list:
+    """An `Alias` for each host the file names in a `Host` line of its own
+    -- no wildcard, no `!` -- in file order, `Include`d files too (ST29).
+    A name whose own block never applies to it (an `Include` inside a block
+    for other hosts) is left out, since nothing in that block would be
+    carried. `OSError` when the file cannot be read."""
+    path = path or ssh_config_path()
+    texts: dict = {}
+    lister = _ConfigReader(None, os.path.dirname(path), texts)
+    lister.read(path)
+    aliases, seen = [], set()
+    for name in lister.names:
+        if name in seen:
+            continue
+        seen.add(name)
+        reader = _ConfigReader(name, os.path.dirname(path), texts)
+        reader.read(path)
+        if reader.own:
+            aliases.append(_alias(reader, name))
+    return aliases
 
 
 # ---------------------------------------------------------------------------

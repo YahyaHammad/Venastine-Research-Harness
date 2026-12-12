@@ -160,7 +160,7 @@ class TestWhatTheFormSaves:
     def test_a_host_key_for_another_host_is_refused(self):
         line = KEY_LINE.replace(HOST, "other.invalid")
         problem = ssh_targets.form_problem(_target(host_key=line))
-        assert "other.invalid" in problem and "ssh-keyscan" in problem
+        assert "other.invalid" in problem and "fetch the key again" in problem
 
 
 # ===========================================================================
@@ -171,9 +171,9 @@ class TestTheHostKey:
     def test_keyscan_output_with_its_comment_is_taken(self):
         assert ssh_targets.host_key_problem(KEYSCAN, HOST, PORT) == ""
 
-    def test_a_line_for_another_port_is_refused_with_the_command(self):
+    def test_a_line_for_another_port_is_refused_with_the_name_ssh_uses(self):
         problem = ssh_targets.host_key_problem(KEY_LINE, HOST, 22)
-        assert f"ssh-keyscan {HOST}" in problem
+        assert f"looks this target's key up as {HOST}:" in problem
         assert "[build.example.invalid]:2222" in problem
 
     def test_a_hashed_line_is_matched(self):

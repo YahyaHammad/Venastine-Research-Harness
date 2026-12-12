@@ -192,14 +192,17 @@ class TestTheProbeAnswersBeforeItConnects:
         assert probe.target is None
         assert run.call_count == 0
 
-    def test_the_host_key_refusal_carries_the_command_to_run(
+    def test_the_host_key_refusal_says_where_to_fetch_it(
             self, monkeypatch):
         """SS49. A refusal a user cannot act on is a refusal that gets
-        turned off rather than fixed."""
+        turned off rather than fixed. It points at the form's fetch
+        (ROADMAP_v3 §149, ST27), not `ssh-keyscan`, which measured failing
+        against a current server from Windows."""
         self._cfg(monkeypatch, SSH_HOST_KEY="")
         reason = sandbox._ssh_config_reason()
-        assert "ssh-keyscan" in reason
-        assert str(PORT) in reason and HOST in reason
+        assert "Fetch host key" in reason and "/ssh" in reason
+        assert "ssh-keyscan" not in reason
+        assert f"`{HOST}`" in reason
 
     def test_the_missing_workspace_refusal_says_why_there_is_no_default(
             self, monkeypatch):

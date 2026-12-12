@@ -944,14 +944,118 @@ def _ssh_config_reason() -> str:
                 f"most able to cause")
     if not target.host_key.strip():
         return (f"no host key is pinned for the SSH target `{target.name}`. "
-                f"Run `ssh-keyscan -p {target.port} {target.host}` and pin "
-                f"its output with `/ssh`. It is pinned rather than trusted "
-                f"on first use so that a host key that CHANGES is refused "
-                f"instead of quietly accepted")
+                f"Open it in `/ssh` and press Fetch host key, or copy it "
+                f"from ~/.ssh/known_hosts there, and save. It is pinned "
+                f"rather than trusted on first use so that a host key that "
+                f"CHANGES is refused instead of quietly accepted")
     if not _ssh_binary():
         return ("no `ssh` program was found. Set `ssh_binary` in "
                 "config.yaml to its full path")
     return ""
+
+
+#: The host key families `/ssh`'s fetch asks for, one connection each, in the
+#: order its list shows them (ROADMAP_v3 §149, ST28). Each is a
+#: `HostKeyAlgorithms` value: a server holds one key per family, and each of
+#: a family's signature algorithms names that one key.
+_SSH_FETCH_FAMILIES = (
+    "ssh-ed25519",
+    "ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521",
+    "rsa-sha2-512,rsa-sha2-256",
+)
+#: What ssh says when the server holds no key of the family asked for --
+#: the one failure after which the next family is still worth asking.
+_SSH_NO_SUCH_KEY = "no matching host key type"
+
+
+def fetch_host_keys(host: str, port: int, user: str) -> tuple:
+    """`(text, problem)`: the host keys *host* offers on *port*, one
+    `known_hosts` line each, or "" and the sentence saying why there are
+    none (ROADMAP_v3 §149, ST7, ST27, ST28). For a person's "Fetch host
+    key" in `/ssh`, which shows them to be confirmed; nothing here pins.
+
+    ASKED OF THE `ssh` THE BACKEND RUNS, NOT `ssh-keyscan` (ST27, the
+    owner's choice). Measured: the Windows OpenSSH 9.5p2 `ssh-keyscan`
+    failed every scan of a current OpenSSH server (10.2), choosing a key
+    exchange its own `ssh.exe` does not implement, while that `ssh.exe`
+    fetched all three keys, each fingerprint the server's own. The key
+    fetched is also the key this `ssh` will later be asked to check.
+
+    IT STOPS BEFORE LOGIN. Every authentication method is off and
+    `BatchMode` on, so no key, agent or password is offered and nothing can
+    prompt; the server answers `Permission denied` and nothing runs. `-N`
+    asks for no command even of a server that lets an account in with no
+    credential, and the bound ends that one. The key lands in a throwaway
+    known_hosts through `accept-new`, with the global file swapped for an
+    empty one, so a host already trusted there is still written. It
+    connects as the target's user: measured, the server then logs a login
+    that ended, where a made-up user is logged as an invalid user, which
+    log watchers count as an attack. One connection per family, and a host
+    that does not answer the first is not asked again.
+    """
+    problem = ssh_targets.validate(
+        ssh_targets.Target(name="fetch", host=host, user=user, port=port))
+    if problem or not user:
+        return "", (f"No host key was fetched: "
+                    f"{problem or 'it needs the user to connect as'}.")
+    binary = _ssh_binary()
+    if not binary:
+        return "", ("No host key was fetched: no `ssh` program was found. "
+                    "Set `ssh_binary` in config.yaml to its full path.")
+    folder = tempfile.mkdtemp(prefix="venastine_fetch_")
+    try:
+        empty = os.path.join(folder, "global")
+        open(empty, "w", encoding="utf-8").close()
+        lines: list = []
+        for number, family in enumerate(_SSH_FETCH_FAMILIES):
+            known = os.path.join(folder, f"known_{number}")
+            argv = [
+                binary, "-F", "none",
+                "-o", "BatchMode=yes",
+                "-o", "PubkeyAuthentication=no",
+                "-o", "PasswordAuthentication=no",
+                "-o", "KbdInteractiveAuthentication=no",
+                "-o", "GSSAPIAuthentication=no",
+                "-o", "HostbasedAuthentication=no",
+                "-o", "StrictHostKeyChecking=accept-new",
+                "-o", f"UserKnownHostsFile={known}",
+                "-o", f"GlobalKnownHostsFile={empty}",
+                "-o", "HashKnownHosts=no",
+                "-o", "CheckHostIP=no",
+                "-o", "UpdateHostKeys=no",
+                "-o", f"HostKeyAlgorithms={family}",
+                "-o", f"ConnectTimeout={_SSH_CONNECT_TIMEOUT_S}",
+                "-p", str(port), "-N", "--", f"{user}@{host}"]
+            try:
+                result = subprocess.run(argv, capture_output=True,  # nosec B603 - the resolved ssh, every login method off; host and user validated above
+                                        stdin=subprocess.DEVNULL,
+                                        timeout=_SSH_CONNECT_TIMEOUT_S + 5,
+                                        env=_ssh_env())
+                detail = result.stderr.decode("utf-8", "replace")
+            except subprocess.TimeoutExpired:
+                detail = (f"it did not answer within "
+                          f"{_SSH_CONNECT_TIMEOUT_S + 5}s")
+            except OSError as exc:
+                return "", (f"No host key was fetched: `{binary}` could not "
+                            f"be run ({exc}).")
+            try:
+                with open(known, encoding="utf-8") as fh:
+                    found = [ln.strip() for ln in fh if ln.strip()]
+            except OSError:
+                found = []
+            lines += found
+            if not found and number == 0 and _SSH_NO_SUCH_KEY not in detail:
+                said = " ".join(detail.split())[:300] or "nothing"
+                return "", (f"No host key was fetched from {host} port "
+                            f"{port}. ssh said: {said}")
+        logger.info("fetched %d host key(s) from %s port %s", len(lines),
+                    host, port)
+        if not lines:
+            return "", (f"{host} port {port} offered no ed25519, ECDSA or "
+                        f"RSA host key that this ssh accepts.")
+        return "\n".join(lines), ""
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _probe_ssh() -> SshProbe:

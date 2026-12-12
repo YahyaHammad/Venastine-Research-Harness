@@ -295,10 +295,10 @@ class TestTheBackendReadsTheActiveTarget:
         reason = sandbox._ssh_config_reason()
         assert f"`{HOST}`" in reason and "remote user" in reason
 
-    def test_a_target_with_no_pin_is_told_the_keyscan_to_run(self):
+    def test_a_target_with_no_pin_is_told_where_to_fetch_it(self):
         _target(host_key="", port=2200)
         reason = sandbox._ssh_config_reason()
-        assert f"ssh-keyscan -p 2200 {HOST}" in reason
+        assert f"`{HOST}`" in reason and "Fetch host key" in reason
 
     def test_the_target_is_read_once(self):
         _target()

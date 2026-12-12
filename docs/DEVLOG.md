@@ -36847,3 +36847,107 @@ pip-audit 2.10.1 on both requirements files, no known vulnerabilities; gitleaks 
 export of the tracked files and on the staged change, no leaks. The picker and the form were
 rendered headless at 80x24 and read, the form scrolled to both ends. main rechecked before the
 commit: still febc7c0, its DEVLOG ending at batch 337.
+
+## Batch 342 -- SSH targets: the alias import and the host key's fetch and copy (ROADMAP_v3 §149, ST6, ST7, ST27-ST33) (2026-12-12)
+
+**Asked.** The owner asked to start batch 342, §149's fourth build batch: the form's "Import from
+~/.ssh/config" (ST6) and "Fetch host key" with "Copy from ~/.ssh/known_hosts" (ST7) -- the two
+questions of the original request that `/ssh` still left to the person: whether an alias's key is
+inherited, and where the host key comes from.
+
+**Measured before the forks were put.**
+- **Windows' own `ssh-keyscan` cannot read a current server.** Against an OpenSSH 10.2 sshd in WSL,
+  OpenSSH for Windows 9.5p2's `ssh-keyscan` failed every scan with `choose_kex: unsupported KEX method
+  sntrup761x25519-sha512@openssh.com`: the server took the first method of keyscan's own offer, and
+  this build cannot do it (`ssh -Q kex` lists no sntrup). WSL's `ssh-keyscan` 10.2 read all three keys.
+- **The backend's own `ssh` can.** With `-F none`, every authentication method off, `BatchMode`,
+  `-N` and `StrictHostKeyChecking=accept-new` into a throwaway known_hosts, `ssh.exe` wrote the
+  server's key and stopped at `Permission denied` in 0.2 s; with `HostKeyAlgorithms` per family it
+  fetched each of the three keys, and every fingerprint matched the server's own `ssh-keygen -lf`.
+  A refused port answered in 2.1 s, an unroutable host at `ConnectTimeout`, an unknown name at once.
+- **What the server logs.** The fetch as a made-up user is logged `Invalid user`, which log watchers
+  count; as the target's own user, `Connection reset by authenticating user`.
+- **One pinned type is enough.** A known_hosts holding only the RSA key, or only the ECDSA one, passed
+  `StrictHostKeyChecking=yes` against a server holding all three.
+- **The reader against `ssh -G`**, on synthetic files with HOME a scratch folder (WSL's ssh resolves
+  `~` from the passwd entry, so the oracle's Includes were absolute): `Host` patterns match the name
+  as typed (`Host MyBox` does not apply to `mybox`, on the WSL and the Windows ssh both); an `Include`
+  inside a block that does not apply reads nothing, not even the included file's own `Host` blocks;
+  `IdentityFile` values add up in order. The finished reader then agreed with `ssh -G` on 73 lines
+  over seventeen names; the one difference was the `Match` block it skips and names.
+
+**Decided with the owner**, seven forks, each taken as recommended and recorded as ST27-ST33:
+- **ST27.** "Fetch host key" asks the backend's own `ssh`, stopping before login, instead of
+  `ssh-keyscan` (amending ST7's mechanism), as the target's user.
+- **ST28.** It lists every key type the server offers, ed25519 first, each with its fingerprint and
+  the command that prints the same on the server.
+- **ST29.** The import picks from a list of the file's aliases, each row what `ssh NAME` would
+  connect to; a jump-host alias is listed with that reason and refused, filling nothing.
+- **ST30.** What the import does not carry is listed under the form.
+- **ST31.** "Copy from ~/.ssh/known_hosts" offers the keys found for one to be picked, pinned under
+  the plain `host` or `[host]:port` even when the entry was hashed or a wildcard.
+- **ST32.** Of several key files, the first one on this machine is taken, and the others named.
+- **ST33.** A key that is not the pinned one is said plainly, naming the pinned fingerprint, and a
+  pick and a save may replace it.
+
+**Built.**
+- `ssh_targets.config_aliases` and `resolve_alias` read `~/.ssh/config` by ssh's rules -- values
+  split as `argv_split` splits them (quotes, the backslashes it escapes and the ones it keeps, a `#`
+  that starts a word), `keyword=value`, global lines, the first value winning, `IdentityFile` adding
+  up, negation, `Include` sorted and read in its block's state to ssh's depth of 16 -- never by asking
+  ssh. `Match` blocks are skipped and named by file and line. HostName's `%h`, IdentityFile's `%d %h
+  %n %p %r %u %%`, `${VAR}` and `~` are filled in; other tokens are named. An `Alias` carries the four
+  fields, a refusal for `ProxyJump`/`ProxyCommand` (not `none`, first wins) and the notes.
+- `ssh_targets.known_host_keys` reads `~/.ssh/known_hosts`: plain, wildcard, negated and hashed
+  entries matched, `@cert-authority` lines left out and any key on a `@revoked` line never offered.
+  `host_keys` turns lines into `HostKey`s with their fingerprints and `ssh-keygen -lf
+  /etc/ssh/ssh_host_<type>_key.pub`; `pinned_among` says whether the pin is among them.
+- `sandbox.fetch_host_keys` is ST27's fetch: the resolved `ssh`, the host and user held to the
+  target rules first (no leading `-`), one connection per family, a throwaway folder removed after,
+  the first family's connection failure ending it with ssh's own words, a missing family skipped.
+- The form: "Import from ~/.ssh/config" at the top opens `SshAliasScreen`, and a pick fills the host,
+  user, port and key file (the name only when empty) and shows the notes; "Fetch host key" (in a
+  worker thread, its button disabled meanwhile) and "Copy from ~/.ssh/known_hosts" under the key box
+  open `SshHostKeyScreen`, whose pick fills the box. Nothing is pinned until Save. Every value from a
+  file reaches a field or a row through `Shown`.
+
+**Found on the way.**
+- `ssh_targets._hosts_name` skipped a `!` pattern instead of letting it rule the line out, so the pin
+  check took a line ssh would never use. Fixed with the known_hosts reader, which needs the same rule.
+- The run-time refusal for a target with no pinned key told the person to run `ssh-keyscan`, and the
+  pin check's refusal the same: the first fails on Windows against a current server. Both point at
+  the form's fetch now.
+- Windows OpenSSH refuses a whole config whose `Include`d file's ACL names another group; the import
+  does not check permissions and reads it. Recorded in §149's gap register.
+
+**Tests.** `tests/test_ssh_import.py` (80 tests): the reader case by case against what `ssh -G`
+resolved; what it does not carry; the alias list; known_hosts; the keys offered; the fetch's argv and
+its failures, with `subprocess.run` answering as the measured server did; and through the form the
+import, the fetch, the copy, a changed key said plainly, and nothing pinned before Save. Four tests
+that quoted `ssh-keyscan` now hold the new wording. The two new screens join both modal tables in
+`test_tui.py` (one row each, and the alias list at thirty long rows and the key list at its tallest
+under the changed-key warning) and `test_modal_text.py`.
+
+**Revert checks.** Forty-five guards removed one at a time, each turning its test red: the reader's
+first value, negation, case, an `Include` read conditionally, from the config's folder, in order and
+to a bounded depth, `Match` skipped and named, a jump host refused and `ProxyJump none` honoured,
+the keywords not carried listed, the first key file here, the tokens, the default user's note, the
+list leaving out names their block never reaches and wildcards, the backslashes ssh keeps and a `#`
+ending the line; known_hosts' revoked and cert-authority lines, the plain name, negation in the pin
+check, a repeat once and the pinned key among those found; the fetch's login methods off,
+`BatchMode`, the global file swapped, `-N`, the throwaway folder removed, a silent host asked once,
+a missing type skipped, the host and user checked, a timeout keeping its key and the order; and the
+form keeping an edited target's name, refusing a jump host, cleaning an imported value, showing the
+notes, needing a user, its button disabled and enabled again, the changed key said, the pinned key
+marked and a pick said.
+
+**Verification.** Full suite in the pinned venv on the staged tree: 13220 passed, 158 skipped, 0
+failed, 6:34 (a first run made alongside pip-audit and gitleaks failed three clock-bounded tests in
+`test_tool_budgets.py`, which pass alone and in this run). Collected 13378 (13389, 11 deselected);
+`test_ssh_import.py` 80, `test_tui.py` 602, `test_modal_text.py` 62, and the modal decision test's
+132 node ids (3 sizes x 44 cases). ruff 0.15.21 clean; bandit 1.9.4: 48 live, the one not in batch
+341's report an existing `taskkill` call that moved down the file, and the count check's 62 pairs
+none grown; pip-audit 2.10.1: no known vulnerabilities in either requirements file; gitleaks 8.30.1
+on the staged changes and on an export of the tree, with `.github/gitleaks.toml`: no leaks. The
+fetch measured live against two unprivileged sshds in WSL; the reader against `ssh -G` in WSL and on
+Windows. main rechecked: febc7c0, its DEVLOG ending at batch 337.
