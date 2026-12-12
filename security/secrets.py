@@ -73,6 +73,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Callable
 from typing import Optional
 
 from cryptography.exceptions import InvalidTag
@@ -532,6 +533,35 @@ def is_unlocked() -> bool:
         return _state is not None
 
 
+#: ROADMAP_v3 §149 (ST13). Called with the sorted entry NAMES -- never a
+#: value -- after the store opens and after each `put` and `delete`, so the
+#: SSH targets' "stored" flags say what the store holds whenever it is open.
+#: Registered once, by `security/sandbox.py` at import.
+_listeners: list = []
+
+
+def on_change(callback: Callable[[list], None]) -> None:
+    """Call *callback(names)* when the store opens and after each change."""
+    if callback not in _listeners:
+        _listeners.append(callback)
+
+
+def _notify() -> None:
+    """Hand the listeners the names, OUTSIDE `_state_lock`: a listener writes
+    another file and takes that module's own lock, and holding this one
+    across it would order the two locks in a way nothing else does. Never
+    raises -- the change it reports has already happened."""
+    try:
+        entries = names()
+    except SecretsError:
+        return  # locked again in between; the next opening reports
+    for callback in list(_listeners):
+        try:
+            callback(entries)
+        except Exception:  # noqa: BLE001 - a listener's failure must not undo an unlock or a write that happened
+            logger.exception("secrets: a change listener failed")
+
+
 def lock(reason: str = "") -> bool:
     """Drop every plaintext this process holds. Returns whether anything
     was actually held.
@@ -593,6 +623,7 @@ def unlock(passphrase: str) -> None:
             {name: Secret(value) for name, value in entries.items()},
             _stamp_of(path))
     logger.info("secrets: unlocked, %d entries", len(entries))
+    _notify()
 
 
 def create(passphrase: str) -> None:
@@ -689,16 +720,11 @@ def get(name: str) -> Optional[Secret]:
     return _require_unlocked().entries.get(name)
 
 
-def put(name: str, value: str) -> None:
-    """Add or replace one entry and rewrite the file.
-
-    Named `put` rather than `set` so the module does not shadow the
-    builtin at every internal call site.
-    """
-    if not name or not name.strip():
-        raise SecretsError("a secret needs a name")
+def value_problem(value: str) -> str:
+    """Why *value* cannot be stored, or "": `put`'s rules, asked by a form
+    while it is still open to fix the value in (ROADMAP_v3 §149, ST3)."""
     if not value.strip():
-        # THE SAME CHECK THE NAME GETS ONE LINE UP (batch 144).
+        # THE SAME CHECK `put` GIVES THE NAME (batch 144).
         # Refused rather than stripped-and-stored: a password with a
         # trailing space is still that password, and silently altering a
         # value the user cannot see -- SS59 masks this input in both the
@@ -713,18 +739,16 @@ def put(name: str, value: str) -> None:
         # undiagnosable from the other end: `[REDACTED]` starts appearing
         # in unrelated places, in every sink at once, with nothing
         # connecting it to a stored secret.
-        raise SecretsError(
-            "a secret cannot be empty or only whitespace: a stored value is "
-            "substituted over every occurrence of it in every tool result "
-            "and every log line, unconditionally, so four spaces would "
-            "replace every four-space indent the model is shown with "
-            "[REDACTED]")
+        return ("a secret cannot be empty or only whitespace: a stored value "
+                "is substituted over every occurrence of it in every tool "
+                "result and every log line, unconditionally, so four spaces "
+                "would replace every four-space indent the model is shown "
+                "with [REDACTED]")
     if len(value) < MIN_SECRET_LENGTH:
-        raise SecretsError(
-            "a secret must be at least %d characters: shorter values are "
-            "substituted over every occurrence in every tool result and "
-            "would destroy the output rather than redact it"
-            % MIN_SECRET_LENGTH)
+        return ("a secret must be at least %d characters: shorter values are "
+                "substituted over every occurrence in every tool result and "
+                "would destroy the output rather than redact it"
+                % MIN_SECRET_LENGTH)
     if "\n" in value or "\r" in value:
         # A LINE, NOT A BLOB (batch 117). `sandbox._sudo_password_line` is
         # `reveal() + b"\n"` and `sudo -S` reads exactly one line, so a
@@ -734,10 +758,23 @@ def put(name: str, value: str) -> None:
         # failure that quarantines the entry and names nothing useful.
         # Refusing at the door is where the constraint can still be
         # explained to whoever is typing.
-        raise SecretsError(
-            "a secret cannot contain a newline: it is written to a "
-            "subprocess as a single line (sudo -S reads one), so a value "
-            "with a line break in it would be delivered truncated")
+        return ("a secret cannot contain a newline: it is written to a "
+                "subprocess as a single line (sudo -S reads one), so a value "
+                "with a line break in it would be delivered truncated")
+    return ""
+
+
+def put(name: str, value: str) -> None:
+    """Add or replace one entry and rewrite the file.
+
+    Named `put` rather than `set` so the module does not shadow the
+    builtin at every internal call site.
+    """
+    if not name or not name.strip():
+        raise SecretsError("a secret needs a name")
+    problem = value_problem(value)
+    if problem:
+        raise SecretsError(problem)
     with _state_lock:
         state = _require_unlocked()
         previous = state.entries.get(name)
@@ -762,6 +799,56 @@ def put(name: str, value: str) -> None:
         # on disk.
         if previous is not None:
             previous.zero()
+    _notify()
+
+
+def update(values: Optional[dict] = None, copies: Optional[dict] = None,
+           remove=()) -> None:
+    """Set, copy and remove several entries in ONE write (ROADMAP_v3 §149).
+
+    `values` maps a name to a new value, held to `put`'s rules. `copies` maps
+    a new name to the existing entry whose value it takes -- how renaming an
+    SSH target moves its secrets (ST3) without a value leaving this module.
+    `remove` names entries to delete; one that is not there is ignored.
+    Removals apply first, so a name both removed and set ends up set.
+
+    ONE WRITE, so a rename never leaves some of a target's entries under each
+    name, and `put`'s rule holds for the whole set: memory follows disk, and
+    a replaced or removed value is zeroed only once the write has landed.
+    """
+    values = dict(values or {})
+    copies = dict(copies or {})
+    for name, value in values.items():
+        if not name or not name.strip():
+            raise SecretsError("a secret needs a name")
+        problem = value_problem(value)
+        if problem:
+            raise SecretsError(problem)
+    with _state_lock:
+        state = _require_unlocked()
+        before = dict(state.entries)
+        missing = sorted(old for old in copies.values() if old not in before)
+        if missing:
+            raise SecretsError("there is no secret named %s" % missing[0])
+        fresh = {new: Secret(before[old].reveal())
+                 for new, old in copies.items()}
+        fresh.update({name: Secret(value) for name, value in values.items()})
+        entries = {name: secret for name, secret in before.items()
+                   if name not in set(remove)}
+        entries.update(fresh)
+        state.entries = entries
+        try:
+            _flush(state)
+        except BaseException:
+            state.entries = before
+            for secret in fresh.values():
+                secret.zero()
+            raise
+        kept = {id(secret) for secret in entries.values()}
+        for secret in before.values():
+            if id(secret) not in kept:
+                secret.zero()
+    _notify()
 
 
 def delete(name: str) -> bool:
@@ -780,7 +867,8 @@ def delete(name: str) -> bool:
             state.entries[name] = secret
             raise
         secret.zero()
-        return True
+    _notify()
+    return True
 
 
 def _flush(state: _Unlocked) -> None:

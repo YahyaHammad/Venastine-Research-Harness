@@ -230,6 +230,14 @@ class ToolSpec:
     # the one copy of why, and `invalid_params` beside it, which is the one
     # copy of how.
     refusal_check: Optional[Callable[[dict, object], Optional[str]]] = None
+    # ROADMAP_v3 §149 (ST5). What a call must ask a person for BEFORE its
+    # gate can answer -- today the master passphrase for an SSH target's
+    # stored secrets. Signature: (params, context, response_channel) ->
+    # the sentence that refuses the call, or None to go on. The loop calls it
+    # once per call, ahead of `approval_check` and `refusal_check`, because
+    # their answers read what it opens; `dispatch()` does not, and a call
+    # reaching it unprepared meets the tool's own refusal instead.
+    prepare: Optional[Callable[[dict, object, object], Optional[str]]] = None
     # Optional extra text shown in the approval prompt, above the params.
     # Signature: (params, context) -> str. Lets a tool explain what
     # approving actually authorises when the params alone don't say --

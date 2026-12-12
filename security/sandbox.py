@@ -32,9 +32,11 @@ Cross-platform command sandboxing with two backends:
    process cannot `lstat` the remote filesystem, so every local question
    about a path is being asked about the wrong machine. NOTHING on this
    route is auto-approved (SS48) — not even a read-only command, which
-   every other backend runs unasked. Authentication is a key or an agent
-   and this harness never holds a secret (SS47); the host key is pinned
-   in config and a changed one is refused (SS49).
+   every other backend runs unasked. The command goes to the active SSH
+   target, saved with `/ssh` (ROADMAP_v3 §149). Authentication is a key,
+   an agent, or a key passphrase or login password the person stored for
+   the target (slice 5a; SS47 held until then); the target's host key is
+   pinned and a changed one is refused (SS49).
 
 Inert commands (read-only inspection from config.INERT_COMMANDS with
 no shell metacharacters and no path-qualified binary) run in the
@@ -76,6 +78,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import config
+import ssh_targets
 from security import (
     askpass,
     disk_guard,
@@ -756,6 +759,17 @@ class SshProbe:
 _ssh_probe: Optional[SshProbe] = None
 _ssh_lock = threading.Lock()
 _ssh_known_hosts_path: Optional[str] = None
+#: The pinned text `_ssh_known_hosts_path` holds, so a file written for one
+#: target's key is never handed to a command bound for another.
+_ssh_known_hosts_key = ""
+#: `(target, reason)` from `ssh_targets.active()`, read at the first SSH
+#: question and again only after this process changes the store (ROADMAP_v3
+#: §149, ST12). None until then.
+_ssh_active_memo: Optional[tuple] = None
+_ssh_active_lock = threading.Lock()
+#: Counts the store changes this process has made, so a read or a probe that
+#: began before one does not store its answer over the change (ST8).
+_ssh_generation = 0
 
 
 def ssh_enabled() -> bool:
@@ -794,13 +808,14 @@ def _write_known_hosts(host_key: str) -> str:
     banner comment above the key, so a user who pastes the whole thing gets
     the same result as one who pastes the key line.
     """
-    global _ssh_known_hosts_path
+    global _ssh_known_hosts_path, _ssh_known_hosts_key
     lines = [ln.strip() for ln in host_key.splitlines()]
     lines = [ln for ln in lines if ln and not ln.startswith("#")]
     handle, path = tempfile.mkstemp(prefix="venastine_known_hosts_")
     with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
     _ssh_known_hosts_path = path
+    _ssh_known_hosts_key = host_key.strip()
     # REMOVED ON EXIT (batch 117). One file per process, not per call --
     # `_ssh_known_hosts()` reuses the path once it is set -- so this never
     # grew unbounded, but every SSH-using run left a
@@ -828,42 +843,273 @@ def _remove_known_hosts(path: str) -> None:
         pass  # already gone; nothing worth reporting at shutdown
 
 
-def _ssh_config_reason() -> str:
-    """The first thing missing from the configured host, or "".
+def _ssh_active() -> tuple:
+    """`(target, reason)`: the active SSH target, or None and why there is
+    none to use (ROADMAP_v3 §149, ST8).
 
-    Answered before any IO, so a machine with nothing configured pays
-    nothing for the answer, and each sentence says what to put where.
+    READ ONCE, and again only after this process changes the store (ST12,
+    the owner's choice): `_ssh_target_changed` forgets it. A change another
+    process makes applies at the next launch, as a `config.yaml` edit does,
+    so a command approved for one machine cannot be sent to another by a
+    rewrite landing between the approval and the run.
+
+    Its own lock, not `_ssh_lock`: `_ssh()` holds that one across the probe,
+    which asks this.
     """
-    if not (config.SSH_HOST or "").strip():
-        return ("no host is configured. Set `ssh_host` (and `ssh_user`) in "
-                "config.yaml")
-    if not (config.SSH_USER or "").strip():
-        return ("no remote user is configured. Set `ssh_user` in config.yaml")
-    if not (config.SSH_REMOTE_WORKSPACE or "").strip():
+    global _ssh_active_memo
+    memo = _ssh_active_memo
+    if memo is not None:
+        return memo
+    with _ssh_active_lock:
+        memo = _ssh_active_memo
+        if memo is None:
+            generation = _ssh_generation
+            memo = ssh_targets.active()
+            if generation == _ssh_generation:
+                _ssh_active_memo = memo
+    return memo
+
+
+def _same_connection(before: tuple, after: tuple) -> bool:
+    """Whether two `(target, reason)` reads send a command to the same place
+    as the same user -- everything but the secret flags (ST18)."""
+    (old, old_reason), (new, new_reason) = before, after
+    if old is None or new is None:
+        return old is new and old_reason == new_reason
+    return old.connection == new.connection
+
+
+def _ssh_target_changed() -> None:
+    """This process changed the SSH targets store (ROADMAP_v3 §149, ST8).
+
+    When the ACTIVE target is no longer the one the backend read -- another
+    was picked, or its record was edited -- the probe, the quarantines and
+    the known_hosts file are forgotten, so the next command probes the
+    target now in force. A change to another target resets nothing: the
+    quarantine exists so a refused password is not tried again, and adding
+    an unrelated target is no reason to try it.
+
+    The known_hosts file is FORGOTTEN, not deleted: a session started a
+    moment before may still be connecting with it, and `atexit` removes it.
+    Nothing read yet means nothing is stale, so a probe a caller installed
+    before any SSH question is left alone.
+
+    THE FLAGS ARE NOT THE TARGET (ST18, the owner's choice in batch 340).
+    The three "stored" flags are corrected from the secrets store whenever
+    it opens, and a change to them alone is not a switch: the record read
+    is replaced, so the next command sees the corrected flags, and nothing
+    is forgotten. Counted as a switch, the correction that follows an
+    unlock would clear the quarantine and try a refused password again.
+    """
+    global _ssh_generation, _ssh_active_memo, _ssh_probe
+    global _ssh_known_hosts_path, _ssh_known_hosts_key, _ssh_auth_rejected
+    with _ssh_active_lock:
+        _ssh_generation += 1
+        before = _ssh_active_memo
+        if before is None:
+            return
+        after = ssh_targets.active()
+        if after == before:
+            return
+        if _same_connection(before, after):
+            _ssh_active_memo = after
+            return
+        _ssh_active_memo = None
+        _ssh_probe = None
+        _ssh_known_hosts_path = None
+        _ssh_known_hosts_key = ""
+        _ssh_auth_rejected = ""
+        _sudo_rejected.pop(BACKEND_SSH, None)
+    logger.info("ssh: the active target changed; the next command probes it")
+
+
+def _ssh_secrets_replaced(name: str, suffixes: frozenset) -> None:
+    """A form save wrote or removed secrets of the target *name*
+    (ROADMAP_v3 §149, ST42, the owner's choice in batch 344).
+
+    The quarantines exist so a password the server refused is not offered
+    again while a model retries. A person typing a new one in `/ssh` is the
+    event that should end them; before this only a restart did, and the
+    refusal said so. The key passphrase and the login password share the
+    connection quarantine, so replacing either lifts it and forgets the
+    probe, which may hold the refusal; the sudo password has its own.
+
+    Only for the target the backend read: a quarantine belongs to the
+    target in force, and a save of another target is no reason to try
+    anything. The flag correction after an unlock writes no secret (ST18),
+    so it never reaches here.
+    """
+    global _ssh_generation, _ssh_probe, _ssh_auth_rejected
+    lifted = []
+    with _ssh_active_lock:
+        before = _ssh_active_memo
+        if before is None or before[0] is None or before[0].name != name:
+            return
+        if _ssh_auth_rejected and suffixes & set(_SSH_CONNECTION_SECRETS):
+            _ssh_generation += 1
+            _ssh_probe = None
+            _ssh_auth_rejected = ""
+            lifted.append("login")
+        if "sudo" in suffixes and _sudo_rejected.pop(BACKEND_SSH, None):
+            lifted.append("sudo")
+    if lifted:
+        logger.info("ssh: a replaced secret of target %s lifted the %s "
+                    "quarantine", name, " and ".join(lifted))
+
+
+def _ssh_target_label() -> str:
+    """"the SSH target `NAME`" for the active one, in a refusal."""
+    record, _ = _ssh_active()
+    if record is None:
+        return "the active SSH target"
+    return f"the SSH target `{record.name}`"
+
+
+def _ssh_edit_hint() -> str:
+    """The CLI command that edits the active target, in a refusal."""
+    record, _ = _ssh_active()
+    return f"`venastine --ssh edit {record.name if record else 'NAME'}`"
+
+
+def _ssh_config_reason() -> str:
+    """The first thing missing from the active target, or "".
+
+    Answered before any network IO, so a machine with nothing set up pays a
+    file read for the answer, and each sentence says what to put where.
+    """
+    target, reason = _ssh_active()
+    if target is None:
+        return reason
+    if not target.user:
+        return (f"the SSH target `{target.name}` has no remote user. Set "
+                f"one with `/ssh`")
+    if not target.remote_workspace:
         # SS52. Not a default, deliberately: a backend that silently picks
         # the remote login home would run approved work somewhere nobody
         # named, and on a machine this process cannot look at.
-        return ("no remote working directory is configured. Set "
-                "`ssh_remote_workspace` in config.yaml to an absolute path "
-                "on the remote host -- it is not defaulted, because a "
-                "command that runs somewhere nobody named is the failure "
-                "this backend is most able to cause")
-    if not (config.SSH_HOST_KEY or "").strip():
-        host = (config.SSH_HOST or "").strip()
-        port = str(config.SSH_PORT or 22).strip()
-        return ("no host key is pinned. Run `ssh-keyscan -p " + port + " "
-                + host + "` and put its output in `ssh_host_key` in "
-                "config.yaml. It is pinned rather than trusted on first "
-                "use so that a host key that CHANGES is refused instead of "
-                "quietly accepted")
+        return (f"the SSH target `{target.name}` has no remote folder. Set "
+                f"one with `/ssh` to an absolute path on the remote host -- "
+                f"it is not defaulted, because a command that runs "
+                f"somewhere nobody named is the failure this backend is "
+                f"most able to cause")
+    if not target.host_key.strip():
+        return (f"no host key is pinned for the SSH target `{target.name}`. "
+                f"Open it in `/ssh` and press Fetch host key, or copy it "
+                f"from ~/.ssh/known_hosts there, and save. It is pinned "
+                f"rather than trusted on first use so that a host key that "
+                f"CHANGES is refused instead of quietly accepted")
     if not _ssh_binary():
         return ("no `ssh` program was found. Set `ssh_binary` in "
                 "config.yaml to its full path")
     return ""
 
 
+#: The host key families `/ssh`'s fetch asks for, one connection each, in the
+#: order its list shows them (ROADMAP_v3 §149, ST28). Each is a
+#: `HostKeyAlgorithms` value: a server holds one key per family, and each of
+#: a family's signature algorithms names that one key.
+_SSH_FETCH_FAMILIES = (
+    "ssh-ed25519",
+    "ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521",
+    "rsa-sha2-512,rsa-sha2-256",
+)
+#: What ssh says when the server holds no key of the family asked for --
+#: the one failure after which the next family is still worth asking.
+_SSH_NO_SUCH_KEY = "no matching host key type"
+
+
+def fetch_host_keys(host: str, port: int, user: str) -> tuple:
+    """`(text, problem)`: the host keys *host* offers on *port*, one
+    `known_hosts` line each, or "" and the sentence saying why there are
+    none (ROADMAP_v3 §149, ST7, ST27, ST28). For a person's "Fetch host
+    key" in `/ssh`, which shows them to be confirmed; nothing here pins.
+
+    ASKED OF THE `ssh` THE BACKEND RUNS, NOT `ssh-keyscan` (ST27, the
+    owner's choice). Measured: the Windows OpenSSH 9.5p2 `ssh-keyscan`
+    failed every scan of a current OpenSSH server (10.2), choosing a key
+    exchange its own `ssh.exe` does not implement, while that `ssh.exe`
+    fetched all three keys, each fingerprint the server's own. The key
+    fetched is also the key this `ssh` will later be asked to check.
+
+    IT STOPS BEFORE LOGIN. Every authentication method is off and
+    `BatchMode` on, so no key, agent or password is offered and nothing can
+    prompt; the server answers `Permission denied` and nothing runs. `-N`
+    asks for no command even of a server that lets an account in with no
+    credential, and the bound ends that one. The key lands in a throwaway
+    known_hosts through `accept-new`, with the global file swapped for an
+    empty one, so a host already trusted there is still written. It
+    connects as the target's user: measured, the server then logs a login
+    that ended, where a made-up user is logged as an invalid user, which
+    log watchers count as an attack. One connection per family, and a host
+    that does not answer the first is not asked again.
+    """
+    problem = ssh_targets.validate(
+        ssh_targets.Target(name="fetch", host=host, user=user, port=port))
+    if problem or not user:
+        return "", (f"No host key was fetched: "
+                    f"{problem or 'it needs the user to connect as'}.")
+    binary = _ssh_binary()
+    if not binary:
+        return "", ("No host key was fetched: no `ssh` program was found. "
+                    "Set `ssh_binary` in config.yaml to its full path.")
+    folder = tempfile.mkdtemp(prefix="venastine_fetch_")
+    try:
+        empty = os.path.join(folder, "global")
+        open(empty, "w", encoding="utf-8").close()
+        lines: list = []
+        for number, family in enumerate(_SSH_FETCH_FAMILIES):
+            known = os.path.join(folder, f"known_{number}")
+            argv = [
+                binary, "-F", "none",
+                "-o", "BatchMode=yes",
+                "-o", "PubkeyAuthentication=no",
+                "-o", "PasswordAuthentication=no",
+                "-o", "KbdInteractiveAuthentication=no",
+                "-o", "GSSAPIAuthentication=no",
+                "-o", "HostbasedAuthentication=no",
+                "-o", "StrictHostKeyChecking=accept-new",
+                "-o", f"UserKnownHostsFile={known}",
+                "-o", f"GlobalKnownHostsFile={empty}",
+                "-o", "HashKnownHosts=no",
+                "-o", "CheckHostIP=no",
+                "-o", "UpdateHostKeys=no",
+                "-o", f"HostKeyAlgorithms={family}",
+                "-o", f"ConnectTimeout={_SSH_CONNECT_TIMEOUT_S}",
+                "-p", str(port), "-N", "--", f"{user}@{host}"]
+            try:
+                result = subprocess.run(argv, capture_output=True,  # nosec B603 - the resolved ssh, every login method off; host and user validated above
+                                        stdin=subprocess.DEVNULL,
+                                        timeout=_SSH_CONNECT_TIMEOUT_S + 5,
+                                        env=_ssh_env())
+                detail = result.stderr.decode("utf-8", "replace")
+            except subprocess.TimeoutExpired:
+                detail = (f"it did not answer within "
+                          f"{_SSH_CONNECT_TIMEOUT_S + 5}s")
+            except OSError as exc:
+                return "", (f"No host key was fetched: `{binary}` could not "
+                            f"be run ({exc}).")
+            try:
+                with open(known, encoding="utf-8") as fh:
+                    found = [ln.strip() for ln in fh if ln.strip()]
+            except OSError:
+                found = []
+            lines += found
+            if not found and number == 0 and _SSH_NO_SUCH_KEY not in detail:
+                said = " ".join(detail.split())[:300] or "nothing"
+                return "", (f"No host key was fetched from {host} port "
+                            f"{port}. ssh said: {said}")
+        logger.info("fetched %d host key(s) from %s port %s", len(lines),
+                    host, port)
+        if not lines:
+            return "", (f"{host} port {port} offered no ed25519, ECDSA or "
+                        f"RSA host key that this ssh accepts.")
+        return "\n".join(lines), ""
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def _probe_ssh() -> SshProbe:
-    """Ask the configured host what it is, once (SS50).
+    """Ask the active target's host what it is, once (SS50).
 
     Config first and IO second, so the common case -- nothing configured --
     costs no round trip. The identity command runs WITHOUT the `cd` guard:
@@ -876,11 +1122,10 @@ def _probe_ssh() -> SshProbe:
         return SshProbe(None, reason=reason)
 
     binary = _ssh_binary()
-    user = (config.SSH_USER or "").strip()
-    host = (config.SSH_HOST or "").strip()
-    target = f"{user}@{host}"
+    record, _ = _ssh_active()
+    target = record.address
     try:
-        known = _write_known_hosts(config.SSH_HOST_KEY or "")
+        known = _write_known_hosts(record.host_key)
     except OSError as exc:
         return SshProbe(None, binary=binary,
                         reason=f"the pinned host key could not be written "
@@ -898,22 +1143,43 @@ def _probe_ssh() -> SshProbe:
 
     identity = "uname -s; command -v bash; command -v timeout"
     argv = _ssh_connection_argv(binary, target, known) + [identity]
-    try:
-        result = subprocess.run(argv, capture_output=True,  # nosec B603 - ssh identity probe; the remote command is the literal assembled two lines up
-                                stdin=subprocess.DEVNULL,
-                                timeout=_SSH_PROBE_TIMEOUT_S,
-                                env=_ssh_env())
-    except subprocess.TimeoutExpired:
-        return SshProbe(None, binary=binary, version=version, known_hosts=known,
-                        reason=f"{target} did not answer within "
-                               f"{_SSH_PROBE_TIMEOUT_S}s")
-    except OSError as exc:
-        return SshProbe(None, binary=binary, version=version, known_hosts=known,
-                        reason=f"`{binary}` could not be run ({exc})")
+    # THE PROBE SERVES THE STORED SECRETS AS A COMMAND DOES (batch 340). It
+    # did not: with a key passphrase or a login password stored, the argv
+    # above turns `BatchMode` off for askpass, and with no askpass behind it
+    # ssh waited on the console -- measured against a real sshd, 20 s and
+    # "did not answer", kept for the process. No test probed with a secret
+    # stored, because each live one calls `_run_ssh`, which never probes. The
+    # connection the probe measures is the connection a command gets (EP6),
+    # and a refusal of what it served is quarantined like a command's (SS63).
+    #
+    # Every exit inside the block is a `return`, never an escape, so a probe
+    # that times out does not lock the store (askpass.serving's SS60 rule
+    # is for an UNKNOWN state, and a timeout is a known one).
+    stored = _ssh_stored_secrets()
+    env = _ssh_env()
+    with askpass.serving(stored) if stored \
+            else contextlib.nullcontext() as live:
+        if live is not None:
+            env.update(live.env)
+        try:
+            result = subprocess.run(argv, capture_output=True,  # nosec B603 - ssh identity probe; the remote command is the literal assembled above
+                                    stdin=subprocess.DEVNULL,
+                                    timeout=_SSH_PROBE_TIMEOUT_S,
+                                    env=env)
+        except subprocess.TimeoutExpired:
+            return SshProbe(None, binary=binary, version=version,
+                            known_hosts=known,
+                            reason=f"{target} did not answer within "
+                                   f"{_SSH_PROBE_TIMEOUT_S}s")
+        except OSError as exc:
+            return SshProbe(None, binary=binary, version=version,
+                            known_hosts=known,
+                            reason=f"`{binary}` could not be run ({exc})")
 
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
         detail = " ".join(detail.split())[:300]
+        _note_ssh_auth_failure(detail, bool(stored))
         return SshProbe(
             None, binary=binary, version=version, known_hosts=known,
             reason=_ssh_connect_failure_reason(target, detail))
@@ -959,22 +1225,33 @@ def _ssh_connect_failure_reason(target: str, detail: str) -> str:
     rather than instead of it.
     """
     lowered = detail.lower()
+    record, _ = _ssh_active()
+    which = (f"the SSH target `{record.name}`" if record is not None
+             else "the active SSH target")
     if "permission denied" in lowered:
-        return (f"{target} refused the key. The backend only ever offers a "
-                f"key (SS47): check `ssh_identity_file`, and if the key is "
-                f"encrypted, load it into an agent with `ssh-add` first -- "
-                f"this harness never asks for a passphrase and never holds "
-                f"one, so an encrypted key with no agent cannot connect. "
-                f"ssh said: {detail}")
+        # ROADMAP_v3 §149 (ST11). This said the harness never asks for a
+        # passphrase and never holds one, which stopped being true when
+        # slice 5a stored them. It names the form's fields rather than the
+        # entry names: `/ssh` writes the entries, so nobody types one (ST3).
+        return (f"{target} refused the login. Check the key file of {which} "
+                f"in `/ssh` ({_ssh_edit_hint()} outside the app): with "
+                f"none set, ssh offers its default keys (~/.ssh/id_ed25519, "
+                f"id_rsa and the rest) and whatever an agent holds, and "
+                f"~/.ssh/config is not read -- the form's import copies an "
+                f"alias's key file in. An encrypted key needs its key "
+                f"passphrase stored in the target's form, or the key loaded "
+                f"into an agent with `ssh-add`; a password login needs its "
+                f"login password stored there. A stored secret is used only "
+                f"while the secrets store is unlocked. ssh said: {detail}")
     if "host key verification failed" in lowered or "known_hosts" in lowered:
         return (f"{target} presented a host key that is not the one pinned "
-                f"in `ssh_host_key`. This is refused rather than accepted: "
-                f"either the host was rebuilt and the pin needs updating, "
-                f"or the connection is not reaching the host you think. "
-                f"ssh said: {detail}")
+                f"for {which}. This is refused rather than accepted: either "
+                f"the host was rebuilt and the pin needs updating in "
+                f"`/ssh`, or the connection is not reaching the host you "
+                f"think. ssh said: {detail}")
     if "connection refused" in lowered:
-        return (f"nothing is listening for SSH at {target}. Check "
-                f"`ssh_host` and `ssh_port`. ssh said: {detail}")
+        return (f"nothing is listening for SSH at {target}. Check the host "
+                f"and port of {which} in `/ssh`. ssh said: {detail}")
     if "timed out" in lowered or "timeout" in lowered:
         return (f"{target} did not answer within {_SSH_CONNECT_TIMEOUT_S}s. "
                 f"ssh said: {detail}")
@@ -990,11 +1267,20 @@ def _ssh() -> SshProbe:
     which asks `ssh_enabled()` first.
     """
     global _ssh_probe
-    if _ssh_probe is None:
-        with _ssh_lock:
-            if _ssh_probe is None:
-                _ssh_probe = _probe_ssh()
-    return _ssh_probe
+    probe = _ssh_probe
+    if probe is not None:
+        return probe
+    with _ssh_lock:
+        probe = _ssh_probe
+        if probe is None:
+            generation = _ssh_generation
+            probe = _probe_ssh()
+            # A target switched while this probed (ROADMAP_v3 §149, ST8):
+            # the answer is about the target the caller asked about, and
+            # the next command probes the new one.
+            if generation == _ssh_generation:
+                _ssh_probe = probe
+    return probe
 
 
 def _reset_ssh_probe() -> None:
@@ -1005,9 +1291,13 @@ def _reset_ssh_probe() -> None:
     every test (TECHNICAL_DEBT 27). Like `_reset_wsl_probe`, it owns more
     than the memo, which is why the fixture goes through it.
     """
-    global _ssh_probe, _ssh_known_hosts_path
+    global _ssh_probe, _ssh_known_hosts_path, _ssh_known_hosts_key
+    global _ssh_active_memo, _ssh_generation
     with _ssh_lock:
         _ssh_probe = None
+        _ssh_active_memo = None
+        _ssh_generation = 0
+        _ssh_known_hosts_key = ""
         if _ssh_known_hosts_path:
             try:
                 os.unlink(_ssh_known_hosts_path)
@@ -1018,10 +1308,20 @@ def _reset_ssh_probe() -> None:
 
 def ssh_available() -> bool:
     """Whether an SSH command could run: enabled AND a host answered AND
-    the stored credentials have not already been refused."""
+    the stored credentials have not already been refused AND none it may
+    need is behind a locked store (ROADMAP_v3 §149, ST5).
+
+    The lock is asked BEFORE the probe, and that order is the point: a probe
+    made with the store locked would connect key-only, and its failure is
+    remembered for the process -- the silent drop ST5 removes."""
     if _ssh_auth_rejected:
         return False
-    return ssh_enabled() and _ssh().target is not None
+    if not ssh_enabled() or _ssh_locked_reason():
+        return False
+    try:
+        return _ssh().target is not None
+    except SandboxUnavailable:
+        return False  # the store locked during the probe; nothing was stored
 
 
 def ssh_target() -> str:
@@ -1034,9 +1334,64 @@ def ssh_target() -> str:
     probe = _ssh_probe
     if probe is not None and probe.target:
         return probe.target
-    user = (config.SSH_USER or "").strip()
-    host = (config.SSH_HOST or "").strip()
-    return f"{user}@{host}" if (user and host) else host
+    record, _ = _ssh_active()
+    return record.address if record is not None else ""
+
+
+def ssh_target_named() -> str:
+    """`name (user@host)` of the target the next SSH command goes to, read
+    without probing, or "" when there is none (ROADMAP_v3 §149, ST8).
+
+    The approval and the result name the TARGET and not only its address,
+    because two saved targets can share one -- the same machine as two
+    users, or behind two ports -- and the name is the one the person picked
+    in `/ssh`.
+    """
+    record, _ = _ssh_active()
+    return f"{record.name} ({record.address})" if record is not None else ""
+
+
+def ssh_target_status() -> tuple:
+    """`(label, detail)` naming where SSH commands go, for the TUI's sidebar
+    line and the launch banner (ST8, ST24); `("", "")` while the backend is
+    off.
+
+    §40's UN3 shape -- one source, a short half for the twenty-column
+    sidebar and a sentence for the banner -- so the two never describe the
+    target differently. Read as the backend reads it (ST12): the target the
+    NEXT command uses, which a change made by another process does not move
+    until the next launch.
+    """
+    if not ssh_enabled():
+        return "", ""
+    record, reason = _ssh_active()
+    if record is None:
+        return ("SSH: no target -- /ssh",
+                f"SSH commands are refused: {reason}.")
+    named = f"{record.name} ({record.address})"
+    picked = _ssh_launch_pick_words(record.name)
+    missing = _ssh_config_reason()
+    if missing:
+        return (f"SSH: {named}, not ready -- /ssh",
+                f"SSH commands go to the target {named} and are refused "
+                f"until it is complete: {missing}.{picked}")
+    return (f"SSH: {named}",
+            f"SSH commands go to the target {named}, port {record.port}, "
+            f"starting in {record.remote_workspace}.{picked}")
+
+
+def _ssh_launch_pick_words(name: str) -> str:
+    """The sentence saying `--ssh-target` picked *name* for this launch
+    only, and what the next launch starts with (ST41); "" otherwise. The
+    sidebar's short half leaves it out: twenty columns hold the name."""
+    if ssh_targets.launch_pick() != name:
+        return ""
+    remembered = ssh_targets.load().active
+    if remembered == name:
+        return ""
+    after = (f"`{remembered}` is remembered for the next launch"
+             if remembered else "none is remembered for the next launch")
+    return f" It was picked for this launch with --ssh-target; {after}."
 
 
 def ssh_unavailable_reason() -> str:
@@ -1055,7 +1410,13 @@ def ssh_unavailable_reason() -> str:
     if _ssh_auth_rejected:
         return ("The SSH backend is on, but no command can run: "
                 f"{_ssh_auth_rejected}.")
-    reason = _ssh().reason
+    locked = _ssh_locked_reason()
+    if locked:
+        return f"The SSH backend is on, but this command cannot run: {locked}."
+    try:
+        reason = _ssh().reason
+    except SandboxUnavailable as exc:
+        return f"The SSH backend is on, but this command cannot run: {exc}"
     return (f"The SSH backend is on, but no command can run: {reason}."
             if reason else "")
 
@@ -1073,23 +1434,180 @@ _ssh_auth_rejected = ""
 
 
 def _ssh_secret_name(suffix: str) -> str:
-    """Where this host's secrets live (SS58).
+    """Where the active target's secrets live, or "" with none active.
 
-    The NAME says which machine it unlocks, and it is built from the
-    configured host rather than from the target, so changing `ssh_user`
-    does not silently orphan the entry the user typed.
+    ROADMAP_v3 §149 (ST3) amends SS58: the NAME says which TARGET it
+    unlocks, `ssh.<target>.<suffix>`, so two users of one host do not share
+    an entry. A target imported from the retired keys is named after its
+    host (ST9), so the names slice 5a's users stored resolve unchanged.
     """
-    return "ssh.%s.%s" % ((config.SSH_HOST or "").strip(), suffix)
+    record, _ = _ssh_active()
+    if record is None:
+        return ""
+    return ssh_targets.secret_name(record.name, suffix)
+
+
+#: ROADMAP_v3 §149 (ST16). The secrets every connection may use; the sudo
+#: password is wanted only by a command that runs as root.
+_SSH_CONNECTION_SECRETS = ("key_passphrase", "login")
+_SSH_SECRET_WORDS = {"key_passphrase": "key passphrase",
+                     "login": "login password",
+                     "sudo": "sudo password"}
+#: Held across the master-passphrase prompt, so two commands arriving at
+#: once (two subagents) put ONE question: the second waits, then finds the
+#: store open.
+_ssh_unlock_lock = threading.Lock()
+
+
+def _ssh_secrets_wanted(record, as_root: bool) -> tuple:
+    """The suffixes of *record*'s secrets that this command would use and
+    the store may hold (ST16): flagged True or not yet checked (ST13), and
+    not quarantined this run."""
+    wanted = () if _ssh_auth_rejected else _SSH_CONNECTION_SECRETS
+    if as_root and not _sudo_rejected.get(BACKEND_SSH):
+        wanted += ("sudo",)
+    return tuple(s for s in wanted if record.holds(s) is not False)
+
+
+def ssh_store_wanted(as_root: bool = False):
+    """`(target, suffixes)` when a command bound for the active target needs
+    the secrets store opened first, else None (ROADMAP_v3 §149, ST5, ST16).
+
+    "Nothing stored" is read from the target's flags, never from a locked
+    store answering empty, so a key-and-agent target -- all three False --
+    is never asked about and gets slice 4's argv option for option (SS63).
+    No store file means nothing can be stored, whatever stale flags say.
+    """
+    if not ssh_enabled():
+        return None
+    record, _ = _ssh_active()
+    if record is None or secrets.is_unlocked() or not secrets.exists():
+        return None
+    held = _ssh_secrets_wanted(record, as_root)
+    return (record, held) if held else None
+
+
+def _ssh_secret_words(suffixes) -> str:
+    words = [_SSH_SECRET_WORDS[s] for s in suffixes]
+    return words[0] if len(words) == 1 else (
+        ", ".join(words[:-1]) + " and " + words[-1])
+
+
+def _ssh_locked_reason(as_root: bool = False) -> str:
+    """Why this command cannot be sent while the store is locked, or "".
+
+    The BACKSTOP to the prompt: the loop asks for the master passphrase
+    before the gate does (ST5), so this is reached with the store still
+    locked only when nobody opened it -- `dispatch()` called directly, or the
+    store locked again in between. Nothing drops to key-only."""
+    wanted = ssh_store_wanted(as_root)
+    if wanted is None:
+        return ""
+    record, held = wanted
+    return (f"the secrets store is locked, and the SSH target "
+            f"`{record.name}` may need its {_ssh_secret_words(held)} from "
+            f"it, so nothing was sent to {record.address}. The person is "
+            f"asked for the master passphrase when a command bound for the "
+            f"target comes up for approval; `/secrets list` also opens the "
+            f"store, and `/ssh` shows the target")
+
+
+def ssh_unlock_for(as_root: bool, ask) -> Optional[str]:
+    """Open the secrets store at the first command that needs it (ST5).
+
+    *ask(title, body)* puts the §23 SECRET request to the person and returns
+    what they typed, or None for no answer, a dismissal, or no one to ask;
+    it is None itself when the run has no channel at all. Returns the
+    sentence that refuses this command, or None to go on -- with the store
+    open, or with nothing to open.
+
+    Asked BEFORE the gate, because the gate's answer depends on it: a root
+    command's refusal and the probe both read the store. A refusal is never
+    followed by a key-only attempt (ST5), and the next command asks again
+    (ST17, the owner's choice in batch 340): every command over SSH already
+    asks for approval, so this adds no new kind of repeated prompt.
+
+    The prompt names the target, its address and what the store may hold for
+    it -- the target file's words, which a person wrote -- and NOT the
+    command, which the model wrote and which the approval right after it
+    shows: a passphrase prompt is no place for text a model chose.
+    """
+    with _ssh_unlock_lock:
+        wanted = ssh_store_wanted(as_root)
+        if wanted is None:
+            return None
+        record, held = wanted
+        words = _ssh_secret_words(held)
+        if ask is None:
+            return (f"This command needs the secrets store, which is locked: "
+                    f"the SSH target `{record.name}` may need its {words} "
+                    f"from it, and this run has no one to ask for the master "
+                    f"passphrase. Nothing was sent to {record.address}. A "
+                    f"target whose stored secrets are needed cannot be used "
+                    f"unattended; one that signs in with a key or the agent "
+                    f"can (`/ssh`). Do not retry it in this run.")
+        verb = "holds" if all(record.holds(s) for s in held) else "may hold"
+        answer = ask(
+            f"Unlock the secrets store for the SSH target {record.name}",
+            f"The next command runs on {record.address} (SSH target "
+            f"{record.name}), and the secrets store {verb} its {words}. Type "
+            f"the master passphrase to open the store for this session; the "
+            f"command is then shown for approval. Dismiss this to refuse the "
+            f"command: nothing is sent.\n\nStored at {secrets.store_path()}.")
+        if not answer:
+            return (f"The person was asked for the master passphrase that "
+                    f"opens the secrets store for the SSH target "
+                    f"`{record.name}` and did not give it, so nothing was sent "
+                    f"to {record.address}. Do not retry unless they ask you "
+                    f"to: the next command bound for the target asks again, "
+                    f"and `/ssh` shows what it holds.")
+        try:
+            secrets.unlock(answer)
+        except secrets.NoStore:
+            return None  # removed while asking: nothing can be stored now
+        except secrets.WrongPassphrase:
+            return (f"The master passphrase typed did not open the secrets "
+                    f"store, so nothing was sent to {record.address}. The "
+                    f"next command bound for the SSH target `{record.name}` "
+                    f"asks again.")
+        except secrets.SecretsError as exc:
+            return (f"The secrets store could not be opened ({exc}), so "
+                    f"nothing was sent to {record.address}. `/secrets status` "
+                    f"says what state it is in.")
+        finally:
+            answer = None
+        logger.info("ssh: the secrets store was opened for target %s",
+                    record.name)
+        return None
+
+
+def _correct_ssh_flags(names: list) -> None:
+    """`secrets.on_change`'s listener: the targets' flags from the names the
+    open store holds (ST13). A file that cannot be written is logged, never
+    raised -- the unlock or the write that called this has happened."""
+    try:
+        changed = ssh_targets.correct_stored(names)
+    except ssh_targets.TargetsError as exc:
+        logger.warning("ssh: the targets' stored flags were not corrected: %s",
+                       exc)
+        return
+    if changed:
+        logger.info("ssh: stored flags corrected for %s", ", ".join(changed))
 
 
 def _ssh_stored_secrets() -> dict:
-    """`{askpass logical name -> Secret}` for the configured host.
+    """`{askpass logical name -> Secret}` for the active target.
 
-    Empty means "nothing is stored, or the store is locked", and empty is
-    what keeps slice 4's behaviour EXACTLY as it shipped: `_ssh_connection_argv`
-    reads this and, with nothing here, builds the argv it always built,
-    option for option. A user on key-and-agent auth is not moved by this
-    batch at all.
+    Empty means "nothing is stored", and empty is what keeps slice 4's
+    behaviour EXACTLY as it shipped: `_ssh_connection_argv` reads this and,
+    with nothing here, builds the argv it always built, option for option.
+    A user on key-and-agent auth is not moved at all.
+
+    A LOCKED STORE IS NOT "NOTHING STORED" (ROADMAP_v3 §149, ST5). Read with
+    the store locked, a target whose flags say it may hold a key passphrase
+    or a login password raises `SandboxUnavailable` rather than answering
+    empty: empty would build the key-only argv and send the command anyway.
+    A target whose flags are all False answers empty, as it always did.
 
     Reads through `secrets` rather than holding anything: this module never
     stores a plaintext, and the `Secret`s handed out live only for the
@@ -1097,7 +1615,7 @@ def _ssh_stored_secrets() -> dict:
     """
     if _ssh_auth_rejected:
         return {}
-    if not (config.SSH_HOST or "").strip():
+    if _ssh_active()[0] is None:
         return {}
     found = {}
     try:
@@ -1116,8 +1634,16 @@ def _ssh_stored_secrets() -> dict:
         # the one kept: the store can lock BETWEEN a check and a read --
         # the askpass listener refuses on its own thread, and a file that
         # changed on disk locks inside `secrets.get` itself -- and no
-        # check above can cover that gap. Nothing stored is the safe
-        # reading, and it is also the true one.
+        # check above can cover that gap.
+        #
+        # Since ROADMAP_v3 §149 (ST5) "nothing stored" is read from the
+        # target's flags: all False is slice 4, and anything the store may
+        # hold refuses the command instead of sending it key-only.
+        locked = _ssh_locked_reason()
+        if locked:
+            raise SandboxUnavailable(
+                f"The SSH backend is on, but this command cannot run: "
+                f"{locked}.") from None
         return {}
     return found
 
@@ -1129,12 +1655,15 @@ def _note_ssh_auth_failure(stderr: str, used_secrets: bool) -> None:
         return
     if "Permission denied" not in stderr:
         return
+    # ROADMAP_v3 §149 (ST42): `/ssh` lifts this when the person replaces
+    # what was refused, so the sentence says that instead of "restart".
     _ssh_auth_rejected = (
-        "the stored credentials for this host were refused by the server. "
-        "They will not be tried again this run, so a wrong value cannot "
-        "walk the account into a lockout. Fix them with `/secrets set "
-        "%s` (or `%s`) and restart"
-        % (_ssh_secret_name("login"), _ssh_secret_name("key_passphrase")))
+        f"the server refused the stored credentials of "
+        f"{_ssh_target_label()}. They are not offered again this run unless "
+        f"they are replaced, so a wrong value cannot walk the account into "
+        f"a lockout. Replace the key passphrase or login password in `/ssh` "
+        f"and the next command tries the new one; outside the TUI, run "
+        f"{_ssh_edit_hint()} and launch again")
     logger.warning("ssh: stored credentials refused; quarantined for this run")
 
 
@@ -1142,6 +1671,16 @@ def _reset_ssh_auth_quarantine() -> None:
     """Tests only."""
     global _ssh_auth_rejected
     _ssh_auth_rejected = ""
+
+
+# ROADMAP_v3 §149 (ST8, ST12): a change this process writes to the targets
+# store reaches the backend before its next command.
+ssh_targets.on_change(_ssh_target_changed)
+# ST42: a form save that replaces a refused secret lifts its quarantine.
+ssh_targets.on_secrets_replaced(_ssh_secrets_replaced)
+# ST13: whenever the secrets store opens or changes, the targets' flags are
+# corrected from the names it holds.
+secrets.on_change(_correct_ssh_flags)
 
 
 def _ssh_env() -> dict:
@@ -1258,7 +1797,8 @@ def _ssh_connection_argv(binary: str, target: str, known: str) -> list[str]:
         "-o", f"ServerAliveInterval={_SSH_ALIVE_INTERVAL_S}",
         "-o", f"ServerAliveCountMax={_SSH_ALIVE_COUNT_MAX}",
     ]
-    identity = (config.SSH_IDENTITY_FILE or "").strip()
+    record, _ = _ssh_active()
+    identity = record.identity_file.strip() if record is not None else ""
     if identity:
         argv += ["-i", identity]
         # Only meaningful WITH an identity: it restricts ssh to the keys
@@ -1266,7 +1806,8 @@ def _ssh_connection_argv(binary: str, target: str, known: str) -> list[str]:
         # it would rule out the agent, which SS47 explicitly allows as the
         # other way to authenticate without this harness holding a secret.
         argv += ["-o", "IdentitiesOnly=yes"]
-    argv += ["-p", str(config.SSH_PORT or 22), target]
+    port = record.port if record is not None else ssh_targets.DEFAULT_PORT
+    argv += ["-p", str(port), target]
     return argv
 
 
@@ -1335,11 +1876,12 @@ def _ssh_known_hosts() -> str:
     probe = _ssh_probe
     if probe is not None and probe.known_hosts:
         return probe.known_hosts
-    if _ssh_known_hosts_path:
-        return _ssh_known_hosts_path
-    pinned = (config.SSH_HOST_KEY or "").strip()
+    record, _ = _ssh_active()
+    pinned = record.host_key.strip() if record is not None else ""
     if not pinned:
         return ""
+    if _ssh_known_hosts_path and _ssh_known_hosts_key == pinned:
+        return _ssh_known_hosts_path
     try:
         return _write_known_hosts(pinned)
     except OSError:
@@ -1349,14 +1891,15 @@ def _ssh_known_hosts() -> str:
 def _ssh_argv(command: str, *,
               session_timeout_s: Optional[int] = None,
               as_root: bool = False) -> list[str]:
-    """The argv that runs *command* on the configured host.
+    """The argv that runs *command* on the active target's host.
 
     `_wsl_argv`'s opposite number. There is no `argv_mode` parameter and
     that absence is the decision: see `_ssh_remote_script`.
     """
     probe = _ssh_probe
     known = _ssh_known_hosts()
-    workspace = (config.SSH_REMOTE_WORKSPACE or "").strip()
+    record, _ = _ssh_active()
+    workspace = record.remote_workspace.strip() if record is not None else ""
     binary = (probe.binary if probe is not None and probe.binary
               else _ssh_binary())
     return _ssh_connection_argv(binary, ssh_target(), known) + [
@@ -1422,7 +1965,7 @@ def _sudo_secret_name(backend: str) -> str:
     if backend == BACKEND_WSL:
         return "wsl.%s.sudo" % (wsl_distro() or "")
     if backend == BACKEND_SSH:
-        return "ssh.%s.sudo" % ((config.SSH_HOST or "").strip())
+        return _ssh_secret_name("sudo")
     return ""
 
 
@@ -1475,7 +2018,28 @@ def sudo_refusal(backend: str):
         quarantined = _sudo_rejected.get(backend)
         if quarantined:
             return quarantined
+        # ROADMAP_v3 §149 (ST5): a sudo password the active target's flags
+        # say the store may hold, behind a locked store, is not "no sudo
+        # password". The loop asks for the master passphrase before the gate
+        # reads this; here it was not given.
+        locked = (_ssh_locked_reason(as_root=True)
+                  if backend == BACKEND_SSH else "")
+        if locked:
+            return ("This command asked to run as root and cannot run: "
+                    f"{locked}.")
         if _sudo_secret(backend) is None:
+            if backend == BACKEND_SSH:
+                # ROADMAP_v3 §149 (ST3, ST11): the form writes the entry, so
+                # the sentence names the form, not `/secrets set`. A locked
+                # store never reaches here: `_ssh_locked_reason` answered.
+                return (
+                    f"This command asked to run as root, and no sudo password "
+                    f"is stored for {_ssh_target_label()}. Nothing is asked "
+                    f"and nothing runs, because the stored secret is what "
+                    f"turns root on at all. Store one in `/ssh` (its sudo "
+                    f"password, or \"sudo uses the login password\"; outside "
+                    f"the app, {_ssh_edit_hint()}) and run the command "
+                    f"again.")
             name = _sudo_secret_name(backend)
             return (
                 f"This command asked to run as root, and no sudo password "
@@ -1516,6 +2080,18 @@ def _note_sudo_auth_failure(stderr: str, backend: str,
     if not used_secret or _sudo_rejected.get(backend):
         return
     if "uthentication fail" not in stderr and "incorrect password" not in stderr:
+        return
+    if backend == BACKEND_SSH:
+        # ROADMAP_v3 §149 (ST42): `/ssh` lifts this when the person
+        # replaces the password, so the sentence says that.
+        _sudo_rejected[backend] = (
+            f"The stored sudo password of {_ssh_target_label()} was refused. "
+            f"It is not offered again this run unless it is replaced, so a "
+            f"wrong value cannot walk the account towards a lockout. Replace "
+            f"it in `/ssh` and the next command tries the new one; outside "
+            f"the TUI, run {_ssh_edit_hint()} and launch again.")
+        logger.warning("sudo: stored password refused on %s; quarantined "
+                       "for this run", backend)
         return
     name = _sudo_secret_name(backend)
     _sudo_rejected[backend] = (
@@ -3082,12 +3658,13 @@ def _ssh_workspace_refusal(stderr: str) -> str:
     (SS52), because either alone is guessable: 125 is inside `timeout`'s
     own vocabulary, and a command is free to print any string it likes.
     """
-    workspace = (config.SSH_REMOTE_WORKSPACE or "").strip()
+    record, _ = _ssh_active()
+    workspace = record.remote_workspace.strip() if record is not None else ""
     detail = " ".join(stderr.split())[:200]
     return (f"The remote working directory {workspace!r} could not be "
             f"entered on {ssh_target()}, so nothing was run. This is "
-            f"refused rather than run somewhere else -- `ssh_remote_"
-            f"workspace` names where approved work happens, and a command "
+            f"refused rather than run somewhere else -- the target's remote "
+            f"folder names where approved work happens, and a command "
             f"that silently ran in the login home would report success "
             f"from a place nobody named. The remote said: {detail}")
 
@@ -3103,10 +3680,10 @@ def _ssh_failed_to_start(stderr: str) -> str:
 
 def _run_ssh(command: str, workspace_dir: str,
              as_root: bool = False) -> dict:
-    """Run a command on the configured remote host (ROADMAP_v3 §49, slice 4).
+    """Run a command on the active SSH target (ROADMAP_v3 §49, slice 4; §149).
 
     *workspace_dir* is the LOCAL workspace and is deliberately unused: the
-    command runs in `ssh_remote_workspace`, on a filesystem this process
+    command runs in the active target's remote folder, on a filesystem this process
     cannot see. That gap is the trap this backend is most able to set --
     `write` saves a file locally and a shell here cannot read it -- and it
     is disclosed in the tool description and the approval notice rather
@@ -3458,9 +4035,15 @@ def run_sandboxed(
         # `ran_on` is "ssh", not the host and not a container. `_annotate`
         # already takes it as a string, so the disclosure costs nothing
         # here -- what it buys is that a result can never imply the
-        # command ran on this machine.
-        return _annotate(_run_ssh(command, workspace_dir, needs_root),
-                         profile, "ssh", needs_root)
+        # command ran on this machine. ROADMAP_v3 §149 (ST8): and WHICH
+        # machine, by the target's name, read before the run so a switch
+        # landing during it cannot relabel it.
+        named = ssh_target_named()
+        result = _annotate(_run_ssh(command, workspace_dir, needs_root),
+                           profile, "ssh", needs_root)
+        if isinstance(result, dict) and "ran_on" in result and named:
+            result["ssh_target"] = named
+        return result
 
     # HOST_READ names a file the container cannot see, so it has exactly
     # one backend and takes it before Docker is even considered.

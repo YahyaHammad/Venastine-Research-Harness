@@ -21,6 +21,7 @@ from datetime import datetime
 import pytest
 from textual.app import App
 
+import ssh_targets
 from core import ansi
 from tests.conftest import settle
 from tui import screens
@@ -105,6 +106,20 @@ DECIDING = {
     "accounts": lambda: screens.AccountPickerScreen([("a", HOSTILE)]),
     "provider-form": lambda: screens.ProviderFormScreen(
         HOSTILE, {"API_URL": "https://x"}),
+    # ROADMAP_v3 §149. A row and a refusal are the app's sentences about a
+    # file a person or a process may have written; the name and the host
+    # are drawn in the title and the host key's words as well as a field.
+    "ssh-picker": lambda: screens.SshPickerScreen([("t", HOSTILE)]),
+    "ssh-form": lambda: screens.SshFormScreen(
+        HOSTILE, {"host": HOSTILE, "host_key": HOSTILE}, error=HOSTILE),
+    # Batch 342. An alias's name and address come from ~/.ssh/config, and
+    # the host key list's title names the host the person typed.
+    "ssh-aliases": lambda: screens.SshAliasScreen(
+        [ssh_targets.Alias(HOSTILE, HOSTILE, HOSTILE)]),
+    "ssh-host-keys": lambda: screens.SshHostKeyScreen(
+        ssh_targets.host_keys(
+            "h ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBrp9674VRsuSNyu4Pwz3XphVg4rHD"
+            "+BU0k1xLTPhT8G"), where=HOSTILE),
 }
 
 # Nothing is decided on these, so they strip SILENTLY (batch 152's rule).
