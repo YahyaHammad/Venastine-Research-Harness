@@ -8,9 +8,15 @@ install succeeds does the source replace the active app. Old app and
 runtime directories remain available for recovery; no user directory is purged.
 Then the command's directory goes on PATH for new terminals, unless the user
 opts out: the user PATH on Windows, the user's own shell's startup file elsewhere.
+
+The optional benchmark runner (bench/, ROADMAP_v4) is a step of its own after
+the harness is in place, and it never fails the install: it needs Python
+3.12+, so where none is found it is skipped with a warning.
 """
 
 import argparse
+import contextlib
+import hashlib
 import json
 import os
 import re
@@ -32,6 +38,16 @@ MARKER = ".venastine-install.json"
 RUNTIME = ".venastine-runtime.json"
 NO_MODIFY_PATH = "VENASTINE_NO_MODIFY_PATH"
 NO_UV = "VENASTINE_NO_UV"
+NO_BENCH = "VENASTINE_NO_BENCH"
+BENCH_RUNTIME = ".venastine-bench.json"
+# Harbor, which runs the benchmarks, needs Python 3.12+.
+BENCH_PYTHON = (3, 12)
+# The newest first, so a machine with several gets its best one.
+BENCH_PYTHON_NAMES = ("python3.14", "python3.13", "python3.12")
+# Prints the interpreter's own path when it can build the bench venv:
+# new enough, with venv and ensurepip (Debian ships them separately).
+BENCH_PROBE = ("import sys, venv, ensurepip; "
+               f"print(sys.executable) if sys.version_info >= {BENCH_PYTHON} else sys.exit(1)")
 # ROADMAP_v3 §93. The same pinned set pip installs, 3-8x sooner where measured.
 # COPY, NEVER uv's DEFAULT LINK: on Linux and Windows that hardlinks each file
 # out of uv's cache, so the runtime's code would be one inode with a file
@@ -113,16 +129,18 @@ def runtime_python(runtime):
     return runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def install_requirements(runtime, requirements, uv=None, cwd=None):
+def install_requirements(runtime, requirements, uv=None, cwd=None, base=None):
     """Build the venv at `runtime` with `requirements` in it; return "uv" or "pip".
 
     `python -m venv` either way, so the runtime holds pip as it always has.
     A uv that fails -- too old, or blind to a mirror only pip.conf names --
     costs a fresh venv and a pip install, never the installation. `cwd`
     keeps uv from reading a project's settings in the caller's directory.
+    `base` is the interpreter the venv is made from: this one by default.
     """
     python = runtime_python(runtime)
-    run([sys.executable, "-m", "venv", str(runtime)])
+    base = str(base or sys.executable)
+    run([base, "-m", "venv", str(runtime)])
     if uv:
         try:
             run([uv, *UV_INSTALL, "--python", str(python), "-r", str(requirements)], cwd=cwd)
@@ -130,7 +148,7 @@ def install_requirements(runtime, requirements, uv=None, cwd=None):
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"uv could not install them ({error}); starting again with pip.", flush=True)
             shutil.rmtree(runtime)
-            run([sys.executable, "-m", "venv", str(runtime)])
+            run([base, "-m", "venv", str(runtime)])
     run([str(python), "-m", "pip", "install", "--disable-pip-version-check", "-r", str(requirements)])
     return "pip"
 
@@ -143,9 +161,9 @@ def sync_config(python, app, *args):
         print(f"Config history could not be updated: {error}", file=sys.stderr)
 
 
-def launcher_text(python, app, windows=None):
+def launcher_text(python, app, windows=None, script="bin/venastine.py"):
     windows = os.name == "nt" if windows is None else windows
-    script = app / "bin" / "venastine.py"
+    script = app / script
     if any(c in str(python) + str(script) for c in '\r\n"'):
         raise ValueError("Install paths must not contain newlines or double quotes")
     if windows:
@@ -302,7 +320,122 @@ def put_on_path(bin_dir, command, modify):
     return True, notes
 
 
-def install(ref, root, bin_dir, modify_path=False, uv=None):
+def probe_python(argv):
+    """The path of the interpreter `argv` starts, if it can build the bench
+    venv (BENCH_PROBE); None otherwise, including when it cannot start."""
+    try:
+        result = subprocess.run([*argv, "-c", BENCH_PROBE], check=False, capture_output=True,  # nosec B603 - fixed probe, argument list
+                                text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = result.stdout.strip().splitlines()
+    return lines[-1].strip() if result.returncode == 0 and lines else None
+
+
+def bench_python(uv=None):
+    """A Python 3.12+ for the bench venv: this interpreter, then versioned
+    names on PATH (the `py` launcher's on Windows), then one uv already has.
+    Nothing is ever downloaded."""
+    candidates = [[sys.executable]]
+    if os.name == "nt" and shutil.which("py"):
+        candidates += [["py", f"-{name.removeprefix('python')}"] for name in BENCH_PYTHON_NAMES]
+    candidates += [[found] for found in map(shutil.which, BENCH_PYTHON_NAMES) if found]
+    for argv in candidates:
+        found = probe_python(argv)
+        if found:
+            return found
+    if uv:
+        try:
+            result = subprocess.run([uv, "python", "find", "--system", "--no-python-downloads",  # nosec B603 - fixed arguments
+                                     ">={}.{}".format(*BENCH_PYTHON)],
+                                    check=False, capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        lines = result.stdout.strip().splitlines()
+        if result.returncode == 0 and lines:
+            return probe_python([lines[-1].strip()])
+    return None
+
+
+def bench_command(bin_dir):
+    return bin_dir / ("venastine-bench.cmd" if os.name == "nt" else "venastine-bench")
+
+
+def owns_bench_command(command, app):
+    """Whether `command` is a bench launcher this installer wrote for `app`."""
+    if command.is_symlink() or not command.is_file():
+        return False
+    text = command.read_bytes()
+    script = str(app / "bench" / "cli.py")
+    token = f'"{script.replace("%", "%%")}"' if os.name == "nt" else shlex.quote(script)
+    marks = [f"# {OWNER}".encode(), f"@rem {OWNER}".encode()]
+    return any(line in marks for line in text.splitlines()[:2]) and token.encode() in text
+
+
+def install_bench(app, bin_dir, uv=None, previous=None, cwd=None):
+    """Install the benchmark runner beside the harness. Never raises: the
+    harness is already installed, and this step only adds to it. Returns
+    the lines to print, each with whether it is a warning.
+
+    `previous` is the record of the bench environment the last install
+    made. When its requirements are the same and it still runs, it is used
+    again: Harbor's environment is several hundred megabytes, too much to
+    build afresh for every update of the harness."""
+    command = bench_command(bin_dir)
+    requirements = app / "bench" / "requirements.txt"
+    notes = []
+
+    def drop_stale(reason):
+        # A launcher of ours would run this version's code with an older
+        # environment; one we did not write is never touched.
+        if owns_bench_command(command, app):
+            command.unlink()
+            notes.append((True, f"{reason} Removed the earlier venastine-bench command."))
+        else:
+            notes.append((True, reason))
+        return notes
+
+    if not requirements.is_file() or not (app / "bench" / "cli.py").is_file():
+        return drop_stale("This version has no benchmark runner.") if owns_bench_command(command, app) else notes
+    if command.exists() or command.is_symlink():
+        if not owns_bench_command(command, app):
+            return [(True, f"Skipped the benchmark runner: another command already exists at {command}.")]
+    try:
+        digest = hashlib.sha256(requirements.read_bytes()).hexdigest()
+        record = None
+        if (previous and previous.get("requirements_sha256") == digest
+                and Path(previous.get("python", "")).is_file()
+                and probe_python([previous["python"]])):
+            record = {**previous, "reused": True}
+        else:
+            base = bench_python(uv)
+            if base is None:
+                return drop_stale("Skipped the benchmark runner (venastine-bench): it needs Python "
+                                  f"{'.'.join(map(str, BENCH_PYTHON))}+ and none was found. Install one "
+                                  "and run the installer again to add it.")
+            runtime = Path.home() / ".config/venastine/runtime" / ("bench-" + uuid.uuid4().hex)
+            print(f"Installing the benchmark runner with {base}\n  environment: {runtime}", flush=True)
+            try:
+                installer = install_requirements(runtime, requirements, uv, cwd=cwd, base=base)
+            except BaseException:
+                shutil.rmtree(runtime, ignore_errors=True)
+                raise
+            record = {"python": str(runtime_python(runtime)), "base": base,
+                      "requirements_sha256": digest, "installer": installer}
+        write_json(app / BENCH_RUNTIME, {k: v for k, v in record.items() if k != "reused"})
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        command.write_text(launcher_text(Path(record["python"]), app, script="bench/cli.py"),
+                           encoding="utf-8", newline="\n")
+        command.chmod(command.stat().st_mode | 0o111)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        return drop_stale(f"Skipped the benchmark runner: it could not be installed ({error}). "
+                          "The harness is installed; run the installer again to retry.")
+    reused = " (its environment is unchanged)" if record.get("reused") else ""
+    notes.append((False, f"Installed the benchmark runner: {command}{reused}."))
+    return notes
+
+
+def install(ref, root, bin_dir, modify_path=False, uv=None, bench=True):
     root, bin_dir = root.expanduser().resolve(), bin_dir.expanduser().resolve()
     app = root / "app"
     command = bin_dir / ("venastine.cmd" if os.name == "nt" else "venastine")
@@ -356,8 +489,11 @@ def install(ref, root, bin_dir, modify_path=False, uv=None):
             bin_dir.mkdir(parents=True, exist_ok=True)
             first_run = not app.exists()
             backup = root / ("previous-" + uuid.uuid4().hex)
+            previous_bench = None
             if not first_run:
                 previous = json.loads((app / RUNTIME).read_text(encoding="utf-8"))
+                with contextlib.suppress(OSError, ValueError):
+                    previous_bench = json.loads((app / BENCH_RUNTIME).read_text(encoding="utf-8"))
                 sync_config(previous["python"], app, "--mirror")
                 app.rename(backup)
             try:
@@ -375,7 +511,19 @@ def install(ref, root, bin_dir, modify_path=False, uv=None):
                     command.unlink()
                 raise
             sync_config(python, app, *(["--first-run"] if first_run else []))
-        print(f"Installed {version} ({commit[:12]}).")
+        print(f"Installed {version} ({commit[:12]}).", flush=True)
+        # After the harness is in place, and never fatal (install_bench).
+        if bench:
+            with tempfile.TemporaryDirectory(prefix="download-", dir=root) as temporary:
+                bench_notes = install_bench(app, bin_dir, uv, previous_bench, cwd=temporary)
+        else:
+            bench_notes = []
+            if owns_bench_command(bench_command(bin_dir), app):
+                bench_command(bin_dir).unlink()
+                bench_notes.append((False, "Removed the venastine-bench command an earlier install made "
+                                           f"({NO_BENCH} or --no-bench)."))
+        for warning, note in bench_notes:
+            print(("Warning: " if warning else "") + note, file=sys.stderr if warning else sys.stdout, flush=True)
         # After the swap, and never fatal: the install is complete either way.
         by_name, notes = put_on_path(bin_dir, command, modify_path)
         for note in notes:
@@ -397,12 +545,15 @@ def main(argv=None):
     parser.add_argument("--no-uv", action="store_true",
                         default=os.environ.get(NO_UV, "") not in ("", "0"),
                         help=f"install with pip even when uv is on PATH (or set {NO_UV}=1)")
+    parser.add_argument("--no-bench", action="store_true",
+                        default=os.environ.get(NO_BENCH, "") not in ("", "0"),
+                        help=f"leave out the optional benchmark runner, venastine-bench (or set {NO_BENCH}=1)")
     args = parser.parse_args(argv)
     if sys.version_info < (3, 11):  # noqa: UP036 - standalone bootstrap must diagnose an older host
         parser.error("Python 3.11+ is required")
     try:
         install(args.ref, args.install_dir, args.bin_dir, modify_path=not args.no_modify_path,
-                uv=None if args.no_uv else shutil.which("uv"))
+                uv=None if args.no_uv else shutil.which("uv"), bench=not args.no_bench)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Installation failed: {error}", file=sys.stderr)
         return 1

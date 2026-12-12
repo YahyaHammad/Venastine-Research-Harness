@@ -6810,3 +6810,12 @@ the only reason it lands now is that the review happened now.
 | **`PipelineRun.confidence_weights`** | `test_the_run_keeps_the_weights_it_was_scored_with` | Batch 285 (AD1). Set where the pipeline resolves `effective_confidence`; a test patching that function sees its return value kept on the run |
 | ~~`test_critic_routing_sends_3a_3b_6c_to_critic_model`~~ | `test_critic_routing_sends_3a_3b_6b_to_critic_model` | Batch 285. Renamed for the passes it asserts: the critic runs 3a, 3b and 6b, and 6c makes no model call |
 | **The fake `models` endpoint records its options** | `test_a_window_retrieve`, `test_an_anthropic_effort_retrieve` | Batch 284 (MW2). `retrieve` and `list` take `**options` and `get` takes `config`; each call appends `(method, options)` to `.options` |
+
+## The benchmark runner (ROADMAP_v4 §15x, batch set at merge)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`install.install(..., bench=True)`**, and `main()` passes `bench=` | `test_the_opt_out_comes_from_the_flag_or_the_environment`, `test_main_hands_over_the_uv_on_path_unless_told_not_to` | BI5. A stand-in `install` takes `bench` too; `main()` passes `bench=not args.no_bench` |
+| **`install_requirements(..., base=None)`** | `test_bi1_a_python_312_gets_the_runner_in_an_environment_of_its_own` | BI1. The venv is made from `base`, `sys.executable` when it is none, so every harness runtime is built as before |
+| **A source with `bench/requirements.txt` and `bench/cli.py` runs the bench step** | `TestTheBenchmarkRunner` | BI1-BI7. `source_zip()` has no `bench/`, so the older installer tests reach no Python search; a test that adds one stubs `bench_python` and `probe_python`, as the `bench` fixture does |
+| **`bench/venastine_bench/source.py` reads GitHub only** | `test_anything_else_is_refused_before_git`, `test_the_default_is_main_of_the_projects_repository` | The owner's choice: a run tests a pushed commit. A test that needs a repository points the GitHub URL at a temporary one through git's `url.<path>.insteadOf`, given in `GIT_CONFIG_*`, as the `upstream` fixture does |
