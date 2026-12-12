@@ -34,6 +34,7 @@ recorded as an owner decision in `DEVLOG.md`.
 
 - **§151. A Claude request asks for its repeated prefix to be cached** - **(BUILT on branch `claude/prompt-caching`; batch number set at merge)** (no request marked anything with `cache_control`, so every step of a tool loop paid the full input price for the tool list, the system prompt and the whole conversation again, although each step repeats all of it)
 - **§152. A tool call that failed twice, unchanged, is not run a third time** - **(BUILT on branch `claude/repeat-detector`; batch number set at merge)** (a model that gets an error back sometimes sends the same call again and again, paying for the whole prompt each time to be told the same thing)
+- **§153. A tool error says what happened and what to do next** - **(BUILT on branch `claude/tool-error-templates`; batch number set at merge)** (a call with a missing or impossible argument reached the handler and failed however the handler failed, and the harness's own errors said that a call was stopped but not what to do instead)
 
 ---
 
@@ -112,3 +113,47 @@ told. Nothing in the loop noticed: every call was asked about and run as if it w
   are different calls, and both run.
 - **Not studied yet.** The key is off until a study case measures it; the misleading-source study
   cases planned in this document are where that run belongs.
+
+---
+
+## §153. A tool error says what happened and what to do next
+
+**From the December 2026 harness-research review, decided with the owner and built on branch
+`claude/tool-error-templates`** (2026-12-12). A built-in tool call that left out a required argument,
+or named a mode the tool does not have, reached the handler and failed however the handler failed,
+sometimes readably and sometimes not. The harness's own errors ("shell is disabled by policy", "X
+requires approval and was not given") said that a call was stopped, and left the model to guess
+whether to try again. A call in a parallel batch that raised past its own containment was reported
+with the exception's text, which nothing redacted, because the loop built that result itself.
+
+### Decisions (TE1-TE5)
+
+| # | Decision |
+|---|---|
+| **TE1** | **Two checks against the tool's own schema, and no more**: a required argument that is missing, and a value that is not one of the values a property lists (an `enum`, also inside `anyOf` or a `$ref`). No type checks, because the handlers' pydantic models accept "5" for an int on purpose; only the top level. **A required argument that has a default is not needed** (the owner's choice, after the check first refused 29 existing tests): shell lists `rationale` and `requires_network` as required so the model states them, and runs on their defaults when it does not. The message names the argument and the accepted values, never the value sent |
+| **TE2** | **Built-in tools only.** An MCP tool's schema is a third party's, and its server answers for its own arguments |
+| **TE3** | **`check_tool_arguments` in `config.yaml`, `true` by default** (the owner's choice). It runs inside `registry.refusal_reason`, so a call that fails is neither asked about nor run. **A tool's own `refusal_check` answers first** (the owner's choice: a generic message is the last fallback), so a protected path, a session cap or spawn_subagent's own wording still reaches the model |
+| **TE4** | **The harness's own errors follow one pattern**: which tool, that the call was not made, and what to do next. Each keeps the sentence the old string began with, so a log search or a test for it still finds it. A declined call says the person did not approve it, never that the run could not ask |
+| **TE5** | **A crashed parallel call is reported through `check_output_policy`**, with the exception's type and text, and that the other calls in the batch ran normally |
+
+### Built (branch `claude/tool-error-templates`)
+
+- **`tools/argument_check.py`** (new): `problems` (TE1, TE2).
+- **`tools/error_templates.py`** (new): `not_available`, `disabled`, `declined`, `crashed` (TE4,
+  TE5). A leaf.
+- **`tools/registry.py`**: `refusal_reason` asks the tool's own check, then the schema check while the
+  key is on (TE3); the not-available, disabled and declined denials use the templates (TE4).
+- **`core/loop.py`**: `_denial_reason` uses `declined`; a crashed parallel call's result is built by
+  `crashed` and passed through `check_output_policy` (TE5).
+- **`config_schema.py`, `config.yaml`, `CONFIG_ARCHITECTURE.md`**: `check_tool_arguments` (TE3).
+- **Tests**: `tests/test_tool_error_templates.py` (18). Four existing tests now send whole arguments
+  (three in `tests/test_grants.py`, where one also named `write_project_doc`'s argument `doc` instead
+  of `name`), and `tests/test_streaming_loop.py` checks the declined wording by its opening.
+
+### Gap register (§153)
+
+- **A wrong type still reaches the handler** (TE1), which answers as before.
+- **Nested arguments are not checked**: only the top level is.
+- **The model is never told that it left out a defaulted argument** such as `rationale` (TE1).
+- **Not studied yet.** Whether the new wording changes what a model does next is for the study cases
+  planned in this document.

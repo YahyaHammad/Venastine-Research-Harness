@@ -541,7 +541,12 @@ def test_a_human_saying_no_is_not_reframed_as_a_limitation(
     error = _headless_denial("mcp__probe__pathwise", {"path": "/etc/shadow"},
                              mocker, channel=_answering_channel(False))
 
-    assert error == "mcp__probe__pathwise requires approval and was not given"
+    # ROADMAP_v4 §153 (TE4): the old sentence still opens it, and what
+    # follows names the person's answer, not a limit of the run.
+    assert error.startswith(
+        "mcp__probe__pathwise requires approval and was not given: the "
+        "person did not approve this call")
+    assert "no way to ask" not in error
 
 
 def test_a_reachable_tool_is_still_prompted_for(mocker):
