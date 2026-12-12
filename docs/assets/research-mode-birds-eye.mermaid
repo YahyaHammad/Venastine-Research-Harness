@@ -16,8 +16,8 @@ flowchart TD
     P3b["<b>3b · Critic pass</b><br/>critic model · reads the raw response and the<br/>grounded claims, returns fallacies, contradictions,<br/>severity"]
     P3c["<b>3c · Completeness</b><br/>reads the ORIGINAL QUERY AND PLAN ONLY,<br/>never Pass 1's answer, returns gaps + coverage_score"]
     P4["<b>Pass 4 · Assumption audit</b><br/>ALL claims + grounding + critic + completeness<br/>hidden premises · framing · domain gaps<br/>runs BEFORE Pass 5, by design"]
-    P5["<b>Pass 5 · Confidence tiers</b><br/>PURE CODE, ZERO MODEL CALLS<br/>0.5 x grounding + 0.35 x (1 - severity) - 0.15 per flag<br/>- 0.15 x (1 - consistency) when ensemble is on<br/>non-factual capped at 0.65 · thresholds .8 / .55 / .3<br/>ungrounded factual is UNVERIFIED whatever the score<br/>gaps become UNVERIFIED_COVERAGE, not claims"]
-    D1{"<b>Tier in LOW<br/>or UNVERIFIED?</b><br/>pure code"}
+    P5["<b>Pass 5 · Confidence tiers</b><br/>PURE CODE, ZERO MODEL CALLS<br/>0.5 x grounding + 0.35 x (1 - severity) - 0.15 per flag<br/>ensemble: a claim at most half the candidates asserted<br/>is marked contested, not deducted<br/>non-factual capped at 0.65 · thresholds .8 / .55 / .3<br/>ungrounded factual is UNVERIFIED whatever the score<br/>gaps become UNVERIFIED_COVERAGE, not claims"]
+    D1{"<b>Tier in LOW or UNVERIFIED,<br/>or contested?</b><br/>pure code"}
     P6a["<b>Pass 6a · Revise</b><br/>ONE batched call over every flagged claim<br/>each paired with the feedback that flagged it<br/>retry_count increments for the ROUND, not per reply"]
     P6b["<b>Pass 6b · Re-validate</b><br/>critic model · the revised subset only<br/>re-runs 3a + 3b, then Pass 5 re-scores THAT batch<br/>does NOT re-run Pass 4 — assumption flags never clear"]
     D1b{"<b>Still flagged?</b><br/>pure code"}

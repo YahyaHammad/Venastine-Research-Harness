@@ -4423,7 +4423,7 @@ def test_readme_has_bun_and_pnpm_copy_the_package_rather_than_link_it():
 
 
 # ---------------------------------------------------------------------------
-# ---- batch 246: CITATION.cff, and README's Status held to the records ------
+# ---- batch 246: CITATION.cff, and the status page held to the records -----
 # ---------------------------------------------------------------------------
 
 def _citation() -> dict:
@@ -4490,11 +4490,23 @@ def test_citation_cff_states_no_version():
         f"release to write it and change this test with the reason")
 
 
-def _readme_status() -> str:
+def _status_page() -> str:
+    """The status record. It was README's Status section until it moved to
+    docs/STATUS.md, so that README's opening stays short; README keeps a
+    pointer, which `test_readme_status_points_at_the_status_page` holds."""
+    with open(os.path.join(DOCS, "STATUS.md"), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def test_readme_status_points_at_the_status_page():
+    """README's Status section is a pointer to docs/STATUS.md. Without it a
+    reader of README has no way to the record the two tests below hold."""
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
         text = handle.read()
     start = text.index("\n## Status\n")
-    return text[start:text.index("\n## ", start + 1)]
+    section = text[start:text.index("\n## ", start + 1)]
+    assert "(./docs/STATUS.md)" in section, (
+        "README's Status section no longer links docs/STATUS.md")
 
 
 def _section_numbers(spec: str) -> set:
@@ -4511,10 +4523,11 @@ def _section_numbers(spec: str) -> set:
 def test_readme_status_names_the_roadmap_v3_sections_still_to_build():
     """README's Status still listed §53, §57 and §59 as remaining after
     each was merged (batches 239, 235 and 238), because nothing compared it
-    with ROADMAP_v3's index. Now the sections it calls built and the ones it
+    with ROADMAP_v3's index. Now the sections the status page (README's
+    Status until it moved to docs/STATUS.md) calls built and the ones it
     calls still to build are exactly the index's, and between them every
     section in the file."""
-    status = _readme_status()
+    status = _status_page()
     with open(os.path.join(DOCS, "ROADMAP_v3.md"), encoding="utf-8") as handle:
         roadmap = handle.read()
     sections = {int(n) for n in re.findall(r"(?m)^## §(\d+)\.", roadmap)}
@@ -4524,33 +4537,34 @@ def test_readme_status_names_the_roadmap_v3_sections_still_to_build():
     remaining = re.search(
         r"The sections? still to build (?:are|is) ([^.]*)\.", status)
     assert built and remaining, (
-        "README's Status no longer says which ROADMAP_v3 sections are built "
+        "docs/STATUS.md no longer says which ROADMAP_v3 sections are built "
         "and which are still to build in the form this parses")
     built = _section_numbers(built.group(1))
     remaining = _section_numbers(remaining.group(1))
     assert remaining == not_built, (
-        f"README's Status says {sorted(remaining)} are still to build; "
+        f"docs/STATUS.md says {sorted(remaining)} are still to build; "
         f"ROADMAP_v3's index marks {sorted(not_built)} NOT BUILT")
     assert not built & remaining, sorted(built & remaining)
     assert built | remaining == sections, (
-        f"README's Status calls these neither built nor still to build: "
+        f"docs/STATUS.md calls these neither built nor still to build: "
         f"{sorted(sections - built - remaining)}; and names these the roadmap "
         f"does not have: {sorted((built | remaining) - sections)}")
 
 
 def test_readme_status_names_the_open_technical_debt_items():
     """README's Status said TECHNICAL_DEBT items 9 and 10 were open long
-    after batches 27 and 28 closed them. The items it names are now exactly
-    the ones whose headings say open, a half-open one included."""
-    said = re.search(r"`TECHNICAL_DEBT\.md` items ([^.]*)\.", _readme_status())
-    assert said, ("README's Status no longer names the open TECHNICAL_DEBT "
+    after batches 27 and 28 closed them. The items the status page names
+    are now exactly the ones whose headings say open, a half-open one
+    included."""
+    said = re.search(r"`TECHNICAL_DEBT\.md` items ([^.]*)\.", _status_page())
+    assert said, ("docs/STATUS.md no longer names the open TECHNICAL_DEBT "
                   "items in the form this parses")
     with open(os.path.join(DOCS, "TECHNICAL_DEBT.md"), encoding="utf-8") as handle:
         headings = re.findall(r"(?m)^## (\d+)\. (.*)$", handle.read())
     marked = {int(n) for n, text in headings if re.search(r"\bopen\b", text)}
     named = {int(n) for n in re.findall(r"\d+", said.group(1))}
     assert named == marked, (
-        f"README's Status names items {sorted(named)} as open; "
+        f"docs/STATUS.md names items {sorted(named)} as open; "
         f"TECHNICAL_DEBT.md's headings mark {sorted(marked)}")
 
 
@@ -4753,3 +4767,27 @@ def test_privacy_lists_both_ssh_files():
     text = _doc("docs/PRIVACY.md")
     assert "`~/.config/venastine/ssh_targets.json`" in text
     assert "`~/.config/venastine/secrets.json`" in text
+
+
+# ---------------------------------------------------------------------------
+# ---- README's pipeline diagram is the asset file ----------------------------
+# ---------------------------------------------------------------------------
+
+def test_readme_pipeline_diagram_is_the_asset_file():
+    """README shows the research pipeline as a diagram near its top, and
+    GitHub draws a `mermaid` block but not a `.mermaid` file, so README holds
+    a copy of docs/assets/research-mode-birds-eye.mermaid. Two copies drift:
+    the file still drew §10's ensemble penalty after §90 retired it.
+    So README's block is the file's text exactly, and the file is the one to
+    edit."""
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+        blocks = re.findall(r"(?ms)^```mermaid\n(.*?)^```$", handle.read())
+    assert len(blocks) == 1, (
+        f"README has {len(blocks)} mermaid blocks; this test expects the one "
+        "pipeline diagram")
+    with open(os.path.join(DOCS, "assets", "research-mode-birds-eye.mermaid"),
+              encoding="utf-8") as handle:
+        asset = handle.read()
+    assert blocks[0].rstrip("\n") == asset.rstrip("\n"), (
+        "README's pipeline diagram is not docs/assets/"
+        "research-mode-birds-eye.mermaid: copy the file into README's block")

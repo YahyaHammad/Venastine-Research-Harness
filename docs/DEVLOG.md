@@ -37304,3 +37304,55 @@ The owner gave the go-ahead, and the three were dismissed through the API on 202
 none is open on the pull request's merge ref.
 
 No harness code changed. The branch is 0.3.45-b.7.ssh-targets.
+
+## Batch 347 -- the README and docs set out for researchers; the pipeline diagram drew a retired penalty (2026-12-12)
+
+The number is provisional: this batch takes the next free number on `main` when it merges, and the
+branches after it renumber when they rebase.
+
+**Found.** README opened with its badges, demo picture and premise, then went to *Try it online* and
+*Setup*. Nothing near the top told a researcher what the harness gives them, how to run a study in
+their own field, or where to share one, and its Status section was one paragraph of about 2,100
+words. The pipeline diagram in `docs/assets/research-mode-birds-eye.mermaid`
+still drew §10's ensemble penalty, `0.15 x (1 - consistency)`, which §90 retired, and its D1 branch
+routed only LOW and UNVERIFIED claims, though D1 has also routed contested ones since §90.
+
+**Decided with the owner.** Nothing moves: `docs/*.md` paths are named about 80 times across code,
+tests, AGENTS.md and llms.txt, and two other branches are changing code at the same time. README's
+reference sections stay where they are, since about 20 tests parse them. Study results are shared in
+GitHub Discussions, and on LinkedIn by tagging the project or its author. Example output waits, as a
+hidden marker, for a real run.
+
+**Built.**
+- **README's opening** says what the pipeline does in one sentence, then *What it gives a
+  researcher*, a quickstart, the pipeline diagram, and *For researchers*, which names research
+  suites, the benchmark runner and whole-experiment hand-off as planned and not built. Two LinkedIn
+  badges join the badge block.
+- **`docs/STATUS.md`** holds the status paragraph, unchanged but for its links. README's Status
+  points at it. The two batch 246 tests read it there, and a third holds README's pointer.
+- **`docs/README.md`** indexes the docs by reader: using the harness, judging the method, working
+  on the code.
+- **CONTRIBUTING's *Ways to contribute*** gives a study's four steps, and says benchmark adapters and
+  research suites are coming.
+- **The diagram** draws the contested mark in Pass 5 and the contested route at D1. README shows a
+  copy, because GitHub draws a `mermaid` block and not a `.mermaid` file, and
+  `test_readme_pipeline_diagram_is_the_asset_file` holds the copy to the file.
+- **CONTRIBUTING's link to the license** pointed at `docs/LICENSE`, which does not exist, since the guide moved
+  into `docs/`; it points at the root's `LICENSE` again.
+- **Keywords** `claim-verification`, `provenance`, `grounding` and `reproducibility`, in
+  package.json, pyproject.toml and CITATION.cff alike.
+
+**Verification.** On Linux:
+- Python 3.11: `test_docs_consistency.py` with `-n0`, 107 passed and 1 skipped. The full suite,
+  12,968 passed, 2 failed and 58 skipped. The two failures are `TestTheShellInstallerAsksUvForAPython`
+  tests, which fail on that machine and on `main` alike: its `rm` is a wrapper script that the test's
+  PATH-less fake bin cannot run. With `/usr/bin` first on PATH they pass.
+- Python 3.13, with `/usr/bin` first on PATH: 12,969 passed and 59 skipped.
+- `pytest -m integration -n0`: 9 passed. The bundle image test skipped, because that machine runs no
+  Docker daemon, and the PowerShell wait test skipped as it does on Linux.
+- ruff, bandit and its count check, gitleaks, and pip-audit on the three requirement files are clean.
+- After `main` took PR #327 (batches 338-346), merged into this branch: Python 3.11 with `/usr/bin`
+  first on PATH, 13,502 passed and 61 skipped; ruff, bandit and gitleaks clean.
+- No harness code changed.
+
+The branch is docs/researcher-presentation.
