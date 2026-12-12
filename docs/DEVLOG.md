@@ -37304,6 +37304,53 @@ The owner gave the go-ahead, and the three were dismissed through the API on 202
 none is open on the pull request's merge ref.
 
 No harness code changed. The branch is 0.3.45-b.7.ssh-targets.
+
+## Batch 347 -- the v0.3.46 tag's compat run: a test that scaled two of three connect bounds (2026-12-12)
+
+The owner reported `compat` red after PR #327 merged. The release commit, 7dd08a6, has two compat
+runs. The push to `main` passed. The `v0.3.46` tag's run failed its `py313-info` job, which the
+workflow lets fail (`continue-on-error`), so the run reads success and the commit's check reads
+failure. The merge commit's runs were cancelled by the release commit's, as on every merge; the
+owner does not count that. One test of 13561 failed, and it is not in the harness:
+
+- **`test_three_servers_that_never_answer_cost_the_others_nothing`**
+  (`tests/test_mcp_connect_at_once.py`, ROADMAP_v3 §120, MC1). It expected each of three servers
+  that never answer to report its own bound, "no handshake within 0.5s". Each said it was still
+  connecting "when the 0.75s limit for every server ran out".
+- **The test scaled two of the three bounds.** Its docstring claimed the shipped ratio: 20 s per
+  server and 60 s for all, scaled to 0.5 s and 1.5 s. But the manager has a limit of its own
+  (MC2): the caller's budget less `_CONNECT_MARGIN_S`, and never more than half the budget off.
+  The 5 s margin was not scaled, so a 1.5 s budget gave the manager 0.75 s. The gap between the
+  per-server bound and the manager's limit was 0.25 s, where the shipped gap is 35 s (20 s
+  against 55 s).
+- **Why a loaded runner closes that gap.** The manager starts its limit before the servers' tasks
+  run, and each server starts its own bound when its task first runs. Whatever holds the loop in
+  between, such as the first server's in-process handshake on a busy runner, moves the stuck
+  servers' deadlines toward the manager's. A quarter of a second was enough.
+
+**Fixed.** The test scales all three shipped bounds by one factor, read from the shipped constants
+(0.5 s over `SERVER_CONNECT_TIMEOUT_S`, a fortieth): 0.5 s per server, a 0.125 s margin and a 1.5 s
+budget, so the manager's limit is 1.375 s, which the test asserts. The gap is 0.875 s. A passing run
+takes as long as before, since the stuck servers still end at 0.5 s. Only the test changed.
+
+**Verification.**
+- A scratch double held the loop on its thread while the first server started (`time.sleep`
+  before its handshake). At the old bounds a 0.2 s hold passed 3 of 3 rounds. 0.25 s failed 3 of 3
+  and 0.3 s failed 5 of 5, each with CI's message. At the new bounds, holds of 0.3 s, 0.6 s and
+  0.8 s passed every round and 0.95 s failed every round. That edge is the 0.875 s gap.
+- The fixed test, run 10 times with a CPU burner on each of the 16 cores: 10 passed.
+- `test_mcp_connect_at_once.py`: 21 passed.
+- How often: the last 100 runs each of `compat` and `tests` go back to 2026-11-29, the day batch
+  293 wrote the test. Of their 600 jobs, this test failed in one, the tag's.
+- The full suite on Windows, Python 3.11: 13401 passed, 160 skipped, 0 failed, in 3:59. Ruff is
+  clean.
+
+**Learned.** A test that scales shipped timeouts down must scale every bound in the ratio it
+claims, including one the code derives. A derived limit with a fixed term, here a 5 s margin
+capped at half the budget, does not shrink with its inputs. Reading the factor off the shipped
+constants keeps the claim true if they change.
+
+The branch keeps `main`'s 0.3.46, and the pull request is labelled `release:skip`.
 ## Batch (number set at merge) -- A Claude request asks for its repeated prefix to be cached (ROADMAP_v4 §151, PC1-PC4) (2026-12-12)
 
 **Found.** The December 2026 review of agent-harness research put prompt caching first among the
