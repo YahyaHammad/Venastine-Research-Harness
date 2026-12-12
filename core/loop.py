@@ -1169,7 +1169,19 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
     # any more: dispatch() calls is_tool_allowed(name, context),
     # which raises ToolCallDenied with a message distinguishing
     # a context restriction from a global policy denial.
-    needs_approval = registry.approval_needed(
+    #
+    # ROADMAP_v3 §149 (ST5). What the call needs a person for BEFORE its
+    # gate can answer -- the master passphrase for an SSH target's stored
+    # secrets -- asked here, once per call, ahead of both the gate and the
+    # tool's refusal check, since each reads the store it opens. Only for a
+    # call that parsed and that this context allows: nobody is asked for a
+    # passphrase on behalf of a call that cannot run. Its refusal is the
+    # call's result, and nothing is asked after it.
+    prepared = None
+    if call.parse_error is None and registry.is_allowed(call.name, context):
+        prepared = registry.prepare(
+            call.name, call.input, context, response_channel)
+    needs_approval = prepared is None and registry.approval_needed(
         call.name, call.input, context, memory=memory)
     # Reachability before approval. Asking first meant a
     # context-excluded tool prompted the user, who clicked
@@ -1271,7 +1283,9 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
     # the fresh approval further down -- and read in exactly
     # one, the single dispatch() call at the end of this block.
     authorized_call = None
-    denial = None
+    # A `prepare` refusal stands in for the call's answer (§149, ST5):
+    # `needs_approval` is already False for it, so nothing below asks.
+    denial = prepared
     request_payload = registry.request_payload(
         call.name, call.input, context)
     subject = request_payload.get("subject")

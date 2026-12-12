@@ -1354,8 +1354,9 @@ installed" on a machine with three.
 
 ### `allow_ssh_backend`
 
-ROADMAP_v3 §49, slice 4 (SS46). Whether the agent may ask for a command to
-run on the one remote host configured below, instead of the container.
+ROADMAP_v3 §49, slice 4 (SS46); §149. Whether the agent may ask for a
+command to run on the active SSH target (see SSH targets below), instead
+of the container.
 Ships `false`, and is part of the frozen posture -- so no tool call,
 `settings.json` at either tier, environment variable or slash command can
 move it.
@@ -1404,65 +1405,91 @@ write a `.git/commondir` that sent git to a directory whose hook then ran. On,
 git commands that write (commit, branch, checkout) work inside the sandbox,
 and so does planting a hook.
 
-### `ssh_host`, `ssh_user`, `ssh_port`
+### `ssh_host`, `ssh_user`, `ssh_port`, `ssh_identity_file`, `ssh_remote_workspace`, `ssh_host_key` -- retired
 
-The one host the backend reaches. The agent says `backend: "ssh"` and gets
-THIS host; it never names one. SS35's split, unchanged: which machine this
-harness may reach is the user's question, which command needs it is the
-agent's. A named map of hosts is a later addition that this shape does not
-block.
+ROADMAP_v3 §149 (ST9, ST14, ST15). The one host these six named is now a
+saved SSH target, below. They stay KNOWN and default empty, so an update
+carries a user's values into the version that imports them; a later version
+removes them.
 
-`ssh_port` is a whole number from 1 to 65535 (#213). It was a lax `int`
-until then, so `true` was read as port 1 and `99999` reached the SSH call
-before anything said no.
+A launch that finds `ssh_host` set while no target is saved turns the six
+into a target named after the host -- so secrets stored under slice 5a's
+`ssh.<host>.*` names resolve without a rename -- makes it active, and blanks
+them through `config_edit`'s comment-preserving writer. Once any target is
+saved, a launch that finds one of them set says it is not read. `/config`
+shows the six as `retired, see /ssh` and writes one only back to empty: a
+value would be read by nothing.
 
-### `ssh_identity_file`
+### SSH targets (`ssh_targets.json`)
 
-The private key to authenticate with. Empty offers whatever a running
-`ssh-agent` holds.
+ROADMAP_v3 §149. Not `config.yaml` keys: each target is a record in
+`~/.config/venastine/ssh_targets.json`, written by `/ssh` and `--ssh`
+(`AGENT_SSH_TARGETS_FILE` moves it), and a change this process writes applies
+from the next command, without a restart (ST12). It is here because it is the
+configuration the six keys above used to be. The file holds no secret -- a
+target's three "stored" flags say what the secrets store keeps for it, never
+a value -- so it is plain JSON, written atomically and readable without a
+passphrase. One target is active: the agent says `backend: "ssh"` and gets
+it, and never names a machine (SS35's split, unchanged).
 
-**This harness never asks for, holds or stores a passphrase or a password
-(SS47).** If the key is encrypted, load it into an agent with `ssh-add`
-first; the connection is made with `BatchMode=yes` and
-`PreferredAuthentications=publickey`, so `ssh` can never prompt. That flag
-is load-bearing rather than tidy -- measured, without it an encrypted key
-with no agent waits twenty seconds and is still waiting, trying to prompt
-on a terminal this process does not own. With it the same call fails in
-0.12 s and the refusal says `ssh-add`.
+```text
+  name              what the target is called; its secrets are named after it
+  host, user, port  where commands go and as whom; port 1 to 65535 (#213)
+  key file          optional; empty offers ssh's default keys and the agent's
+  remote folder     required; where every command starts
+  host key          PINNED; a changed or missing key refuses
+  stored            three flags: key passphrase, login password, sudo password
+```
 
-`IdentitiesOnly=yes` is passed only WHEN a key is configured: with no key
-it would rule out the agent, which is the one way to use an encrypted key
-without this harness ever seeing the passphrase.
+**The remote folder is required** (SS52), and deliberately not defaulted to
+the login home: a command that runs somewhere nobody named is the failure
+this backend is most able to cause, and nothing here can see where it landed
+afterwards. `ssh` has no `--cd`, so the command is prefixed with
+`cd -- <dir> ||` and a failure is recognised by BOTH a chosen exit code and
+a marker on stderr -- either alone is guessable, since 125 is inside
+`timeout`'s own vocabulary and a marker is a string any command may print.
+Note the trap: `write` saves files LOCALLY while the shell runs remotely, so
+a file the agent just wrote is not in this folder.
 
-### `ssh_remote_workspace`
+**The host key is PINNED** (SS49). The form's "Fetch host key" asks the
+server through the `ssh` the backend resolves -- Windows' own `ssh-keyscan`
+cannot read a current server (ST27) -- and shows each key's type and SHA256
+fingerprint with the command that prints the same on the server. "Copy from
+~/.ssh/known_hosts" takes the entry for that host and port, hashed entries
+included, and a pasted `ssh-keyscan` line works too, `#` banner and all. The
+harness writes the pinned line to a file it owns and passes
+`UserKnownHostsFile` with `StrictHostKeyChecking=yes`, never touching
+`~/.ssh/known_hosts`. A key that does not match, or none, REFUSES. There is
+no trust-on-first-use prompt: a first-use question cannot be answered in a
+headless run, and the case worth refusing is a key that CHANGES, which a
+prompt teaches people to click through.
 
-Where a command runs on the remote. **Required** when the backend is on,
-and deliberately not defaulted to the login home (SS52): a command that
-runs somewhere nobody named is the failure this backend is most able to
-cause, and nothing here can see where it landed afterwards. `ssh` has no
-`--cd`, so the command is prefixed with `cd -- <dir> ||` and a failure is
-recognised by BOTH a chosen exit code and a marker on stderr -- either
-alone is guessable, since 125 is inside `timeout`'s own vocabulary and a
-marker is a string any command may print.
+**The key file is optional, and `~/.ssh/config` is never read at run time.**
+Every connection is `ssh -F none` (SS51): the local `ssh` must not read a
+per-user config that could carry `ProxyCommand` or `LocalCommand`. So an
+alias's `IdentityFile` is not inherited. The form's import copies an alias's
+`HostName`, `User`, `Port` and `IdentityFile` in once, reading the file itself
+-- never `ssh -G`, which measured runs `Match exec` (ST6). With no key file,
+ssh offers its default keys -- `~/.ssh/id_rsa`, `id_ecdsa`, `id_ecdsa_sk`,
+`id_ed25519`, `id_ed25519_sk`, `id_xmss` and `id_dsa`, measured with
+`ssh -F none -G` -- and whatever an agent holds. `IdentitiesOnly=yes` is
+passed only WHEN a key is set: with none it would rule out the agent.
 
-Note the trap this key names: `write` saves files LOCALLY while the shell
-runs remotely, so a file the agent just wrote is not in this directory.
-
-### `ssh_host_key`
-
-The remote's host key, PINNED. Run `ssh-keyscan -p <port> <host>` and
-paste its output; the `#` banner line it prints above the key is ignored,
-so pasting the whole thing works. The harness writes it to a file it owns
-and passes `UserKnownHostsFile` with `StrictHostKeyChecking=yes`, never
-touching `~/.ssh/known_hosts` -- its trust set is exactly what you pinned.
-
-A key that does not match, or no key at all, REFUSES (SS49). There is no
-trust-on-first-use prompt, for two reasons: a first-use question cannot be
-answered in a headless run, and the case actually worth refusing is a key
-that CHANGES, which a prompt teaches people to click through.
-
-The fingerprint is not configured -- it is a hash, and `known_hosts` needs
-the key. It is DERIVED and shown, so you can verify it out of band once.
+**The secrets are held, encrypted, and have been since slice 5a.** Until
+batch 344 this file said the harness never asked for, held or stored a
+passphrase. A target's key passphrase, login password and sudo password live
+in `secrets.json` as `ssh.<target>.key_passphrase`, `.login` and `.sudo`
+(ST3; the form writes them), sealed under the master passphrase. With
+nothing stored the connection is slice 4's, option for option:
+`BatchMode=yes` and `PreferredAuthentications=publickey`, so `ssh` can never
+prompt -- measured, without them an encrypted key with no agent waits twenty
+seconds and more on a terminal this process does not own. With a secret
+stored, `SSH_ASKPASS_REQUIRE=force` hands every prompt to a helper that
+answers at once and cannot block (SS63). A locked store is not "nothing
+stored": a command bound for a target whose flags say it may hold a secret
+asks for the master passphrase before its approval, and no answer refuses
+the command (ST5). A secret the server refuses is not offered again that
+run, and replacing it in `/ssh` ends that (ST42).
 
 ### `ssh_binary`
 
