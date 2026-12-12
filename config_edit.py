@@ -345,6 +345,9 @@ class KeyRow:
     takes_text: bool = False
     #: True when the field accepts None, so a word in `NULL_WORDS` clears it.
     nullable: bool = False
+    #: ROADMAP_v3 §149 (ST9, ST15). Known and not read: shown as retired,
+    #: and written only back to the value that means "not set".
+    retired: bool = False
 
     @property
     def outranked_by(self) -> Optional[str]:
@@ -408,6 +411,8 @@ class KeyRow:
         reason.
         """
         parts = [self.values, f"now {shown(self.in_file)}"]
+        if self.retired:
+            parts.insert(0, f"retired, see {config_schema.RETIRED_TO}")
         if self.remembered is not None:
             provider, model = self.remembered
             parts.append(f"remembered {provider} | {model}")
@@ -968,6 +973,7 @@ def catalogue(remembered_pair: Optional[tuple[str, str]] = None) -> list[KeyRow]
             settings_key=settings_key,
             takes_text=takes_text,
             nullable=nullable,
+            retired=name in config_schema.RETIRED_KEYS,
             remembered=(remembered_pair if name == "model_name" else None)))
     return rows
 
@@ -1055,6 +1061,8 @@ def explain(name: str, *,
         return [f"{name} is not a key in config.yaml."]
 
     lines = [f"{row.name}: {shown(row.in_file)}"]
+    if row.retired:
+        lines.append(_retired_sentence(row.name))
     lines.append(f"Takes {row.values}.")
     if row.kind == "container":
         # The session's copy, not the document's: `todo_statuses` is a tuple
@@ -1536,6 +1544,11 @@ def propose(name: str, value: Any) -> Proposal:
         raise ValueError(
             f"{name} holds {shown(row.in_session)} and is edited in "
             f"config.yaml directly, not from here.")
+    if row.retired and value != config_schema.RETIRED_KEYS[row.name]:
+        # ST15 (the owner's choice): a value written here would be read by
+        # nothing, so only the clear is taken -- which is what stops the
+        # launch line that says a retired key is set.
+        raise ValueError(_retired_sentence(row.name))
 
     text, newline = read_text()
     tree = _round_trip().load(io.StringIO(text))
@@ -1552,6 +1565,38 @@ def propose(name: str, value: Any) -> Proposal:
     return Proposal(name=name, before=row.in_file, after=value,
                     text=candidate, newline=newline, lines=changed,
                     base=text, also=also)
+
+
+def _retired_sentence(name: str) -> str:
+    """What `/config` says about a retired key (ROADMAP_v3 §149, ST15)."""
+    unset = shown(config_schema.RETIRED_KEYS[name])
+    return (f"{name} is retired and not read: SSH targets are kept in "
+            f"~/.config/venastine/ssh_targets.json and edited with "
+            f"{config_schema.RETIRED_TO} (ROADMAP_v3 §149). Only clearing it "
+            f"is taken here: /config {name} {unset}")
+
+
+def clear_retired(names) -> None:
+    """Put each retired key in *names* back to its unset value, in one
+    validated write. Raises ValueError, `ConfigChanged` and OSError.
+
+    For the launch that imports the retired SSH keys as a target (ROADMAP_v3
+    §149, ST9). Rules 1 and 2 as `propose` and `commit` keep them: the bytes
+    validated, every comment kept, and a file saved since it was read
+    refused rather than written over. A name that is not retired is refused,
+    so this cannot become a second way into the other keys.
+    """
+    names = list(names)
+    stray = [name for name in names if name not in config_schema.RETIRED_KEYS]
+    if stray:
+        raise ValueError(f"not retired keys: {', '.join(stray)}")
+    text, newline = read_text()
+    tree = _round_trip().load(io.StringIO(text))
+    for name in names:
+        place(tree, name, config_schema.RETIRED_KEYS[name])
+    candidate = _dump(tree)
+    _validate_candidate(candidate, ", ".join(names), "")
+    write(candidate, newline, expected=text)
 
 
 # ---------------------------------------------------------------------------

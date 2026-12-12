@@ -40,7 +40,7 @@ from security.sandbox import (
     SandboxUnavailable,
     declared_backend,
 )
-from tests.conftest import set_posture
+from tests.conftest import save_ssh_target, set_posture
 from tools.builtin import shell
 
 # `subprocess` is reached through `sandbox.subprocess` rather than
@@ -77,6 +77,28 @@ needs_ssh = pytest.mark.skipif(
     reason="no SSH host configured for tests (set VEN_TEST_SSH_*)")
 
 
+def _target(**over):
+    """This file's host as the active SSH target (ROADMAP_v3 §149), with
+    *over* in place of any field."""
+    fields = dict(host=HOST, user=USER, port=PORT, identity_file=IDENTITY,
+                  remote_workspace=REMOTE_WS, host_key=HOST_KEY)
+    fields.update(over)
+    return save_ssh_target(**fields)
+
+
+def _live_target(**over):
+    """The VEN_TEST_SSH_* host as the active target, *over* applied."""
+    fields = dict(host=_env("VEN_TEST_SSH_HOST"),
+                  user=_env("VEN_TEST_SSH_USER"),
+                  port=int(_env("VEN_TEST_SSH_PORT", "22")),
+                  identity_file=_env("VEN_TEST_SSH_KEY") or "",
+                  remote_workspace=_env("VEN_TEST_SSH_WS"),
+                  host_key=open(_env("VEN_TEST_SSH_HOSTKEY"),
+                                encoding="utf-8").read())
+    fields.update(over)
+    return save_ssh_target(**fields)
+
+
 def _profile(tier=SANDBOXED, network=False, measured=True):
     return CommandProfile(
         tier=tier, measured=measured,
@@ -95,12 +117,7 @@ def ssh_on(monkeypatch):
     it without probing (`wsl_distro()`'s rule), so a test that patches
     availability never opens a connection.
     """
-    monkeypatch.setattr(config, "SSH_HOST", HOST)
-    monkeypatch.setattr(config, "SSH_USER", USER)
-    monkeypatch.setattr(config, "SSH_PORT", PORT)
-    monkeypatch.setattr(config, "SSH_IDENTITY_FILE", IDENTITY)
-    monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE", REMOTE_WS)
-    monkeypatch.setattr(config, "SSH_HOST_KEY", HOST_KEY)
+    _target()
     monkeypatch.setattr(config, "SSH_BINARY", "/usr/bin/ssh")
     set_posture(monkeypatch, allow_ssh_backend=True)
     monkeypatch.setattr(
@@ -123,10 +140,7 @@ def ssh_off(monkeypatch):
     wrong reason -- "no host answered" rather than "the user said no",
     which are the two sentences SS46 keeps apart.
     """
-    monkeypatch.setattr(config, "SSH_HOST", HOST)
-    monkeypatch.setattr(config, "SSH_USER", USER)
-    monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE", REMOTE_WS)
-    monkeypatch.setattr(config, "SSH_HOST_KEY", HOST_KEY)
+    _target(port=22, identity_file="")
     set_posture(monkeypatch, allow_ssh_backend=False)
     monkeypatch.setattr(
         sandbox, "_ssh_probe",
@@ -137,16 +151,23 @@ def ssh_off(monkeypatch):
 
 # ===========================================================================
 class TestTheProbeAnswersBeforeItConnects:
-    """SS46. Config first, IO second: a machine with nothing configured
-    pays no round trip to be told so."""
+    """SS46. The target first, IO second: a machine with nothing set up
+    pays no round trip to be told so. Since ROADMAP_v3 §149 the fields are
+    a saved target's, and no target at all is the empty machine."""
+
+    _FIELDS = {"SSH_USER": "user", "SSH_PORT": "port",
+               "SSH_REMOTE_WORKSPACE": "remote_workspace",
+               "SSH_HOST_KEY": "host_key",
+               "SSH_IDENTITY_FILE": "identity_file"}
 
     def _cfg(self, monkeypatch, **over):
-        values = {"SSH_HOST": HOST, "SSH_USER": USER, "SSH_PORT": PORT,
-                  "SSH_REMOTE_WORKSPACE": REMOTE_WS, "SSH_HOST_KEY": HOST_KEY,
-                  "SSH_BINARY": "/usr/bin/ssh", "SSH_IDENTITY_FILE": ""}
-        values.update(over)
-        for key, value in values.items():
-            monkeypatch.setattr(config, key, value)
+        monkeypatch.setattr(config, "SSH_BINARY", "/usr/bin/ssh")
+        if over.get("SSH_HOST") == "":
+            return
+        fields = {"identity_file": ""}
+        fields.update({self._FIELDS[key]: value
+                       for key, value in over.items()})
+        _target(**fields)
 
     def test_a_complete_configuration_has_nothing_to_complain_about(
             self, monkeypatch):
@@ -154,10 +175,10 @@ class TestTheProbeAnswersBeforeItConnects:
         assert sandbox._ssh_config_reason() == ""
 
     @pytest.mark.parametrize("missing, word", [
-        ("SSH_HOST", "ssh_host"),
-        ("SSH_USER", "ssh_user"),
-        ("SSH_REMOTE_WORKSPACE", "ssh_remote_workspace"),
-        ("SSH_HOST_KEY", "ssh_host_key"),
+        ("SSH_HOST", "/ssh"),
+        ("SSH_USER", "remote user"),
+        ("SSH_REMOTE_WORKSPACE", "remote folder"),
+        ("SSH_HOST_KEY", "host key"),
     ])
     def test_each_missing_key_names_itself(self, monkeypatch, missing, word):
         self._cfg(monkeypatch, **{missing: ""})
@@ -171,14 +192,17 @@ class TestTheProbeAnswersBeforeItConnects:
         assert probe.target is None
         assert run.call_count == 0
 
-    def test_the_host_key_refusal_carries_the_command_to_run(
+    def test_the_host_key_refusal_says_where_to_fetch_it(
             self, monkeypatch):
         """SS49. A refusal a user cannot act on is a refusal that gets
-        turned off rather than fixed."""
+        turned off rather than fixed. It points at the form's fetch
+        (ROADMAP_v3 §149, ST27), not `ssh-keyscan`, which measured failing
+        against a current server from Windows."""
         self._cfg(monkeypatch, SSH_HOST_KEY="")
         reason = sandbox._ssh_config_reason()
-        assert "ssh-keyscan" in reason
-        assert str(PORT) in reason and HOST in reason
+        assert "Fetch host key" in reason and "/ssh" in reason
+        assert "ssh-keyscan" not in reason
+        assert f"`{HOST}`" in reason
 
     def test_the_missing_workspace_refusal_says_why_there_is_no_default(
             self, monkeypatch):
@@ -193,13 +217,8 @@ class TestTheProbeValidatesTheRemote:
     """SS50. The remote is POSIX, disclosed rather than assumed."""
 
     def _probe_with(self, monkeypatch, stdout, returncode=0):
-        for key, value in (("SSH_HOST", HOST), ("SSH_USER", USER),
-                           ("SSH_PORT", PORT),
-                           ("SSH_REMOTE_WORKSPACE", REMOTE_WS),
-                           ("SSH_HOST_KEY", HOST_KEY),
-                           ("SSH_BINARY", "/usr/bin/ssh"),
-                           ("SSH_IDENTITY_FILE", "")):
-            monkeypatch.setattr(config, key, value)
+        _target(identity_file="")
+        monkeypatch.setattr(config, "SSH_BINARY", "/usr/bin/ssh")
         answers = [MagicMock(returncode=0, stdout=b"", stderr=b"OpenSSH_9.5"),
                    MagicMock(returncode=returncode, stdout=stdout,
                              stderr=b"" if returncode == 0 else stdout)]
@@ -252,8 +271,9 @@ class TestAConnectionFailureNamesItsOwnCause:
 
     @pytest.mark.parametrize("detail, expected", [
         ("Permission denied (publickey).", "ssh-add"),
-        ("Host key verification failed.", "ssh_host_key"),
-        ("ssh: connect to host x port 22: Connection refused", "ssh_port"),
+        ("Host key verification failed.", "pinned for the active SSH target"),
+        ("ssh: connect to host x port 22: Connection refused",
+         "host and port of the active SSH target"),
         ("ssh: connect to host x port 22: Connection timed out", "did not answer"),
     ])
     def test_each_shape_gets_its_own_sentence(self, detail, expected):
@@ -272,10 +292,28 @@ class TestAConnectionFailureNamesItsOwnCause:
 
     def test_the_permission_denied_reason_explains_the_key_only_rule(self):
         """SS47. Every auth failure says 'Permission denied (publickey)',
-        so the fix has to come from us: three different causes, one text."""
+        so the fix has to come from us: three different causes, one text.
+
+        ROADMAP_v3 §149 (ST11) corrected what it says: it claimed the
+        harness never holds a passphrase, untrue since slice 5a."""
         reason = sandbox._ssh_connect_failure_reason(
             "me@host", "Permission denied (publickey).")
-        assert "never asks for a passphrase" in reason
+        assert "never asks for a passphrase" not in reason
+        assert "default keys" in reason and "ssh-add" in reason
+
+    def test_with_a_target_the_reason_names_the_form_not_entry_names(
+            self, ssh_on):
+        """ROADMAP_v3 §149 (ST3, ST11): `/ssh` writes the entries, so the
+        refusal names the form's fields and both shells' way to it, and
+        never an entry name a person would have to type."""
+        reason = sandbox._ssh_connect_failure_reason(
+            "me@host", "Permission denied (publickey).")
+        assert f"`{HOST}`" in reason
+        assert "key passphrase" in reason and "login password" in reason
+        assert "`/ssh`" in reason
+        assert f"`venastine --ssh edit {HOST}`" in reason
+        assert f"ssh.{HOST}." not in reason
+        assert "~/.ssh/config is not read" in reason
 
 
 # ===========================================================================
@@ -324,7 +362,7 @@ class TestTheGoldenArgv:
         """SS47's other half. `IdentitiesOnly=yes` with no `-i` would rule
         OUT the agent, which is the one way to authenticate with an
         encrypted key without this harness ever holding the passphrase."""
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE", "")
+        _target(identity_file="")
         argv = sandbox._ssh_argv("true")
         assert "-i" not in argv
         opts = [argv[i + 1] for i, a in enumerate(argv) if a == "-o"]
@@ -873,12 +911,7 @@ class TestTheKnownHostsFile:
         `_route` probes first, and every test above hands the builder a
         path, so all of them asserted the assumption.
         """
-        monkeypatch.setattr(config, "SSH_HOST", HOST)
-        monkeypatch.setattr(config, "SSH_USER", USER)
-        monkeypatch.setattr(config, "SSH_PORT", PORT)
-        monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE", REMOTE_WS)
-        monkeypatch.setattr(config, "SSH_HOST_KEY", HOST_KEY)
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE", "")
+        _target(identity_file="")
         monkeypatch.setattr(config, "SSH_BINARY", "/usr/bin/ssh")
         monkeypatch.setattr(sandbox, "_ssh_probe", None)
         monkeypatch.setattr(sandbox, "_ssh_known_hosts_path", None)
@@ -896,10 +929,10 @@ class TestTheKnownHostsFile:
             self, monkeypatch):
         """With nothing pinned there is nothing to write. The call never
         reaches here in practice -- `_ssh_config_reason` refuses an empty
-        `ssh_host_key` upstream, which
+        pin upstream, which
         `test_the_host_key_refusal_carries_the_command_to_run` holds --
         so what this pins is that the builder does not INVENT one."""
-        monkeypatch.setattr(config, "SSH_HOST_KEY", "")
+        _target(host_key="")
         monkeypatch.setattr(sandbox, "_ssh_probe", None)
         monkeypatch.setattr(sandbox, "_ssh_known_hosts_path", None)
         assert sandbox._ssh_known_hosts() == ""
@@ -936,17 +969,7 @@ class TestAgainstARealHost:
 
     @pytest.fixture(autouse=True)
     def live(self, monkeypatch):
-        monkeypatch.setattr(config, "SSH_HOST", _env("VEN_TEST_SSH_HOST"))
-        monkeypatch.setattr(config, "SSH_USER", _env("VEN_TEST_SSH_USER"))
-        monkeypatch.setattr(config, "SSH_PORT",
-                            int(_env("VEN_TEST_SSH_PORT", "22")))
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE",
-                            _env("VEN_TEST_SSH_KEY"))
-        monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE",
-                            _env("VEN_TEST_SSH_WS"))
-        monkeypatch.setattr(
-            config, "SSH_HOST_KEY",
-            open(_env("VEN_TEST_SSH_HOSTKEY"), encoding="utf-8").read())
+        _live_target()
         monkeypatch.setattr(config, "SSH_BINARY", "")
         set_posture(monkeypatch, allow_ssh_backend=True)
         sandbox._reset_ssh_probe()
@@ -982,7 +1005,7 @@ class TestAgainstARealHost:
         assert result["stderr"].strip() == "err"
 
     def test_a_missing_remote_workspace_refuses(self, monkeypatch):
-        monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE", "/no/such/dir")
+        _live_target(remote_workspace="/no/such/dir")
         with pytest.raises(SandboxUnavailable) as caught:
             sandbox._run_ssh("pwd", "C:/ws")
         assert "/no/such/dir" in str(caught.value)
@@ -1065,13 +1088,29 @@ class TestNothingStoredIsExactlySliceFour:
     def test_the_connection_argv_is_byte_identical(self, ssh_on, no_store):
         assert _connection_argv() == SLICE_4_ARGV
 
-    def test_a_LOCKED_store_is_the_same_as_no_store(self, ssh_on,
-                                                    ssh_secrets):
-        """The secrets exist and this process has closed them. Slice 4's
-        argv is the right answer: turning `BatchMode` off with nothing to
-        serve would re-open SS47's hang for no benefit at all."""
+    def test_a_LOCKED_store_with_nothing_flagged_is_the_same_as_no_store(
+            self, ssh_on, ssh_secrets):
+        """The secrets exist, this process has closed them, and the
+        target's flags say none is its own. Slice 4's argv is the right
+        answer: turning `BatchMode` off with nothing to serve would re-open
+        SS47's hang for no benefit at all. ROADMAP_v3 §149 (ST5) reads
+        "nothing stored" from the flags, never from the locked store."""
         ssh_secrets.lock()
+        _target(stored=(False, False, False))
         assert _connection_argv() == SLICE_4_ARGV
+
+    def test_a_LOCKED_store_the_target_needs_refuses_rather_than_key_only(
+            self, ssh_on, ssh_secrets):
+        """ROADMAP_v3 §149 (ST5). Until batch 340 this was the case above:
+        the store answered empty while locked, the argv dropped to key-only,
+        and a target that needs its password failed with a sentence about
+        keys. Its flags say what it holds, so the command is refused and
+        nothing is sent."""
+        ssh_secrets.lock()
+        with pytest.raises(SandboxUnavailable) as caught:
+            _connection_argv()
+        assert "secrets store is locked" in str(caught.value)
+        assert "/ssh" in str(caught.value)
 
     def test_a_store_holding_ANOTHER_hosts_secrets_changes_nothing(
             self, ssh_on, ssh_secrets):
@@ -1139,25 +1178,48 @@ class TestTheStoredSecretsLookup:
         assert set(found) == {askpass.KEY_PASSPHRASE, askpass.LOGIN}
         assert found[askpass.LOGIN].reveal() == b"the-login-password"
 
-    def test_a_locked_store_finds_nothing_and_does_not_raise(self, ssh_on,
-                                                             ssh_secrets):
+    def test_a_locked_store_finds_nothing_when_nothing_is_flagged(
+            self, ssh_on, ssh_secrets):
         ssh_secrets.lock()
+        _target(stored=(False, False, False))
         assert sandbox._ssh_stored_secrets() == {}
 
-    def test_no_configured_host_finds_nothing(self, ssh_on, ssh_secrets,
-                                              monkeypatch):
-        monkeypatch.setattr(config, "SSH_HOST", "")
+    def test_a_locked_store_the_flags_name_raises_instead(self, ssh_on,
+                                                          ssh_secrets):
+        """ROADMAP_v3 §149 (ST5): empty would build the key-only argv and
+        send the command anyway."""
+        ssh_secrets.lock()
+        with pytest.raises(SandboxUnavailable):
+            sandbox._ssh_stored_secrets()
+
+    def test_no_active_target_finds_nothing(self, ssh_on, ssh_secrets):
+        import ssh_targets
+
+        ssh_targets.use(None)
+        sandbox._reset_ssh_probe()
         assert sandbox._ssh_stored_secrets() == {}
 
-    def test_the_name_is_built_from_the_host(self, ssh_on):
+    def test_the_name_is_built_from_the_target(self, ssh_on):
+        """ROADMAP_v3 §149 (ST3): the TARGET's name. `_target()` names
+        it after the host, as the import of the retired keys does, which
+        is what keeps the names slice 5a's users stored resolving."""
         assert sandbox._ssh_secret_name("login") == "ssh.%s.login" % HOST
 
-    def test_the_name_does_not_move_when_the_user_changes(
-            self, ssh_on, monkeypatch):
-        """Built from the HOST, not the target, so editing `ssh_user` does
-        not orphan the entry the user typed."""
+    def test_a_target_not_named_after_its_host_uses_its_own_name(
+            self, ssh_on):
+        """Two users of one host are two targets, and two sets of
+        entries -- the collision ST3 was amended for."""
+        _target(name="build-as-agent")
+        sandbox._reset_ssh_probe()
+        assert sandbox._ssh_secret_name("login") == \
+            "ssh.build-as-agent.login"
+
+    def test_the_name_does_not_move_when_the_user_changes(self, ssh_on):
+        """Built from the target's NAME, so editing its user does not
+        orphan the entry stored for it."""
         before = sandbox._ssh_secret_name("login")
-        monkeypatch.setattr(config, "SSH_USER", "someone-else")
+        _target(user="someone-else")
+        sandbox._reset_ssh_probe()
         assert sandbox._ssh_secret_name("login") == before
 
 
@@ -1175,10 +1237,15 @@ class TestTheQuarantine:
 
     def test_the_reason_names_the_command_that_fixes_it(self, ssh_on,
                                                         ssh_secrets):
+        """ROADMAP_v3 §149 (ST42): `/ssh` lifts the quarantine, so the
+        sentence says to replace the secret there, not to restart."""
         sandbox._note_ssh_auth_failure("Permission denied", True)
         reason = sandbox.ssh_unavailable_reason()
-        assert "/secrets set" in reason
-        assert "ssh.%s.login" % HOST in reason
+        assert f"the SSH target `{HOST}`" in reason
+        assert "in `/ssh` and the next command tries the new one" in reason
+        assert f"`venastine --ssh edit {HOST}` and launch again" in reason
+        assert "/secrets set" not in reason
+        assert "restart" not in reason
 
     def test_a_refusal_that_used_NO_stored_secret_does_not(self, ssh_on,
                                                            no_store):
@@ -1210,6 +1277,108 @@ class TestTheQuarantine:
         first = sandbox.ssh_unavailable_reason()
         sandbox._note_ssh_auth_failure("Permission denied again", True)
         assert sandbox.ssh_unavailable_reason() == first
+
+
+
+class TestAFixInSshLiftsTheQuarantine:
+    """ROADMAP_v3 §149, ST42 (the owner's choice in batch 344). The
+    quarantine stops a refused password being offered again while a model
+    retries; a person replacing it in `/ssh` ends it, where before only a
+    restart did. Driven through `ssh_targets.save_form`, the one function
+    both shells' forms call."""
+
+    REFUSED_SUDO = "sudo: Authentication failed, try again.\n"
+
+    @staticmethod
+    def _answer(name=HOST, **secrets_typed):
+        return {"name": name, "host": HOST, "user": USER, "port": str(PORT),
+                "identity_file": IDENTITY, "remote_workspace": REMOTE_WS,
+                "host_key": HOST_KEY, "secrets": secrets_typed,
+                "sudo_from_login": False, "use": False}
+
+    @staticmethod
+    def _save(answer, old=HOST):
+        import ssh_targets
+        return ssh_targets.save_form(answer, old, (True, True, False))
+
+    def _refuse_the_login(self):
+        sandbox._note_ssh_auth_failure("Permission denied", True)
+        assert sandbox._ssh_auth_rejected
+
+    def test_replacing_the_login_password_lifts_it(self, ssh_on, ssh_secrets):
+        self._refuse_the_login()
+        self._save(self._answer(login="a-new-login-password"))
+        assert sandbox._ssh_auth_rejected == ""
+        from security import askpass
+        served = sandbox._ssh_stored_secrets()
+        assert askpass.LOGIN in served and askpass.KEY_PASSPHRASE in served
+
+    def test_replacing_the_key_passphrase_lifts_it_too(self, ssh_on,
+                                                       ssh_secrets):
+        """The two share the connection quarantine, so either is a fix."""
+        self._refuse_the_login()
+        self._save(self._answer(key_passphrase="a-new-key-passphrase"))
+        assert sandbox._ssh_auth_rejected == ""
+
+    def test_removing_the_refused_secret_lifts_it(self, ssh_on, ssh_secrets):
+        self._refuse_the_login()
+        self._save(self._answer(login=""))
+        assert sandbox._ssh_auth_rejected == ""
+        assert "ssh.%s.login" % HOST not in ssh_secrets.names()
+
+    def test_the_lift_forgets_the_probe(self, ssh_on, ssh_secrets):
+        """A probe that served the refused value remembers its failure
+        for the process; the next command must probe with the new one."""
+        self._refuse_the_login()
+        self._save(self._answer(login="a-new-login-password"))
+        assert sandbox._ssh_probe is None
+
+    def test_a_save_that_keeps_the_secrets_lifts_nothing(self, ssh_on,
+                                                         ssh_secrets):
+        """Empty fields keep what is stored: the refused value is still
+        the one that would be offered."""
+        self._refuse_the_login()
+        self._save(self._answer())
+        assert sandbox._ssh_auth_rejected
+        assert sandbox._ssh_probe is not None
+
+    def test_a_save_of_another_target_lifts_nothing(self, ssh_on,
+                                                    ssh_secrets):
+        self._refuse_the_login()
+        self._save(self._answer(name="other-box", login="its-own-password"),
+                   old=None)
+        assert sandbox._ssh_auth_rejected
+
+    def test_replacing_the_sudo_password_leaves_the_login_quarantined(
+            self, ssh_on, ssh_secrets):
+        self._refuse_the_login()
+        self._save(self._answer(sudo="a-sudo-password"))
+        assert sandbox._ssh_auth_rejected
+
+    def test_replacing_the_sudo_password_lifts_its_own(self, ssh_on,
+                                                       ssh_secrets):
+        ssh_secrets.put("ssh.%s.sudo" % HOST, "the-sudo-password")
+        sandbox._note_sudo_auth_failure(self.REFUSED_SUDO, BACKEND_SSH, True)
+        assert sandbox._sudo_rejected.get(BACKEND_SSH)
+        self._save(self._answer(sudo="a-new-sudo-password"))
+        assert not sandbox._sudo_rejected.get(BACKEND_SSH)
+
+    def test_replacing_the_login_leaves_sudo_quarantined(self, ssh_on,
+                                                         ssh_secrets):
+        ssh_secrets.put("ssh.%s.sudo" % HOST, "the-sudo-password")
+        sandbox._note_sudo_auth_failure(self.REFUSED_SUDO, BACKEND_SSH, True)
+        self._save(self._answer(login="a-new-login-password"))
+        assert sandbox._sudo_rejected.get(BACKEND_SSH)
+
+    def test_the_sudo_quarantine_says_to_replace_it_in_ssh(self, ssh_on,
+                                                           ssh_secrets):
+        ssh_secrets.put("ssh.%s.sudo" % HOST, "the-sudo-password")
+        sandbox._note_sudo_auth_failure(self.REFUSED_SUDO, BACKEND_SSH, True)
+        reason = sandbox.sudo_refusal(BACKEND_SSH)
+        assert f"the SSH target `{HOST}`" in reason
+        assert "in `/ssh` and the next command tries the new one" in reason
+        assert f"`venastine --ssh edit {HOST}` and launch again" in reason
+        assert "/secrets set" not in reason and "restart" not in reason
 
 
 class _FakeProc:
@@ -1577,15 +1746,7 @@ class TestAgainstARealHostWithStoredCredentials:
     def live(self, tmp_path, monkeypatch):
         from security import secrets
 
-        monkeypatch.setattr(config, "SSH_HOST", _env("VEN_TEST_SSH_HOST"))
-        monkeypatch.setattr(config, "SSH_USER", _env("VEN_TEST_SSH_USER"))
-        monkeypatch.setattr(config, "SSH_PORT",
-                            int(_env("VEN_TEST_SSH_PORT", "22")))
-        monkeypatch.setattr(config, "SSH_REMOTE_WORKSPACE",
-                            _env("VEN_TEST_SSH_WS"))
-        monkeypatch.setattr(
-            config, "SSH_HOST_KEY",
-            open(_env("VEN_TEST_SSH_HOSTKEY"), encoding="utf-8").read())
+        _live_target(identity_file="")
         monkeypatch.setattr(config, "SSH_BINARY", "")
         set_posture(monkeypatch, allow_ssh_backend=True)
         monkeypatch.setenv("AGENT_SECRETS_FILE",
@@ -1610,8 +1771,7 @@ class TestAgainstARealHostWithStoredCredentials:
         """Slice 4 could not use this key at all: `BatchMode=yes` made an
         encrypted key with no agent fail in 0.12 s, which was the whole
         point. The harness holding the passphrase is what changes it."""
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE",
-                            _env("VEN_TEST_SSH_ENCKEY"))
+        _live_target(identity_file=_env("VEN_TEST_SSH_ENCKEY"))
         live.put(self._name("key_passphrase"), _env("VEN_TEST_SSH_KEYPASS"))
         sandbox._reset_ssh_probe()
         result = sandbox._run_ssh("id -un", _env("VEN_TEST_SSH_WS"))
@@ -1628,19 +1788,64 @@ class TestAgainstARealHostWithStoredCredentials:
         limiting, and it must survive slice 5."""
         import time
 
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE",
-                            _env("VEN_TEST_SSH_ENCKEY"))
+        _live_target(identity_file=_env("VEN_TEST_SSH_ENCKEY"))
         sandbox._reset_ssh_probe()
         started = time.monotonic()
         with pytest.raises(SandboxUnavailable):
             sandbox._run_ssh("id -un", _env("VEN_TEST_SSH_WS"))
         assert time.monotonic() - started < 15
 
+    @staticmethod
+    def _unlock_at_first_use(live):
+        """Lock the store, then do what the loop does before the gate
+        (ROADMAP_v3 §149, ST5): the shell tool's `prepare` hook, answered
+        with the master passphrase the fixture created the store with."""
+        from core import interaction
+
+        live.lock()
+        sandbox._reset_ssh_probe()
+        assert not sandbox.ssh_available(), \
+            "probed with the store locked: the key-only drop ST5 removes"
+        asked = []
+        refusal = shell.shell_prepare(
+            {"command": "id -un", "backend": "ssh"}, None,
+            interaction.ResponseChannel(ask=lambda request: (
+                asked.append(request.kind), "a live master passphrase")[1]))
+        assert refusal is None
+        assert asked == [interaction.SECRET]
+        assert live.is_unlocked()
+        # The probe runs now, with the store open. One made while it was
+        # locked would have failed key-only and been kept for the process.
+        assert sandbox.ssh_available(), sandbox.ssh_unavailable_reason()
+
+    @pytest.mark.skipif(not os.environ.get("VEN_TEST_SSH_ENCKEY"),
+                        reason="no encrypted key configured")
+    def test_a_locked_stores_key_passphrase_is_asked_for_then_used(
+            self, live, monkeypatch):
+        """ROADMAP_v3 §149 (ST5) end to end. Before batch 340 this command
+        went out key-only and failed in 0.12 s, the passphrase it needed
+        sitting in a store nobody was asked to open."""
+        _live_target(identity_file=_env("VEN_TEST_SSH_ENCKEY"))
+        live.put(self._name("key_passphrase"), _env("VEN_TEST_SSH_KEYPASS"))
+        self._unlock_at_first_use(live)
+        result = sandbox._run_ssh("id -un", _env("VEN_TEST_SSH_WS"))
+        assert result["return_code"] == 0
+        assert result["stdout"].strip() == _env("VEN_TEST_SSH_USER")
+
+    @pytest.mark.skipif(not os.environ.get("VEN_TEST_SSH_PASSWORD"),
+                        reason="no account password configured")
+    def test_a_locked_stores_login_password_is_asked_for_then_used(
+            self, live, monkeypatch):
+        live.put(self._name("login"), _env("VEN_TEST_SSH_PASSWORD"))
+        self._unlock_at_first_use(live)
+        result = sandbox._run_ssh("id -un", _env("VEN_TEST_SSH_WS"))
+        assert result["return_code"] == 0
+        assert result["stdout"].strip() == _env("VEN_TEST_SSH_USER")
+
     @pytest.mark.skipif(not os.environ.get("VEN_TEST_SSH_PASSWORD"),
                         reason="no account password configured")
     def test_a_password_only_host_authenticates_from_the_store(
             self, live, monkeypatch):
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE", "")
         live.put(self._name("login"), _env("VEN_TEST_SSH_PASSWORD"))
         sandbox._reset_ssh_probe()
         result = sandbox._run_ssh("id -un", _env("VEN_TEST_SSH_WS"))
@@ -1654,14 +1859,10 @@ class TestAgainstARealHostWithStoredCredentials:
         """`AuthenticationMethods publickey,password` -- the owner's case.
         Measured: two askpass invocations, the key passphrase then the
         account password, in that order."""
-        monkeypatch.setattr(config, "SSH_PORT",
-                            int(_env("VEN_TEST_SSH_STACKED_PORT")))
-        monkeypatch.setattr(
-            config, "SSH_HOST_KEY",
-            open(_env("VEN_TEST_SSH_STACKED_HOSTKEY"),
-                 encoding="utf-8").read())
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE",
-                            _env("VEN_TEST_SSH_ENCKEY"))
+        _live_target(port=int(_env("VEN_TEST_SSH_STACKED_PORT")),
+                     host_key=open(_env("VEN_TEST_SSH_STACKED_HOSTKEY"),
+                                   encoding="utf-8").read(),
+                     identity_file=_env("VEN_TEST_SSH_ENCKEY"))
         live.put(self._name("key_passphrase"), _env("VEN_TEST_SSH_KEYPASS"))
         live.put(self._name("login"), _env("VEN_TEST_SSH_PASSWORD"))
         sandbox._reset_ssh_probe()
@@ -1676,7 +1877,6 @@ class TestAgainstARealHostWithStoredCredentials:
         """The lockout guard, against a real server that really refuses.
         Measured: one refused call makes TWO authentication attempts, so
         the value that matters is that the SECOND call makes none."""
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE", "")
         live.put(self._name("login"), "definitely-not-the-password")
         sandbox._reset_ssh_probe()
         with pytest.raises(SandboxUnavailable):
@@ -1691,7 +1891,6 @@ class TestAgainstARealHostWithStoredCredentials:
             self, live, monkeypatch):
         """The askpass variables are the LOCAL client's. Nothing about
         them may cross, and the token is spent by the time this runs."""
-        monkeypatch.setattr(config, "SSH_IDENTITY_FILE", "")
         live.put(self._name("login"), _env("VEN_TEST_SSH_PASSWORD"))
         sandbox._reset_ssh_probe()
         result = sandbox._run_ssh("printenv || true",

@@ -36,6 +36,7 @@ from rich.cells import cell_len
 
 import config
 import config_edit
+import ssh_targets
 from core.events import LoopEvent
 from tests.conftest import (
     make_model_response,
@@ -3662,6 +3663,21 @@ class TestEveryAskWiresItsTruthfulLines:
 # ---- #112: every modal is styled, centred, and fits an 80x24 terminal -----
 # ---------------------------------------------------------------------------
 
+#: A host key line for the /ssh lists (batch 342): `ssh-keygen -lf` gives
+#: it a fingerprint like any other.
+_SSH_KEY_LINE = ("[box.example]:2222 ssh-ed25519 "
+                 "AAAAC3NzaC1lZDI1NTE5AAAAIBrp9674VRsuSNyu4Pwz3XphVg4rHD+BU0k1xLTPhT8G")
+
+
+def _ssh_key(kind: str) -> str:
+    """A key line of *kind* whose bytes begin with their own type, the
+    one thing the parser checks."""
+    import base64
+
+    blob = len(kind).to_bytes(4, "big") + kind.encode() + b"\x07" * 64
+    return f"[box.example]:2222 {kind} {base64.b64encode(blob).decode()}"
+
+
 def _modal_cases():
     """(name, screen factory, dialog id), one per ModalScreen subclass in
     the app -- this table SHADOWS those constructors, so a new screen needs
@@ -3686,6 +3702,10 @@ def _modal_cases():
         SecretScreen,
         SessionKillScreen,
         SourcesScreen,
+        SshAliasScreen,
+        SshFormScreen,
+        SshHostKeyScreen,
+        SshPickerScreen,
         SubagentSignoffScreen,
         ThreadPickerScreen,
         UsageRunPickerScreen,
@@ -3769,6 +3789,34 @@ def _modal_cases():
              "LOCAL", {"API_URL": "http://localhost:1234/v1",
                        "has_key": True, "is_v1_compatible": True}),
          "#permission-dialog"),
+        # ROADMAP_v3 §149 (ST1). /ssh's picker, and its form at its two
+        # shapes: a new target with nothing stored, and an edited one that
+        # may hold all three secrets, so every Remove box is drawn.
+        ("ssh-picker",
+         lambda: SshPickerScreen(
+             [("box", "box (active) -- me@box.example:22 in /home/me; "
+                      "keys or agent only")]),
+         "#ssh-picker-dialog"),
+        ("ssh-form-new",
+         lambda: SshFormScreen(None, {"port": "22"},
+                               stored=(False, False, False)),
+         "#permission-dialog"),
+        ("ssh-form-edit",
+         lambda: SshFormScreen(
+             "box", {"name": "box", "host": "box.example", "user": "me",
+                     "port": "22", "remote_workspace": "/home/me"},
+             stored=(None, True, True)),
+         "#permission-dialog"),
+        # Batch 342 (ST6, ST7): the form's alias list and its host key
+        # list, one row each.
+        ("ssh-aliases",
+         lambda: SshAliasScreen(
+             [ssh_targets.Alias("box", "box.example", "me")]),
+         "#ssh-alias-dialog"),
+        ("ssh-host-keys",
+         lambda: SshHostKeyScreen(
+             ssh_targets.host_keys(_SSH_KEY_LINE), where="box.example"),
+         "#ssh-keys-dialog"),
     ]
 
 
@@ -3952,6 +4000,10 @@ def _overflowing_modal_cases():
         QuestionScreen,
         ReviewScreen,
         SecretScreen,
+        SshAliasScreen,
+        SshFormScreen,
+        SshHostKeyScreen,
+        SshPickerScreen,
         SubagentSignoffScreen,
     )
 
@@ -4025,6 +4077,40 @@ def _overflowing_modal_cases():
              [(f"user-{i}", f"{'x' * 90}{i}@example.com — signed in")
               for i in range(30)]),
          "#account-picker-dialog"),
+        # ROADMAP_v3 §149: thirty targets at long hosts, and a form reopened
+        # after a refused save (ST19) with a long reason under it and a
+        # host key of three long lines.
+        ("ssh-picker-long",
+         lambda: SshPickerScreen(
+             [(f"t{i}", f"t{i} -- me@{'x' * 90}.example:22 in /srv; "
+                        f"stored: login password") for i in range(30)]),
+         "#ssh-picker-dialog"),
+        ("ssh-form-refused",
+         lambda: SshFormScreen(
+             "box", {"name": "box", "host": "x" * 120, "user": "me",
+                     "port": "2222", "remote_workspace": "/" + "y" * 120,
+                     "host_key": "\n".join("[box]:2222 ssh-ed25519 " + "A" * 200
+                                           for _ in range(3))},
+             stored=(True, True, True),
+             error="The secrets store stayed locked. " * 6),
+         "#permission-dialog"),
+        # Batch 342: thirty aliases at long addresses, and the host key
+        # list at its tallest -- three keys under the warning that none
+        # of them is the pinned one (ST33).
+        ("ssh-aliases-long",
+         lambda: SshAliasScreen(
+             [ssh_targets.Alias(f"a{i}", f"{'x' * 90}.example", "me",
+                                2222, "~/.ssh/" + "k" * 60)
+              for i in range(30)]),
+         "#ssh-alias-dialog"),
+        ("ssh-host-keys-changed",
+         lambda: SshHostKeyScreen(
+             ssh_targets.host_keys("\n".join(
+                 _ssh_key(kind) for kind in (
+                     "ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-rsa"))),
+             where="[" + "x" * 90 + ".example]:2222",
+             pinned=_SSH_KEY_LINE),
+         "#ssh-keys-dialog"),
     ]
 
 

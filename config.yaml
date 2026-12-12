@@ -821,8 +821,8 @@ allow_wsl_backend: false
 wsl_distro: ''
 
 # AUTHORITY -- part of the frozen security posture. Lets the agent ask
-# for a command to run on the remote host configured below (ROADMAP_v3
-# §49, slice 4). A remote host is not a sandbox and not a weaker one: it
+# for a command to run on the active SSH target, which you choose with
+# `/ssh` (ROADMAP_v3 §49, slice 4; §149). A remote host is not a sandbox and not a weaker one: it
 # is a machine this harness cannot look at. It gets no memory, CPU or
 # process limit -- those belong to the remote -- and the credentials it
 # uses are ones you issued, not ones this harness controls.
@@ -844,34 +844,22 @@ allow_ssh_backend: false
 # startup banner and the TUI badge whenever it is on.
 allow_git_writes: false
 
-# The one remote host the SSH backend reaches. The agent asks for
-# `backend: "ssh"` and gets THIS host; it never names a host itself,
-# for the reason `wsl_distro` is not the agent's either -- which machine
-# this harness may reach is your question, and which command needs it is
-# the agent's.
+# RETIRED (ROADMAP_v3 §149) and NOT READ. SSH targets -- the host, user,
+# port, key file, remote folder and pinned host key of each, and which
+# passwords the secrets store keeps for it -- are saved in
+# ~/.config/venastine/ssh_targets.json and edited with `/ssh`. The agent
+# asks for `backend: "ssh"` and gets the target you made active; it never
+# names a machine itself.
+# A launch that finds `ssh_host` set while no target is saved makes these
+# values a target named after the host, makes it active and clears them
+# here. Once any target is saved, a launch that finds one of them set says
+# it is not read. They stay in this file, empty, so an update carries your
+# values to the launch that imports them; a later version removes them.
 ssh_host: ''
 ssh_user: ''
 ssh_port: 22
-
-# The private key to authenticate with. EMPTY offers whatever a running
-# ssh-agent holds. This harness NEVER asks for, holds or stores a
-# passphrase: if the key is encrypted, load it into an agent with
-# `ssh-add` first. Measured, and the reason the backend passes
-# BatchMode=yes: without it, an encrypted key with no agent makes ssh
-# wait forever for a passphrase on a terminal this process does not own.
 ssh_identity_file: ''
-
-# Where a command runs on the remote. REQUIRED when the backend is on,
-# and deliberately not defaulted to the login home: a command that runs
-# somewhere nobody named is the failure this backend is most able to
-# cause, and nothing here can see where it landed.
 ssh_remote_workspace: ''
-
-# The remote's host key, PINNED. Run `ssh-keyscan -p <port> <host>` and
-# paste its output here (the `#` banner line is ignored). A host whose
-# key does not match this is refused -- not prompted about, because a
-# prompt on first use is a question a headless run has nobody to ask,
-# and because a key that CHANGES is exactly the case worth refusing.
 ssh_host_key: ''
 
 # Which `ssh` program to run. EMPTY prefers the operating system's own

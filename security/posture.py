@@ -280,9 +280,9 @@ class Posture:
     # lands, and this decides whether it may leave the container.
     allow_wsl_backend: bool
     # ROADMAP_v3 §49 slice 4 (SS46). Whether a command may run on the
-    # configured remote host at all. Here rather than beside `ssh_host` in
-    # plain config for `allow_wsl_backend`'s reason, with one more: the
-    # other SSH keys say WHERE a command would land, and this one says
+    # active SSH target at all. Here rather than beside the targets, which
+    # `/ssh` keeps (§149), for `allow_wsl_backend`'s reason, with one more:
+    # a target says WHERE a command would land, and this one says
     # whether this machine may run agent commands on a machine it cannot
     # inspect.
     allow_ssh_backend: bool
@@ -452,8 +452,9 @@ class Posture:
             reasons.append((
                 "ssh backend",
                 "allow_ssh_backend is on -- the agent can ask for a command "
-                "to run on the configured remote host, which this harness "
-                "cannot inspect: no isolation, no memory or process limits, "
+                "to run on the active SSH target (chosen with /ssh), which "
+                "this harness cannot inspect: no isolation, no memory or "
+                "process limits, "
                 "and credentials it did not issue. Nothing runs there "
                 "without asking you first -- running as root included "
                 "(slice 5b) -- and `write` still saves locally while the "

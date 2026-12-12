@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## NUL is not a terminal (batch 345, ROADMAP_v3 §150)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A terminal check asks `main._stdin_is_terminal()`, which asks Windows for a console mode** | `test_each_platform_flushes_its_own_way` | IC1. On Windows a stand-in stdin whose `isatty()` is True and which HAS a `fileno` is asked `GetConsoleMode` about that descriptor, and a made-up descriptor has none, so it reads as NUL. A test faking a console patches `main._is_console` to answer True as well. A stand-in with no `fileno`, such as pytest's own captured stdin under `monkeypatch.setattr(sys.stdin, "isatty", ...)`, keeps `isatty()`'s answer (IC2) and needs nothing |
+| **A `sys.stdin.isatty()` or `os.isatty()` call outside the helper fails the census** | `test_no_production_code_asks_isatty_about_stdin_but_the_helper` | IC3. Ask `main._stdin_is_terminal()` whether someone is at a terminal. A branch that wrote a check of its own before this one landed adopts the helper when the two meet |
+
 ## Claims that know what they rest on (batch 300, ROADMAP_v3 §111)
 
 | Change | Test | Fix |
