@@ -67,6 +67,7 @@ from core.client import (
 from core.events import LoopEvent
 from core.memory import ConversationMemory
 from core.prompt_cache import TieredPrompt
+from core.repeat_failures import RepeatFailures, refusal
 from core.replay import is_empty_reply, reasoning_text
 from safety.policy_enforcement import redact_diagnostic_text
 
@@ -2090,6 +2091,11 @@ class RunAgentLoop:
             supplied=supplied,
             # ROADMAP_v3 §106: the research run's corpus, for fetch_url.
             corpus=corpus)
+        # ROADMAP_v4 §152 (RF3, RF4). One count per _run, which is one turn,
+        # so a new message from the person starts clean; None when the owner
+        # has not turned the refusal on.
+        repeats = (RepeatFailures() if config.REFUSE_REPEATED_FAILURES
+                   else None)
         headless = response_channel is None
         # The BUDGET is deliberately not consulted here. Advertisement is
         # decided once per step; R6 makes exhaustion fall back to asking
@@ -2491,19 +2497,46 @@ class RunAgentLoop:
                 # results, which arrive together below.
                 watch.tools_started([call.name for call in group])
 
-                if len(group) == 1:
+                # ROADMAP_v4 §152. A call that already failed twice,
+                # unchanged, in this turn is answered here and never reaches
+                # `_dispatch_one`, so it is neither asked about nor run. The
+                # rest of the group runs as it would have, a group of one
+                # taking the sequential branch.
+                refused = {call.id for call in group
+                           if repeats is not None
+                           and repeats.refuses(call.name, call.input)}
+                runnable = [call for call in group if call.id not in refused]
+                if not runnable:
+                    ran = []
+                elif len(runnable) == 1:
                     # No siblings, no gate, no thread. Byte-identical to the
                     # pre-slice-8 path, which is what makes every existing
                     # test of this loop a test of the sequential branch.
-                    settled = [(group[0], (yield from _dispatch_one(
-                        group[0], context=context, run_info=run_info,
+                    ran = [(runnable[0], (yield from _dispatch_one(
+                        runnable[0], context=context, run_info=run_info,
                         response_channel=response_channel, memory=memory,
                         activity=activity, cancel=cancel)))]
                 else:
-                    settled = yield from _dispatch_parallel(
-                        group, context=context, run_info=run_info,
+                    ran = yield from _dispatch_parallel(
+                        runnable, context=context, run_info=run_info,
                         response_channel=response_channel, memory=memory,
                         activity=activity, cancel=cancel)
+                if refused:
+                    outcomes = {call.id: outcome for call, outcome in ran}
+                    settled = [
+                        (call, outcomes[call.id] if call.id in outcomes
+                         else _CallOutcome(result=refusal(call.name)))
+                        for call in group]
+                else:
+                    settled = ran
+                # Counted in the model's order and before `_settle_one`,
+                # which takes a result's `notice` out of it. RF2: a success
+                # clears every count, so the order is part of the rule.
+                if repeats is not None:
+                    for call, outcome in settled:
+                        if call.id not in refused:
+                            repeats.record(call.name, call.input,
+                                           outcome.result)
 
                 # NA11. In the MODEL'S order, whatever order they finished in
                 # -- and EVERY row of the group recorded before ANY event is
