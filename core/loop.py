@@ -66,6 +66,7 @@ from core.client import (
 )
 from core.events import LoopEvent
 from core.memory import ConversationMemory
+from core.prompt_cache import TieredPrompt
 from core.replay import is_empty_reply, reasoning_text
 from safety.policy_enforcement import redact_diagnostic_text
 
@@ -348,7 +349,12 @@ def session_tiers(system_prompt: str, memory: ConversationMemory, *,
     if mentions:
         prompt = with_file_mentions(prompt, memory, text=mention_text)
     fragment = skills.prompt_fragment(list(active_skills or ()))
-    return f"{prompt}\n\n{fragment}" if fragment else prompt
+    prompt = f"{prompt}\n\n{fragment}" if fragment else prompt
+    # ROADMAP_v4 §151 (PC2). Every tier is APPENDED, so the base is a
+    # prefix of the result and its length marks where the prompt cache's
+    # system breakpoint goes. A tier that wrote anywhere but the end would
+    # break that; test_prompt_cache pins the prefix.
+    return TieredPrompt(prompt, len(system_prompt))
 
 
 @dataclass(frozen=True)

@@ -993,7 +993,8 @@ def test_the_url_blocklist_is_defined_exactly_once():
 # What makes this computable is that ids are a closed set with two sides --
 # what the record DEFINES and what the code CITES -- and both are readable.
 
-_RECORD_DOCS = ("ROADMAP.md", "ROADMAP_v2.md", "ROADMAP_v3.md")
+_RECORD_DOCS = ("ROADMAP.md", "ROADMAP_v2.md", "ROADMAP_v3.md",
+                "ROADMAP_v4.md")
 
 # THREE SHAPES FOR ONE DEFINITION, and this is the load-bearing detail. The
 # record writes a decision as a table row (`| **U1** | ... |`), as a bolded
@@ -1333,7 +1334,7 @@ def test_every_decision_id_cited_in_production_code_resolves():
 
     assert not unresolved, (
         f"these ids are cited in production code and resolve to nothing in "
-        f"ROADMAP.md, ROADMAP_v2.md or ROADMAP_v3.md: "
+        f"ROADMAP.md, ROADMAP_v2.md, ROADMAP_v3.md or ROADMAP_v4.md: "
         f"{ {k: v[:3] for k, v in sorted(unresolved.items())} }. Either the "
         f"decision belongs in the record, or the citation belongs to one of "
         f"the namespaces AGENTS.md lists and should say so -- `gate D0`, "
@@ -3199,23 +3200,50 @@ def test_the_roadmap_v3_index_covers_every_section():
         f"ROADMAP_v3.md sections without an index row: {missing}.")
 
 
-def test_every_roadmap_v3_index_entry_carries_a_status_marker():
+def test_the_roadmap_v4_index_covers_every_section():
+    """ROADMAP_v4 opened a fourth record document (owner decision,
+    2026-12-12), and the v3 check above names v3 -- the same gap the v3
+    check was written to close for v2."""
+    headings, missing = _sections_missing_from_the_index("ROADMAP_v4.md")
+    assert headings, "ROADMAP_v4.md parsed no section heading."
+    assert not missing, (
+        f"ROADMAP_v4.md sections without an index row: {missing}.")
+
+
+def test_roadmap_v4_numbers_continue_after_roadmap_v3():
+    """A `§N` names one section across all the record documents (SS21), and
+    the owner chose to number v4 on from v3's last section rather than from
+    a round number (2026-12-12). v3 was still growing when v4 opened, so the
+    two can collide: a v3 section added after v4 was drafted takes a number
+    v4 already holds. This is where that shows, and the fix is to shift
+    v4's numbers up -- never to renumber v3, whose sections are cited."""
+    v3, _ = _sections_missing_from_the_index("ROADMAP_v3.md")
+    v4, _ = _sections_missing_from_the_index("ROADMAP_v4.md")
+    assert min(v4) > max(v3), (
+        f"ROADMAP_v4.md opens at §{min(v4)}, but ROADMAP_v3.md now runs to "
+        f"§{max(v3)}. Shift v4's section numbers (and every citation of "
+        f"them) to start at §{max(v3) + 1}.")
+
+
+@pytest.mark.parametrize("record", ["ROADMAP_v3.md", "ROADMAP_v4.md"])
+def test_every_roadmap_v3_index_entry_carries_a_status_marker(record):
     """#129's rule for the third document. v3 writes every row in the bold
     `- **§49. Title** — **(STATUS)**` spelling, which `_INDEX_ENTRY` (the
     `- 13.` spelling) never matches -- so the v2 marker test cannot see a
     v3 row at all. The marker is the bolded parenthetical AFTER the title,
     since the title is itself bold."""
-    with open(os.path.join(DOCS, "ROADMAP_v3.md"), encoding="utf-8") as f:
+    with open(os.path.join(DOCS, record), encoding="utf-8") as f:
         block = f.read().split("## Index")[1].split("---")[0]
     rows = re.findall(r"^- \*\*§\d+\..*$", block, re.M)
-    assert rows, "ROADMAP_v3.md's index parsed no rows -- the spelling moved."
+    assert rows, f"{record}'s index parsed no rows -- the spelling moved."
     unmarked = [row[:40] for row in rows
                 if "**(" not in row.split("**", 2)[2]]
     assert not unmarked, (
-        f"ROADMAP_v3.md index rows with no status marker: {unmarked}.")
+        f"{record} index rows with no status marker: {unmarked}.")
 
 
-def test_an_index_status_marker_agrees_with_its_own_section():
+@pytest.mark.parametrize("record", ["ROADMAP_v3.md", "ROADMAP_v4.md"])
+def test_an_index_status_marker_agrees_with_its_own_section(record):
     """The marker test above checks a marker EXISTS. It does not check that
     the marker is true, and that gap shipped twice.
 
@@ -3232,14 +3260,14 @@ def test_an_index_status_marker_agrees_with_its_own_section():
     index row. That is a contradiction inside one document, which is
     decidable, and it is exactly the drift that occurred.
     """
-    with open(os.path.join(DOCS, "ROADMAP_v3.md"), encoding="utf-8") as f:
+    with open(os.path.join(DOCS, record), encoding="utf-8") as f:
         text = f.read()
 
     index_block = text.split("## Index")[1].split("---")[0]
     rows = {}
     for match in re.finditer(r"^- \*\*§(\d+)\..*$", index_block, re.M):
         rows[int(match.group(1))] = match.group(0)
-    assert rows, "ROADMAP_v3.md's index parsed no rows -- the spelling moved."
+    assert rows, f"{record}'s index parsed no rows -- the spelling moved."
 
     # Each section's own body, from its heading to the next one.
     bodies = {}
@@ -3262,7 +3290,7 @@ def test_an_index_status_marker_agrees_with_its_own_section():
                 f"says {[w for w in STALE if w in row]}")
 
     assert not contradictions, (
-        "ROADMAP_v3.md's index contradicts its own sections:\n  "
+        f"{record}'s index contradicts its own sections:\n  "
         + "\n  ".join(contradictions)
         + "\nThe index is what a reader consults for what is outstanding; a "
           "marker that is stale answers the question wrongly rather than "

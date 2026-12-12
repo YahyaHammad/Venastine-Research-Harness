@@ -817,6 +817,32 @@ is `thinking_level`; this map sends budgets, which it still takes. A Gemini
 model with no `model_effort_levels` entry gets `default_effort_levels` and a
 WARNING, like any other unlisted model.
 
+## Prompt caching (ROADMAP_v4 §151)
+
+### `prompt_cache`
+
+Whether a request to Claude asks the provider to cache its prefix, and for
+how long. `5m`, the default, marks three breakpoints -- the last tool, the
+end of the system prompt's stable base, the newest message -- with
+Anthropic's five-minute cache; `1h` asks for the one-hour cache on the same
+three; `disabled` sends the request exactly as before §151.
+
+Five minutes is the default because it is the cheaper write (1.25x the
+input price, against 2x for an hour) and a turn's steps come back well
+inside it; one hour pays when the gaps between turns are longer than five
+minutes, which a user reading a long research report often leaves. The
+owner chose both.
+
+The stable base is the system prompt before session_tiers appends the
+goal, memories, refs, todos, file mentions and skill fragment, because
+those change between turns and a cut after them would miss every time.
+A prefix shorter than the model's minimum (512 to 4,096 tokens) is simply
+not cached; the provider raises no error.
+
+Not `off`: YAML 1.1 reads a bare `off` as false, and a boolean would not
+validate as a choice. OpenRouter's `anthropic/` models get the same markers
+by the route OpenRouter documents (PC3); no other provider is sent one.
+
 ## Database
 
 ### `db_path`
