@@ -136,6 +136,9 @@ RESET_ELSEWHERE = {
     ("security/sandbox.py", "_ssh_known_hosts_key"): "isolate_sandbox_probes",
     ("security/sandbox.py", "_ssh_generation"): "isolate_sandbox_probes",
     ("security/sandbox.py", "_sudo_rejected"): "isolate_sandbox_probes",
+    # ROADMAP_v3 §149 (ST10): `--ssh-target`'s pick lasts one launch, which
+    # in the suite is one test; set back with the targets file.
+    ("ssh_targets.py", "_launch"): "isolate_ssh_targets",
     # ROADMAP_v3 §124: the data keys this process opened, and why the store
     # is not open -- both set back by the provider store's own fixture.
     ("provider_store.py", "_open_keys"): "isolate_provider_store",

@@ -36951,3 +36951,111 @@ none grown; pip-audit 2.10.1: no known vulnerabilities in either requirements fi
 on the staged changes and on an export of the tree, with `.github/gitleaks.toml`: no leaks. The
 fetch measured live against two unprivileged sshds in WSL; the reader against `ssh -G` in WSL and on
 Windows. main rechecked: febc7c0, its DEVLOG ending at batch 337.
+
+## Batch 343 -- SSH targets: the CLI's `--ssh` and `--ssh-target` (ROADMAP_v3 §149, ST10, ST34-ST41) (2026-12-12)
+
+**Asked.** The owner asked to start batch 343, §149's fifth build batch: ST10's CLI -- `--ssh list`,
+`use NAME`, `add`, `edit NAME` and `delete NAME` on the one stdin reader, `--ssh-target NAME` for
+one launch, and `test_cli.py`'s flag census.
+
+**Decided with the owner**, eight forks, each taken as recommended and recorded as ST34-ST41:
+- **ST34.** `--ssh add` and `--ssh edit` ask the form's fields one prompt at a time, the current
+  value in brackets, Enter keeping it and `-` clearing the key file; each answer checked as it is
+  given and a bad one asked again; Ctrl+C or Ctrl+D saves nothing; a terminal is required.
+- **ST35.** They offer the alias import first and, for the host key, fetch, copy from known_hosts,
+  paste, later or remove, the offered keys numbered with their fingerprints and the server's check.
+- **ST36.** Each secret is a question of its own -- store one, or keep, replace or remove it, and
+  for sudo the login password's value -- and a value is typed only at a masked prompt.
+- **ST37.** `/ssh use` in a launch `--ssh-target` picked ends the pick: the newer choice wins and is
+  remembered. A rename follows the pick; a restart carries it only while it holds.
+- **ST38.** `--ssh-target` with the SSH backend off is refused before anything runs.
+- **ST39.** Deleting the picked target leaves no target active, ST21's rule, rather than handing
+  commands to the remembered one.
+- **ST40.** "Make it the active target?" is `[Y/n]` only when none is active, `[y/N]` otherwise, and
+  not asked when it already is.
+- **ST41.** The pick is named in the `[ssh]` launch line and the lists, not the twenty-column
+  sidebar.
+
+**Built.**
+- **One copy of what a save means.** The TUI's `/ssh` kept its save, delete and row logic in
+  `tui/app.py`, which `main.py` cannot import without pulling Textual into every CLI run. It moved
+  to `ssh_targets`: `form_target`, `form_refusal`, `secret_plan`, `save_form` (secrets in one
+  `secrets.update`, then the record, renamed in one write, then the active mark), `saved_words`,
+  `delete_question`, `delete_with_secrets`, `deleted_words`, `row`, `secret_words` and
+  `SECRET_WORDS`, with the host key's `host_key_words`, `key_row` and `changed_key_warning` from
+  `tui/screens.py`. The TUI calls them unchanged in effect; asking for the passphrase in a modal
+  stays the TUI's, at a masked prompt the CLI's.
+- **`run_ssh_command`** beside `--secrets`, after the same startup: `list` prints the picker's rows
+  and says when none is active and when the backend is off; `use` switches from the next launch;
+  `delete` shows what it removes, asks, and asks for the master passphrase only when the flags say
+  the store may hold the target's secrets; `add` and `edit` are `_SshPrompts`, whose answers fill
+  the form's own answer dict and go through `form_refusal` and `save_form`. `field_problem` checks
+  one field with `form_problem`'s sentences. Everything read from a file or a server is printed
+  through `_Visible`.
+- **`--ssh-target`.** `ssh_targets.pick_for_launch` holds the pick in the process, never in the
+  file, and tells the backend as a write does (ST12); `active()` reads it before the remembered
+  target, `use` ends it, `rename` follows it, and `delete` leaves none active, each moved before the
+  write's listeners run and put back if the write fails. `main()` checks the name as an argument
+  error, refuses `--ssh` with it, refuses a preset that turns the backend off before `--preset`
+  writes anything (CP9), and checks the backend below the posture. `relaunch_argv` carries the pick
+  only while it holds. `sandbox.ssh_target_status` adds the launch's sentence to the banner half.
+- `--ssh` under `--tui` is refused naming `/ssh` (LF5); `--ssh` skips the provider store as the
+  other data commands do; `/ssh` in the CLI's chat now names `--ssh`.
+
+**Tests.** `tests/test_ssh_cli.py` (126 tests), with the stdin reader a script that holds plain and
+masked answers apart and fails a test that asks for a secret at a plain prompt. The census in
+`test_cli.py` places `--ssh` as a data command and `--ssh-target` as used before the branch, so its
+two parametrized LF5 tests gain a row each (248). The pick, its marks and the launch sentence; the
+flag through `main()` (held for the launch, refused with the backend off, a name not saved, a preset
+or `--ssh`, carried into the TUI and by a restart only while it holds); `--ssh list`, `use` and
+`delete`; `add` and `edit` field by field, each secret's question, the import, the fetch, the copy
+and the paste; the TUI's `/ssh use`, picker, delete and form under a pick; and `field_problem` held
+to `form_problem`'s sentences. The 709 tests of the SSH, secrets, sudo and modal-text files that
+cover the code moved out of `tui/app.py` pass unchanged.
+
+**Found on the way.**
+- **Windows calls the NUL device a terminal.** `--ssh add < NUL` (or `< /dev/null` from Git Bash)
+  passes the `sys.stdin.isatty()` check, asks for the name and ends at the end of input, saving
+  nothing; the masked read's own check (`_echo_off`, which cannot turn echo off on NUL) still
+  refuses, so no secret can be read from it. The provider store's launch prompt uses the same
+  `isatty()` check. Recorded, not changed here.
+- In the questions put to the owner, ST41 named `--ssh list` among the places that mark a launch's
+  pick. The rows are shared, but `--ssh` refuses `--ssh-target`, so a `--ssh list` never runs under
+  a pick; ST41 says so, and the marks show in the TUI's picker.
+
+- **Batch 342 left the bandit count check failing.** `tests/test_ssh_import.py` imports `subprocess`
+  for its fake's `CompletedProcess` and `TimeoutExpired`, a B404 the baseline does not hold; batch
+  342 ran the check before the new file was tracked, so it was never scanned. The import now carries
+  the `# nosec B404` and reason the other test files give theirs, and the check's 62 pairs hold.
+
+**Revert checks.** Forty-two guards removed one at a time, each turning its test red: the pick read
+first, marked deleted, not revived by a target saved again under its name, ended by a use, followed
+by a rename, put back when a write fails, told to the backend, refused for a name not saved, not
+named once deleted, and `active_name` honouring the deletion; the rows' marks and the delete
+question naming the pick; `field_problem`'s key file, absolute folder and leading `-`; the launch
+sentence; in `main()`, `--ssh` refused under `--tui` and with `--ssh-target`, a preset refused
+before it is written, the name checked as an argument error, the backend off refused, the pick made,
+and the relaunch dropping the old flag and carrying the pick; in `--ssh`, the terminal required, a
+bad answer and a saved name asked again, text printed through `_Visible`, a secret checked, a masked
+read with no terminal cancelling, sudo offered the login password only when there is one, Enter
+making the target active only when none is, the active target not asked again, the delete asked and
+unlocking for secrets, a jump host refused, the changed key said, a pasted line checked and no
+active target said; and in the TUI, `/ssh use` saying the pick it replaces and the form offering
+"Save and use" under a pick; and the CLI chat's `/ssh` naming `--ssh`.
+
+**Verification.** Full suite in the pinned venv on the staged tree: two runs on a machine busy with
+other programs, 13344 passed, 158 skipped and 4 failed in 21:46, then 13347 passed, 158 skipped and
+1 failed in 1:19:15 (the batch's usual run is about 6:30). Every failure was a clock-bounded test
+outside this batch: three of `test_tool_budgets.py`'s compute-clock tests in the first run and one
+in the second, whose child process never started inside the 2 s limit, and one of
+`test_live_output.py`'s resize relays in the first. Run alone, those two classes passed 27 of 27,
+three times out of three. Collected 13506 (13517, 11 deselected); `test_ssh_cli.py` 126,
+`test_cli.py` 248, `test_tui.py` 602, `test_modal_text.py` 62; no modal was added, so the modal
+decision test's 132 node ids are unchanged. ruff 0.15.21 clean; bandit 1.9.4: 48 live, none new
+against batch 342's report once line numbers are set aside, and the count check's 62 pairs none
+grown once `test_ssh_import.py`'s import was annotated; pip-audit 2.10.1: no known vulnerabilities
+in either requirements file; gitleaks 8.30.1 on the staged changes and on an export of the tree,
+with `.github/gitleaks.toml`: no leaks. The real CLI run in a throwaway home (HOME, the targets,
+secrets and providers files all scratch paths): `--ssh list`, `--ssh frob`, `--ssh delete` with no
+answer, `--tui --ssh list`, `--ssh list --ssh-target box`, `--ssh-target ghost` and `--help`, each
+as designed. main rechecked: febc7c0, its DEVLOG ending at batch 337.

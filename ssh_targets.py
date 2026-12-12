@@ -14,9 +14,17 @@ passphrase, named after the TARGET (`ssh.<target>.key_passphrase`, `.login`,
 The file holds nothing secret, so it is plain JSON, readable without a
 passphrase, and a list of targets costs no unlock.
 
-WHO WRITES IT. A person, through the TUI's `/ssh` and the CLI's `--ssh` (a
-later batch of §149), whose save rules are `form_problem`'s; and the launch that
-imports the retired `ssh_*` keys of `config.yaml` (ST9).
+WHO WRITES IT. A person, through the TUI's `/ssh` and the CLI's `--ssh`
+(ST10), whose save rules are `form_problem`'s and whose writes are
+`save_form`'s and `delete_with_secrets`', one copy for both shells; and the
+launch that imports the retired `ssh_*` keys of `config.yaml` (ST9).
+
+ONE LAUNCH'S PICK (ST10, ST37, ST39). `--ssh-target NAME` makes a saved target
+the active one for this process without writing anything (`pick_for_launch`).
+A `use` ends it, since the newer choice wins and is remembered; a rename
+follows it; deleting it leaves NO target active for the rest of the launch,
+as deleting the remembered one does (ST21), rather than handing commands to
+the remembered target on a machine the session did not start on.
 Never the agent: it asks for `backend: "ssh"` and gets the active target, and
 `~/.config/venastine` is a critical path, so neither the container nor the
 file tools reach this file.
@@ -67,6 +75,14 @@ STORE_VERSION = 1
 #: The three secrets a target can hold (ST4), in the order a form shows them.
 #: Each is an entry `ssh.<target>.<suffix>` in the secrets store.
 SECRET_SUFFIXES = ("key_passphrase", "login", "sudo")
+
+#: The same three in words, which both shells label them with: the TUI's
+#: form and the CLI's `--ssh` (ST10).
+SECRET_WORDS = (
+    ("key_passphrase", "Key passphrase"),
+    ("login", "Login password"),
+    ("sudo", "sudo password"),
+)
 
 DEFAULT_PORT = 22
 
@@ -296,6 +312,49 @@ def validate(target: Target) -> str:
     return ""
 
 
+def field_problem(field: str, value: str) -> str:
+    """Why *value* cannot be the target's *field*, as a whole sentence, or "".
+
+    The CLI's `--ssh add` asks one field at a time and says why before the
+    next (ST34); the sentences are `form_problem`'s, which still checks the
+    whole target before anything is saved. *field* is one of `name`,
+    `host`, `user`, `port`, `identity_file` and `remote_workspace`.
+    """
+    if field == "name":
+        problem = name_problem(value)
+    elif field == "host":
+        if not value:
+            return "A target needs a host."
+        problem = _token_problem("host", value, required=True, at_sign=False)
+    elif field == "user":
+        if not value:
+            return "A target needs the user to log in as."
+        problem = _token_problem("user", value, required=False)
+    elif field == "port":
+        if not value.isdigit() or not 1 <= int(value) <= 65535:
+            return "The port is a whole number from 1 to 65535."
+        return ""
+    elif field == "identity_file":
+        problem = _text_problem("identity file", value)
+        if not problem and value and not os.path.isfile(
+                os.path.expanduser(value)):
+            return (f"The key file {value} is not a file on this machine. "
+                    f"Leave it empty to offer ssh's default keys and the "
+                    f"agent's.")
+    elif field == "remote_workspace":
+        if not value:
+            return ("A target needs a remote folder: the absolute path on the "
+                    "remote host that every command starts in.")
+        problem = _text_problem("remote workspace", value)
+        if not problem and not value.startswith("/"):
+            return ("The remote folder must be an absolute path starting "
+                    "with `/`: it is quoted when sent, so `~` would not be "
+                    "expanded.")
+    else:
+        raise ValueError(f"an SSH target has no field called {field!r}")
+    return f"The target cannot be saved: {problem}." if problem else ""
+
+
 def _host_key_entries(text: str) -> list:
     """`(hosts, type, key bytes)` for each key line of *text*, the format
     `ssh-keyscan` prints and `known_hosts` holds; `#` lines are skipped, as
@@ -463,6 +522,41 @@ def pinned_among(pinned: str, keys: list) -> Optional[bool]:
     if not held:
         return None
     return any((k.kind, k.fingerprint) in held for k in keys)
+
+
+def changed_key_warning(pinned: str, keys: list) -> str:
+    """The sentence above a list of offered keys when a key is pinned and
+    none of them is it, or "" (ST33). Both shells print it."""
+    if pinned_among(pinned, keys) is not False:
+        return ""
+    held = "; ".join(f"{kind} {fingerprint}" for kind, fingerprint in
+                     sorted({(k.kind, k.fingerprint)
+                             for k in host_keys(pinned)}))
+    return (f"None of these is the key pinned now ({held}). The server's key "
+            f"has changed since it was pinned -- a reinstall, or someone in "
+            f"the middle -- so check on the server before you pick one.")
+
+
+def key_row(key: HostKey, pinned: str) -> str:
+    """One offered key in words, two lines: its type and fingerprint, and
+    the command that prints the same fingerprint on the server (ST28)."""
+    held = {(k.kind, k.fingerprint) for k in host_keys(pinned)}
+    now = "  (pinned now)" if (key.kind, key.fingerprint) in held else ""
+    return (f"{key.kind}  {key.fingerprint}{now}\n"
+            f"  on the server: {key.server_check}")
+
+
+def host_key_words(text: str, picked: bool = False) -> str:
+    """What a target's host key box holds, and the ways to fill it."""
+    fingerprints = "; ".join(host_key_fingerprints(text))
+    if picked:
+        return f"Host key -- picked: {fingerprints}. Save pins it"
+    if fingerprints:
+        return (f"Host key -- pinned: {fingerprints}. Fetch or copy it "
+                f"again to replace it, or paste a known_hosts line")
+    return ("Host key -- none pinned; commands are refused until one is. "
+            "Fetch it, copy it from ~/.ssh/known_hosts, or paste a "
+            "known_hosts line")
 
 
 def known_hosts_path() -> str:
@@ -856,6 +950,63 @@ def config_aliases(path: Optional[str] = None) -> list:
 
 
 # ---------------------------------------------------------------------------
+# ---- One launch's pick (ST10, ST37, ST39) ------------------------------------
+# ---------------------------------------------------------------------------
+
+@dataclasses.dataclass(frozen=True)
+class _LaunchPick:
+    """The target `--ssh-target` named, and whether it has been deleted
+    since: a deleted pick leaves no target active (ST39)."""
+
+    name: str
+    deleted: bool = False
+
+
+#: Set once by `main()` from `--ssh-target`, never written to the file.
+_launch: Optional[_LaunchPick] = None
+
+
+def launch_pick_problem(name: str) -> str:
+    """Why `--ssh-target` cannot pick *name*, as a clause, or "": it is not
+    a saved target this build can read. `main()` asks before anything runs,
+    as an argument error."""
+    store = load()
+    if store.unreadable:
+        return (f"the SSH targets file {store.path} cannot be read: "
+                f"{store.unreadable}")
+    if store.get(name) is not None:
+        return ""
+    if name in store.problems:
+        return (f"the SSH target `{name}` in {store.path} cannot be used: "
+                f"{store.problems[name]}")
+    saved = ", ".join(f"`{n}`" for n in store.names) or "none"
+    return (f"there is no SSH target called `{name}` (saved: {saved}). "
+            f"`--ssh list` lists them, and `--ssh add` adds one")
+
+
+def pick_for_launch(name: str) -> None:
+    """`--ssh-target NAME`: SSH commands go to *name* for this launch, and
+    the file is not written, so the next launch is where it was (ST10).
+    Raises `TargetsError` with `launch_pick_problem`'s clause."""
+    global _launch
+    problem = launch_pick_problem(name)
+    if problem:
+        raise TargetsError(problem)
+    _launch = _LaunchPick(name)
+    # Nothing is written, but the target in force changed: the backend is
+    # told as a write would tell it (ST12), so a read made before this --
+    # none is, at launch -- could not outlive it.
+    _notify()
+
+
+def launch_pick() -> Optional[str]:
+    """The name `--ssh-target` picked, while that pick still holds: None
+    once a `use` ended it or its target was deleted."""
+    pick = _launch
+    return pick.name if pick is not None and not pick.deleted else None
+
+
+# ---------------------------------------------------------------------------
 # ---- Reading and writing -----------------------------------------------------
 # ---------------------------------------------------------------------------
 
@@ -926,6 +1077,10 @@ def _write(store: Store, data: dict) -> None:
                           trailing_newline=True)
     except OSError as exc:
         raise TargetsError(f"{store.path} could not be written ({exc})") from exc
+    _notify()
+
+
+def _notify() -> None:
     for callback in list(_listeners):
         try:
             callback()
@@ -955,9 +1110,25 @@ def put(target: Target) -> None:
     _write(store, data)
 
 
+def _write_moving_pick(store: Store, data: dict,
+                       pick: Optional[_LaunchPick]) -> None:
+    """`_write`, with this launch's pick moved to *pick* first, so the
+    listeners see the target in force after the change; put back when the
+    write fails, since then nothing changed."""
+    global _launch
+    before = _launch
+    _launch = pick
+    try:
+        _write(store, data)
+    except TargetsError:
+        _launch = before
+        raise
+
+
 def delete(name: str) -> bool:
     """Remove the target *name*. Returns whether it was there. The active
-    target is cleared when it is the one removed."""
+    target is cleared when it is the one removed, and so is this launch's
+    pick (ST39): no target is active then until one is picked."""
     store = load()
     _writable(store)
     data = _document(store)
@@ -966,12 +1137,17 @@ def delete(name: str) -> bool:
     del data["targets"][name]
     if data.get("active") == name:
         data["active"] = None
-    _write(store, data)
+    pick = _launch
+    if pick is not None and pick.name == name and not pick.deleted:
+        pick = _LaunchPick(name, deleted=True)
+    _write_moving_pick(store, data, pick)
     return True
 
 
 def use(name: Optional[str]) -> None:
-    """Make *name* the active target (ST8), or clear it with None."""
+    """Make *name* the active target (ST8), or clear it with None. Ends
+    this launch's pick, if `--ssh-target` made one: the newer choice wins,
+    and it is remembered (ST37)."""
     store = load()
     _writable(store)
     if name is not None and store.get(name) is None:
@@ -981,7 +1157,7 @@ def use(name: Optional[str]) -> None:
         raise TargetsError(f"There is no SSH target called `{name}`.")
     data = _document(store)
     data["active"] = name
-    _write(store, data)
+    _write_moving_pick(store, data, None)
 
 
 def rename(old: str, target: Target) -> None:
@@ -1004,7 +1180,10 @@ def rename(old: str, target: Target) -> None:
     data["targets"][target.name] = target.to_record()
     if data.get("active") == old:
         data["active"] = target.name
-    _write(store, data)
+    pick = _launch
+    if pick is not None and pick.name == old and not pick.deleted:
+        pick = _LaunchPick(target.name)
+    _write_moving_pick(store, data, pick)
 
 
 def correct_stored(names) -> list:
@@ -1037,11 +1216,29 @@ def correct_stored(names) -> list:
 
 def active() -> tuple:
     """`(target, reason)`: the active target, or None and the sentence that
-    says why no command can be sent anywhere. Reads the file."""
+    says why no command can be sent anywhere. Reads the file.
+
+    This launch's pick, while `--ssh-target` holds one, before the
+    remembered target (ST10); once it is deleted, none (ST39)."""
     store = load()
     if store.unreadable:
         return None, (f"the SSH targets file {store.path} cannot be read: "
                       f"{store.unreadable}")
+    pick = _launch
+    if pick is not None:
+        picked = (f"the SSH target `{pick.name}` picked for this launch with "
+                  f"`--ssh-target`")
+        if pick.deleted:
+            return None, (f"{picked} was deleted, and no target is active. "
+                          f"Pick one with `/ssh use NAME`")
+        target = store.get(pick.name)
+        if target is not None:
+            return target, ""
+        if pick.name in store.problems:
+            return None, (f"{picked} cannot be used: "
+                          f"{store.problems[pick.name]}")
+        return None, (f"{picked} is no longer in {store.path}. Pick one with "
+                      f"`/ssh use NAME`")
     if not store.active:
         if store.empty:
             return None, "no SSH target is set up. Add one with `/ssh`"
@@ -1055,6 +1252,292 @@ def active() -> tuple:
                       f"{store.problems[store.active]}")
     return None, (f"the active SSH target `{store.active}` is not in "
                   f"{store.path}. Pick another with `/ssh`")
+
+
+def active_name() -> Optional[str]:
+    """The name SSH commands go to now: this launch's pick, else the
+    remembered one; None once the pick was deleted (ST39). The name only:
+    `active()` says whether it can be used."""
+    pick = _launch
+    if pick is not None:
+        return None if pick.deleted else pick.name
+    return load().active
+
+
+# ---------------------------------------------------------------------------
+# ---- A filled form, in either shell (ST3, ST10, ST19-ST21) -------------------
+# ---------------------------------------------------------------------------
+#
+# THE FORM'S ANSWER is a dict both shells build: the TUI's `SshFormScreen` from
+# its fields, the CLI's `--ssh add` and `--ssh edit` from their prompts.
+#
+#   name, host, user, port, identity_file, remote_workspace, host_key -- text
+#   secrets -- per suffix: a value to store, "" to remove it, None to keep it
+#   sudo_from_login -- the sudo password takes the login password's value
+#   use -- make the target the active one once it is saved
+#
+# What a save MEANS is written once, here, so the shells cannot drift: which
+# entries a rename moves, what a removal deletes, the flags recorded, and the
+# words that report it. How each shell ASKS -- a modal, a masked prompt -- is
+# its own.
+
+class FormRefused(TargetsError):
+    """A save refused for something the person can fix in the form, which
+    the TUI opens again with the sentence under it (ST19)."""
+
+
+def secret_words(flags) -> str:
+    """Which secrets a target's flags say the store holds, in words."""
+    held = [words.lower() for (_suffix, words), flag
+            in zip(SECRET_WORDS, flags) if flag is True]
+    unknown = any(flag is None for flag in flags)
+    if held:
+        said = "stored: " + ", ".join(held)
+        return said + ("; the rest unchecked" if unknown else "")
+    if unknown:
+        return "secrets unchecked (the store is locked)"
+    return "keys or agent only"
+
+
+def row(store: Store, name: str) -> str:
+    """One target in a list -- the TUI's picker, the CLI's `--ssh list` --
+    with which secrets are held and never a value, and which target is
+    active: the one `--ssh-target` picked says it is for this launch, and
+    the remembered one that it is for the next (ST41)."""
+    if name in store.problems:
+        return f"{name} -- cannot be read: {store.problems[name]}"
+    target = store.get(name)
+    pick = _launch
+    if pick is None or (not pick.deleted and pick.name == store.active):
+        mark = " (active)" if store.active == name else ""
+    elif not pick.deleted and pick.name == name:
+        mark = " (active for this launch)"
+    elif store.active == name:
+        mark = " (remembered for the next launch)"
+    else:
+        mark = ""
+    folder = target.remote_workspace or "no remote folder"
+    key = "" if target.host_key.strip() else "; no host key"
+    return (f"{name}{mark} -- {target.address}:{target.port} in {folder}; "
+            f"{secret_words(target.stored)}{key}")
+
+
+def form_target(answer: dict) -> tuple:
+    """`(Target, "")` from a form's answer, or `(None, why)` for a port
+    that is not one."""
+    port_text = answer.get("port") or str(DEFAULT_PORT)
+    if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
+        return None, "The port is a whole number from 1 to 65535."
+    return Target(
+        name=answer["name"], host=answer["host"], user=answer["user"],
+        port=int(port_text), identity_file=answer["identity_file"],
+        remote_workspace=answer["remote_workspace"],
+        host_key=answer["host_key"]), ""
+
+
+def form_refusal(answer: dict, old: Optional[str], stored) -> Optional[str]:
+    """Why a form's answer cannot be saved, or None (ST22, ST23):
+    `form_problem`'s rules, a name not already saved, each typed secret by
+    the secrets store's own rules, and a sudo password that has a login
+    password to copy. *old* is the name the form opened on, None for a new
+    target; *stored* its three flags."""
+    from security import secrets
+
+    target, problem = form_target(answer)
+    if problem:
+        return problem
+    problem = form_problem(target)
+    if problem:
+        return problem
+    if target.name != old and target.name in load().names:
+        return (f"There is already an SSH target called `{target.name}`; "
+                f"choose it from the list to edit it.")
+    typed = answer["secrets"]
+    for suffix, words in SECRET_WORDS:
+        if typed.get(suffix):
+            problem = secrets.value_problem(typed[suffix])
+            if problem:
+                return f"The {words.lower()} cannot be stored: {problem}."
+    if answer.get("sudo_from_login"):
+        if typed.get("sudo"):
+            return ("Type a sudo password or tick \"sudo uses the login "
+                    "password\", not both.")
+        login_held = stored[SECRET_SUFFIXES.index("login")]
+        if typed.get("login") == "" or (typed.get("login") is None
+                                        and login_held is False):
+            return "There is no login password for sudo to use: type one."
+    return None
+
+
+def secret_plan(answer: dict, old: Optional[str], new: str, stored) -> tuple:
+    """`(values, copies, remove)` for `secrets.update`, before the store is
+    open: names only, filtered against what it holds once it is. A rename
+    moves only what the flags say may be there (ST13), so renaming a
+    key-only target asks for nothing."""
+    values, copies, remove = {}, {}, []
+    source = old or new
+    renamed = old is not None and old != new
+    typed = answer["secrets"]
+    for suffix, held in zip(SECRET_SUFFIXES, stored):
+        entry = secret_name(new, suffix)
+        if suffix == "sudo" and answer.get("sudo_from_login"):
+            if typed.get("login"):
+                values[entry] = typed["login"]
+            else:
+                copies[entry] = secret_name(source, "login")
+            if renamed and held is not False:
+                remove.append(secret_name(old, suffix))
+            continue
+        value = typed.get(suffix)
+        if value:
+            values[entry] = value
+        elif value == "":
+            remove.append(secret_name(source, suffix))
+        elif renamed and held is not False:
+            copies[entry] = secret_name(old, suffix)
+        if renamed and held is not False and value != "":
+            remove.append(secret_name(old, suffix))
+    return values, copies, remove
+
+
+def save_form(answer: dict, old: Optional[str], stored) -> Target:
+    """Write a filled form (ST3, ST19): its secrets in ONE `secrets.update`,
+    then the record -- renamed in one write when its name changed -- and
+    the active mark when the answer asks. Returns the target saved, with
+    its flags read from the secrets store when that is open.
+
+    The secrets store must already be open when `secret_plan` touches it:
+    each shell asks for the master passphrase in its own way first.
+    Raises `FormRefused` when there is no stored login password for sudo
+    to copy, and `TargetsError` with the sentence when the secrets store or
+    the targets file refuses the write. A refused secrets write saves
+    nothing.
+    """
+    from security import secrets
+
+    target, problem = form_target(answer)
+    if target is None:
+        raise FormRefused(problem)
+    new = target.name
+    values, copies, remove = secret_plan(answer, old, new, stored)
+    flags = stored
+    if secrets.is_unlocked():
+        try:
+            held = set(secrets.names())
+            sudo = secret_name(new, "sudo")
+            if answer.get("sudo_from_login") and sudo in copies \
+                    and copies[sudo] not in held:
+                raise FormRefused("There is no stored login password for "
+                                  "sudo to use.")
+            plan = ({k: v for k, v in copies.items() if v in held},
+                    [name for name in remove if name in held])
+            if values or plan[0] or plan[1]:
+                secrets.update(values, plan[0], plan[1])
+            held = set(secrets.names())
+        except secrets.SecretsError as exc:
+            raise TargetsError(f"The SSH target `{new}` was not saved: "
+                               f"{exc}.") from exc
+        flags = tuple(secret_name(new, suffix) in held
+                      for suffix in SECRET_SUFFIXES)
+    elif not secrets.exists():
+        flags = (False, False, False)
+    saved = dataclasses.replace(target, stored=flags)
+    if old is not None and old != new:
+        rename(old, saved)
+    else:
+        put(saved)
+    if answer.get("use"):
+        use(new)
+    return saved
+
+
+def saved_words(old: Optional[str], saved: Target, answer: dict, *,
+                when: str) -> str:
+    """What a save did, in words -- never a value. *when* finishes "SSH
+    commands go there from ...": the TUI's next command, the CLI's next
+    launch."""
+    parts = []
+    if old is None:
+        parts.append(f"Saved the new SSH target `{saved.name}` "
+                     f"({saved.address}, port {saved.port})")
+    elif old != saved.name:
+        parts.append(f"Renamed the SSH target `{old}` to `{saved.name}` and "
+                     f"saved it ({saved.address}, port {saved.port})")
+    else:
+        parts.append(f"Saved the SSH target `{saved.name}` ({saved.address}, "
+                     f"port {saved.port})")
+    typed = answer["secrets"]
+    for suffix, words in SECRET_WORDS:
+        if suffix == "sudo" and answer.get("sudo_from_login"):
+            parts.append("sudo password set to the login password")
+        elif typed.get(suffix):
+            parts.append(f"{words.lower()} stored")
+        elif typed.get(suffix) == "":
+            parts.append(f"{words.lower()} removed")
+    if not saved.host_key.strip():
+        parts.append("no host key pinned yet, so commands are refused until "
+                     "one is")
+    sentence = ", ".join(parts) + "."
+    if answer.get("use"):
+        sentence += (f" It is the active target: SSH commands go there from "
+                     f"{when}.")
+    return sentence
+
+
+def delete_question(name: str) -> tuple:
+    """`(body, may_hold)`: what deleting *name* removes, for the question
+    asked first (ST20, ST21), and whether the secrets store may hold any of
+    its secrets -- then it must be open for the delete."""
+    store = load()
+    target = store.get(name)
+    flags = target.stored if target is not None else (None, None, None)
+    address = f" ({target.address})" if target is not None else ""
+    may_hold = any(flag is not False for flag in flags)
+    body = f"This removes `{name}`{address} from {store.path}"
+    if may_hold:
+        body += (f", and the secrets the store holds for it "
+                 f"({secret_words(flags)})")
+    body += "."
+    if active_name() == name:
+        body += (" It is the active target: SSH commands are refused, naming "
+                 "/ssh, until another is picked.")
+    elif store.active == name:
+        body += (" It is the remembered target, so the next launch starts "
+                 "with none active.")
+    return body, may_hold
+
+
+def delete_with_secrets(name: str) -> int:
+    """Delete *name* and, with the secrets store open, its entries in the
+    same step (ST20). Returns how many secrets went. Raises `TargetsError`
+    with the sentence; a refused secrets write deletes nothing."""
+    from security import secrets
+
+    removed = []
+    if secrets.is_unlocked():
+        ours = {secret_name(name, suffix) for suffix in SECRET_SUFFIXES}
+        try:
+            removed = [entry for entry in secrets.names() if entry in ours]
+            if removed:
+                secrets.update(remove=removed)
+        except secrets.SecretsError as exc:
+            raise TargetsError(f"`{name}` was not deleted: {exc}.") from exc
+    if not delete(name):
+        raise TargetsError(f"The SSH target `{name}` was not saved.")
+    return len(removed)
+
+
+def deleted_words(name: str, removed: int, was_active: bool) -> str:
+    """What a delete did, in words."""
+    said = f"Deleted the SSH target `{name}`"
+    if removed:
+        said += f" and its {removed} stored secret" + (
+            "s" if removed != 1 else "")
+    said += "."
+    if was_active:
+        said += (" No target is active now: SSH commands are refused until "
+                 "one is picked with /ssh.")
+    return said
 
 
 # ---------------------------------------------------------------------------

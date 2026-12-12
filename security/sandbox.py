@@ -1321,14 +1321,29 @@ def ssh_target_status() -> tuple:
         return ("SSH: no target -- /ssh",
                 f"SSH commands are refused: {reason}.")
     named = f"{record.name} ({record.address})"
+    picked = _ssh_launch_pick_words(record.name)
     missing = _ssh_config_reason()
     if missing:
         return (f"SSH: {named}, not ready -- /ssh",
                 f"SSH commands go to the target {named} and are refused "
-                f"until it is complete: {missing}.")
+                f"until it is complete: {missing}.{picked}")
     return (f"SSH: {named}",
             f"SSH commands go to the target {named}, port {record.port}, "
-            f"starting in {record.remote_workspace}.")
+            f"starting in {record.remote_workspace}.{picked}")
+
+
+def _ssh_launch_pick_words(name: str) -> str:
+    """The sentence saying `--ssh-target` picked *name* for this launch
+    only, and what the next launch starts with (ST41); "" otherwise. The
+    sidebar's short half leaves it out: twenty columns hold the name."""
+    if ssh_targets.launch_pick() != name:
+        return ""
+    remembered = ssh_targets.load().active
+    if remembered == name:
+        return ""
+    after = (f"`{remembered}` is remembered for the next launch"
+             if remembered else "none is remembered for the next launch")
+    return f" It was picked for this launch with --ssh-target; {after}."
 
 
 def ssh_unavailable_reason() -> str:

@@ -17,7 +17,7 @@ this test's own folder, so no real `~/.ssh` is read.
 import base64
 import hashlib
 import os
-import subprocess
+import subprocess  # nosec B404 - for the fake's CompletedProcess and TimeoutExpired; nothing is started
 import threading
 
 import pytest

@@ -1898,27 +1898,14 @@ class SshHostKeyScreen(ModalScreen[object]):
 
     def compose(self) -> ComposeResult:
         shown = Shown()
-        held = {(k.kind, k.fingerprint)
-                for k in ssh_targets.host_keys(self._pinned)}
         widgets = [Label(shown(f"Pin which host key of {self._where}?"),
                          id="ssh-keys-title")]
-        if held and ssh_targets.pinned_among(self._pinned, self._keys) \
-                is False:
-            pinned = "; ".join(f"{kind} {fingerprint}"
-                               for kind, fingerprint in sorted(held))
-            widgets.append(Static(
-                shown(f"None of these is the key pinned now ({pinned}). The "
-                      f"server's key has changed since it was pinned -- a "
-                      f"reinstall, or someone in the middle -- so check on "
-                      f"the server before you pick one."),
-                id="ssh-keys-changed"))
-        items = []
-        for key in self._keys:
-            now = ("  (pinned now)" if (key.kind, key.fingerprint) in held
-                   else "")
-            items.append(ListItem(Static(shown(
-                f"{key.kind}  {key.fingerprint}{now}\n"
-                f"  on the server: {key.server_check}"))))
+        changed = ssh_targets.changed_key_warning(self._pinned, self._keys)
+        if changed:
+            widgets.append(Static(shown(changed), id="ssh-keys-changed"))
+        items = [ListItem(Static(shown(ssh_targets.key_row(key,
+                                                           self._pinned))))
+                 for key in self._keys]
         widgets += [
             ListView(*items, id="ssh-keys-list"),
             Static("Pick the one whose fingerprint the server prints. "
@@ -1939,11 +1926,8 @@ class SshHostKeyScreen(ModalScreen[object]):
 
 #: A target's three secrets (ST4), in `ssh_targets.SECRET_SUFFIXES`' order,
 #: with the words the form names them by.
-SSH_SECRET_WORDS = (
-    ("key_passphrase", "Key passphrase"),
-    ("login", "Login password"),
-    ("sudo", "sudo password"),
-)
+#: The words the CLI's `--ssh` labels them with too (ST10).
+SSH_SECRET_WORDS = ssh_targets.SECRET_WORDS
 
 
 class SshFormScreen(ModalScreen[object]):
@@ -2113,16 +2097,8 @@ class SshFormScreen(ModalScreen[object]):
     @staticmethod
     def _key_words(text: str, picked: bool = False) -> str:
         """The words above the host key box: what is in it, and the ways
-        to fill it."""
-        fingerprints = "; ".join(ssh_targets.host_key_fingerprints(text))
-        if picked:
-            return f"Host key -- picked: {fingerprints}. Save pins it"
-        if fingerprints:
-            return (f"Host key -- pinned: {fingerprints}. Fetch or copy it "
-                    f"again to replace it, or paste a known_hosts line")
-        return ("Host key -- none pinned; commands are refused until one is. "
-                "Fetch it, copy it from ~/.ssh/known_hosts, or paste a "
-                "known_hosts line")
+        to fill it -- `ssh_targets`', which the CLI prints too."""
+        return ssh_targets.host_key_words(text, picked)
 
     def _say(self, words: str) -> None:
         self.query_one("#ssh-error", Static).update(Shown()(words))

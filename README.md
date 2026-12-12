@@ -1017,6 +1017,8 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 | `--forget ID` | Delete one memory by id — never by substring — and exit |
 | `--summary [THREAD]` | Print one thread's distilled summary and exit; falls back to `--thread`. A summary still current costs no model call — staleness is detected, not assumed |
 | `--ref THREAD` | Attach another thread's summary to this session at launch. Repeatable up to three; past the cap the extra reference is refused and named, not silently dropped |
+| `--ssh list\|use NAME\|add\|edit NAME\|delete NAME` | Manage the SSH backend's saved targets and exit -- `/ssh` in the TUI. `add` and `edit` ask each field at a terminal, offer an alias from `~/.ssh/config` and the host key fetched from the server or copied from `~/.ssh/known_hosts`, and take secrets only at masked prompts |
+| `--ssh-target NAME` | Send SSH commands to a saved target for this launch only, without remembering it. Refused while `allow_ssh_backend` is off, or with a name that is not saved |
 | `--trust-project` | Grant workspace trust non-interactively for scripts/CI, printing what it trusts as it does so |
 | `--preset NAME` | Write a preset into `config.yaml`'s security and tool keys and run on it -- `hardened`, `permissive` or `default`; later launches keep it. Refused, with nothing changed and nothing started, when `config.yaml` cannot be written |
 | `--init` | Generate this project's documentation set and exit. On a pipe there is no consent route, so it reports what it would write and writes nothing |
@@ -1030,9 +1032,11 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 - `--tui` with `--resume` — use `/research --resume` inside the TUI.
 - `--tui` with `--mode research` — use `/research` inside the TUI.
 - `--tui` with a positional query — start the TUI and type.
-- `--tui` with `--memories`, `--forget`, `--summary`, `--secrets`, `--init` or `--project-config` — use the slash command the error names, such as `/memories` or `/init --config`, inside the TUI.
+- `--tui` with `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh`, `--init` or `--project-config` — use the slash command the error names, such as `/memories` or `/init --config`, inside the TUI.
 - Any of `--grant`, `--grant-tools`, `--attended`, `--unattended`, `--review`, `--no-review`, `--scout` outside research mode, including under `--tui`.
 - `--attended` with `--unattended`.
+- `--ssh` with `--ssh-target` -- `--ssh` runs by itself.
+- `--ssh-target` naming a target that is not saved, or with a `--preset` (every preset turns the SSH backend off).
 - `--scout` with `--resume` — a resumed run goes on in the mode it was started in.
 - Both kind flags with `--init`.
 
@@ -1237,7 +1241,7 @@ note that shell approval is governed solely by `shell_approval_mode` -- `tool_ap
 deliberately has no `shell` key, so an old file carrying one is refused at startup
 naming the key — see `tests/BREAKING_CHANGES.md` §24.
 
-Run the test suite with `pytest` — 13378 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
+Run the test suite with `pytest` — 13506 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
 
 ## Documentation
 

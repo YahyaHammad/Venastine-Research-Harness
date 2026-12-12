@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.3.45-b.4.ssh-targets.r8ee5fb69e13a",
+  "version": "0.3.45-b.5.ssh-targets.r8ee5fb69e13a",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",

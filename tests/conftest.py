@@ -1561,6 +1561,9 @@ def isolate_ssh_targets(tmp_path_factory, monkeypatch):
     path = (tmp_path_factory.getbasetemp()
             / f"ssh-targets-{next(_ui_prefs_counter)}" / "ssh_targets.json")
     monkeypatch.setenv(ssh_targets.FILE_VARIABLE, str(path))
+    # ST10: `--ssh-target`'s pick lasts one launch, which in the suite is
+    # one test.
+    monkeypatch.setattr(ssh_targets, "_launch", None)
     return path
 
 

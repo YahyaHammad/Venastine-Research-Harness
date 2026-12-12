@@ -2787,6 +2787,9 @@ _USED_BEFORE = {
     # ROADMAP_v3 §141 (CP3): written into config.yaml before the posture is
     # read, so both shells run on it.
     "--preset": "_apply_preset, above posture.apply_cli",
+    # ROADMAP_v3 §149 (ST10): the target SSH commands go to for this launch,
+    # picked below the posture, so both shells send them there.
+    "--ssh-target": "ssh_targets.pick_for_launch, below posture.apply_cli",
 }
 #: REFUSED -- parser.error before anything connects. Each with an argv
 #: that reaches the refusal.
@@ -2833,6 +2836,7 @@ _DATA_COMMANDS = {
     "--forget": (["--forget", "x"], "use /forget inside", "memories"),
     "--summary": (["--summary"], "and use /summary", "summary"),
     "--secrets": (["--secrets", "status"], "use /secrets inside", "secrets"),
+    "--ssh": (["--ssh", "list"], "use /ssh inside", "ssh"),
     "--init": (["--init"], "use /init inside", "init"),
     "--project-config": (["--project-config"], "use /init --config inside",
                          None),
@@ -2862,6 +2866,8 @@ def tui_launch(startup, monkeypatch):
     monkeypatch.setattr(main, "_release_terminal", lambda: True)
     monkeypatch.setattr(main, "run_secrets_command",
                         lambda *a, **k: startup.append("secrets") or 0)
+    monkeypatch.setattr(main, "run_ssh_command",
+                        lambda *a, **k: startup.append("ssh") or 0)
     return handed
 
 

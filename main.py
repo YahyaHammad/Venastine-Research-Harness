@@ -2431,6 +2431,618 @@ def _secret_twin_name(name: str):
     return None
 
 
+_SSH_USAGE = "Usage: --ssh list | use NAME | add | edit NAME | delete NAME"
+
+#: The fields `--ssh add` and `--ssh edit` ask for, in the TUI form's order,
+#: each with its label (ST34). The host key and the secrets follow.
+_SSH_FIELDS = (
+    ("name", "Name"),
+    ("host", "Host"),
+    ("user", "User to log in as"),
+    ("port", "Port"),
+    ("identity_file", "Key file (empty: ssh's default keys and the agent's)"),
+    ("remote_workspace",
+     "Remote folder (the absolute path every command starts in)"),
+)
+
+
+class _SshCancelled(Exception):
+    """Ctrl+C, Ctrl+D or an ended stdin while `--ssh` asks: nothing is
+    saved."""
+
+
+def _ssh_print(*lines) -> None:
+    """Print text that holds what a file or a server said -- the targets
+    file, ~/.ssh/config, known_hosts, a host key -- through `_Visible`, so
+    nothing in it can redraw the terminal, and say so once if something
+    tried (batch 152's rule for the CLI)."""
+    visible = _Visible()
+    cleaned = [visible(line) for line in lines]
+    for line in cleaned:
+        print(line)
+    visible.warn()
+
+
+def _ssh_backend_off_words() -> str:
+    """The sentence for a target listed or picked while the backend is off."""
+    if posture.current().allow_ssh_backend:
+        return ""
+    return ("The SSH backend is off: allow_ssh_backend in config.yaml or "
+            "/config turns it on, from the next launch.")
+
+
+def _ssh_open_store(reader, why: str, create: bool) -> bool:
+    """Open the secrets store for a save or a delete that touches it, asking
+    for the master passphrase at a masked prompt -- or for a new one when
+    *create* and there is no store (ST19, ST20). Whether it is open, or may
+    stay shut because there is nothing in it to touch."""
+    from security import secrets
+
+    if secrets.is_unlocked():
+        return True
+    if not secrets.exists():
+        if not create:
+            return True
+        print(f"{why} There is no secrets store yet, so this makes one at "
+              f"{secrets.store_path()}. There is no recovery for a forgotten "
+              f"passphrase: delete the file and start again.")
+        first = reader.readline_masked(
+            "Choose a master passphrase (not shown as you type): ")
+        if not first:
+            print("No master passphrase was chosen, so no secrets store was "
+                  "made.")
+            return False
+        try:
+            secrets.create(first)
+        except secrets.SecretsError as exc:
+            print(f"[error] The secrets store could not be made: {exc}.")
+            return False
+        return True
+    print(f"{why} It is at {secrets.store_path()}.")
+    answer = reader.readline_masked(
+        "Master passphrase (not shown as you type): ")
+    if not answer:
+        print("The secrets store stayed locked.")
+        return False
+    try:
+        secrets.unlock(answer)
+    except secrets.WrongPassphrase:
+        print("That passphrase did not open the secrets store.")
+        return False
+    except secrets.StoreUnreadable as exc:
+        # Above the SecretsError arm, for run_secrets_command's reason: the
+        # recovery text is for a file that cannot be read, never for a
+        # passphrase typed wrong (batch 108).
+        print(f"[error] {exc}")
+        print(secrets.recovery_hint())
+        return False
+    except secrets.SecretsError as exc:
+        print(f"[error] The secrets store could not be opened: {exc}.")
+        return False
+    return True
+
+
+def run_ssh_command(args) -> int:
+    """`--ssh ...`: SSH targets from the command line (ROADMAP_v3 §149, ST10,
+    ST34-ST36, ST40).
+
+    Beside --secrets, and for its reasons: no model call, no MCP server, no
+    thread; and every secret typed at a masked prompt on the ONE stdin
+    reader, never on the command line, where every process on the machine
+    can read it, and never through `getpass`, which would be a second
+    reader (SS59).
+
+    THE TUI'S /ssh FORM, AS PROMPTS. What a save and a delete MEAN --
+    which entries a rename moves, what a removal deletes, the flags
+    recorded, the words that report it -- is `ssh_targets`', the calls the
+    form makes, so the two shells cannot drift. Only the asking is here.
+
+    Prints names, addresses and outcomes; never a value.
+    """
+    import ssh_targets
+
+    parts = list(args.ssh)
+    verb, rest = parts[0].lower(), parts[1:]
+    wanted = {"list": 0, "add": 0, "use": 1, "edit": 1, "delete": 1}
+    if verb not in wanted or len(rest) != wanted[verb]:
+        print(_SSH_USAGE)
+        return 2
+    store = ssh_targets.load()
+    if store.unreadable:
+        _ssh_print(f"[error] The SSH targets file {store.path} cannot be "
+                   f"read: {store.unreadable}. Fix it or move it aside: "
+                   f"--ssh never writes over it, because that would lose the "
+                   f"targets saved in it.")
+        return 1
+    if verb == "list":
+        return _ssh_list(store)
+    if verb == "use":
+        return _ssh_use_command(rest[0])
+    if verb == "delete":
+        return _ssh_delete_command(rest[0])
+    return _ssh_form_command(rest[0] if rest else None)
+
+
+def _ssh_list(store) -> int:
+    """`--ssh list`: every target with what it holds, never a value. The
+    rows are the TUI picker's (ST41)."""
+    import ssh_targets
+
+    if store.empty:
+        print(f"No SSH targets are saved. `venastine --ssh add` adds one; "
+              f"they are kept in {store.path}.")
+    else:
+        _ssh_print(f"SSH targets in {store.path}:",
+                   *(f"  {ssh_targets.row(store, name)}"
+                     for name in store.names))
+        if ssh_targets.active()[0] is None:
+            print("No target is active: `venastine --ssh use NAME` picks "
+                  "one.")
+    off = _ssh_backend_off_words()
+    if off:
+        print(off)
+    return 0
+
+
+def _ssh_use_command(name: str) -> int:
+    """`--ssh use NAME` (ST8): the target SSH commands go to from the next
+    launch."""
+    import ssh_targets
+
+    store = ssh_targets.load()
+    if store.active == name and store.get(name) is not None:
+        _ssh_print(f"`{name}` is already the active SSH target.")
+        return 0
+    try:
+        ssh_targets.use(name)
+    except ssh_targets.TargetsError as exc:
+        _ssh_print(f"[error] {exc}")
+        return 1
+    target = ssh_targets.load().get(name)
+    _ssh_print(f"SSH commands now go to `{name}` ({target.address}), from "
+               f"the next launch.")
+    off = _ssh_backend_off_words()
+    if off:
+        print(off)
+    return 0
+
+
+def _ssh_delete_command(name: str) -> int:
+    """`--ssh delete NAME`: asked first, with what it removes (ST20, ST21);
+    the master passphrase when the store may hold the target's secrets and
+    is locked, and a refusal deletes nothing."""
+    import ssh_targets
+    from security import secrets
+
+    store = ssh_targets.load()
+    if store.get(name) is None and name not in store.problems:
+        _ssh_print(f"There is no SSH target called `{name}`.")
+        return 1
+    body, may_hold = ssh_targets.delete_question(name)
+    was_active = ssh_targets.active_name() == name
+    _ssh_print(body)
+    if _ask("Delete it? [y/N]: ").strip().lower() not in ("y", "yes"):
+        _ssh_print(f"`{name}` is kept.")
+        return 1
+    if may_hold and secrets.exists() and not secrets.is_unlocked():
+        if not _ssh_open_store(_stdin_reader(),
+                               f"Deleting `{name}` deletes its secrets too, "
+                               f"so the secrets store must be open.",
+                               create=False):
+            _ssh_print(f"`{name}` was not deleted.")
+            return 1
+    try:
+        removed = ssh_targets.delete_with_secrets(name)
+    except ssh_targets.TargetsError as exc:
+        _ssh_print(f"[error] {exc}")
+        return 1
+    _ssh_print(ssh_targets.deleted_words(name, removed, was_active))
+    return 0
+
+
+def _ssh_form_command(old) -> int:
+    """`--ssh add` (old None) and `--ssh edit NAME`: the form's fields
+    asked one at a time (ST34), the alias import and the host key's fetch,
+    copy and paste offered (ST35), each secret asked about in turn (ST36),
+    whether to make it the active target (ST40), then one save -- the
+    form's. A terminal is required: a password typed into a pipe would land
+    in it unmasked."""
+    import ssh_targets
+
+    try:
+        attended = sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        attended = False
+    spelled = "--ssh add" if old is None else f"--ssh edit {old}"
+    if not attended:
+        _ssh_print(f"[error] {spelled} asks its questions at a terminal, and "
+                   f"stdin is not one: a password typed into a pipe would "
+                   f"land there unmasked. Nothing was changed.")
+        return 1
+    store = ssh_targets.load()
+    if old is None:
+        fields = {"name": "", "host": "", "user": "",
+                  "port": str(ssh_targets.DEFAULT_PORT), "identity_file": "",
+                  "remote_workspace": "", "host_key": ""}
+        stored = (False, False, False)
+    else:
+        if old in store.problems:
+            _ssh_print(f"[error] The SSH target `{old}` in {store.path} "
+                       f"cannot be read: {store.problems[old]}. Fix it in the "
+                       f"file, or delete it with `--ssh delete {old}`.")
+            return 1
+        target = store.get(old)
+        if target is None:
+            _ssh_print(f"There is no SSH target called `{old}`. `--ssh add` "
+                       f"adds one.")
+            return 1
+        fields = {"name": target.name, "host": target.host,
+                  "user": target.user, "port": str(target.port),
+                  "identity_file": target.identity_file,
+                  "remote_workspace": target.remote_workspace,
+                  "host_key": target.host_key}
+        stored = target.stored
+    reader = _stdin_reader()
+    form = _SshPrompts(reader, old, fields, stored)
+    try:
+        answer = form.ask()
+    except (_SshCancelled, EOFError, KeyboardInterrupt):
+        print()
+        print("Nothing was saved.")
+        return 1
+    return _ssh_save(reader, old, answer, stored)
+
+
+def _ssh_save(reader, old, answer: dict, stored) -> int:
+    """Save a filled form the way the TUI's form is saved (ST19): the
+    passphrase first when the save touches the secrets store, and a
+    dismissal or a wrong one saves nothing."""
+    import ssh_targets
+
+    problem = ssh_targets.form_refusal(answer, old, stored)
+    if problem:
+        _ssh_print(f"[error] {problem} Nothing was saved.")
+        return 1
+    new = answer["name"]
+    values, copies, remove = ssh_targets.secret_plan(answer, old, new, stored)
+    if values or copies or remove:
+        if not _ssh_open_store(reader, f"Saving the SSH target `{new}` writes "
+                                       f"its secrets to the secrets store.",
+                               create=bool(values)):
+            print("Nothing was saved.")
+            return 1
+    try:
+        saved = ssh_targets.save_form(answer, old, stored)
+    except ssh_targets.FormRefused as exc:
+        _ssh_print(f"[error] {exc} Nothing was saved.")
+        return 1
+    except ssh_targets.TargetsError as exc:
+        _ssh_print(f"[error] {exc}")
+        return 1
+    _ssh_print(ssh_targets.saved_words(old, saved, answer,
+                                       when="the next launch"))
+    off = _ssh_backend_off_words() if answer.get("use") else ""
+    if off:
+        print(off)
+    return 0
+
+
+class _SshPrompts:
+    """The questions of `--ssh add` and `--ssh edit`, on the one stdin
+    reader (ST34-ST36, ST40). Answers are checked as they are given and a
+    bad one is explained and asked again; Enter keeps the value in
+    brackets, and `-` clears an optional one."""
+
+    def __init__(self, reader, old, fields: dict, stored) -> None:
+        self._reader = reader
+        self._old = old
+        self._fields = dict(fields)
+        self._stored = stored
+
+    def _line(self, prompt: str) -> str:
+        visible = _Visible()
+        prompt = visible(prompt)
+        visible.warn()
+        return self._reader.readline(prompt).strip()
+
+    def _masked(self, prompt: str) -> str:
+        value = self._reader.readline_masked(prompt)
+        if value is None:
+            raise _SshCancelled
+        return value
+
+    def _choose(self, prompt: str, choices: dict) -> str:
+        """One of *choices*' values, by the letter or the word typed."""
+        while True:
+            typed = self._line(prompt).lower()
+            if typed in choices:
+                return choices[typed]
+            letters = sorted({key for key in choices if len(key) == 1})
+            print(f"  Type one of {', '.join(letters)}, or press Enter.")
+
+    def ask(self) -> dict:
+        import ssh_targets
+
+        if self._old is None:
+            print("A new SSH target. Each answer is checked as you give it; "
+                  "Ctrl+C or Ctrl+D leaves without saving anything.")
+        else:
+            _ssh_print(f"Editing the SSH target `{self._old}`. Enter keeps "
+                       f"the value in brackets; Ctrl+C or Ctrl+D leaves "
+                       f"without saving anything.")
+        self._offer_import()
+        for field, label in _SSH_FIELDS:
+            self._ask_field(field, label)
+        self._ask_host_key()
+        typed, sudo_from_login = self._ask_secrets()
+        use = self._ask_use()
+        return {**self._fields, "port": self._fields["port"]
+                or str(ssh_targets.DEFAULT_PORT), "secrets": typed,
+                "sudo_from_login": sudo_from_login, "use": use,
+                "action": "save"}
+
+    def _offer_import(self) -> None:
+        """ST35: the aliases of ~/.ssh/config, numbered, when it has any.
+        Picking one fills the host, user, port and key file, and the name
+        only when it is empty; one that needs a jump host fills nothing
+        (ST6, ST29)."""
+        import ssh_targets
+
+        path = ssh_targets.ssh_config_path()
+        try:
+            aliases = ssh_targets.config_aliases()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            _ssh_print(f"{path} could not be read ({exc.strerror or exc}), so "
+                       f"nothing is offered from it.")
+            return
+        if not aliases:
+            return
+        _ssh_print(f"Import from {path}? Its hosts:",
+                   *(f"  {number}  {alias.name} -- {alias.summary}"
+                     for number, alias in enumerate(aliases, 1)))
+        while True:
+            typed = self._line("Number to import, or Enter to type the "
+                               "fields: ")
+            if not typed:
+                return
+            if not typed.isdigit() or not 1 <= int(typed) <= len(aliases):
+                print(f"  Type a number from 1 to {len(aliases)}, or press "
+                      f"Enter.")
+                continue
+            alias = aliases[int(typed) - 1]
+            if alias.refusal:
+                _ssh_print(f"  {alias.name} was not imported: it "
+                           f"{alias.refusal}. Nothing was filled in.")
+                continue
+            if not self._fields["name"]:
+                self._fields["name"] = alias.name
+            self._fields.update(host=alias.host, user=alias.user,
+                                port=str(alias.port),
+                                identity_file=alias.identity_file)
+            _ssh_print(f"Filled in from {alias.name} in ~/.ssh/config; check "
+                       f"each field below.",
+                       *(f"  {note}" for note in alias.notes))
+            return
+
+    def _ask_field(self, field: str, label: str) -> None:
+        import ssh_targets
+
+        while True:
+            current = self._fields[field]
+            clears = " (- clears it)" if field == "identity_file" and current \
+                else ""
+            prompt = (f"{label} [{current}]{clears}: " if current
+                      else f"{label}: ")
+            typed = self._line(prompt)
+            value = "" if typed == "-" else (typed or current)
+            problem = ssh_targets.field_problem(field, value)
+            if not problem and field == "name" and value != self._old \
+                    and value in ssh_targets.load().names:
+                problem = (f"There is already an SSH target called `{value}`; "
+                           f"`--ssh edit {value}` edits it.")
+            if problem:
+                _ssh_print(f"  {problem}")
+                continue
+            self._fields[field] = value
+            return
+
+    def _ask_host_key(self) -> None:
+        """ST35: fetch, copy from known_hosts, paste, or leave it for
+        later. Nothing is pinned until the save."""
+        import ssh_targets
+
+        host, user = self._fields["host"], self._fields["user"]
+        port = int(self._fields["port"])
+        where = ssh_targets.lookup_name(host, port)
+        while True:
+            current = self._fields["host_key"]
+            _ssh_print(ssh_targets.host_key_words(current) + ":")
+            print(f"  f  fetch it from {host} port {port} (one connection per "
+                  f"key type, stopped before login)")
+            print("  k  copy it from ~/.ssh/known_hosts")
+            print("  p  paste a known_hosts line")
+            choices = {"f": "fetch", "fetch": "fetch", "k": "copy",
+                       "copy": "copy", "p": "paste", "paste": "paste",
+                       "": "done"}
+            if current:
+                print("  -  remove it")
+                choices["-"] = "remove"
+            how = self._choose("Choice, or Enter to keep it: " if current
+                               else "Choice, or Enter to leave it for later: ",
+                               choices)
+            if how == "done":
+                return
+            if how == "remove":
+                self._fields["host_key"] = ""
+                print("  The pin is removed when you save.")
+                return
+            line = None
+            if how == "fetch":
+                line = self._fetch(host, port, user, where)
+            elif how == "copy":
+                line = self._copy(host, port, where)
+            else:
+                line = self._paste(host, port)
+            if line:
+                self._fields["host_key"] = line
+                _ssh_print(ssh_targets.host_key_words(line, picked=True)
+                           + ".")
+                return
+
+    def _fetch(self, host: str, port: int, user: str, where: str):
+        import ssh_targets
+        from security import sandbox
+
+        print(f"Fetching the host keys of {where}...")
+        try:
+            text, problem = sandbox.fetch_host_keys(host, port, user)
+        except Exception as exc:  # noqa: BLE001 - said, and the question is asked again
+            text, problem = "", f"No host key was fetched: {exc}"
+        keys = ssh_targets.host_keys(text)
+        if problem or not keys:
+            _ssh_print("  " + (problem or f"No host key was fetched from "
+                                          f"{where}."))
+            return None
+        return self._pick(keys, where)
+
+    def _copy(self, host: str, port: int, where: str):
+        import ssh_targets
+
+        path = ssh_targets.known_hosts_path()
+        try:
+            keys = ssh_targets.known_host_keys(host, port)
+        except FileNotFoundError:
+            print(f"  There is no {path}.")
+            return None
+        except OSError as exc:
+            print(f"  {path} could not be read ({exc.strerror or exc}).")
+            return None
+        if not keys:
+            _ssh_print(f"  {path} holds no key for {where}.")
+            return None
+        return self._pick(keys, where)
+
+    def _paste(self, host: str, port: int):
+        import ssh_targets
+
+        line = self._line("Paste one known_hosts line: ")
+        if not line:
+            return None
+        problem = ssh_targets.host_key_problem(line, host, port)
+        if problem:
+            _ssh_print(f"  That line cannot be pinned: {problem}.")
+            return None
+        return line
+
+    def _pick(self, keys: list, where: str):
+        """The offered keys by number, with their fingerprints and the
+        server's check, and the changed-key warning (ST28, ST33)."""
+        import ssh_targets
+
+        pinned = self._fields["host_key"]
+        lines = [f"Pin which host key of {where}?"]
+        changed = ssh_targets.changed_key_warning(pinned, keys)
+        if changed:
+            lines.append(f"  [!] {changed}")
+        for number, key in enumerate(keys, 1):
+            row = ssh_targets.key_row(key, pinned).replace("\n", "\n     ")
+            lines.append(f"  {number}  {row}")
+        lines.append("Pick the one whose fingerprint the server prints. "
+                     "Saving pins it.")
+        _ssh_print(*lines)
+        while True:
+            typed = self._line("Number, or Enter for none: ")
+            if not typed:
+                return None
+            if typed.isdigit() and 1 <= int(typed) <= len(keys):
+                return keys[int(typed) - 1].line
+            print(f"  Type a number from 1 to {len(keys)}, or press Enter.")
+
+    def _ask_secrets(self) -> tuple:
+        """ST36: a question about each secret in turn -- store one when
+        none is, keep, replace or remove one that is -- and for sudo, the
+        login password's value. `(typed, sudo_from_login)` in the form's
+        shape: a value to store, "" to remove, None to keep."""
+        import ssh_targets
+
+        typed = dict.fromkeys(ssh_targets.SECRET_SUFFIXES)
+        sudo_from_login = False
+        login_held = self._stored[ssh_targets.SECRET_SUFFIXES.index("login")]
+        for (suffix, words), held in zip(ssh_targets.SECRET_WORDS,
+                                         self._stored):
+            login_there = bool(typed["login"]) or (
+                typed["login"] is None and login_held is not False)
+            offer_login = suffix == "sudo" and login_there
+            choices = {"": "keep"}
+            if held is False:
+                choices.update({"y": "store", "yes": "store", "n": "keep",
+                                "no": "keep"})
+                if offer_login:
+                    choices.update({"l": "login", "login": "login"})
+                    prompt = (f"{words}: none stored. Store one, use the "
+                              f"login password, or neither? [y/l/N]: ")
+                else:
+                    prompt = f"{words}: none stored. Store one? [y/N]: "
+            else:
+                state = ("stored" if held else
+                         "not yet checked (the secrets store is locked)")
+                choices.update({"k": "keep", "keep": "keep", "r": "store",
+                                "replace": "store", "d": "remove",
+                                "remove": "remove", "delete": "remove"})
+                if offer_login:
+                    choices.update({"l": "login", "login": "login"})
+                    prompt = (f"{words}: {state}. Keep, replace, use the "
+                              f"login password, or remove it? [K/r/l/d]: ")
+                else:
+                    prompt = (f"{words}: {state}. Keep, replace or remove "
+                              f"it? [K/r/d]: ")
+            how = self._choose(prompt, choices)
+            if how == "store":
+                typed[suffix] = self._secret_value(words)
+            elif how == "remove":
+                typed[suffix] = ""
+            elif how == "login":
+                sudo_from_login = True
+        return typed, sudo_from_login
+
+    def _secret_value(self, words: str):
+        """A value, masked and checked by the secrets store's own rules;
+        None when nothing was typed, which keeps what is there."""
+        from security import secrets
+
+        lower = words[0].lower() + words[1:]
+        while True:
+            value = self._masked(f"{words} (not shown as you type): ")
+            if not value:
+                print(f"  Nothing was typed, so the {lower} is unchanged.")
+                return None
+            problem = secrets.value_problem(value)
+            if problem:
+                print(f"  The {lower} cannot be stored: {problem}.")
+                continue
+            return value
+
+    def _ask_use(self) -> bool:
+        """ST40: asked unless it is already the active target. Yes by
+        default only when none is active, so an Enter never moves commands
+        to another machine."""
+        import ssh_targets
+
+        store = ssh_targets.load()
+        if self._old is not None and store.active == self._old:
+            return False
+        current, _reason = ssh_targets.active()
+        if current is None:
+            answer = self._line("Make it the active target, where SSH "
+                                "commands go? [Y/n]: ").lower()
+            return answer not in ("n", "no")
+        answer = self._line(f"Make it the active target in place of "
+                            f"`{current.name}`? [y/N]: ").lower()
+        return answer in ("y", "yes")
+
+
 def run_memory_command(args) -> int:
     """`--memories` / `--forget`, ROADMAP_v2 §21b (M15).
 
@@ -3065,6 +3677,26 @@ def build_parser() -> argparse.ArgumentParser:
              "typed at a masked prompt, never given on the command line "
              "-- an argv is visible to every process on the machine and "
              "lands in your shell history.",
+    )
+    # ROADMAP_v3 §149 (ST10). --secrets' shape: a flag with a verb, and every
+    # secret typed at a masked prompt on the one stdin reader, never argv.
+    parser.add_argument(
+        "--ssh",
+        nargs="+",
+        default=None,
+        metavar="ARG",
+        help="Manage SSH targets and exit: list | use NAME | add | edit "
+             "NAME | delete NAME. add and edit ask their questions at a "
+             "terminal and the secrets at masked prompts, never on the "
+             "command line. In the TUI this is /ssh.",
+    )
+    parser.add_argument(
+        "--ssh-target",
+        default=None,
+        metavar="NAME",
+        help="Send SSH commands to the saved target NAME for this launch "
+             "only, without remembering it; allow_ssh_backend must be on. "
+             "--ssh use NAME (or /ssh use NAME in the TUI) remembers one.",
     )
     parser.add_argument(
         "--mode",
@@ -3800,7 +4432,7 @@ def _check_study_args(parser, args) -> None:
     if (args.query or args.resume is not None or args.mode == "research"
             or args.scout or args.compare_runs or args.research_settings
             or args.sweep_constants is not None or args.model_table
-            or args.memories or args.forget or args.secrets
+            or args.memories or args.forget or args.secrets or args.ssh
             or args.summary is not None or args.init or args.project_config):
         parser.error("--study takes a case file and runs by itself.")
 
@@ -3840,6 +4472,8 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
         refused, use = "--forget", "use /forget inside the TUI"
     elif args.secrets:
         refused, use = "--secrets", "use /secrets inside the TUI"
+    elif args.ssh:
+        refused, use = "--ssh", "use /ssh inside the TUI"
     elif args.summary is not None:
         refused, use = "--summary", ("open the thread (--thread, or /resume "
                                      "inside the TUI) and use /summary")
@@ -3860,6 +4494,34 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
     else:
         return
     parser.error(f"--tui does not take {refused}; {use}.")
+
+
+def _check_ssh_args(parser, args) -> None:
+    """`--ssh` and `--ssh-target`, checked as argument errors before
+    anything runs (ROADMAP_v3 §149, ST10, ST38).
+
+    `--ssh` runs by itself, so a target picked for a launch it does not
+    make is refused rather than ignored. `--ssh-target` must name a saved
+    target this build can read. A preset that turns the SSH backend off is
+    refused HERE, before `--preset` writes config.yaml, since a refused
+    command line writes nothing (CP9); the backend as config.yaml leaves it
+    is checked once the posture is folded in.
+    """
+    if args.ssh and args.ssh_target is not None:
+        parser.error("--ssh runs by itself; --ssh-target picks the target "
+                     "for a launch that runs a shell.")
+    if args.ssh_target is None:
+        return
+    if args.preset and not config_schema.PRESETS[args.preset][
+            "allow_ssh_backend"]:
+        parser.error(f"--ssh-target picks where SSH commands go, and "
+                     f"--preset {args.preset} turns the SSH backend off "
+                     f"(allow_ssh_backend).")
+    import ssh_targets
+
+    problem = ssh_targets.launch_pick_problem(args.ssh_target)
+    if problem:
+        parser.error(f"--ssh-target {args.ssh_target}: {problem}.")
 
 
 def _drop_flag(args: list, flag: str) -> list:
@@ -3900,6 +4562,10 @@ def relaunch_argv(request, argv=None) -> list:
         remembered pair in tui/preferences.py answers at the next launch
         exactly as it did at this one, and writing a flag the user never
         typed would outrank it.
+      * `--ssh-target` is named only while this launch's pick still holds
+        (ROADMAP_v3 §149, ST37, ST39): under its current name after a
+        rename, and not at all once `/ssh use` replaced it -- the newer
+        choice, remembered -- or it was deleted.
 
     And one DROPPED (ROADMAP_v3 §101): `--ref`. A reference is thread
     state, attached at the first launch to the thread that launch opened,
@@ -3912,10 +4578,16 @@ def relaunch_argv(request, argv=None) -> list:
     should consist of is worth asserting without replacing the test
     process to find out.
     """
+    import ssh_targets
+
     argv = list(sys.argv if argv is None else argv)
     rest = argv[1:]
-    for flag in ("--thread", "--provider", "--model", "--ref"):
+    for flag in ("--thread", "--provider", "--model", "--ref",
+                 "--ssh-target"):
         rest = _drop_flag(rest, flag)
+    picked = ssh_targets.launch_pick()
+    if picked is not None:
+        rest += ["--ssh-target", picked]
     if request.thread_id:
         rest += ["--thread", request.thread_id]
     if request.provider:
@@ -3988,6 +4660,7 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _refuse_a_data_command_under_tui(parser, args)
+    _check_ssh_args(parser, args)
     if args.same_config and not args.compare_runs:
         parser.error("--same-config requires --compare-runs.")
     if args.allow_embedding and not args.compare_runs:
@@ -3998,7 +4671,8 @@ def main(argv=None) -> int:
     if (args.compare_runs or args.research_settings
             or args.sweep_constants is not None or args.model_table) and (
         args.query or args.resume is not None or args.mode == "research"
-        or args.memories or args.forget or args.secrets or args.summary is not None
+        or args.memories or args.forget or args.secrets or args.ssh
+        or args.summary is not None
         or args.init or args.project_config or args.scout
     ):
         parser.error("Research run inspection takes stored run IDs and runs by itself.")
@@ -4051,6 +4725,26 @@ def main(argv=None) -> int:
             return 2
     posture.apply_cli(**preset_fields)
     _announce_posture()
+
+    # ROADMAP_v3 §149 (ST10, ST38). `--ssh-target` picks where SSH commands
+    # go for this launch, without writing the targets file. Refused while the
+    # backend is off, as config.yaml leaves it -- a flag that does nothing
+    # is LF5's defect -- and here, below the posture, which is what says.
+    if args.ssh_target is not None:
+        import ssh_targets
+
+        if not posture.current().allow_ssh_backend:
+            print(f"[error] --ssh-target {args.ssh_target} picks where SSH "
+                  f"commands go, and the SSH backend is off: turn "
+                  f"allow_ssh_backend on in config.yaml or /config first. "
+                  f"Nothing was started.", file=sys.stderr)
+            return 2
+        try:
+            ssh_targets.pick_for_launch(args.ssh_target)
+        except ssh_targets.TargetsError as exc:
+            print(f"[error] --ssh-target {args.ssh_target}: {exc}. Nothing "
+                  f"was started.", file=sys.stderr)
+            return 2
 
     workspace_refusal = protected_paths.check_workspace(config.WORKSPACE_DIR)
     if workspace_refusal:
@@ -4205,10 +4899,11 @@ def main(argv=None) -> int:
     # Not for the data commands, which call no model and must not prompt.
     # What it has to say rides on startup_notices with the mcp line.
     store_lines = []
-    if not (args.memories or args.forget or args.secrets):
+    if not (args.memories or args.forget or args.secrets or args.ssh):
         import credentials
         store_lines = credentials.prepare_store(ask=_store_passphrase_ask())
-    if not (args.memories or args.forget or args.secrets or args.tui):
+    if not (args.memories or args.forget or args.secrets or args.ssh
+            or args.tui):
         from credentials import provider_startup_issues
         for warning in provider_startup_issues(provider):
             print(f"[warning] {ansi.for_display(warning)}")
@@ -4225,6 +4920,10 @@ def main(argv=None) -> int:
     # does -- so the ordering is alphabetical rather than load-bearing.
     if args.secrets:
         return run_secrets_command(args)
+
+    # ROADMAP_v3 §149 (ST10). Beside --secrets, for its reasons.
+    if args.ssh:
+        return run_ssh_command(args)
 
     # §21c (M21). Beside the memory commands and for the same reasons: it
     # needs the resolved project path for nothing, but it DOES need the
