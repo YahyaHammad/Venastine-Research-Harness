@@ -159,6 +159,12 @@ _SPECS = (
                 absent={CLI: "not yet; run venastine --secrets status."}),
     CommandSpec("skill", "activate a skill for this session",
                 "[name|off <name>|clear]"),
+    # ROADMAP_v3 §149 (ST1, ST10). Not in the CLI's chat: the CLI manages
+    # targets with `--ssh`, which asks its questions before any session,
+    # as --secrets does.
+    CommandSpec("ssh", "add, edit and switch SSH targets", "[use NAME]",
+                absent={CLI: "not in the chat; run venastine --ssh list "
+                             "(or add, edit NAME, use NAME, delete NAME)."}),
     # ROADMAP_v3 §57: both shells (SM11), since the pair it stores reaches
     # either shell's spawns.
     CommandSpec("submodel", "run spawned subagents on another model",

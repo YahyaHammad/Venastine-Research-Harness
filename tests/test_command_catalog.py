@@ -80,8 +80,8 @@ def test_the_cli_lacks_only_what_it_says_why_it_lacks():
     absent = sorted(n for n, spec in CATALOG.items() if not spec.in_shell(CLI))
     assert absent == ["config", "connect", "copy", "critic", "disconnect",
                       "embedder", "init", "kill", "mentions", "providers",
-                      "research", "secrets", "theme", "thinking", "trigger",
-                      "window"]
+                      "research", "secrets", "ssh", "theme", "thinking",
+                      "trigger", "window"]
     assert sorted(n for n, spec in CATALOG.items()
                   if not spec.in_shell(TUI)) == ["call"]
 
