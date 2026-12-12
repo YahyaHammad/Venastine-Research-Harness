@@ -365,7 +365,7 @@ def test_another_venastine_earlier_on_path_is_named_and_not_assumed(tmp_path, of
 
 def test_the_opt_out_comes_from_the_flag_or_the_environment(monkeypatch):
     seen = []
-    monkeypatch.setattr(install, "install", lambda ref, root, bin_dir, modify_path, uv: seen.append(modify_path))
+    monkeypatch.setattr(install, "install", lambda ref, root, bin_dir, modify_path, uv, bench: seen.append(modify_path))
     monkeypatch.delenv(install.NO_MODIFY_PATH, raising=False)
     install.main([])
     install.main(["--no-modify-path"])
@@ -493,7 +493,7 @@ class TestUvBuildsTheRuntime:
 
     def test_main_hands_over_the_uv_on_path_unless_told_not_to(self, monkeypatch):
         seen = []
-        monkeypatch.setattr(install, "install", lambda ref, root, bin_dir, modify_path, uv: seen.append(uv))
+        monkeypatch.setattr(install, "install", lambda ref, root, bin_dir, modify_path, uv, bench: seen.append(uv))
         monkeypatch.setattr(install.shutil, "which", lambda name: f"/found/{name}")
         monkeypatch.delenv(install.NO_UV, raising=False)
         install.main([])
@@ -503,6 +503,183 @@ class TestUvBuildsTheRuntime:
         monkeypatch.setenv(install.NO_UV, "0")
         install.main([])
         assert seen == ["/found/uv", None, None, "/found/uv"]
+
+
+# ROADMAP_v4 (the benchmark runner): the installer adds `venastine-bench`
+# where it finds Python 3.12+, and warns and skips where it does not. The
+# step comes after the harness is installed and never fails the install.
+BENCH_REQUIREMENTS = "harbor==0.28.0\n"
+
+
+def bench_zip(requirements=BENCH_REQUIREMENTS):
+    return source_zip(extra=[("source/bench/requirements.txt", requirements),
+                             ("source/bench/cli.py", "")])
+
+
+class TestTheBenchmarkRunner:
+    """BI1-BI7. Against the fake `run`, with the Python search stubbed."""
+
+    BASE = "/opt/python3.12/bin/python3.12"
+
+    @pytest.fixture
+    def bench(self, offline, monkeypatch):
+        """The source holds bench/; a Python 3.12 is found at BASE."""
+        state = {"zip": bench_zip(), "base": self.BASE, "probed": []}
+        monkeypatch.setattr(install, "request", lambda url: io.BytesIO(state["zip"]))
+        monkeypatch.setattr(install, "bench_python", lambda uv=None: state["base"])
+        def probe(argv):
+            state["probed"].append(argv)
+            return argv[0] if Path(argv[0]).exists() else None
+        monkeypatch.setattr(install, "probe_python", probe)
+        return state
+
+    @staticmethod
+    def _venvs(calls):
+        return [argv for argv in calls if argv[1:3] == ["-m", "venv"]]
+
+    def test_bi1_a_python_312_gets_the_runner_in_an_environment_of_its_own(
+            self, tmp_path, offline, bench, capsys):
+        root, commands = tmp_path / "install", tmp_path / "commands"
+        install.install("main", root, commands)
+        app = root / "app"
+        record = json.loads((app / install.BENCH_RUNTIME).read_text())
+        runtime = Path(record["python"]).parent.parent
+        assert runtime.parent == Path.home() / ".config/venastine/runtime"
+        assert runtime.name.startswith("bench-")
+        assert record["base"] == self.BASE
+        assert record["requirements_sha256"] == hashlib.sha256(BENCH_REQUIREMENTS.encode()).hexdigest()
+        harness = json.loads((app / install.RUNTIME).read_text())["python"]
+        assert record["python"] != harness
+        assert [self.BASE, "-m", "venv", str(runtime)] in self._venvs(offline)
+        [pip] = [argv for argv in offline if argv[1:3] == ["-m", "pip"] and argv[0] == record["python"]]
+        assert Path(pip[-1]) == app / "bench" / "requirements.txt"
+        command = install.bench_command(commands)
+        assert command.read_text() == install.launcher_text(Path(record["python"]), app, script="bench/cli.py")
+        assert install.owns_bench_command(command, app)
+        assert "Installed the benchmark runner" in capsys.readouterr().out
+
+    def test_bi2_no_python_312_warns_and_skips_and_the_harness_is_installed(
+            self, tmp_path, offline, bench, capsys):
+        bench["base"] = None
+        root, commands = tmp_path / "install", tmp_path / "commands"
+        install.install("main", root, commands)
+        out, err = capsys.readouterr()
+        assert "Installed 1.2.3" in out
+        assert "Warning: Skipped the benchmark runner" in err and "Python 3.12+" in err
+        assert not install.bench_command(commands).exists()
+        assert not (root / "app" / install.BENCH_RUNTIME).exists()
+        assert not list((Path.home() / ".config/venastine/runtime").glob("bench-*"))
+        assert (commands / ("venastine.cmd" if os.name == "nt" else "venastine")).exists()
+
+    def test_bi3_a_failed_runner_install_leaves_nothing_half_built(
+            self, tmp_path, offline, bench, monkeypatch, capsys):
+        previous_run = install.run
+        def fail_bench_pip(argv, **kwargs):
+            previous_run(argv, **kwargs)
+            if argv[1:3] == ["-m", "pip"] and "bench-" in argv[0]:
+                raise subprocess.CalledProcessError(1, argv)
+        monkeypatch.setattr(install, "run", fail_bench_pip)
+        root, commands = tmp_path / "install", tmp_path / "commands"
+        assert install.install("main", root, commands) == "a" * 40
+        err = capsys.readouterr().err
+        assert "could not be installed" in err and "run the installer again" in err
+        assert not list((Path.home() / ".config/venastine/runtime").glob("bench-*"))
+        assert not install.bench_command(commands).exists()
+        assert not (root / ".install.lock").exists()
+
+    def test_bi4_an_update_reuses_an_unchanged_environment_and_rebuilds_a_changed_one(
+            self, tmp_path, offline, bench):
+        root, commands = tmp_path / "install", tmp_path / "commands"
+        install.install("main", root, commands)
+        first = json.loads((root / "app" / install.BENCH_RUNTIME).read_text())
+        offline.clear()
+        install.install("main", root, commands)
+        again = json.loads((root / "app" / install.BENCH_RUNTIME).read_text())
+        assert again == first
+        assert not [argv for argv in self._venvs(offline) if argv[0] == self.BASE]
+        bench["zip"] = bench_zip("harbor==0.29.0\n")
+        install.install("main", root, commands)
+        changed = json.loads((root / "app" / install.BENCH_RUNTIME).read_text())
+        assert changed["python"] != first["python"] and Path(first["python"]).exists()
+
+    def test_bi5_the_opt_out_skips_the_step_and_removes_only_our_own_command(
+            self, tmp_path, offline, bench, monkeypatch):
+        root, commands = tmp_path / "install", tmp_path / "commands"
+        install.install("main", root, commands)
+        offline.clear()
+        install.install("main", root, commands, bench=False)
+        assert not install.bench_command(commands).exists()
+        assert not [argv for argv in self._venvs(offline) if argv[0] == self.BASE]
+        seen = []
+        monkeypatch.setattr(install, "install", lambda ref, root, bin_dir, modify_path, uv, bench: seen.append(bench))
+        monkeypatch.delenv(install.NO_BENCH, raising=False)
+        install.main([])
+        install.main(["--no-bench"])
+        monkeypatch.setenv(install.NO_BENCH, "1")
+        install.main([])
+        monkeypatch.setenv(install.NO_BENCH, "0")
+        install.main([])
+        assert seen == [True, False, False, True]
+
+    def test_bi6_another_venastine_bench_is_left_alone(self, tmp_path, offline, bench, capsys):
+        root, commands = tmp_path / "install", tmp_path / "commands"
+        commands.mkdir()
+        theirs = install.bench_command(commands)
+        theirs.write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
+        install.install("main", root, commands)
+        assert theirs.read_text() == "#!/bin/sh\necho mine\n"
+        assert "another command already exists" in capsys.readouterr().err
+        assert not list((Path.home() / ".config/venastine/runtime").glob("bench-*"))
+
+    def test_bi7_a_version_without_the_runner_probes_nothing(self, tmp_path, offline, bench, monkeypatch, capsys):
+        root, commands = tmp_path / "install", tmp_path / "commands"
+        install.install("main", root, commands)
+        bench["zip"] = source_zip()
+        bench["probed"].clear()
+        monkeypatch.setattr(install, "bench_python", lambda uv=None: pytest.fail("looked for a Python"))
+        install.install("main", root, commands)
+        assert bench["probed"] == []
+        assert not install.bench_command(commands).exists()
+        assert "has no benchmark runner" in capsys.readouterr().err
+
+
+class TestTheBenchPythonSearch:
+    """BI8. Which interpreters are asked, in what order, and that uv is
+    asked for one it already has, never to download one."""
+
+    def test_this_interpreter_comes_first(self, monkeypatch):
+        asked = []
+        monkeypatch.setattr(install, "probe_python", lambda argv: asked.append(argv) or "/me")
+        assert install.bench_python() == "/me"
+        assert asked == [[sys.executable]]
+
+    def test_then_versioned_names_newest_first_then_uv(self, monkeypatch):
+        asked, ran = [], []
+        monkeypatch.setattr(install.os, "name", "posix")
+        monkeypatch.setattr(install.shutil, "which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr(install, "probe_python",
+                            lambda argv: asked.append(argv) or ("/uv/py" if argv == ["/uv/py"] else None))
+        def fake_run(argv, **kwargs):
+            ran.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stdout="/uv/py\n", stderr="")
+        monkeypatch.setattr(install.subprocess, "run", fake_run)
+        assert install.bench_python(uv="/bin/uv") == "/uv/py"
+        assert asked == [[sys.executable], ["/usr/bin/python3.14"], ["/usr/bin/python3.13"],
+                         ["/usr/bin/python3.12"], ["/uv/py"]]
+        assert ran == [["/bin/uv", "python", "find", "--system", "--no-python-downloads", ">=3.12"]]
+
+    def test_none_found_is_none(self, monkeypatch):
+        monkeypatch.setattr(install, "probe_python", lambda argv: None)
+        monkeypatch.setattr(install.shutil, "which", lambda name: None)
+        assert install.bench_python(uv=None) is None
+
+    def test_the_real_probe_answers_for_this_interpreter(self, tmp_path):
+        found = install.probe_python([sys.executable])
+        if sys.version_info >= (3, 12):
+            assert found and Path(found).exists()
+        else:
+            assert found is None
+        assert install.probe_python([str(tmp_path / "no-such-python")]) is None
 
 
 @pytest.mark.parametrize("recorded, shown", [({"installer": "uv"}, "uv"), ({}, "pip")],

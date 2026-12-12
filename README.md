@@ -83,6 +83,16 @@ Then, from your project directory, run `venastine --tui` and use `/connect`.
 and state paths. Credentials and conversation state follow the same rules
 as the npm installation below.
 
+Where it finds Python 3.12 or newer, the installer also adds
+`venastine-bench`, the optional benchmark runner (`bench/README.md`), in an
+environment of its own beside the harness's. It looks at the Python running
+the installer, then `python3.14`, `python3.13` and `python3.12` on your PATH
+(the `py` launcher's on Windows), then a Python uv already has, and never
+downloads one. With none, it says so and skips the runner; the harness is
+installed either way, and so it is when the runner's own install fails.
+An update keeps the runner's environment while `bench/requirements.txt` is
+unchanged. `VENASTINE_NO_BENCH=1` or `--no-bench` leaves the runner out.
+
 Rerun the installer to update, after closing running Venastine sessions. It
 builds a fresh environment before replacing the active source and carries
 your `config.yaml` edits forward through the existing settings merger.
@@ -95,7 +105,8 @@ never replaced.
 Choose a branch, tag, or full commit ID with `VENASTINE_REF`; choose locations
 with `VENASTINE_INSTALL_DIR` and `VENASTINE_BIN_DIR`, or a Python executable
 with `VENASTINE_PYTHON`; `VENASTINE_NO_MODIFY_PATH=1` leaves PATH alone, and
-`VENASTINE_NO_UV=1` installs with pip even when uv is on your PATH. Set
+`VENASTINE_NO_UV=1` installs with pip even when uv is on your PATH, and
+`VENASTINE_NO_BENCH=1` leaves out the benchmark runner. Set
 these before running either command. The default
 ref is `main`; older refs without `bin/venastine.py` cannot use this installer.
 The installer itself is downloaded from `main`, even when selecting another
@@ -107,7 +118,8 @@ curl -fsSL https://raw.githubusercontent.com/YahyaHammad/Venastine-Research-Harn
 
 From a checkout, `python scripts/install.py --help` lists the same options
 without downloading or installing anything. To remove a GitHub installation,
-remove its command, install directory, the `github-*` runtime directories it
+remove its commands (`venastine`, and `venastine-bench` if it added one), its
+install directory, the `github-*` and `bench-*` runtime directories it
 created, and the PATH entry it added — from your user PATH on Windows, or the
 block between the `venastine GitHub installer` markers in your shell's startup
 file; other state in `~/.config/venastine` and artifacts in your projects
@@ -1277,7 +1289,7 @@ note that shell approval is governed solely by `shell_approval_mode` -- `tool_ap
 deliberately has no `shell` key, so an old file carrying one is refused at startup
 naming the key — see `tests/BREAKING_CHANGES.md` §24.
 
-Run the test suite with `pytest` — 13561 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
+Run the test suite with `pytest` — 13718 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
 
 ## Documentation
 

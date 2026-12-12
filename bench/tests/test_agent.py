@@ -1,0 +1,248 @@
+"""bench/venastine_bench/agent.py: the harness as a Harbor agent.
+
+These need Harbor, which needs Python 3.12 or newer, so they run in the
+bench job of tests.yml (`python -m pytest -c bench/pytest.ini bench/tests`), apart from the repository suite, whose conftest replaces the model SDKs Harbor imports with offline fakes. A fake environment
+records every command, upload and environment the adapter sends into the
+task container, so the tests can hold what reaches it:
+
+  * the provider key travels only in the one setup step's environment,
+    never in a command line (Harbor logs command lines);
+  * the run is headless, in the task's own folder, with its token counts
+    written for Harbor to read back;
+  * uv is fetched by version and checked against its pinned digest.
+"""
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("harbor")
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO / "bench") not in sys.path:
+    sys.path.insert(0, str(REPO / "bench"))
+
+from harbor.models.agent.context import AgentContext  # noqa: E402
+from venastine_bench import agent as adapter  # noqa: E402
+from venastine_bench import container_setup, source  # noqa: E402
+
+KEY = "sk-test-key-never-in-a-command"
+
+
+class FakeEnvironment:
+    """Records what the adapter asks of a task container."""
+
+    def __init__(self, missing=()):
+        self.calls = []
+        self.missing = set(missing)
+
+    async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+        self.calls.append(("exec", command, dict(env or {}), user))
+        code = 1 if any(name in command for name in self.missing) else 0
+        return SimpleNamespace(return_code=code, stdout="", stderr="")
+
+    async def upload_file(self, source_path, target_path):
+        self.calls.append(("upload", str(source_path), target_path))
+
+    def commands(self):
+        return [call[1] for call in self.calls if call[0] == "exec"]
+
+
+@pytest.fixture
+def packed(tmp_path, monkeypatch):
+    archive = tmp_path / "src.tar.gz"
+    archive.write_bytes(b"")
+    result = source.Packed(repo="r", ref="main", commit="a" * 40, archive=archive)
+    monkeypatch.setattr(source, "pack", lambda repo, ref: result)
+    return result
+
+
+def _agent(tmp_path, monkeypatch, model="deepseek/deepseek-chat", **kwargs):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", KEY)
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    return adapter.Venastine(logs_dir=tmp_path / "logs", model_name=model,
+                             ref="main", **kwargs)
+
+
+def _run(coroutine):
+    return asyncio.run(coroutine)
+
+
+class TestTheKey:
+
+    def test_it_is_in_one_environment_and_no_command(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.install(env))
+        _run(agent.run("do the task", env, AgentContext()))
+        assert not any(KEY in command for command in env.commands())
+        holders = [call for call in env.calls
+                   if call[0] == "exec" and KEY in call[2].values()]
+        assert len(holders) == 1
+        assert " providers " in holders[0][1]
+        assert holders[0][2] == {"VENASTINE_BENCH_API_KEY": KEY}
+
+    def test_the_run_step_carries_no_key(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.run("do the task", env, AgentContext()))
+        run_step = env.calls[-1]
+        assert "main.py" in run_step[1] and run_step[2] == {}
+
+
+class TestTheRun:
+
+    def test_it_is_headless_in_the_task_folder(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.run("fix the bug; then stop", env, AgentContext()))
+        command = env.commands()[-1]
+        assert 'AGENT_WORKSPACE="$WORKDIR"' in command
+        assert "</dev/null" in command
+        assert "--provider DEEPSEEK --model deepseek-chat" in command
+        assert "--usage-json" in command
+        assert "-- 'fix the bug; then stop'" in command
+
+    def test_a_failing_harness_is_a_result_not_a_setup_error(
+            self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.run("x", env, AgentContext()))
+        assert env.commands()[-1].rstrip().endswith(f"/{adapter.EXIT_FILE}")
+
+    def test_the_exit_code_kept_is_the_harnesss_own(
+            self, tmp_path, monkeypatch, packed):
+        """Run the step's command in a real bash, with a stand-in harness
+        that writes a line and exits 3: the file must say 3, not the 0 a
+        pipe's last command would have given."""
+        import os
+        import shutil
+        import subprocess  # nosec B404 - runs the step's own command in bash
+
+        bash = shutil.which("bash")
+        if bash is None:
+            pytest.skip("no bash")
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        home = tmp_path / "home"
+        python = home / ".venastine-bench" / "harness" / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("#!/bin/sh\necho ran\nexit 3\n", encoding="utf-8")
+        python.chmod(0o755)
+        monkeypatch.setattr(adapter.EnvironmentPaths, "agent_dir", logs)
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.run("x", env, AgentContext()))
+        subprocess.run(  # nosec B603 - the command under test, run in bash
+            [bash, "-c", env.commands()[-1]], cwd=tmp_path,
+            env={**os.environ, "HOME": str(home)}, check=True)
+        assert (logs / adapter.EXIT_FILE).read_text(encoding="utf-8").strip() == "3"
+        assert (logs / "venastine.txt").read_text(encoding="utf-8") == "ran\n"
+
+    def test_an_unmapped_provider_needs_a_name(self, tmp_path, monkeypatch, packed):
+        monkeypatch.setenv("TOGETHERAI_API_KEY", KEY)
+        agent = _agent(tmp_path, monkeypatch, model="openai/x")
+        agent._provider_override = None
+        assert agent._connection()[0] == "OPENAI"
+        other = _agent(tmp_path, monkeypatch, model="openai/x",
+                       venastine_provider="QWEN")
+        assert other._connection()[0] == "QWEN"
+
+    def test_a_bad_ref_fails_at_construction(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("DEEPSEEK_API_KEY", KEY)
+        with pytest.raises(source.SourceError):
+            adapter.Venastine(logs_dir=tmp_path, model_name="deepseek/x",
+                              ref="--upload-pack=x")
+
+    @pytest.mark.parametrize("repo", [".", "/home/me/harness",
+                                      "https://gitlab.com/o/r"])
+    def test_a_repository_off_github_fails_at_construction(
+            self, tmp_path, monkeypatch, repo):
+        monkeypatch.setenv("DEEPSEEK_API_KEY", KEY)
+        with pytest.raises(source.SourceError):
+            adapter.Venastine(logs_dir=tmp_path, model_name="deepseek/x",
+                              repo=repo)
+
+
+class TestThePathsAgree:
+
+    def test_the_copy_and_state_are_where_the_setup_script_accepts(self):
+        """The setup script acts on one folder and writes the key in one
+        other; the adapter must unpack and point there, or every trial
+        would be refused."""
+        assert adapter.SRC_DIR == f"$HOME/{container_setup.COPY_PATH}"
+        assert adapter.STATE_DIR == f"$HOME/{container_setup.STATE_PATH}"
+
+
+class TestTheInstall:
+
+    def test_it_uploads_the_commit_and_records_it(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.install(env))
+        uploads = [call for call in env.calls if call[0] == "upload"]
+        assert (str(packed.archive), adapter.UPLOAD_ARCHIVE) == uploads[0][1:]
+        assert agent.version() == packed.commit[:12]
+
+    def test_uv_is_pinned_and_checked(self, tmp_path, monkeypatch, packed):
+        script = adapter.install_uv_script()
+        assert f"/download/{adapter.UV_VERSION}/" in script
+        assert "sha256sum -c" in script
+        for digest in adapter.UV_SHA256.values():
+            assert len(digest) == 64 and digest in script
+        assert "astral.sh" not in script
+
+    def test_uv_matches_the_repository_pin(self):
+        workflow = (REPO / ".github" / "workflows" / "tests.yml").read_text(
+            encoding="utf-8")
+        assert f"uv=={adapter.UV_VERSION}" in workflow
+
+    def test_the_posture_step_names_the_copy(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch, shell_timeout="300",
+                       max_iterations="80")
+        env = FakeEnvironment()
+        _run(agent.install(env))
+        install = env.commands()[-1]
+        assert f'posture "{adapter.SRC_DIR}"' in install
+        assert "--shell-timeout 300 --max-iterations 80" in install
+
+    def test_no_package_install_when_a_downloader_exists(
+            self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.install(env))
+        assert not any("apt-get" in command for command in env.commands())
+
+
+class TestTheCounts:
+
+    def test_usage_and_exit_code_reach_the_context(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        agent._packed = packed
+        logs = tmp_path / "logs"
+        logs.mkdir(exist_ok=True)
+        (logs / adapter.USAGE_FILE).write_text(json.dumps({
+            "format": "venastine-usage", "version": 1, "sources": {"thread": [{
+                "provider": "DEEPSEEK", "model": "deepseek-chat", "calls": 3,
+                "totals": {"input_tokens": 900, "output_tokens": 90,
+                           "cache_read_tokens": 300}}]}}), encoding="utf-8")
+        (logs / adapter.EXIT_FILE).write_text("0\n", encoding="utf-8")
+        context = AgentContext()
+        agent.populate_context_post_run(context)
+        assert (context.n_input_tokens, context.n_cache_tokens,
+                context.n_output_tokens) == (900, 300, 90)
+        assert context.model_usage["DEEPSEEK/deepseek-chat"].n_input_tokens == 900
+        assert context.metadata["venastine_commit"] == packed.commit
+        assert context.metadata["venastine_exit_code"] == 0
+        assert context.metadata["venastine_model_calls"] == 3
+
+    def test_no_usage_file_leaves_the_counts_unknown(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        context = AgentContext()
+        agent.populate_context_post_run(context)
+        assert context.n_input_tokens is None
+        assert context.metadata["venastine_exit_code"] is None

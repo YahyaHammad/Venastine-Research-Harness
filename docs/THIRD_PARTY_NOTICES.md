@@ -199,6 +199,38 @@ helpers have their own project, bundled-component and, for CodeQL, service/tool
 terms. They are execution tools rather than dependencies embedded in the source
 package. Do not infer their complete license inventory from the Python tables.
 
+## Benchmark runner (`bench/`, ROADMAP_v4)
+
+The benchmark runner (`bench/README.md`) runs on [Harbor](https://github.com/harbor-framework/harbor),
+which needs Python 3.12+. It is installed into an environment of its own, never into the
+harness's runtime, and is left out of the npm tarball and the Python wheel. Nothing in the
+repository vendors Harbor or its dependencies: they are fetched from PyPI onto the user's
+machine, as the harness's own are.
+
+| Package | Version (as pinned) | Primary License | Apache 2.0 Compatible | Where |
+|---|---|---|---|---|
+| harbor | `==0.28.0` | Apache-2.0 | Yes | `bench/requirements.txt`; runs the benchmark tasks |
+
+Harbor's wheel ships its Apache-2.0 `LICENSE` and no `NOTICE` file (read 2026-12-12), so no
+Apache section 4(d) notice is owed for it. Resolved on Python 3.12 on 2026-12-12, the pin
+installs 114 distributions. All declare permissive licenses except three under MPL-2.0
+(`certifi`, `pathspec`, and `tqdm`, which is MPL-2.0 AND MIT), the same weak-copyleft terms
+the harness's own closure already carries, used unmodified. Among them `litellm` (MIT) is the
+model client Harbor's own agents use. Its license reserves a `litellm/enterprise/` directory
+for separate terms, and the 1.113.3 wheel contains no such directory. `tokenizers` and
+`cryptography` ship compiled native code with their own bundled notices.
+
+Each task runs in a Docker container that Harbor builds or pulls from the benchmark's own
+image. Those images, and the uv binary the adapter downloads into them (MIT OR Apache-2.0,
+checked against a pinned SHA-256), are fetched onto the user's machine at run time and never
+redistributed by this project.
+
+**Benchmark datasets keep their own terms.** Harbor downloads each suite's tasks from its
+registry at run time; the repository holds no task, test or solution files. `bench/README.md`
+lists each suite with its license as its publisher states it. A result published from a suite
+is subject to that suite's terms, and some benchmarks ask that their tasks not be published
+or used for training, to keep them uncontaminated.
+
 ## Non-code third-party material
 
 The repository does not vendor dependency wheels, third-party fonts or browser
@@ -245,7 +277,7 @@ What the repository *does* reproduce is third-party **text**:
 ## How to regenerate
 
 Read `requirements.txt`, `requirements-test.txt`, the build backend and extras
-in `pyproject.toml`, `deploy/hosted/requirements.txt`, and generated platform
+in `pyproject.toml`, `deploy/hosted/requirements.txt`, `bench/requirements.txt`, and generated platform
 inputs in `scripts/build_demo_bundle.py`. Inspect the exact resolved wheels
 and their license files, including vendor notices; metadata alone can omit them.
 `pip-licenses --format markdown --with-urls --with-license-file` can help list
