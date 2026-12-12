@@ -402,11 +402,16 @@ class TestWhatCannotRunAsRoot:
         assert WSL_ENTRY in reason
         assert "/secrets set" in reason
 
-    def test_the_ssh_entry_is_named_after_the_configured_host(
+    def test_the_ssh_refusal_names_the_target_and_the_form(
             self, no_store, ssh_on):
+        """ROADMAP_v3 §149 (ST3, ST11): the form writes `ssh.<target>.sudo`,
+        so the refusal names the target and `/ssh`, not the entry."""
         reason = sandbox.sudo_refusal(BACKEND_SSH)
         assert reason is not None
-        assert SSH_ENTRY in reason
+        assert SSH_ENTRY not in reason
+        assert "/secrets set" not in reason
+        assert "`/ssh`" in reason and "sudo uses the login password" in reason
+        assert "--ssh edit" in reason
 
     def test_a_stored_password_clears_the_refusal(self, store, wsl_on):
         assert sandbox.sudo_refusal(BACKEND_WSL) is None

@@ -37059,3 +37059,112 @@ with `.github/gitleaks.toml`: no leaks. The real CLI run in a throwaway home (HO
 secrets and providers files all scratch paths): `--ssh list`, `--ssh frob`, `--ssh delete` with no
 answer, `--tui --ssh list`, `--ssh list --ssh-target box`, `--ssh-target ghost` and `--help`, each
 as designed. main rechecked: febc7c0, its DEVLOG ending at batch 337.
+
+## Batch 344 -- SSH targets: the words, and a fix in `/ssh` lifts a refused secret's quarantine (ROADMAP_v3 §149, ST11, ST42-ST45) (2026-12-12)
+
+**Asked.** The owner asked to start batch 344, §149's last build batch: ST11's words. They are the
+text that told users the harness held no secret, the README settings row that said "see below" with
+nothing below, a credentials table without `secrets.json`, the wiki page's setup, and SS46's
+statement about authority keys. The owner also noted that the Windows NUL fix runs as batch 345,
+possibly in another worktree. It does: `musing-euler-4a202c`, on `stdin-console-check` from main,
+touching `main.py`, `config.yaml`, `package.json` and `pyproject.toml` there, so the two branches
+meet only at a merge.
+
+**Decided with the owner**, four forks, each taken as recommended and recorded as ST42-ST45:
+- **ST42.** Replacing or removing a refused secret in `/ssh` lifts its quarantine, where before only
+  a restart did, and the refusal said "restart". Measured first: a form save that changes only a
+  secret leaves the target's connection equal, so ST18's rule kept the quarantine.
+- **ST43.** README gets an "SSH targets" section of its own rather than corrected sentences inside
+  the long sandbox paragraph.
+- **ST44.** CONFIG_ARCHITECTURE.md's six `ssh_*` entries become one retired entry and an "SSH
+  targets (`ssh_targets.json`)" section.
+- **ST45.** The wiki's SSH setup goes live with the release that ships `/ssh`. The pages are
+  committed in a local clone and the owner is asked to push once a release carries it.
+
+**Built.**
+- **ST42.** `ssh_targets.on_secrets_replaced` is a second listener list, beside `on_change`. A
+  record write cannot carry the news, because the three flags are the same whether a password was
+  replaced or kept. `save_form` calls it after its `secrets.update`, with the target's name and the
+  suffixes it wrote or removed. `sandbox._ssh_secrets_replaced` acts only for the target the backend
+  read.
+  - A key passphrase or login password lifts the connection quarantine, bumps the generation and
+    forgets the probe, which may hold the refusal.
+  - A sudo password lifts the SSH sudo quarantine.
+  - The flag correction after an unlock writes no secret, so it never reaches the listener (ST18
+    unchanged).
+- **The refusals.**
+  - The login refusal names the form's fields and `/ssh`, with `venastine --ssh edit NAME` outside
+    the app, instead of entry names. It now says `~/.ssh/config` is not read and the import copies
+    an alias's key file in.
+  - The connection quarantine, the SSH sudo refusal and the SSH sudo quarantine name the target and
+    `/ssh`, instead of `/secrets set ssh.<host>.*` and "restart". WSL's keep `/secrets set
+    wsl.<distro>.sudo`.
+  - The posture line and the approval's fallback say "the active SSH target", not "the configured
+    remote host", and the module docstring stops saying the harness never holds a secret.
+- **`config.yaml`** was not changed: batch 339 had already replaced the `ssh_identity_file` comment
+  with the RETIRED block (ST9).
+- **README.**
+  - "SSH targets" (ST43): the six steps, which secret goes where, `-F none` and the default keys,
+    the encrypted store, the quarantine, switching and the retired keys.
+  - The sandbox paragraph's SSH, credentials and root sentences, corrected.
+  - "Three credential stores, deliberately separate" with a `secrets.json` row. An HTML anchor keeps
+    the old heading's link working, which the wiki uses; `gh api markdown` showed GitHub keeps it as
+    `user-content-`.
+  - The settings row, rows for `ssh_targets.json` and `secrets.json`, and both environment
+    variables.
+- **CONFIG_ARCHITECTURE.md** (ST44), **SECURITY.md**, **PRIVACY.md** (both files, and how to delete
+  them) and **AGENTS.md**. AGENTS.md gets a §149 block of what an agent must not undo, and the slice
+  4 and 5b bullets amended where §149 changed them.
+- **ROADMAP.** ST42-ST45, plan item 6, two gaps, and SS46 corrected below its table: measured,
+  `config_schema.HARNESS_AUTHORITY_KEYS` holds `allow_ssh_backend` and no other `ssh_*` key.
+- **The wiki** (ST45, not pushed), in a fresh clone of `b3e5de0`:
+  - Shell and Sandbox gets "Setting up an SSH target" (six steps), "Which secret goes where" and
+    "Root on WSL and SSH".
+  - FAQ gets an entry answering the owner's own questions: alias keys, the passphrase and passwords.
+  - Configuration, Using the TUI, Models and Providers (the renamed anchor) and Home get a line
+    each.
+  - Each edited page is stamped against the branch, to be restamped against the release before the
+    push.
+
+**Tests.**
+- `tests/test_ssh_backend.py` gains `TestAFixInSshLiftsTheQuarantine` (10), driven through
+  `save_form`, the one function both shells' forms call. Replacing the login or the key passphrase
+  lifts the connection quarantine, serves the stored secrets again and forgets the probe, and so
+  does removing the secret. A save that keeps the secrets, a save of another target and a sudo-only
+  save lift nothing of it. The sudo password lifts its own quarantine and the login does not lift
+  it. The sudo quarantine's sentence is checked.
+- Three tests that pinned the old words now pin the new ones.
+- `tests/test_docs_consistency.py` gains five guards: no shipped document says the harness never
+  holds an SSH secret; README has the section its settings row points at; the credentials table
+  names the third store and keeps the old anchor; CONFIG_ARCHITECTURE.md documents targets, not
+  retired keys; PRIVACY.md lists both files.
+- `test_process_memos.py` accounts for the new listener list.
+
+**Found on the way.**
+- **A fix in `/ssh` did not lift the quarantine.** Measured before the fork was put: a form save
+  that changes only a secret leaves the target's connection equal, so `_ssh_target_changed` replaces
+  the record and keeps the quarantine (ST18's rule, written for the flag correction after an
+  unlock). The old sentence's "restart" was true, so this was decided as a fork (ST42), not fixed as
+  a bug.
+- **README never named `AGENT_SECRETS_FILE`**, since slice 5a, nor `AGENT_SSH_TARGETS_FILE`, and
+  PRIVACY.md's table of what is stored named neither `secrets.json` nor `ssh_targets.json`. Both are
+  added, as part of ST11's "names `secrets.json`".
+- **Stale words outside ST11's list.** SECURITY.md still placed the host and its pinned key in
+  `config.yaml` and said the harness never held a passphrase, and AGENTS.md's slice 4 and 5b bullets
+  did the same. Both are corrected under ST11's rule, not decided as forks.
+- **The batch 345 session** for the Windows NUL fix reported a timeout, then resumed in its own
+  worktree. Nothing here depends on it.
+
+**Revert checks.** 16 guards, each removed in turn with its test run alone: all 16 RED, every file
+restored. Eight are ST42's: `save_form` telling no one, or every suffix; the listener not
+registered; the lift for any target, or for any suffix; the probe kept; sudo never lifted, or lifted
+by the login. Four are the refusals' words and four are the docs guards.
+
+**Verification.** Full suite in the pinned venv on the staged tree: 13363 passed, 158 skipped, none
+failed, in 5:40. Collected 13521 (13532, 11 deselected); `test_ssh_backend.py` 201,
+`test_docs_consistency.py` 111. ruff 0.15.21 clean; bandit 1.9.4: 47 live, one fewer than batch 343
+and none grown by file and test, and the count check's 62 pairs none grown (run after `git add`);
+pip-audit 2.10.1: no known vulnerabilities in either requirements file; gitleaks on the staged
+changes and on an export of the tree, with `.github/gitleaks.toml`: no leaks. The wiki clone checked
+against the staged tree: 170 links and anchors, 0 problems, every table's rows one width. main
+rechecked: febc7c0, its DEVLOG ending at batch 337.

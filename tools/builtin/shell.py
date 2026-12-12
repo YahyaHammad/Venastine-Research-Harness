@@ -894,7 +894,7 @@ def _shell_approval_notice(params: dict, _context=None) -> str:
     # about to run something is not a prompt anyone can answer.
     # ROADMAP_v3 §149 (ST8): by the target's name as well as its address.
     if backend == BACKEND_SSH:
-        where = (f"on {ssh_target_named() or 'the configured remote host'} "
+        where = (f"on {ssh_target_named() or 'the active SSH target'} "
                  f"over "
                  f"SSH -- ANOTHER MACHINE, not a sandbox and not this "
                  f"one: no isolation, no memory or process limit, the "

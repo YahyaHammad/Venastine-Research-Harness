@@ -4681,3 +4681,75 @@ def test_readme_names_every_skill_field_the_loader_reads():
     assert named == skill, (
         f"README's skill-field sentence is missing {sorted(skill - named)} "
         f"and names {sorted(named - skill)}, which the loader does not read")
+
+
+# ---------------------------------------------------------------------------
+# ROADMAP_v3 §149 (ST11, ST43, ST44), batch 344: the SSH words. Each phrase
+# below was in a shipped document after slice 5a made it false, or after
+# batch 339 retired the keys it named, and the owner found setup unclear
+# because of them.
+
+def _doc(rel: str) -> str:
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as handle:
+        return handle.read()
+
+
+_SSH_STALE = {
+    "README.md": ("never asks for or holds a passphrase", "key-or-agent only",
+                  "a PINNED `ssh_host_key`", "ssh.<host>.",
+                  "on one configured remote host"),
+    "CONFIG_ARCHITECTURE.md": ("never asks for, holds or stores a passphrase",
+                               "The one host the backend reaches",
+                               "### `ssh_host_key`"),
+    "docs/SECURITY.md": ("never asks for, holds or stores a passphrase",
+                         "the one host configured in `config.yaml`",
+                         "PINNED in `config.yaml`", "ssh.<host>."),
+}
+
+
+def test_no_document_says_the_harness_never_holds_an_ssh_secret():
+    found = [(rel, phrase) for rel, phrases in _SSH_STALE.items()
+             for phrase in phrases if phrase in _doc(rel)]
+    assert found == []
+
+
+def test_the_readme_has_the_ssh_section_its_settings_row_points_at():
+    """The settings row said "see below" with nothing below (ST11)."""
+    text = _doc("README.md")
+    assert "\n### SSH targets\n" in text
+    row = next(line for line in text.splitlines()
+               if line.startswith("| `allow_ssh_backend`"))
+    assert "(#ssh-targets)" in row
+    section = text.split("\n### SSH targets\n", 1)[1].split("\n### ", 1)[0]
+    for needed in ("`/ssh`", "--ssh add", "Import from ~/.ssh/config",
+                   "Fetch host key", "Key passphrase", "Login password",
+                   "sudo uses the login password", "ssh -F none",
+                   "~/.ssh/id_ed25519", "master passphrase", "--ssh-target"):
+        assert needed in section, needed
+
+
+def test_the_credentials_table_names_the_third_store():
+    """`secrets.json` was never named there (ST11). The old heading's
+    anchor is kept: the wiki's Models and Providers page links it."""
+    text = _doc("README.md")
+    assert "### Three credential stores, deliberately separate" in text
+    assert '<a id="two-credential-stores-deliberately-separate"></a>' in text
+    table = text.split("### Three credential stores", 1)[1].split("\n\n", 2)[1]
+    assert "secrets.json" in table and "`/ssh`" in table
+
+
+def test_config_architecture_documents_targets_not_retired_keys():
+    """ST44: one retired entry and a section for the targets file."""
+    text = _doc("CONFIG_ARCHITECTURE.md")
+    assert "### SSH targets (`ssh_targets.json`)" in text
+    headings = [line for line in text.splitlines() if line.startswith("### ")]
+    retired = [line for line in headings if "`ssh_host`" in line]
+    assert len(retired) == 1 and retired[0].endswith("-- retired")
+    for key in ("ssh_identity_file", "ssh_remote_workspace", "ssh_host_key"):
+        assert f"### `{key}`" not in headings
+
+
+def test_privacy_lists_both_ssh_files():
+    text = _doc("docs/PRIVACY.md")
+    assert "`~/.config/venastine/ssh_targets.json`" in text
+    assert "`~/.config/venastine/secrets.json`" in text

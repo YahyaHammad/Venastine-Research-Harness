@@ -301,14 +301,19 @@ class TestAConnectionFailureNamesItsOwnCause:
         assert "never asks for a passphrase" not in reason
         assert "default keys" in reason and "ssh-add" in reason
 
-    def test_with_a_target_the_reason_names_its_secret_entries(self, ssh_on):
-        """The entries a person would store, by the names the backend
-        reads -- which nothing in the TUI or the wiki said before §149."""
+    def test_with_a_target_the_reason_names_the_form_not_entry_names(
+            self, ssh_on):
+        """ROADMAP_v3 §149 (ST3, ST11): `/ssh` writes the entries, so the
+        refusal names the form's fields and both shells' way to it, and
+        never an entry name a person would have to type."""
         reason = sandbox._ssh_connect_failure_reason(
             "me@host", "Permission denied (publickey).")
         assert f"`{HOST}`" in reason
-        assert f"ssh.{HOST}.key_passphrase" in reason
-        assert f"ssh.{HOST}.login" in reason
+        assert "key passphrase" in reason and "login password" in reason
+        assert "`/ssh`" in reason
+        assert f"`venastine --ssh edit {HOST}`" in reason
+        assert f"ssh.{HOST}." not in reason
+        assert "~/.ssh/config is not read" in reason
 
 
 # ===========================================================================
@@ -1232,10 +1237,15 @@ class TestTheQuarantine:
 
     def test_the_reason_names_the_command_that_fixes_it(self, ssh_on,
                                                         ssh_secrets):
+        """ROADMAP_v3 §149 (ST42): `/ssh` lifts the quarantine, so the
+        sentence says to replace the secret there, not to restart."""
         sandbox._note_ssh_auth_failure("Permission denied", True)
         reason = sandbox.ssh_unavailable_reason()
-        assert "/secrets set" in reason
-        assert "ssh.%s.login" % HOST in reason
+        assert f"the SSH target `{HOST}`" in reason
+        assert "in `/ssh` and the next command tries the new one" in reason
+        assert f"`venastine --ssh edit {HOST}` and launch again" in reason
+        assert "/secrets set" not in reason
+        assert "restart" not in reason
 
     def test_a_refusal_that_used_NO_stored_secret_does_not(self, ssh_on,
                                                            no_store):
@@ -1267,6 +1277,108 @@ class TestTheQuarantine:
         first = sandbox.ssh_unavailable_reason()
         sandbox._note_ssh_auth_failure("Permission denied again", True)
         assert sandbox.ssh_unavailable_reason() == first
+
+
+
+class TestAFixInSshLiftsTheQuarantine:
+    """ROADMAP_v3 §149, ST42 (the owner's choice in batch 344). The
+    quarantine stops a refused password being offered again while a model
+    retries; a person replacing it in `/ssh` ends it, where before only a
+    restart did. Driven through `ssh_targets.save_form`, the one function
+    both shells' forms call."""
+
+    REFUSED_SUDO = "sudo: Authentication failed, try again.\n"
+
+    @staticmethod
+    def _answer(name=HOST, **secrets_typed):
+        return {"name": name, "host": HOST, "user": USER, "port": str(PORT),
+                "identity_file": IDENTITY, "remote_workspace": REMOTE_WS,
+                "host_key": HOST_KEY, "secrets": secrets_typed,
+                "sudo_from_login": False, "use": False}
+
+    @staticmethod
+    def _save(answer, old=HOST):
+        import ssh_targets
+        return ssh_targets.save_form(answer, old, (True, True, False))
+
+    def _refuse_the_login(self):
+        sandbox._note_ssh_auth_failure("Permission denied", True)
+        assert sandbox._ssh_auth_rejected
+
+    def test_replacing_the_login_password_lifts_it(self, ssh_on, ssh_secrets):
+        self._refuse_the_login()
+        self._save(self._answer(login="a-new-login-password"))
+        assert sandbox._ssh_auth_rejected == ""
+        from security import askpass
+        served = sandbox._ssh_stored_secrets()
+        assert askpass.LOGIN in served and askpass.KEY_PASSPHRASE in served
+
+    def test_replacing_the_key_passphrase_lifts_it_too(self, ssh_on,
+                                                       ssh_secrets):
+        """The two share the connection quarantine, so either is a fix."""
+        self._refuse_the_login()
+        self._save(self._answer(key_passphrase="a-new-key-passphrase"))
+        assert sandbox._ssh_auth_rejected == ""
+
+    def test_removing_the_refused_secret_lifts_it(self, ssh_on, ssh_secrets):
+        self._refuse_the_login()
+        self._save(self._answer(login=""))
+        assert sandbox._ssh_auth_rejected == ""
+        assert "ssh.%s.login" % HOST not in ssh_secrets.names()
+
+    def test_the_lift_forgets_the_probe(self, ssh_on, ssh_secrets):
+        """A probe that served the refused value remembers its failure
+        for the process; the next command must probe with the new one."""
+        self._refuse_the_login()
+        self._save(self._answer(login="a-new-login-password"))
+        assert sandbox._ssh_probe is None
+
+    def test_a_save_that_keeps_the_secrets_lifts_nothing(self, ssh_on,
+                                                         ssh_secrets):
+        """Empty fields keep what is stored: the refused value is still
+        the one that would be offered."""
+        self._refuse_the_login()
+        self._save(self._answer())
+        assert sandbox._ssh_auth_rejected
+        assert sandbox._ssh_probe is not None
+
+    def test_a_save_of_another_target_lifts_nothing(self, ssh_on,
+                                                    ssh_secrets):
+        self._refuse_the_login()
+        self._save(self._answer(name="other-box", login="its-own-password"),
+                   old=None)
+        assert sandbox._ssh_auth_rejected
+
+    def test_replacing_the_sudo_password_leaves_the_login_quarantined(
+            self, ssh_on, ssh_secrets):
+        self._refuse_the_login()
+        self._save(self._answer(sudo="a-sudo-password"))
+        assert sandbox._ssh_auth_rejected
+
+    def test_replacing_the_sudo_password_lifts_its_own(self, ssh_on,
+                                                       ssh_secrets):
+        ssh_secrets.put("ssh.%s.sudo" % HOST, "the-sudo-password")
+        sandbox._note_sudo_auth_failure(self.REFUSED_SUDO, BACKEND_SSH, True)
+        assert sandbox._sudo_rejected.get(BACKEND_SSH)
+        self._save(self._answer(sudo="a-new-sudo-password"))
+        assert not sandbox._sudo_rejected.get(BACKEND_SSH)
+
+    def test_replacing_the_login_leaves_sudo_quarantined(self, ssh_on,
+                                                         ssh_secrets):
+        ssh_secrets.put("ssh.%s.sudo" % HOST, "the-sudo-password")
+        sandbox._note_sudo_auth_failure(self.REFUSED_SUDO, BACKEND_SSH, True)
+        self._save(self._answer(login="a-new-login-password"))
+        assert sandbox._sudo_rejected.get(BACKEND_SSH)
+
+    def test_the_sudo_quarantine_says_to_replace_it_in_ssh(self, ssh_on,
+                                                           ssh_secrets):
+        ssh_secrets.put("ssh.%s.sudo" % HOST, "the-sudo-password")
+        sandbox._note_sudo_auth_failure(self.REFUSED_SUDO, BACKEND_SSH, True)
+        reason = sandbox.sudo_refusal(BACKEND_SSH)
+        assert f"the SSH target `{HOST}`" in reason
+        assert "in `/ssh` and the next command tries the new one" in reason
+        assert f"`venastine --ssh edit {HOST}` and launch again" in reason
+        assert "/secrets set" not in reason and "restart" not in reason
 
 
 class _FakeProc:

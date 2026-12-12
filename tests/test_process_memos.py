@@ -173,6 +173,10 @@ EXEMPT = {
         "the callbacks told of a change to the SSH targets store; the one "
         "entry is the sandbox's, registered at its import and never "
         "removed, and it holds no answer -- each call reads the store",
+    ("ssh_targets.py", "_secret_listeners"):
+        "the callbacks told when a form save replaces a target's secrets "
+        "(ST42); the one entry is the sandbox's quarantine lift, registered "
+        "at its import and never removed, and it holds no answer",
     ("security/secrets.py", "_listeners"):
         "the callbacks told the entry names when the secrets store opens or "
         "changes; the one entry is the sandbox's flag correction, registered "

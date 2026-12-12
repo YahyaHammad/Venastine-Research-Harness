@@ -452,8 +452,9 @@ class Posture:
             reasons.append((
                 "ssh backend",
                 "allow_ssh_backend is on -- the agent can ask for a command "
-                "to run on the configured remote host, which this harness "
-                "cannot inspect: no isolation, no memory or process limits, "
+                "to run on the active SSH target (chosen with /ssh), which "
+                "this harness cannot inspect: no isolation, no memory or "
+                "process limits, "
                 "and credentials it did not issue. Nothing runs there "
                 "without asking you first -- running as root included "
                 "(slice 5b) -- and `write` still saves locally while the "

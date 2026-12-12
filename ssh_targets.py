@@ -1062,6 +1062,30 @@ def on_change(callback: Callable[[], None]) -> None:
         _listeners.append(callback)
 
 
+#: ROADMAP_v3 §149, ST42. Called after a form save wrote or removed one of a
+#: target's secrets, with the target's name and the suffixes it touched, so
+#: the backend can try a replaced value the server refused before. Registered
+#: once, by `security/sandbox.py` at import. Separate from `_listeners`
+#: because a record write cannot say this: the three flags are the same
+#: whether a password was replaced or kept (ST18).
+_secret_listeners: list = []
+
+
+def on_secrets_replaced(callback: Callable[[str, frozenset], None]) -> None:
+    """Call *callback(name, suffixes)* after a form save writes or removes
+    secrets of the target *name*."""
+    if callback not in _secret_listeners:
+        _secret_listeners.append(callback)
+
+
+def _notify_secrets(name: str, suffixes: frozenset) -> None:
+    for callback in list(_secret_listeners):
+        try:
+            callback(name, suffixes)
+        except Exception:  # noqa: BLE001 - a listener's failure must not undo a write that happened
+            logger.exception("ssh_targets: a secrets listener failed")
+
+
 def _writable(store: Store) -> None:
     if store.unreadable:
         raise TargetsError(
@@ -1412,6 +1436,11 @@ def save_form(answer: dict, old: Optional[str], stored) -> Target:
     to copy, and `TargetsError` with the sentence when the secrets store or
     the targets file refuses the write. A refused secrets write saves
     nothing.
+
+    A save that writes or removes one of the target's secrets says so to
+    `on_secrets_replaced`'s listeners (ST42): the backend stops offering a
+    secret the server refused, and a person replacing it is the one event
+    that should end that.
     """
     from security import secrets
 
@@ -1437,6 +1466,14 @@ def save_form(answer: dict, old: Optional[str], stored) -> Target:
         except secrets.SecretsError as exc:
             raise TargetsError(f"The SSH target `{new}` was not saved: "
                                f"{exc}.") from exc
+        # ST42: what this save wrote or removed under the target's name. A
+        # rename's moves land here too, which is harmless: a rename of the
+        # active target is a switch, and a switch forgets every quarantine.
+        written = set(values) | set(plan[0]) | set(plan[1])
+        touched = frozenset(suffix for suffix in SECRET_SUFFIXES
+                            if secret_name(new, suffix) in written)
+        if touched:
+            _notify_secrets(new, touched)
         flags = tuple(secret_name(new, suffix) in held
                       for suffix in SECRET_SUFFIXES)
     elif not secrets.exists():

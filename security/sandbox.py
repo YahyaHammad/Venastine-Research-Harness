@@ -32,9 +32,11 @@ Cross-platform command sandboxing with two backends:
    process cannot `lstat` the remote filesystem, so every local question
    about a path is being asked about the wrong machine. NOTHING on this
    route is auto-approved (SS48) — not even a read-only command, which
-   every other backend runs unasked. Authentication is a key or an agent
-   and this harness never holds a secret (SS47); the host key is pinned
-   in config and a changed one is refused (SS49).
+   every other backend runs unasked. The command goes to the active SSH
+   target, saved with `/ssh` (ROADMAP_v3 §149). Authentication is a key,
+   an agent, or a key passphrase or login password the person stored for
+   the target (slice 5a; SS47 held until then); the target's host key is
+   pinned and a changed one is refused (SS49).
 
 Inert commands (read-only inspection from config.INERT_COMMANDS with
 no shell metacharacters and no path-qualified binary) run in the
@@ -921,6 +923,54 @@ def _ssh_target_changed() -> None:
     logger.info("ssh: the active target changed; the next command probes it")
 
 
+def _ssh_secrets_replaced(name: str, suffixes: frozenset) -> None:
+    """A form save wrote or removed secrets of the target *name*
+    (ROADMAP_v3 §149, ST42, the owner's choice in batch 344).
+
+    The quarantines exist so a password the server refused is not offered
+    again while a model retries. A person typing a new one in `/ssh` is the
+    event that should end them; before this only a restart did, and the
+    refusal said so. The key passphrase and the login password share the
+    connection quarantine, so replacing either lifts it and forgets the
+    probe, which may hold the refusal; the sudo password has its own.
+
+    Only for the target the backend read: a quarantine belongs to the
+    target in force, and a save of another target is no reason to try
+    anything. The flag correction after an unlock writes no secret (ST18),
+    so it never reaches here.
+    """
+    global _ssh_generation, _ssh_probe, _ssh_auth_rejected
+    lifted = []
+    with _ssh_active_lock:
+        before = _ssh_active_memo
+        if before is None or before[0] is None or before[0].name != name:
+            return
+        if _ssh_auth_rejected and suffixes & set(_SSH_CONNECTION_SECRETS):
+            _ssh_generation += 1
+            _ssh_probe = None
+            _ssh_auth_rejected = ""
+            lifted.append("login")
+        if "sudo" in suffixes and _sudo_rejected.pop(BACKEND_SSH, None):
+            lifted.append("sudo")
+    if lifted:
+        logger.info("ssh: a replaced secret of target %s lifted the %s "
+                    "quarantine", name, " and ".join(lifted))
+
+
+def _ssh_target_label() -> str:
+    """"the SSH target `NAME`" for the active one, in a refusal."""
+    record, _ = _ssh_active()
+    if record is None:
+        return "the active SSH target"
+    return f"the SSH target `{record.name}`"
+
+
+def _ssh_edit_hint() -> str:
+    """The CLI command that edits the active target, in a refusal."""
+    record, _ = _ssh_active()
+    return f"`venastine --ssh edit {record.name if record else 'NAME'}`"
+
+
 def _ssh_config_reason() -> str:
     """The first thing missing from the active target, or "".
 
@@ -1059,7 +1109,7 @@ def fetch_host_keys(host: str, port: int, user: str) -> tuple:
 
 
 def _probe_ssh() -> SshProbe:
-    """Ask the configured host what it is, once (SS50).
+    """Ask the active target's host what it is, once (SS50).
 
     Config first and IO second, so the common case -- nothing configured --
     costs no round trip. The identity command runs WITHOUT the `cd` guard:
@@ -1181,20 +1231,18 @@ def _ssh_connect_failure_reason(target: str, detail: str) -> str:
     if "permission denied" in lowered:
         # ROADMAP_v3 §149 (ST11). This said the harness never asks for a
         # passphrase and never holds one, which stopped being true when
-        # slice 5a stored them; the key names it gave are retired (ST9).
-        stored = ""
-        if record is not None:
-            stored = (
-                f" (`{ssh_targets.secret_name(record.name, 'key_passphrase')}`"
-                f"; a password login needs "
-                f"`{ssh_targets.secret_name(record.name, 'login')}`)")
+        # slice 5a stored them. It names the form's fields rather than the
+        # entry names: `/ssh` writes the entries, so nobody types one (ST3).
         return (f"{target} refused the login. Check the key file of {which} "
-                f"in `/ssh`: with none set, ssh offers its default keys "
-                f"(~/.ssh/id_ed25519, id_rsa and the rest) and whatever an "
-                f"agent holds. An encrypted key needs its passphrase stored "
-                f"for the target{stored}, or the key loaded into an agent "
-                f"with `ssh-add`. A stored secret is used only while the "
-                f"secrets store is unlocked. ssh said: {detail}")
+                f"in `/ssh` ({_ssh_edit_hint()} outside the app): with "
+                f"none set, ssh offers its default keys (~/.ssh/id_ed25519, "
+                f"id_rsa and the rest) and whatever an agent holds, and "
+                f"~/.ssh/config is not read -- the form's import copies an "
+                f"alias's key file in. An encrypted key needs its key "
+                f"passphrase stored in the target's form, or the key loaded "
+                f"into an agent with `ssh-add`; a password login needs its "
+                f"login password stored there. A stored secret is used only "
+                f"while the secrets store is unlocked. ssh said: {detail}")
     if "host key verification failed" in lowered or "known_hosts" in lowered:
         return (f"{target} presented a host key that is not the one pinned "
                 f"for {which}. This is refused rather than accepted: either "
@@ -1607,12 +1655,15 @@ def _note_ssh_auth_failure(stderr: str, used_secrets: bool) -> None:
         return
     if "Permission denied" not in stderr:
         return
+    # ROADMAP_v3 §149 (ST42): `/ssh` lifts this when the person replaces
+    # what was refused, so the sentence says that instead of "restart".
     _ssh_auth_rejected = (
-        "the stored credentials for this host were refused by the server. "
-        "They will not be tried again this run, so a wrong value cannot "
-        "walk the account into a lockout. Fix them with `/secrets set "
-        "%s` (or `%s`) and restart"
-        % (_ssh_secret_name("login"), _ssh_secret_name("key_passphrase")))
+        f"the server refused the stored credentials of "
+        f"{_ssh_target_label()}. They are not offered again this run unless "
+        f"they are replaced, so a wrong value cannot walk the account into "
+        f"a lockout. Replace the key passphrase or login password in `/ssh` "
+        f"and the next command tries the new one; outside the TUI, run "
+        f"{_ssh_edit_hint()} and launch again")
     logger.warning("ssh: stored credentials refused; quarantined for this run")
 
 
@@ -1625,6 +1676,8 @@ def _reset_ssh_auth_quarantine() -> None:
 # ROADMAP_v3 §149 (ST8, ST12): a change this process writes to the targets
 # store reaches the backend before its next command.
 ssh_targets.on_change(_ssh_target_changed)
+# ST42: a form save that replaces a refused secret lifts its quarantine.
+ssh_targets.on_secrets_replaced(_ssh_secrets_replaced)
 # ST13: whenever the secrets store opens or changes, the targets' flags are
 # corrected from the names it holds.
 secrets.on_change(_correct_ssh_flags)
@@ -1838,7 +1891,7 @@ def _ssh_known_hosts() -> str:
 def _ssh_argv(command: str, *,
               session_timeout_s: Optional[int] = None,
               as_root: bool = False) -> list[str]:
-    """The argv that runs *command* on the configured host.
+    """The argv that runs *command* on the active target's host.
 
     `_wsl_argv`'s opposite number. There is no `argv_mode` parameter and
     that absence is the decision: see `_ssh_remote_script`.
@@ -1975,6 +2028,18 @@ def sudo_refusal(backend: str):
             return ("This command asked to run as root and cannot run: "
                     f"{locked}.")
         if _sudo_secret(backend) is None:
+            if backend == BACKEND_SSH:
+                # ROADMAP_v3 §149 (ST3, ST11): the form writes the entry, so
+                # the sentence names the form, not `/secrets set`. A locked
+                # store never reaches here: `_ssh_locked_reason` answered.
+                return (
+                    f"This command asked to run as root, and no sudo password "
+                    f"is stored for {_ssh_target_label()}. Nothing is asked "
+                    f"and nothing runs, because the stored secret is what "
+                    f"turns root on at all. Store one in `/ssh` (its sudo "
+                    f"password, or \"sudo uses the login password\"; outside "
+                    f"the app, {_ssh_edit_hint()}) and run the command "
+                    f"again.")
             name = _sudo_secret_name(backend)
             return (
                 f"This command asked to run as root, and no sudo password "
@@ -2015,6 +2080,18 @@ def _note_sudo_auth_failure(stderr: str, backend: str,
     if not used_secret or _sudo_rejected.get(backend):
         return
     if "uthentication fail" not in stderr and "incorrect password" not in stderr:
+        return
+    if backend == BACKEND_SSH:
+        # ROADMAP_v3 §149 (ST42): `/ssh` lifts this when the person
+        # replaces the password, so the sentence says that.
+        _sudo_rejected[backend] = (
+            f"The stored sudo password of {_ssh_target_label()} was refused. "
+            f"It is not offered again this run unless it is replaced, so a "
+            f"wrong value cannot walk the account towards a lockout. Replace "
+            f"it in `/ssh` and the next command tries the new one; outside "
+            f"the TUI, run {_ssh_edit_hint()} and launch again.")
+        logger.warning("sudo: stored password refused on %s; quarantined "
+                       "for this run", backend)
         return
     name = _sudo_secret_name(backend)
     _sudo_rejected[backend] = (
@@ -3603,7 +3680,7 @@ def _ssh_failed_to_start(stderr: str) -> str:
 
 def _run_ssh(command: str, workspace_dir: str,
              as_root: bool = False) -> dict:
-    """Run a command on the configured remote host (ROADMAP_v3 §49, slice 4).
+    """Run a command on the active SSH target (ROADMAP_v3 §49, slice 4; §149).
 
     *workspace_dir* is the LOCAL workspace and is deliberately unused: the
     command runs in the active target's remote folder, on a filesystem this process
