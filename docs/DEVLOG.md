@@ -37438,3 +37438,53 @@ until it is studied (RF4).
 results are recorded after, so two identical failing calls sent together in one group both run.
 Deciding call by call instead would make whether the second runs depend on the order the model
 wrote them in.
+
+## Batch (number set at merge) -- A tool error says what happened and what to do next (ROADMAP_v4 §153, TE1-TE5) (2026-12-12)
+
+**Found.** The December 2026 review of agent-harness research listed clearer tool errors among the
+cheap fixes. A built-in call that left out a required argument, or named a mode the tool does not
+have, reached the handler and failed however the handler failed. The harness's own errors said a
+call was stopped and stopped there, so a model told "shell is disabled by policy" had to guess
+whether to try again. A call that raised past its own containment in a parallel batch was reported
+with the exception's text, and nothing redacted it, because the loop built that result itself.
+
+**Decided with the owner**, in §153's record: two schema checks and no more (TE1), built-in tools
+only (TE2), on by default behind `check_tool_arguments` (TE3), one pattern for the harness's own
+errors (TE4), and the crash text through the redactor (TE5).
+
+**The default-on check first broke 29 existing tests**, and two of the owner's decisions came from
+reading why. Shell and its three session tools list `rationale` and `requires_network` as required
+so the model states them, and run on their defaults when it does not (`tools/builtin/shell.py` says
+so at length), so a hard check refused calls that run today: the owner chose to treat a required
+argument that has a default as not needed. And the check ran before each tool's own
+`refusal_check`, hiding a protected path, a session cap and spawn_subagent's own message behind a
+generic one: the owner chose "generic messages should be the last fallback". Four tests were left,
+each sending a call with arguments missing or expecting the old declined wording; they now send
+whole arguments (one named `write_project_doc`'s argument `doc`, not `name`) and check the wording
+by its opening.
+
+**Built.**
+- **`tools/argument_check.py`** (new): `problems`.
+- **`tools/error_templates.py`** (new), a leaf: `not_available`, `disabled`, `declined`, `crashed`.
+- **`tools/registry.py`**: `refusal_reason` asks the tool's own check, then the schema check; the
+  three denials use the templates. **`core/loop.py`**: `_denial_reason` uses `declined`, and a crashed
+  parallel call goes through `check_output_policy`.
+- **`check_tool_arguments`** in `config.yaml`, the 194th settable scalar. Stacked on §152's branch.
+
+**Verification.**
+- `tests/test_tool_error_templates.py` (18) passes, with `test_grants.py`, `test_streaming_loop.py`,
+  `test_tool_arguments.py`, `test_spawn_preflight.py`, `test_session_tools.py` and `test_file_ops.py`.
+  Each of these broke a test when made in a copy: no exemption for a defaulted argument (6 failed),
+  the schema check before the tool's own (1), the crash text not passed through the redactor (1), and
+  the key shipped off (3).
+- The full suite on Linux (Python 3.11), stacked on §152's branch: 13,009 passed, 58 skipped, and
+  the same 12 host-only failures as `main`. The count moved to 13079 in the README, AGENTS.md and
+  ARCHITECTURE.md.
+- ruff is clean. bandit finds nothing in the changed files and `bandit-count-check` reports no pair
+  grew. gitleaks finds nothing in the branch's tree. No requirements file changed.
+- Not run against a live provider.
+
+**Learned.** In this repository "required" in a tool schema is sometimes a request, not a need: a
+field can be listed so the model is prompted to fill it while the handler defaults it. A validator
+that reads `required` alone treats those as errors; the schema's `default` is what tells the two
+apart, and only shell's four tools use the pattern today.

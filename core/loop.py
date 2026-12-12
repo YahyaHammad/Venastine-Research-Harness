@@ -69,7 +69,10 @@ from core.memory import ConversationMemory
 from core.prompt_cache import TieredPrompt
 from core.repeat_failures import RepeatFailures, refusal
 from core.replay import is_empty_reply, reasoning_text
-from safety.policy_enforcement import redact_diagnostic_text
+from safety.policy_enforcement import (
+    check_output_policy,
+    redact_diagnostic_text,
+)
 
 # §27 (T1). The loop is where a thread's kind is DECIDED -- it knows which
 # of its three entry points is running -- and storage.create_thread is
@@ -79,7 +82,7 @@ from storage import (
     THREAD_KIND_RESEARCH_PASS,
     THREAD_KIND_SUBAGENT,
 )
-from tools import url_supply
+from tools import error_templates, url_supply
 from tools.base import GRANT_NEVER
 from tools.context import RunInfo, ToolContext
 from tools.registry import ToolCallDenied, registry
@@ -569,7 +572,8 @@ def _denial_reason(tool_name: str, response_channel, context,
         # Somebody was asked and declined. Nothing to reframe -- the answer
         # was a decision, not an absence, and telling the model the call
         # was unavailable would misreport a person's "no" as a limitation.
-        return f"{tool_name} requires approval and was not given"
+        # ROADMAP_v4 §153 (TE4): and say what to do instead.
+        return error_templates.declined(tool_name)
     if registry.approval_needed(tool_name, {}, context):
         return (f"{tool_name} requires approval and this run has no way to "
                 f"ask, so it is unavailable however it is called. Do not "
@@ -1726,9 +1730,12 @@ def _dispatch_parallel(calls, *, context, run_info, response_channel,
                 "parallel tool call %s (%s) raised; reporting it as that "
                 "call's error and continuing with its siblings",
                 call.id, call.name, exc_info=failure)
+            # ROADMAP_v4 §153 (TE5). Through the redactor: this is a
+            # result the LOOP builds, so nothing else would scan it, and an
+            # exception's text can hold whatever the tool was handling.
             ordered.append((call, _CallOutcome(
-                result={"error": "%s failed: %s" % (
-                    call.name, failure)})))
+                result=check_output_policy(call.name, {
+                    "error": error_templates.crashed(call.name, failure)}))))
         else:
             ordered.append((call, outcome))
     if abandoned:

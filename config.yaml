@@ -87,6 +87,15 @@ model_call_read_timeout_s: 600
 # succeeds in between clears the count. Off until it has been studied.
 refuse_repeated_failures: false
 
+# Whether a built-in tool's call is checked against the tool's own schema
+# before it runs: a missing required argument, or a value that is not one of
+# the values the argument lists. A call that fails the check is not run, and
+# the model is told which argument and what the tool accepts. Types are not
+# checked, and MCP tools are not checked, since their servers check their own.
+# A required argument with a default (shell's `rationale`) is not needed, and a
+# tool's own refusal speaks before this one.
+check_tool_arguments: true
+
 # ======================================================================
 # Subagents
 # ======================================================================

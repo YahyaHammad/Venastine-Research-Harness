@@ -346,6 +346,26 @@ same way, and to change the arguments or take another approach.
 `false` by default (RF4): the owner wants it studied before it changes what a
 run does.
 
+### `check_tool_arguments`
+
+ROADMAP_v4 §153 (TE1-TE3). Whether a built-in tool's call is checked against
+the tool's own schema before it is asked about or run. Two things are
+checked: a required argument that is missing, and a value that is not one of
+the values an argument lists (an `enum`, also inside `anyOf` or `$ref`). A call
+that fails is not run, and the model is told which argument and what the tool
+accepts, never the value it sent.
+
+- **Types are not checked** (TE1): the handlers accept "5" for a number on
+  purpose.
+- **A required argument with a default is not needed** (the owner's choice):
+  shell lists `rationale` and `requires_network` as required so the model
+  states them, and runs on their defaults when it does not.
+- **MCP tools are not checked** (TE2): their servers check their own.
+- **A tool's own refusal comes first** (the owner's choice): this generic
+  message answers only when the tool's own check has nothing to say.
+
+`true` by default (TE3), the owner's choice.
+
 ## Subagents (ROADMAP_v2 §18)
 
 ### `subagent_max_depth`
