@@ -1196,7 +1196,7 @@ def build_research_authorization(grant_spec, attended: bool = False):
         return _attended_only(provider)
 
     if grant_spec is GRANT_PICKER:
-        if not sys.stdin.isatty():
+        if not _stdin_is_terminal():
             # Same shape as the trust prompt and the MCP confirmation: a
             # non-TTY run declines rather than hanging on input(), and says
             # what it skipped instead of proceeding as though asked.
@@ -1259,6 +1259,59 @@ def _attended_only(provider):
 # an unanswered prompt fails the suite instead of stalling it for ten
 # minutes.
 _DEFAULT_TIMEOUT = object()
+
+
+def _stdin_is_terminal() -> bool:
+    """Is someone at a terminal on stdin to ask? The ONE answer for every
+    "can we ask here?" check in this module (ROADMAP_v3 §150, IC1).
+
+    `isatty()` alone is wrong on Windows. The C runtime calls any
+    character device a tty, and NUL is one, so `< NUL`, and Git Bash's
+    `< /dev/null`, which hands a native program NUL, read as a terminal:
+    a prompt was printed and end-of-input came back as its answer.
+    Measured on Windows 11: a console, NUL, a pipe and a file answer
+    isatty() True, True, False, False, and GetConsoleMode on the same
+    handle succeeds for the console alone (NUL fails with
+    ERROR_INVALID_HANDLE). So on Windows a terminal is isatty() AND a
+    console mode. On POSIX isatty() is the answer: /dev/null is no tty.
+
+    Where the console cannot be asked -- a stdin with no descriptor of
+    its own, such as a wrapper or a test's stand-in -- isatty()'s answer
+    stands (IC2). No real stdin reaches that case, and a secret is still
+    never read there: `_echo_off` asks the console itself and refuses.
+    """
+    try:
+        if not sys.stdin.isatty():
+            return False
+    except (AttributeError, ValueError):
+        # No stdin at all (pythonw), or a closed one.
+        return False
+    try:
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError, ValueError):
+        return True                                      # IC2
+    return _is_console(fd)
+
+
+def _is_console(fd: int) -> bool:
+    """Windows: does `fd` name a console? Elsewhere True, because isatty()
+    has already answered (see `_stdin_is_terminal`). The seam a test fakes
+    a console or NUL through on any platform (ROADMAP_v3 §150, IC1)."""
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        import ctypes.wintypes as wintypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(fd)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetConsoleMode.argtypes = [
+            wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        mode = wintypes.DWORD()
+        return bool(kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+    except (ImportError, AttributeError, OSError, ValueError):
+        return True                                      # IC2
 
 
 def _flush_console_input(handle) -> None:
@@ -1491,12 +1544,13 @@ class _StdinReader:
         platforms, and a line typed after the prompt still answers it.
 
         Only a real terminal. Piped stdin is input someone wrote down on
-        purpose, and flushing it would throw away a script's answers. Best
-        effort, like the drain it sits beside: a failure is logged and the
-        question is still asked.
+        purpose, and flushing it would throw away a script's answers. NUL
+        is no terminal either, though Windows' isatty() says it is
+        (ROADMAP_v3 §150, IC1). Best effort, like the drain it sits beside:
+        a failure is logged and the question is still asked.
         """
         try:
-            if not sys.stdin.isatty():
+            if not _stdin_is_terminal():
                 return
             fd = sys.stdin.fileno()
         except (AttributeError, OSError, ValueError):
@@ -1719,11 +1773,13 @@ class _StdinReader:
         None routes that to `interaction.decode`'s declining default,
         which is a refusal the user can see rather than a secret they
         cannot take back.
+
+        NUL IS NOT A TTY EITHER, and is refused here before the prompt
+        (ROADMAP_v3 §150, IC1). Windows' isatty() calls it one; only
+        `_echo_off` refused it, after the prompt was printed, saying the
+        terminal could not hide input when there was no terminal at all.
         """
-        try:
-            if not sys.stdin.isatty():
-                return None
-        except (AttributeError, ValueError):
+        if not _stdin_is_terminal():
             return None
         if self._released:
             # Batch 121's handover, which this method did not honour: the
@@ -1826,11 +1882,10 @@ def _store_passphrase_ask():
     `readline_masked` already answers None for a stdin that is not a
     terminal; None HERE instead says so before anything is asked, so the
     store's refusal names the missing terminal rather than a missing answer.
+    `_stdin_is_terminal`, not isatty(), so `< NUL` on Windows is that
+    missing terminal too (ROADMAP_v3 §150, IC1).
     """
-    try:
-        if not sys.stdin.isatty():
-            return None
-    except (AttributeError, ValueError):
+    if not _stdin_is_terminal():
         return None
     return lambda prompt: _stdin_reader().readline_masked(prompt)
 
@@ -2646,13 +2701,11 @@ def _ssh_form_command(old) -> int:
     copy and paste offered (ST35), each secret asked about in turn (ST36),
     whether to make it the active target (ST40), then one save -- the
     form's. A terminal is required: a password typed into a pipe would land
-    in it unmasked."""
+    in it unmasked, and Windows' NUL is no terminal either, though its
+    isatty() says it is (`_stdin_is_terminal`, ROADMAP_v3 §150, IC1)."""
     import ssh_targets
 
-    try:
-        attended = sys.stdin.isatty()
-    except (AttributeError, ValueError):
-        attended = False
+    attended = _stdin_is_terminal()
     spelled = "--ssh add" if old is None else f"--ssh edit {old}"
     if not attended:
         _ssh_print(f"[error] {spelled} asks its questions at a terminal, and "
@@ -3157,7 +3210,7 @@ def run_init_command(args, provider_name: str, model: str) -> int:
     # because it is the same command.
     scaffold_docs = not args.project_config or kind is not None
 
-    interactive = sys.stdin.isatty()
+    interactive = _stdin_is_terminal()
 
     # §29 (N5). Down the same channel as every other CLI question, with
     # the shared decoder instead of two guards written by hand here.
@@ -3268,7 +3321,7 @@ def build_chat_authorization():
     nobody to ask, so it stays headless and behaves exactly as before --
     which also means `remember` cannot fire there, per D26's consequence 1.
     """
-    if not sys.stdin.isatty():
+    if not _stdin_is_terminal():
         return None
 
     from core.approval import RunAuthorization
@@ -4108,7 +4161,7 @@ def build_sources_channel():
     through (ROADMAP_v3 §113, WT5), or None when stdin is not a terminal --
     build_review_consent's rule: a piped run has nobody to ask, so it
     records the question and goes on."""
-    if not sys.stdin.isatty():
+    if not _stdin_is_terminal():
         return None
     return build_attended_provider()
 
@@ -4153,7 +4206,7 @@ def build_review_consent():
     """
     from core import interaction
 
-    if not sys.stdin.isatty():
+    if not _stdin_is_terminal():
         return None
 
     reader = _stdin_reader()
@@ -4207,7 +4260,7 @@ def _ensure_workspace_trust(project_path: str, trust_flag: bool) -> None:
         workspace_trust.grant_trust(project_path)
         print("Trust granted for this project.\n")
         return
-    if sys.stdin.isatty():
+    if _stdin_is_terminal():
         print(summary)
         answer = _ask("Trust this project's .venastine/ content? [y/N]: ")
         if answer.strip().lower() in ("y", "yes"):
@@ -4270,7 +4323,7 @@ def _confirm_user_level_servers(configs: dict) -> dict:
         return configs
 
     approved = dict(configs)
-    interactive = sys.stdin.isatty()
+    interactive = _stdin_is_terminal()
     if not interactive:
         print("[notice] new user-level MCP server(s) present but this is not "
               "an interactive session; skipping them:", file=sys.stderr)
@@ -4860,7 +4913,8 @@ def main(argv=None) -> int:
                         return True
                     return _ask(f"{ansi.for_display(body)} [y/N] ").strip().lower() in ("y", "yes")
 
-                confirm = confirm_embedding if args.allow_embedding or sys.stdin.isatty() else None
+                confirm = (confirm_embedding
+                           if args.allow_embedding or _stdin_is_terminal() else None)
                 report = run_variance.compare(args.compare_runs, same_config=args.same_config,
                                               min_similarity=similarity,
                                               confirm_embedding=confirm)

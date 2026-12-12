@@ -66,6 +66,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§150. NUL is not a terminal** - **(BUILT in batch 345)** (found by a live probe on Windows: the C runtime's `isatty()` calls NUL a terminal, so a run with stdin from NUL passed every "is someone there to ask?" check in `main.py`, and each printed its question and read end-of-input as the answer where a pipe is refused up front; IC1-IC3)
 - **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- BUILT in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- BUILT in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- BUILT in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- BUILT in batch 343; the words -- ST11 and ST42-ST45 -- BUILT in batch 344, the wiki's page held for the release that ships `/ssh`)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
 - **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
@@ -3326,6 +3327,64 @@ collision the unmerged side renumbers.
 
 Every batch runs the full suite in the pinned venv and the branch-only CI checks (ruff, bandit with
 its count check, pip-audit, gitleaks), and a revert check for each guard it adds.
+
+---
+
+## §150. NUL is not a terminal
+
+**Found by a live probe of the CLI on Windows, decided with the owner and built in batch 345**
+(2026-12-12). The probe ran a command that asks its questions at a terminal with stdin from
+`/dev/null` in Git Bash, which hands a native program NUL. It printed its first question and ended
+at end-of-input, where it should have refused up front. Windows' C runtime calls any character
+device a tty, and NUL is one, so `sys.stdin.isatty()` is True for it. Every "is someone there to
+ask?" check in `main.py` asked `isatty()`, and so printed its question and read end-of-input as the
+answer: the trust question (§14, D17), the provider store's passphrase (§124, KS5), the masked read,
+`--init`'s questions (§24), the user-level MCP acknowledgement (§17, D31), the `--grant-tools`
+picker (§25), `--compare-runs`' embedding question (§115, ME1), and a research run's review (§20)
+and wanted sources (§113, WT5). Chat offered approval-gated tools it could not ask about (§21b,
+M16). A pipe was refused before any of it, in each check's own words. No secret was exposed: the
+masked read's `_echo_off` asks the console itself, fails on NUL and reads nothing, but it said the
+terminal could not hide what was typed, after printing the prompt.
+
+Measured on Windows 11 with stdin a console of its own, NUL, a pipe and a file (Git Bash's
+`< /dev/null` measured the same as NUL):
+
+| stdin | `isatty()` | `GetFileType` | `GetConsoleMode` |
+|---|---|---|---|
+| console | True | character | succeeds |
+| NUL | True | character | fails, `ERROR_INVALID_HANDLE` |
+| pipe | False | pipe | fails |
+| file | False | disk | fails |
+
+### Decisions (IC1-IC3)
+
+| # | Decision |
+|---|---|
+| **IC1** | **One answer to "is someone at a terminal on stdin?": `main._stdin_is_terminal()`.** It is `isatty()` on POSIX, where `/dev/null` is no tty, and on Windows `isatty()` and a console mode for stdin's own descriptor (`_is_console`, `GetConsoleMode`). All eleven checks in `main.py` ask it (the owner's choice, over only the nine that print a question): those nine, the best-effort flush before an `ask()` (§88, A83), and chat's authorization, so NUL behaves as a pipe everywhere. Each check keeps its own words for "no terminal", and nothing new is printed |
+| **IC2** | **Where the console cannot be asked, `isatty()`'s answer stands** (the owner's choice, over treating it as no terminal): a stdin with no descriptor of its own, such as a wrapper or a test's stand-in, or no way to call `GetConsoleMode`. No real stdin reaches that case, and a secret is still never read there, because `_echo_off` asks the console itself. The suite's tests that fake `sys.stdin.isatty` on pytest's own captured stdin keep their meaning |
+| **IC3** | **A census holds it**: `tests/test_stdin_is_terminal.py` fails on a `sys.stdin.isatty()` or `os.isatty()` call anywhere in production code outside the helper, so a new check cannot call NUL a terminal again |
+
+### Built (batch 345)
+
+- **`main.py`**: `_stdin_is_terminal` and `_is_console`, and the eleven checks asking the first.
+- **`tests/test_stdin_is_terminal.py`** (new, 38 tests). **`tests/test_cli.py`**: the flush test's
+  stand-in console has a console mode.
+- **Carried onto `ssh-targets`**, so one pull request holds §149 and this section. That branch
+  brought a twelfth check: `_ssh_form_command`, the form of `--ssh add` and `--ssh edit NAME`
+  (§149, ST34), which asked `sys.stdin.isatty()` and so asked its first question on NUL. It asks
+  the helper now, and `TestTheSshForm` holds it with a NUL test and a console test (40 tests in the
+  file).
+
+### Gap register (§150)
+
+- **Another character device as stdin**, a serial port for one, has no console mode either and is
+  refused the same way. Not measured.
+- **A console nobody is watching** (a process that kept a console no one looks at) still answers
+  as a terminal, as an unwatched tty does on POSIX.
+- **The npm launcher's first-run consent** asks `process.stdin.isTTY`, which Node already leaves
+  undefined for NUL (measured), so it already refuses. Unchanged.
+- **`--tui` is not one of these checks.** What the TUI does with stdin from NUL is outside this
+  section, and not measured.
 
 ---
 

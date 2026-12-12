@@ -758,7 +758,8 @@ class TestAskDropsWhatWasTypedBeforeIt:
 
     def test_each_platform_flushes_its_own_way(self, monkeypatch):
         """A real terminal reaches the platform's flush, by its handle on
-        Windows and by its descriptor on POSIX."""
+        Windows and by its descriptor on POSIX. A console has a console
+        mode too, which is what tells it from NUL (ROADMAP_v3 §150, IC1)."""
         import os
 
         import main
@@ -771,6 +772,7 @@ class TestAskDropsWhatWasTypedBeforeIt:
                 return 5
 
         monkeypatch.setattr(sys, "stdin", _Tty())
+        monkeypatch.setattr(main, "_is_console", lambda fd: True)
         seen = []
         if os.name == "nt":
             import msvcrt

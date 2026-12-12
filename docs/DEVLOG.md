@@ -37168,3 +37168,112 @@ pip-audit 2.10.1: no known vulnerabilities in either requirements file; gitleaks
 changes and on an export of the tree, with `.github/gitleaks.toml`: no leaks. The wiki clone checked
 against the staged tree: 170 links and anchors, 0 problems, every table's rows one width. main
 rechecked: febc7c0, its DEVLOG ending at batch 337.
+
+## Batch 345 -- NUL is not a terminal (ROADMAP_v3 §150, IC1-IC3) (2026-12-12)
+
+**Found.** A live probe on the SSH targets branch (its batch 343) ran a command that asks its
+questions at a terminal with stdin from `/dev/null` in Git Bash. It printed its first question and
+ended at end-of-input, where it should have refused up front. On Windows the C runtime calls any
+character device a tty, and NUL is one, so `sys.stdin.isatty()` is True for `< NUL`, and Git Bash's
+`< /dev/null` hands a native program NUL. Every "is someone there to ask?" check in `main.py` asked
+`isatty()`. That branch is unmerged, so this batch starts from main (0.3.45) and its check adopts the
+helper when the two meet. Batch numbers 338-344 and §149 are that branch's.
+
+**Measured** on this machine (Windows 11), in a throwaway probe that imports nothing of the app,
+with stdin a console of its own (`CREATE_NEW_CONSOLE`), NUL, a pipe and a file:
+
+| stdin | `isatty()` | `GetFileType` | `GetConsoleMode` |
+|---|---|---|---|
+| console | True | character | succeeds (mode 0x1f7) |
+| NUL | True | character | fails, error 6 (`ERROR_INVALID_HANDLE`) |
+| pipe | False | pipe | fails |
+| file | False | disk | fails |
+
+Git Bash's `< /dev/null` measured as NUL, and a Git Bash pipe as a pipe. The descriptor's handle and
+`GetStdHandle(STD_INPUT_HANDLE)` agreed in every case. Node leaves `process.stdin.isTTY` undefined for
+NUL, so the npm launcher's first-run consent already refuses it.
+
+**Reproduced in the app** before the fix, with HOME and USERPROFILE redirected to a scratch folder,
+`AGENT_PROVIDERS_FILE` naming a scratch copy of `providers.json.example`, `AGENT_WORKSPACE` unset,
+and a scratch project holding `.venastine/settings.json`: `main.py --summary <unknown id> < NUL`
+printed the project content and "Trust this project's .venastine/ content? [y/N]:", read
+end-of-input and went on without project content. With a pipe it printed the one-line notice naming
+`--trust-project`. Every one of the eleven checks has the same shape. No secret was exposed: the
+masked read's `_echo_off` asks the console itself and refuses NUL, but only after printing the
+prompt, and it said the terminal could not hide what was typed.
+
+**Decided with the owner**, three questions, each answered with the recommendation:
+- **IC2: where the console cannot be asked**, a stdin with no descriptor of its own, `isatty()`'s
+  answer stands, over treating it as no terminal (which would have meant rewriting the ~50 tests that
+  fake `sys.stdin.isatty`, for a case no real stdin reaches).
+- **IC1's scope: all eleven checks**, over only the nine that print a question, so NUL is a pipe
+  everywhere, including the flush before an `ask()` and chat's authorization.
+- **Numbering: batch 345 and §150**, leaving 344 to the SSH targets branch's planned next batch.
+
+**Built.**
+- **`main.py`**: `_stdin_is_terminal()`, isatty() on POSIX, and on Windows isatty() and
+  `GetConsoleMode` on stdin's own descriptor through `_is_console(fd)`, which is also the seam tests
+  fake a console or NUL through. The eleven checks ask it: the `--grant-tools` picker, the flush
+  before an `ask()`, `readline_masked`, `_store_passphrase_ask` (§124, KS5), `--init`,
+  `build_chat_authorization`, `build_sources_channel`, `build_review_consent`, the trust question,
+  the user-level MCP acknowledgement and `--compare-runs`' embedding question. Each keeps its own
+  words for "no terminal". `readline_masked` now refuses NUL before its prompt.
+- **`tests/test_stdin_is_terminal.py`** (new, 38 tests); **`tests/test_cli.py`**:
+  `test_each_platform_flushes_its_own_way`'s stand-in console now has a console mode (its stand-in
+  has a `fileno`, so Windows asked `GetConsoleMode` about a made-up descriptor and read it as NUL);
+  recorded in `tests/BREAKING_CHANGES.md`.
+
+**Verification.**
+- **After the fix, in the app**, the same launch with NUL printed the pipe's notice and asked
+  nothing. On the real devices, a child importing `main.py` (HOME redirected, a scratch providers
+  file) answered `_stdin_is_terminal()` True, `_store_passphrase_ask()` a prompt and
+  `build_chat_authorization()` a provider in a console of its own, and False, None and None for NUL,
+  a pipe and a file.
+- **The new tests** fake a console and NUL on any platform through `_is_console`, and use the real
+  device where a test can open one: NUL (asserting its `isatty()` is True on Windows, so the test
+  reaches the case), a pipe, a file, a pty on POSIX, and NUL's missing console mode on Windows. Each
+  guard has a NUL test (refused before any prompt) and a console test (still asked);
+  `--compare-runs` goes through `main()`. The census fails on a `sys.stdin.isatty()` or `os.isatty()`
+  call in production code outside the helper, and a test checks it sees both spellings.
+- **Revert check**, on the working tree, main.py restored after each: each of the eleven call sites
+  put back to `sys.stdin.isatty()` fails its NUL test, and three helper mutations (no console half;
+  IC2 failing closed; `_is_console` answering True) each fail the tests aimed at them. All 14 failed
+  as tests, none as errors; the targeted tests pass unmutated. A reverted site also fails the census.
+- **WSL** (Ubuntu, Python 3.14): the new file, the flush tests, `test_research_authorization.py`,
+  `test_review.py` and `test_memory_shells.py` pass, 210 tests, the pty test included.
+- **Full suite** on Windows, in the pinned venv with `AGENT_WORKSPACE` unset, `providers.json` from
+  the example and an LF `config.yaml`, on the staged tree: 12906 passed, 158 skipped, none failed, in
+  5:01. The first run failed one gate, `test_readme_status_names_the_roadmap_v3_sections_still_to_build`:
+  README's Status did not name §150 as built, and now does. Both runs printed one "Logging error"
+  (a write to a closed stream, no test failed); batch 335's suite log has the same line.
+- ruff is clean. bandit, run as CI runs it, finds no new issue against the baseline, and
+  `scripts/bandit-count-check.py`, run after `git add`, reports that none of its 62 (file, test)
+  pairs grew. pip-audit finds nothing in the three requirement files. gitleaks finds nothing in an
+  export of the staged tree. No workflow or requirements file is in the diff.
+
+**Carried onto `ssh-targets`** (the owner's request, so one pull request holds batches 338-345).
+The batch's commit was put on top of batch 344 (45dd9cd). It met conflicts only where both
+branches had written the same shared lines: README's Status, the AGENTS.md map and command list,
+the ROADMAP_v3 index and section order, this file's order, the test counts and the version lines.
+Each was kept from both sides. `main.py` merged cleanly. That branch brought a twelfth check,
+`_ssh_form_command`, the form of `--ssh add` and `--ssh edit NAME` (§149, ST34). It asked
+`sys.stdin.isatty()`, so `--ssh add < NUL` printed the form's first question and read
+end-of-input, and the census failed on it. It asks the helper now, and keeps its own words for
+"no terminal". `TestTheSshForm` adds a NUL test (refused before the first question) and a
+console test (the first question asked): 40 tests in the file, 13561 in the suite. The SSH CLI's
+own tests fake a terminal with no `fileno`, so IC2 keeps their answer and none changed.
+
+**Verification of the carried batch.** The twelfth site's revert check, `main.py` restored byte for
+byte afterwards: `_ssh_form_command` put back to `sys.stdin.isatty()` fails `TestTheSshForm`'s NUL
+test and the census, and both pass restored. A first run of the docs gates during the cherry-pick
+failed the doc-read bound, 84 files against 70: `git ls-files` lists each unmerged file three times,
+and with the resolutions staged it passes. Full suite in the pinned venv on the staged tree,
+`AGENT_WORKSPACE` unset: 13401 passed, 160 skipped, none failed, in 4:35 (13561 collected; the two
+skips added are this file's pty and POSIX tests). ruff 0.15.21 clean; bandit 1.9.4: 47 live, as in
+batch 344, and the count check's 62 pairs none grown (run after `git add`); pip-audit 2.10.1: no
+known vulnerabilities in either requirements file; gitleaks on the staged change and on an export of
+the tree, scanned from its own root so that the allowlist's `^config\.yaml$` path matches: no leaks.
+main rechecked: febc7c0.
+
+Built as 0.3.45-b.1.stdin-console-check from main. Carried onto `ssh-targets` as its seventh batch,
+the branch is 0.3.45-b.7.ssh-targets.
