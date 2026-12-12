@@ -295,6 +295,20 @@ def test_session_tiers_appends_every_tier_in_its_stated_order(populated):
     assert _order(prompt) == list(SESSION_TIERS)
 
 
+def test_the_base_is_the_cached_prefix_of_every_assembly(populated):
+    """ROADMAP_v4 §151 (PC2): the cache breakpoint sits where the base
+    ends, so every tier has to come AFTER it and the prompt has to say
+    where that is. A tier inserted before the base would put per-turn text
+    inside the cached block, and every turn would write the cache anew."""
+    for agent_built in (False, True):
+        prompt = session_tiers("BASE", populated.memory,
+                               agent_built=agent_built,
+                               active_skills=populated.active_skills)
+        assert prompt.startswith("BASE")
+        assert prompt.stable_length == len("BASE")
+        assert len(prompt) > len("BASE")
+
+
 def test_an_agent_built_prompt_gets_every_tier_but_the_memories(populated):
     """M13 against M19: an agent got its memories in system_prompt_for(),
     and the refs, checklist and goal are the thread's, so it still needs

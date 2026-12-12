@@ -37351,3 +37351,50 @@ capped at half the budget, does not shrink with its inputs. Reading the factor o
 constants keeps the claim true if they change.
 
 The branch keeps `main`'s 0.3.46, and the pull request is labelled `release:skip`.
+## Batch (number set at merge) -- A Claude request asks for its repeated prefix to be cached (ROADMAP_v4 §151, PC1-PC4) (2026-12-12)
+
+**Found.** The December 2026 review of agent-harness research put prompt caching first among the
+cheap changes. Every step of a tool loop sends the tool list, the system prompt and the whole
+conversation again, and Anthropic reads a marked prefix back at a tenth of the input price. No
+request marked one: `system` was a plain string, and no tool or message carried `cache_control`, so
+the cache read and write columns `/usage` shows (§97) stayed at zero on Anthropic.
+
+**Decided with the owner**, in §151's record, the first section of the new `docs/ROADMAP_v4.md`.
+The owner chose a fourth record document for work drafted while v3 finishes, numbered on from v3's
+last section, with batch numbers set at merge, since several branches are drafted at once. On
+caching: mark the last tool, the stable base of the system prompt and the newest message (PC1, PC2);
+mark Claude through OpenRouter too (PC3); five minutes by default, with a `config.yaml` key that
+allows an hour (PC4).
+
+**Built.**
+- **`core/prompt_cache.py`** (new). `TieredPrompt` is a `str` that remembers where the stable base
+  ends; `session_tiers` returns one, so no caller changes, and a string built from it is a plain
+  `str` that is cached whole. The markers go on copies, never on the registry's schemas or the
+  thread's stored messages, and never on a thinking block or an empty text block.
+- **`core/client.py`**: the Anthropic request carries three breakpoints; an OpenRouter request for
+  an `anthropic/` model sends the system message as parts and OpenRouter's top-level
+  `cache_control`. No other provider's request changes.
+- **`prompt_cache`** in `config.yaml` (`5m`, `1h`, `disabled`), the 192nd settable scalar.
+- **The record's gates read v4.** `_RECORD_DOCS` lists it, the index-coverage, status-marker and
+  marker-agreement checks run over it, and `test_roadmap_v4_numbers_continue_after_roadmap_v3` fails
+  if v3 grows into v4's numbers.
+
+**Verification.**
+- `tests/test_prompt_cache.py` (19) passes, with `test_prompt_tier_boundary.py`, `test_config_edit.py`
+  and `test_docs_consistency.py`. Each of these broke a test when made in a copy: `session_tiers`
+  returning a plain `str`, no message marker (4 failed), the OpenRouter check always true (2),
+  thinking blocks allowed a marker (1), v4 opening at §148 (the numbering test), and v4's index row
+  without its status marker (the marker test).
+- The full suite on Linux (Python 3.11): 12,978 passed, 58 skipped, and the 12 failures `main` has
+  on the same host (`test_confine`'s Landlock walls, two `uv` installer tests). The suite's count
+  moved to 13050 in the README, AGENTS.md and ARCHITECTURE.md (the owner approved the README's one
+  number, since another branch owns the README), and `read_project_doc` now reaches 71 files.
+- ruff is clean. bandit finds nothing new and `bandit-count-check` reports no pair grew. gitleaks
+  finds nothing in the branch's tree. pip-audit finds no known vulnerability in the three
+  requirements files. CodeQL's 11 alerts are all in files this batch does not touch.
+- Not run against a live provider: no request has gone to Anthropic or OpenRouter with this change.
+
+**Learned.** A `str` subclass with an extra constructor argument cannot be copied, deep-copied or
+pickled without `__reduce__`: the copy protocol calls `__new__` with the text alone and raises
+`TypeError`. It was measured before it was written down, after a first comment claimed the subclass
+"pickles as a plain str".

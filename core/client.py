@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import config
 import credentials
-from core import provider_errors
+from core import prompt_cache, provider_errors
 from safety.policy_enforcement import redact_diagnostic_text
 
 # A name of this module's own, not a from-import of the function: the suite
@@ -2959,12 +2959,18 @@ def call_model_stream(
 
     if provider_name == "ANTHROPIC":
         ceiling = ceiling_for(provider_name, model)
+        # ROADMAP_v4 §151 (PC1). The tool list, the stable part of the
+        # system prompt and the newest message, each marked for the cache;
+        # `prompt_cache: disabled` in config.yaml sends none of the three.
+        cache_mark = prompt_cache.marker()
         stream_kwargs = dict(
             model=model,
             max_tokens=ceiling,
-            system=system_prompt,
-            messages=translated_messages,
-            tools=_tools_for_provider(provider_name, tool_schemas),
+            system=prompt_cache.anthropic_system(system_prompt, cache_mark),
+            messages=prompt_cache.mark_last_message(translated_messages,
+                                                    cache_mark),
+            tools=prompt_cache.mark_last_tool(
+                _tools_for_provider(provider_name, tool_schemas), cache_mark),
         )
         stream_kwargs.update(sampling)
         stream_kwargs.update(thinking)
@@ -3276,6 +3282,15 @@ def call_model_stream(
         tools=_tools_for_provider(provider_name, tool_schemas),
         stream=True,
     )
+    # ROADMAP_v4 §151 (PC3). Claude through OpenRouter: the stable part of
+    # the system prompt marked as a content part, and OpenRouter's
+    # top-level automatic marker for the newest message. No other
+    # OpenAI-compatible request is sent either key.
+    cache_mark = prompt_cache.marker()
+    if cache_mark and prompt_cache.openrouter_marks(provider_name, model):
+        full_messages[0] = prompt_cache.openrouter_system_message(
+            system_prompt, cache_mark)
+        openai_kwargs["extra_body"] = {"cache_control": dict(cache_mark)}
     openai_kwargs.update(sampling)
     openai_kwargs.update(thinking)
     if supports_stream_usage:
