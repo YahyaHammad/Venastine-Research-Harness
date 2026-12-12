@@ -191,6 +191,10 @@ class TestWhatOneTestLeavesForTheNext:
 RESET_GLOBALS = frozenset({
     "_runtime_probe", "_wsl_probe", "_ssh_probe", "_ssh_known_hosts_path",
     "_ssh_auth_rejected", "_sudo_rejected",
+    # ROADMAP_v3 §149: the active target's read, the key the known_hosts
+    # file holds, and the count of store changes -- all three owned by
+    # `_reset_ssh_probe`, for `_ssh_known_hosts_path`'s reason.
+    "_ssh_active_memo", "_ssh_known_hosts_key", "_ssh_generation",
 })
 
 

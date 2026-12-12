@@ -542,6 +542,35 @@ class PresetBadge(Static):
         self.display = True
 
 
+class SshTargetLine(Static):
+    """Where SSH commands go, while the SSH backend is on (ROADMAP_v3 §149,
+    ST8, ST24).
+
+    Its own line under the posture badge, the owner's choice, rather than a
+    word in that badge: the badge is drawn once, for a posture frozen at
+    launch, and the target moves whenever `/ssh` switches -- so this one is
+    redrawn, by `show`, after every change `/ssh` writes. It takes the
+    label rather than reading the backend itself, PostureBadge's rule:
+    `sandbox.ssh_target_status` is the one source the launch line shares.
+    Hidden while the backend is off.
+    """
+
+    def __init__(self, label: str = "", **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._label = label
+
+    def on_mount(self) -> None:
+        self.show(self._label)
+
+    def show(self, label: str) -> None:
+        self._label = label
+        if not label:
+            self.display = False
+            return
+        self.update(as_content(Text(label)))
+        self.display = True
+
+
 class UsageLine(Static):
     """Session usage, batch 27 (#4): billed-since-resume and the thread's
     current context size, one sidebar line.
