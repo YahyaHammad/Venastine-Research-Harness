@@ -1,6 +1,6 @@
 # Venastine Research Harness
 
-**Venastine Research Harness is an open-source, security-first agentic harness for large language models: a tool-using chat assistant and a ten-pass deep-research pipeline that fact-checks, critiques and scores its own claims, in your terminal or in the browser.**
+**Venastine Research Harness is an open-source, security-first agentic harness for large language models. Its research pipeline answers a question, then breaks the answer into claims, checks each one against the sources it cites, critiques it, and tiers it by a formula in code rather than by the model's own word, and it leaves every step on disk for you to check.**
 
 <p align="center">
 <a href="https://huggingface.co/spaces/SolenopsisCampo/VenastineHarnessDemo"><img alt="Try the demo on a Hugging Face Space" src="https://img.shields.io/badge/Demo-Hugging%20Face%20Space-1783FF?logo=huggingface&amp;logoColor=white"></a>
@@ -13,6 +13,9 @@
 <a href="https://github.com/YahyaHammad/Venastine-Research-Harness/actions/workflows/tests.yml"><img alt="Tests on main" src="https://img.shields.io/github/actions/workflow/status/YahyaHammad/Venastine-Research-Harness/tests.yml?branch=main&amp;label=tests&amp;logo=githubactions&amp;logoColor=white"></a>
 <a href="#setup"><img alt="Python 3.11, 3.12 and 3.13" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white"></a>
 <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-F5DE53"></a>
+<br>
+<a href="https://www.linkedin.com/company/venastine-research"><img alt="Venastine Research on LinkedIn" src="https://img.shields.io/badge/LinkedIn-Venastine%20Research-0A66C2?logo=linkedin&amp;logoColor=white"></a>
+<a href="https://www.linkedin.com/in/yahya-a-hammad/"><img alt="Yahya Hammad on LinkedIn" src="https://img.shields.io/badge/LinkedIn-Yahya%20Hammad-0A66C2?logo=linkedin&amp;logoColor=white"></a>
 </p>
 
 ![The Venastine Research Harness terminal interface: a chat turn showing the model's reasoning and a rendered Markdown table](docs/assets/Venastine_Research_Harness_Demo_Photo.png)
@@ -24,7 +27,115 @@ An agentic harness built from scratch — no LangChain, no agent framework — w
 
 Works with Anthropic, any OpenAI-compatible provider (OpenAI, DeepSeek, Groq, Mistral, local endpoints), and Google Gemini.
 
-The design premise is that a model's own confidence is not evidence. Everything in the research pipeline exists to replace "the model said it was sure" with something you can audit: which claims were checked against sources, which critique survived, which assumptions were never stated, and which numbers produced the final tier.
+The design premise is that a model's own confidence is not evidence. Everything in the research pipeline exists to replace "the model said it was sure" with something you can audit: which claims were checked against sources, which critique survived, which assumptions were never stated, and which numbers produced the final tier. The harness does not make a model a better scientist; it makes the model's work checkable.
+
+## What it gives a researcher
+
+- **Confidence is a formula you can read.** Six of the pipeline's stages make no model call. Pass 5 tiers every claim from its grounding, the critic's severity and the assumptions flagged against it, with weights in [`confidence_scoring.py`](core/reasoning/confidence_scoring.py), not from the model's opinion of its own work.
+- **Quotes are checked against the page.** The grounding pass is asked for the verbatim span it relied on, and the harness looks for that span against the text of the page the run actually fetched.
+- **Every run leaves a record.** `output/<run_id>/` keeps each pass's JSON, the text and hash of every source page, a trace, the draft with each claim's tier marked where it was made, and `claim_graph.html`, which draws what each claim rests on.
+- **You can test it on your own questions.** A [study](docs/STUDIES.md) answers each of your questions with the pipeline and with one agent given the same model, tools and token budget, then makes a packet for blind grading and reports the grades by arm.
+- **It is secure by default.** Every tool declares what a call may cost, the file tools are off until you turn them on, the shell and every MCP tool ask before each call, shell commands are classified, a cloned project is untrusted until you say otherwise, and provider keys live in an encrypted store. See [Security model](#security-model).
+
+<!--
+  EXAMPLE OUTPUT GOES HERE, once a real run exists: one command, a trimmed
+  excerpt of that run's report.md and 01_annotated_draft.md, and a screenshot
+  of its claim_graph.html. Never an invented run, and never the run's
+  sources/ or supplied/ folders (see "Source use and publishing" below).
+-->
+
+## Quickstart
+
+```bash
+npm install -g @yahyahammad/venastine   # or the one-line installers under Setup
+cd ~/my-project && venastine --tui      # launch from the folder it may work in
+```
+
+In the interface, `/connect` signs in to a model provider or takes a key, and `/research <your question>` starts a research run. [ASKING.md](docs/ASKING.md) says what makes a question work well. To try it with nothing installed, use the [hosted demo](#try-it-online).
+
+## The research pipeline at a glance
+
+```mermaid
+%% Venastine research mode — bird's eye view of the CURRENT pipeline.
+%% Companion to the detailed set in claude/research-mode/ (files 00-05).
+%% Dashed = off by default. Stages that make no model call say so.
+%% NOTE on labels: bold and line-break tags render everywhere tested. The small
+%% tag does not — some viewers escape it into visible text, others ignore it —
+%% so hierarchy here comes from bold headers, never from font size.
+%%{init: {"flowchart": {"wrappingWidth": 420, "nodeSpacing": 35, "rankSpacing": 45}}}%%
+flowchart TD
+    ORIGQ["<b>Original query</b>"]
+    P0["<b>Pass 0 · Preliminary plan</b><br/>reads the query alone · what needs establishing,<br/>which entities matter"]
+    P1["<b>Pass 1 · Initial generation</b><br/>query + plan as LOOSE context<br/>prose only — no self-hedging, no self-tagging"]
+    ENS["<b>Ensemble mode</b><br/>one candidate per entry in ENSEMBLE_MODELS —<br/>DIFFERENT MODELS, not resampling<br/>a failed candidate is traced and skipped"]
+    P2["<b>Pass 2 · Claim extraction</b><br/>reads the raw response ONLY<br/>JSON list of atomic claims, INDEPENDENTLY classified<br/>factual · synthesis · speculative<br/>ensemble: union of claims + asserted_by_candidates"]
+    D0{"<b>Claim type?</b><br/>pure code"}
+    P3a["<b>3a · Source grounding</b><br/>critic model · entities deduplicated IN CODE<br/>one search per unique ENTITY, not per claim<br/>query re-derived from the entity, not the phrasing<br/>into grounded · partial · ungrounded"]
+    P3b["<b>3b · Critic pass</b><br/>critic model · reads the raw response and the<br/>grounded claims, returns fallacies, contradictions,<br/>severity"]
+    P3c["<b>3c · Completeness</b><br/>reads the ORIGINAL QUERY AND PLAN ONLY,<br/>never Pass 1's answer, returns gaps + coverage_score"]
+    P4["<b>Pass 4 · Assumption audit</b><br/>ALL claims + grounding + critic + completeness<br/>hidden premises · framing · domain gaps<br/>runs BEFORE Pass 5, by design"]
+    P5["<b>Pass 5 · Confidence tiers</b><br/>PURE CODE, ZERO MODEL CALLS<br/>0.5 x grounding + 0.35 x (1 - severity) - 0.15 per flag<br/>ensemble: a claim at most half the candidates asserted<br/>is marked contested, not deducted<br/>non-factual capped at 0.65 · thresholds .8 / .55 / .3<br/>ungrounded factual is UNVERIFIED whatever the score<br/>gaps become UNVERIFIED_COVERAGE, not claims"]
+    D1{"<b>Tier in LOW or UNVERIFIED,<br/>or contested?</b><br/>pure code"}
+    P6a["<b>Pass 6a · Revise</b><br/>ONE batched call over every flagged claim<br/>each paired with the feedback that flagged it<br/>retry_count increments for the ROUND, not per reply"]
+    P6b["<b>Pass 6b · Re-validate</b><br/>critic model · the revised subset only<br/>re-runs 3a + 3b, then Pass 5 re-scores THAT batch<br/>does NOT re-run Pass 4 — assumption flags never clear"]
+    D1b{"<b>Still flagged?</b><br/>pure code"}
+    D2{"<b>Retry cap reached?</b><br/>pure code · MAX_PIPELINE_RETRIES = 2"}
+    FB["<b>Fallback</b><br/>templated · tier forced to UNVERIFIED + a note"]
+    P6c["<b>Pass 6c · Annotate</b><br/>templated, no model call<br/>final_text and a [TIER] tag on every claim"]
+    MRG["<b>Merge</b><br/>pure code · claim set + coverage gaps"]
+    FIN["<b>Final synthesis</b><br/>writes the report FROM the tiered claims,<br/>so it cannot assert what the claim set does not carry"]
+    REV["<b>Post-pipeline review</b><br/>off by default · a subagent reads the DISTILLED<br/>artifacts and proposes corrections<br/>every change needs consent; no consent route means<br/>nothing applied · an accepted fix re-runs synthesis"]
+    OUT["<b>PipelineRun</b><br/>final_report · claims (tier + score_breakdown) ·<br/>assumptions · coverage_gaps · trace · granted_calls ·<br/>pass_threads, plus the /output/RUN_ID/ directory"]
+
+    ORIGQ --> P0 --> P1
+    ORIGQ -. "query + plan, never Pass 1's answer" .-> P3c
+    P0 -.-> P3c
+    P1 -. optional .-> ENS
+    ENS -. "candidates concatenated as labelled input" .-> P2
+    P1 --> P2
+    P2 -. "asserted_by_candidates" .-> P5
+    P2 --> D0
+    D0 -- "factual" --> P3a --> P3b --> P3c
+    D0 -- "synthesis / speculative<br/>(never grounded)" --> P3c
+    P3c --> P4 --> P5 --> D1
+    D1 -- "flagged" --> P6a --> P6b --> D1b
+    D1b -- "still flagged" --> D2
+    D2 -- "no · loop" --> P6a
+    D2 -- "yes · exhausted" --> FB --> P6c
+    D1b -- "now clean" --> P6c
+    D1 -- "clean" --> P6c
+    P6c --> MRG --> FIN --> REV --> OUT
+
+    classDef teal fill:#0d5c4e,stroke:#0d5c4e,color:#a7e8d4
+    classDef purple fill:#463a8f,stroke:#463a8f,color:#c9c0f0
+    classDef blue fill:#1f5f8b,stroke:#1f5f8b,color:#bcdcf0
+    classDef brown fill:#8a3f10,stroke:#8a3f10,color:#f2c396
+    classDef maroon fill:#7a1f4b,stroke:#7a1f4b,color:#f0b8d4
+    classDef olive fill:#4a6b1f,stroke:#4a6b1f,color:#d4e8b0
+    classDef gray fill:#4a4a4a,stroke:#4a4a4a,color:#e0e0e0
+    classDef dashed fill:#2e2e2e,stroke:#888,stroke-dasharray: 4 3,color:#cfcfcf
+
+    class P0,P1,FIN,MRG,OUT teal
+    class P2,P4 purple
+    class P3a,P6b blue
+    class P3b,P6a brown
+    class P3c maroon
+    class P5 olive
+    class D0,D1,D1b,D2,FB,P6c gray
+    class ORIGQ,ENS,REV dashed
+```
+
+[How the research pipeline works](#how-the-research-pipeline-works) below goes through each pass. The diagram's source is [`docs/assets/research-mode-birds-eye.mermaid`](docs/assets/research-mode-birds-eye.mermaid), and a test keeps this copy identical to it.
+
+## For researchers
+
+- **Using it:** start with [ASKING.md](docs/ASKING.md), then run a [study](docs/STUDIES.md) on questions from your own field before you rely on it.
+- **Sharing a study:** post it in [Discussions](https://github.com/YahyaHammad/Venastine-Research-Harness/discussions), and tag [Venastine Research](https://www.linkedin.com/company/venastine-research) if you post it on LinkedIn too.
+- **Contributing:** [CONTRIBUTING.md](docs/CONTRIBUTING.md#ways-to-contribute) lists the kinds of contribution the project is set up for.
+- **Finding your way around the docs:** [docs/README.md](docs/README.md) sorts them by who they are for.
+- **Citing it:** see [Citing](#citing).
+
+Planned, and not built yet: research suites for particular disciplines, added as plug-in packs of agents, skills and tools; a benchmark runner, for comparing the pipeline on public benchmarks; and handing a whole experiment to the harness from design to write-up. Nothing above depends on them.
 
 ---
 
@@ -1215,28 +1326,11 @@ The encrypted store and a `providers.json` hold the same fields; in the store on
 
 ## Status
 
-**Built:** ROADMAP.md §1–§12 (§10's ensemble mode rebuilt by its revisit — diversity now comes from a roster of different models) and ROADMAP_v2.md §13 (streaming loop), §14 (config loader + workspace trust), §15 (permissions), §16 (TUI), §17 (MCP), §18 (agents), §19 (skills), §20 (post-pipeline review), §21a (compaction + `pin`), §21b (durable memory), §22 (live pipeline progress), §25 (authorised tool use in the pipeline), §26 (research legibility: per-pass tool calls, code-stage announcements, the claims view, role colour, `/copy`), §27 (thread legibility: transcript replay on resume, a conversations-only thread picker), §21c (session summaries and cross-thread referencing — §21 is now complete), §24 (`/init`), §23 (interactive tools: the response channel, per-tool subagent sign-off, `ask_user`, and the todo list), §28 (the shell capability classifier).
+[docs/STATUS.md](./docs/STATUS.md) says which roadmap sections are built and which are left, which
+`TECHNICAL_DEBT.md` items are open, and where the code audits stand. The test suite holds that page
+to the roadmaps and the debt register, so it cannot fall behind them unnoticed.
 
-**Remaining:** nothing in `ROADMAP.md` or `ROADMAP_v2.md`, and §10's revisit is now closed. `ROADMAP_v3.md` §49–§59, §61–§93, §95–§108, §110, §111, §113, §115 (ME1, ME2, and ME3's runner, agent baseline and blind grading), §116 (QA1, QA2, QA4), §117, §118, §119, §120, §121, §122, §123, §124, §125, §126, §127, §128, §129, §130, §131, §132, §133, §134, §135, §136, §137, §138, §139, §140, §141, §142, §143, §144, §145, §146, §147 and §148 are built. The section still to build is §60 (Unified Harness Protocol compliance), specified and awaiting detailed design. §115's ME3 (batch 326) adds [studies](./docs/STUDIES.md): `--study` and `/research --study` run your own case file, each question answered by the pipeline and by one agent given the same model, tools and token budget, write a packet a grader can be sent with which answer came from where kept back, read the grades back and report them by arm, keeping the held-out cases back until asked and recording each time they are shown; §114, the falsification pass, waits on it. §116 (batch 325) adds [ASKING.md](./docs/ASKING.md), a guide to asking it a research question that `/research --help` prints in brief instead of starting a run on "--help"; `--model-table` and `/research --models`, which show how each run setup has done in the runs on your machine, because the project ships no table naming models; and every message that mentions the host fallback says what it does before naming the setting that allows it. §106 (batch 324) has a research run read each page once: the run keeps the whole text of every page it fetches, so a quote from a part the model never paged to is checked against it, and `quote_verified: false` now means the run held the whole page; a later pass that opens the page again reads the run's copy, which says how old it is, and `fresh: true` fetches it live, keeping both versions if it changed; and the similarity windows are chosen from the whole page instead of its first 9,000 characters. §132 (batch 307) gives the container `no-new-privileges` and three stricter flags you can turn on (`sandbox_drop_capabilities`, `sandbox_run_as_user`, `sandbox_read_only_root`; each ships off because each was measured to break an ordinary workflow), and covers a `.venastine/` in the workspace with an empty read-only directory, so a command can no longer read it. §131 (batch 306) tightens four boundary checks: a command with a line break in it, or any whitespace but space and tab, is no longer auto-approved as read-only; a workspace that contains `~/.config/venastine` is refused; an MCP tool's arguments may not name a cloud metadata service or a link-local address; and the comments on the routes that hand a command to a shell say one reads it. §130 (batch 305) makes the provider store's launch survive one bad row, two first launches at once, a create killed part way and a file with a BOM, never raise, and import only a `providers.json` whose every entry is a provider's. §129 (batch 304) writes every research artifact by replacing its name, so a link the agent planted under `output/` is replaced rather than written through, refuses a run folder that is a link and reads nothing from a `supplied/` folder that is one, and renders report.pdf without fetching anything the report names. §128 (batch 303) makes the sidebar's context figure follow a compaction the moment it finishes, as an estimate marked as one until the next call measures it, and says the new size in the compaction's own line; a provider that reports no usage no longer leaves an earlier provider's figure in place. §127 (batch 302) raises the step ceiling, `max_iterations`, from 50 to 100 for chat turns and research passes alike, and the output ceiling, `max_tokens`, from 16,000 to 32,000; a model that refuses the larger ceiling -- one capped lower, or a server whose window must hold the prompt and the ceiling together -- is sent what fits once, so nothing that answered at 16,000 is refused at 32,000, and a reply the ceiling cut names the figure it was sent. §126 (batch 301) makes a stream request that brings back no reply an error that says what came back: an answer that is not an event stream and held no reply (a filter in front of an OpenAI-compatible provider answered 200 with JSON whenever a thread held an XML external entity, and that turn and every one after it ended in silence), a stream that delivered nothing, or a reply the provider withheld for its content. Nothing that streams today is refused. A reply that arrives with no text, no reasoning and no tool call is asked about once, and both shells show it. §111 (batch 300) records what each claim rests on and draws it, with the sources beneath, in `claim_graph.html`, showing a claim tiered above its weakest premise and scoring nothing. §124 (batch 298) keeps provider keys in an encrypted store instead of a plaintext `providers.json`, unlocked by your OS keystore, or by a passphrase where there is none, and moves an old file into it at launch. §123 (batch 297) makes the folder you launch from the workspace, refuses a home folder or a drive root as one, keeps the project's `.git` read-only to the agent unless `allow_git_writes` is on, and says once at the first launch that a subfolder made for the agent is the narrower choice. §122 (batch 295) keeps three things right when two happen at once: two processes compacting one conversation can no longer move its summary back, a second first launch of the npm package waits for the first instead of deleting the environment it is building, and a release that covers several merged pull requests takes the largest version part any of them asked for. §121 (batch 294) keeps the session sidebar on the newest state, so a session that ends the moment it starts is no longer left there as running, and keeps a start that failed within the same twenty finished rows as any other session. §120 (batch 293) connects your MCP servers at once, so servers that never answer no longer cost the others their connection or switch MCP off for the session; closes a server whose tool listing fails straight away; and keeps MCP's shutdown inside `teardown_budget_s`. §119 (batch 292) finishes an update's settings merge that stopped part way without losing the values you set, and writes a `/config` change you confirmed onto the file as it is then, so an edit saved while the confirmation was open is kept. §118 (batch 291) retries a turn whose reasoning-effort resend timed out or dropped, where it used to fail on the model's refusal, and closes an OpenAI-compatible stream the moment a turn is stopped, so the server is no longer left sending the rest of the answer. §117 (batch 290) keeps a research run going when the model sends a number with no finite value or a citation the harness cannot parse: `NaN`, `Infinity` or an overlong integer no longer earns a source full credit, tiers a claim HIGH or crashes a pass -- a source's score treats it as unusable and a critic's severity is asked for again -- and a URL with a port like `:abc` is kept and matches nothing. §104 (batch 289) reports a reply the model's output ceiling cut off instead of treating it as finished: a research pass whose JSON answer was cut fails at once, saying to raise `max_tokens` in config.yaml, rather than asking for the same answer twice more at the same size, a resumed one asks once for the whole answer, and a chat turn's stopped-early line names the ceiling. §107 (batch 288) gives each answer from OpenAlex its own rule in the scholarly lookup: a DOI it does not index is asked once and no longer switches the lookup off for the run, a rate limit waits its `Retry-After`, other failures back off, and a spent daily budget ends the lookups with a line saying when it resets; an `OPENALEX_API_KEY` raises that budget and is sent only to OpenAlex. §113 (batch 286) records the sources a research run could not read, asks you about them after Pass 1 and after Pass 3a, and redrafts or grounds again with files you put in the run's `supplied/` folder; `--unattended` turns every question off. Batch 287 adds `--scout`, which stops after Pass 1 on that list and is resumed for the rest, matches a supplied file to the address it stands for, fetches the retries side by side, and says a 404's address may be wrong. §110 (batch 285) writes every research run's draft with each claim's id and tier marked where it was made, and `report_style: draft-first` makes that the report. §102 (batch 284) reports a model call that never answers within minutes, not after an hour. The SDKs no longer retry inside the harness. Every provider, Google included, waits `model_call_read_timeout_s` for each byte. A stop is never retried past, and a chat turn waiting on the model says so in both shells. §108 is complete since batch 283, which keeps each research run's calls, tokens and time on its record. §56 lets a decision model approve a single contained shell command under the opt-in `classified` mode; §54 completes project file/folder mentions without loading contents; §58 supplies a short harness identity that follows the current model; §83's final live checks are confirmed, and the ChatGPT header distinguishes a selected provider from an active sign-in. `TECHNICAL_DEBT.md` items 14, 17, 18, 21, 102, 116, 118, 119, 120, 121, 123 and 124 are open, and so is the secrets half of item 97. The two checks recorded against §10 are answered from the providers' documentation in `ROADMAP_v3.md` §87: the default `temperature` on OpenAI and Google is 1.0, and OpenAI's reasoning models refuse one whenever reasoning effort is not `none`, which the guard now follows.
-
-**And both audits are closed.** Both roadmaps being built is not the same as the code
-being clean, and saying only the first would be the "built and runs are different claims"
-mistake this project keeps recording against itself, so the audits get their own line.
-**Audit Pass 1** (tracker `#15`) is **154 issues, all closed**: 130 findings (8 `S1`, plus 4
-filed as `S0` before the issue forms; 30 `S2`, 79 `S3` and 9 `S4`), 22 unit reviews, one
-enhancement and the tracker. **The review marathon** (`docs/REVIEW_MARATHON.md`) filed the
-findings it deferred as 59 more issues, `#203`–`#261` under tracker `#262`: 17 `S3` and
-42 `S4`, **all closed**. The last finding of either closed on 2026-11-04. Both were worked in
-numbered fix batches, each recorded in `DEVLOG.md` and `tests/BREAKING_CHANGES.md` with what
-was measured and what would break the fix.
-
-**#157 — `shell`'s unbounded auto-approval — is closed** by batch 8 and ROADMAP_v2 §28; the
-classifier is described under *Security model* above. If you have a fork or a local config,
-note that shell approval is governed solely by `shell_approval_mode` -- `tool_approvals`
-deliberately has no `shell` key, so an old file carrying one is refused at startup
-naming the key — see `tests/BREAKING_CHANGES.md` §24.
-
-Run the test suite with `pytest` — 13026 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
+Run the test suite with `pytest` — 13028 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
 
 ## Documentation
 
