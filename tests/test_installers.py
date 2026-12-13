@@ -1080,7 +1080,7 @@ class TestInstallerHardening:
 
     def test_windows_installer_disables_cwd_executable_search(self, monkeypatch):
         observed_before_which = []
-        monkeypatch.setattr(install.os, "name", "nt")
+        monkeypatch.setattr(install, "_is_windows", lambda: True)
         monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
 
         def fake_which(name):

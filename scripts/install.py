@@ -105,8 +105,12 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
 def run(argv, **kwargs):
-    if os.name == "nt":
+    if _is_windows():
         env = dict(kwargs["env"]) if kwargs.get("env") is not None else os.environ.copy()
         env["NoDefaultCurrentDirectoryInExePath"] = "1"
         kwargs = {**kwargs, "env": env}
@@ -391,7 +395,7 @@ def install(ref, root, bin_dir, modify_path=False, uv=None):
 
 
 def main(argv=None):
-    if os.name == "nt":
+    if _is_windows():
         # Prevent Windows shutil.which / child processes from resolving bare
         # executables (e.g. `uv`) out of an untrusted current directory.
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
