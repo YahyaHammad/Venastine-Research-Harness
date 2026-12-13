@@ -209,14 +209,30 @@ def _has_control(text: str, *, allow_newline: bool = False) -> bool:
     return False
 
 
+#: Characters that Windows `cmd.exe` interprets as command separators,
+#: redirections, or quote escapes when OpenSSH invokes a `.cmd` askpass
+#: helper. `%` is allowed in `host`/`name` for RFC 6874 IPv6 zone IDs
+#: (`fe80::1%eth0`, which work on POSIX and under `BatchMode=yes`) and is
+#: refused separately on Windows when askpass is active (`sandbox.py`) and in
+#: `identity_file`.
+_CMD_UNSAFE_CHARS = frozenset('&|<>^"!')
+_IDENTITY_CMD_UNSAFE_CHARS = _CMD_UNSAFE_CHARS | frozenset("%")
+
+
+def _has_cmd_metacharacter(text: str, *, allow_percent: bool = True) -> bool:
+    chars = _CMD_UNSAFE_CHARS if allow_percent else _IDENTITY_CMD_UNSAFE_CHARS
+    return any(ch in chars for ch in text)
+
+
 def _token_problem(field: str, value: Any, *, required: bool,
                    at_sign: bool = True) -> str:
     """Why *value* cannot be a name, host or user, or "".
 
-    No whitespace, no control or format characters, and no leading `-`. The
-    last is what keeps a user or host from being read by `ssh` as an
-    OPTION: the target is one argv element, and `-oProxyCommand=...` there
-    would run a command on this machine before any connection was made.
+    No whitespace, no control or format characters, no Windows shell
+    metacharacters, and no leading `-`. The last is what keeps a user or
+    host from being read by `ssh` as an OPTION: the target is one argv
+    element, and `-oProxyCommand=...` there would run a command on this
+    machine before any connection was made.
     """
     if not isinstance(value, str):
         return f"its {field} is not text"
@@ -226,6 +242,8 @@ def _token_problem(field: str, value: Any, *, required: bool,
         return f"its {field} is longer than {MAX_TOKEN_LENGTH} characters"
     if any(ch.isspace() for ch in value) or _has_control(value):
         return f"its {field} contains a space or a control character"
+    if _has_cmd_metacharacter(value):
+        return f"its {field} contains a shell metacharacter"
     if value.startswith("-"):
         return (f"its {field} starts with `-`, which ssh would read as an "
                 f"option rather than a {field}")
@@ -234,11 +252,14 @@ def _token_problem(field: str, value: Any, *, required: bool,
     return ""
 
 
-def _text_problem(field: str, value: Any, *, allow_newline: bool = False) -> str:
+def _text_problem(field: str, value: Any, *, allow_newline: bool = False,
+                  disallow_cmd_meta: bool = False) -> str:
     if not isinstance(value, str):
         return f"its {field} is not text"
     if _has_control(value, allow_newline=allow_newline):
         return f"its {field} contains a control character"
+    if disallow_cmd_meta and _has_cmd_metacharacter(value, allow_percent=False):
+        return f"its {field} contains a shell metacharacter"
     return ""
 
 
@@ -284,7 +305,11 @@ def target_from_record(name: Any, record: Any) -> Target:
             or not 1 <= port <= 65535:
         raise TargetsError("its port is not a whole number from 1 to 65535")
     for field in ("identity_file", "remote_workspace"):
-        problem = _text_problem(field.replace("_", " "), record.get(field, ""))
+        problem = _text_problem(
+            field.replace("_", " "),
+            record.get(field, ""),
+            disallow_cmd_meta=(field == "identity_file"),
+        )
         if problem:
             raise TargetsError(problem)
     problem = _text_problem("host key", record.get("host_key", ""),
@@ -427,12 +452,31 @@ def _hosts_name(hosts: str, host: str, port: int) -> bool:
 
 
 def _wildcard_matches(name: str, pattern: str) -> bool:
-    """`known_hosts`' patterns: `*` and `?` are the only wildcards. Not
+    """`known_hosts`' patterns: `*` and `?` are the only wildcards.
+    Linear-time two-pointer matcher (immune to regex backtracking) -- not
     `fnmatch`, which reads the brackets of `[host]:2222` as a character
     class and would never match the name they spell."""
-    regex = "".join(".*" if ch == "*" else "." if ch == "?" else re.escape(ch)
-                    for ch in pattern)
-    return re.fullmatch(regex, name) is not None
+    i = j = 0
+    star = -1
+    match = 0
+    n, m = len(name), len(pattern)
+    while i < n:
+        if j < m and (pattern[j] == "?" or pattern[j] == name[i]):
+            i += 1
+            j += 1
+        elif j < m and pattern[j] == "*":
+            star = j
+            match = i
+            j += 1
+        elif star != -1:
+            j = star + 1
+            match += 1
+            i = match
+        else:
+            return False
+    while j < m and pattern[j] == "*":
+        j += 1
+    return j == m
 
 
 def host_key_problem(text: str, host: str, port: int) -> str:

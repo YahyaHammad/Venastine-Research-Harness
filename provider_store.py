@@ -62,16 +62,22 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 KEY_BYTES = 32
 NONCE_BYTES = 12
 SALT_BYTES = 16
 
-#: §49's measured scrypt parameters (security/secrets.py), and the same floor.
+#: §49's measured scrypt parameters (security/secrets.py), and the floor/ceilings.
 SCRYPT_N = 1 << 15
 SCRYPT_R = 8
 SCRYPT_P = 1
 MIN_SCRYPT_N = 1 << 14
+MAX_SCRYPT_N = 1 << 20
+MIN_SCRYPT_R = 1
+MAX_SCRYPT_R = 32
+MIN_SCRYPT_P = 1
+MAX_SCRYPT_P = 16
+MAX_SCRYPT_MEM = 256 * 1024 * 1024
 
 #: The name the data key is kept under in the OS keystore; the username half
 #: is the store's own id, so two stores on one machine never share an entry.
@@ -318,13 +324,25 @@ def _unb64(text: str) -> bytes:
 
 def _derive(passphrase: str, salt: bytes, n: int, r: int, p: int) -> bytes:
     """scrypt with `maxmem` passed, for §49's measured reason: the default
-    refuses N=2**15."""
+    refuses N=2**15. Enforces both lower and upper bounds on (n, r, p) so
+    a tampered store cannot weaken KDF work or exhaust memory/CPU."""
     if n < MIN_SCRYPT_N:
         raise StoreUnreadable(
             f"The provider store asks for a key derivation weaker than this "
             f"build allows (n={n}).")
+    if (n > MAX_SCRYPT_N or (n & (n - 1)) != 0
+            or not (MIN_SCRYPT_R <= r <= MAX_SCRYPT_R)
+            or not (MIN_SCRYPT_P <= p <= MAX_SCRYPT_P)):
+        raise StoreUnreadable(
+            f"The provider store asks for out-of-range key derivation "
+            f"parameters (n={n}, r={r}, p={p}).")
+    maxmem = 128 * n * r * 2
+    if maxmem > MAX_SCRYPT_MEM:
+        raise StoreUnreadable(
+            f"The provider store asks for key derivation memory above this "
+            f"build's limit (n={n}, r={r}).")
     return hashlib.scrypt(passphrase.encode("utf-8"), salt=salt, n=n, r=r,
-                          p=p, dklen=KEY_BYTES, maxmem=128 * n * r * 2)
+                          p=p, dklen=KEY_BYTES, maxmem=maxmem)
 
 
 #: The wrapped key carries NO associated data, unlike §49's envelope, and
@@ -340,8 +358,27 @@ def _derive(passphrase: str, salt: bytes, n: int, r: int, p: int) -> bytes:
 _WRAP_AAD = None
 
 
-def _row_aad(store_id: str, name: str) -> bytes:
-    return f"{store_id}\x00{name}".encode()
+def _check_aad(store_id: str, version: int) -> bytes:
+    """AAD for `meta.check`: v1 used `store_id` alone; v2 binds the schema
+    version too so an attacker cannot downgrade a v2 store back to v1."""
+    if version == 1:
+        return store_id.encode("utf-8")
+    return f"{store_id}\x00v{version}".encode()
+
+
+def _row_aad(store_id: str, name: str,
+             fields_text: Optional[str] = None) -> bytes:
+    """AAD for a provider's encrypted `API_KEY`.
+
+    v2 binds the canonical `fields` JSON (including `API_URL`) alongside
+    `store_id` and `name`, so modifying `API_URL` in SQLite without knowing
+    the store key fails GCM authentication rather than redirecting a
+    decrypted key to an attacker-chosen endpoint (M-07). Passing
+    `fields_text=None` reproduces v1 AAD solely for one-time migration.
+    """
+    if fields_text is None:
+        return f"{store_id}\x00{name}".encode()
+    return f"{store_id}\x00{name}\x00{fields_text}".encode()
 
 
 # ---------------------------------------------------------------------------
@@ -434,7 +471,7 @@ def create(passphrase: Optional[str] = None, *,
     check_nonce = _random.token_bytes(NONCE_BYTES)
     meta["check_nonce"] = _b64(check_nonce)
     meta["check"] = _b64(AESGCM(data_key).encrypt(
-        check_nonce, _CHECK, store_id.encode("utf-8")))
+        check_nonce, _CHECK, _check_aad(store_id, SCHEMA_VERSION)))
 
     temporary = f"{path}.{_random.token_hex(4)}.tmp"
     try:
@@ -575,15 +612,84 @@ def open_store(passphrase: Optional[str] = None, *,
         raise StoreUnreadable(
             f"The provider store at {path} does not say how it is unlocked.")
     try:
+        version = int(meta.get("version", ""))
+    except ValueError:
+        raise StoreUnreadable(
+            f"The provider store at {path} has an unreadable schema version.") \
+            from None
+    if version not in (1, SCHEMA_VERSION):
+        raise StoreUnreadable(
+            f"The provider store at {path} uses unsupported schema version "
+            f"{version}.")
+    try:
         AESGCM(data_key).decrypt(_unb64(meta["check_nonce"]),
                                  _unb64(meta["check"]),
-                                 store_id.encode("utf-8"))
+                                 _check_aad(store_id, version))
     except (InvalidTag, KeyError, ValueError):
         raise StoreUnreadable(
             f"The key for the provider store at {path} does not open it.") \
             from None
+    if version == 1:
+        _migrate_v1_to_v2(path, data_key, store_id)
     with _lock:
         _open_keys[path] = data_key
+
+
+def _migrate_v1_to_v2(path: str, data_key: bytes, store_id: str) -> None:
+    """Atomically upgrade a v1 store to v2: re-seal every decryptable row's
+    key under `_row_aad(store_id, name, fields)` and bind `version=2` into
+    `meta.check` so the store cannot be downgraded back to v1."""
+    gcm = AESGCM(data_key)
+    with closing(_connect(path)) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            current_meta = _meta(conn)
+            if current_meta.get("version") == str(SCHEMA_VERSION):
+                conn.execute("COMMIT")
+                return
+            rows = conn.execute(
+                "SELECT name, fields, key_nonce, key_ct FROM providers"
+            ).fetchall()
+            for name, fields_text, nonce, ct in rows:
+                if not ct or not nonce:
+                    continue
+                try:
+                    raw_key = gcm.decrypt(nonce, ct, _row_aad(store_id, name))
+                except InvalidTag:
+                    # Preserve per-row failure isolation (PL1): leave an
+                    # already-corrupted row unreadable without aborting.
+                    continue
+                try:
+                    parsed = json.loads(fields_text)
+                    if isinstance(parsed, dict):
+                        plain = {k: v for k, v in parsed.items()
+                                 if k not in NOT_FIELDS}
+                        canonical = json.dumps(plain, sort_keys=True)
+                    else:
+                        canonical = fields_text
+                except ValueError:
+                    canonical = fields_text
+                new_nonce = _random.token_bytes(NONCE_BYTES)
+                new_ct = gcm.encrypt(
+                    new_nonce, raw_key, _row_aad(store_id, name, canonical))
+                conn.execute(
+                    "UPDATE providers SET fields = ?, key_nonce = ?, "
+                    "key_ct = ? WHERE name = ?",
+                    (canonical, new_nonce, new_ct, name))
+            check_nonce = _random.token_bytes(NONCE_BYTES)
+            check_ct = gcm.encrypt(
+                check_nonce, _CHECK, _check_aad(store_id, SCHEMA_VERSION))
+            conn.executemany(
+                "INSERT OR REPLACE INTO meta (name, value) VALUES (?, ?)",
+                [
+                    ("version", str(SCHEMA_VERSION)),
+                    ("check_nonce", _b64(check_nonce)),
+                    ("check", _b64(check_ct)),
+                ])
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
 
 
 def _require_open(path: str) -> tuple[bytes, str]:
@@ -632,7 +738,7 @@ def entries(*, path: Optional[str] = None,
         if ct and data_key is not None:
             try:
                 entry["API_KEY"] = AESGCM(data_key).decrypt(
-                    nonce, ct, _row_aad(store_id, name)).decode("utf-8")
+                    nonce, ct, _row_aad(store_id, name, fields)).decode("utf-8")
             except InvalidTag:
                 # ROADMAP_v3 §130 (PL1). This row's key is lost, not every
                 # provider's: it used to raise, which hid all of them, and
@@ -667,19 +773,47 @@ def put(name: str, fields: dict, *, key: Optional[str] = None,
         conn.execute("BEGIN IMMEDIATE")
         try:
             if key is None and keep_key:
-                updated = conn.execute(
-                    "UPDATE providers SET fields = ? WHERE name = ?",
-                    (text, name)).rowcount
-                if not updated:
+                existing = conn.execute(
+                    "SELECT fields, key_nonce, key_ct FROM providers "
+                    "WHERE name = ?", (name,)).fetchone()
+                if existing is None:
                     conn.execute(
                         "INSERT INTO providers (name, fields) VALUES (?, ?)",
                         (name, text))
+                else:
+                    old_fields, old_nonce, old_ct = existing
+                    if old_ct and old_nonce:
+                        gcm = AESGCM(data_key)
+                        try:
+                            raw_key = gcm.decrypt(
+                                old_nonce, old_ct,
+                                _row_aad(store_id, name, old_fields))
+                        except InvalidTag:
+                            # Keep the corrupted key blob unreadable while
+                            # updating fields.
+                            conn.execute(
+                                "UPDATE providers SET fields = ? "
+                                "WHERE name = ?", (text, name))
+                        else:
+                            new_nonce = _random.token_bytes(NONCE_BYTES)
+                            new_ct = gcm.encrypt(
+                                new_nonce, raw_key,
+                                _row_aad(store_id, name, text))
+                            conn.execute(
+                                "UPDATE providers SET fields = ?, "
+                                "key_nonce = ?, key_ct = ? WHERE name = ?",
+                                (text, new_nonce, new_ct, name))
+                    else:
+                        conn.execute(
+                            "UPDATE providers SET fields = ? WHERE name = ?",
+                            (text, name))
             else:
                 nonce = ct = None
                 if key:
                     nonce = _random.token_bytes(NONCE_BYTES)
                     ct = AESGCM(data_key).encrypt(
-                        nonce, key.encode("utf-8"), _row_aad(store_id, name))
+                        nonce, key.encode("utf-8"),
+                        _row_aad(store_id, name, text))
                 conn.execute(
                     "INSERT INTO providers (name, fields, key_nonce, key_ct) "
                     "VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET "

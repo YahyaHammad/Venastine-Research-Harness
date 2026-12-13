@@ -67,7 +67,10 @@ from core.client import (
 from core.events import LoopEvent
 from core.memory import ConversationMemory
 from core.replay import is_empty_reply, reasoning_text
-from safety.policy_enforcement import redact_diagnostic_text
+from safety.policy_enforcement import (
+    check_output_policy,
+    redact_diagnostic_text,
+)
 
 # §27 (T1). The loop is where a thread's kind is DECIDED -- it knows which
 # of its three entry points is running -- and storage.create_thread is
@@ -1637,11 +1640,11 @@ def _dispatch_parallel(calls, *, context, run_info, response_channel,
 
     def _work(call):
         """Drive one call's generator, pushing what it would have yielded."""
-        gen = _dispatch_one(
-            call, context=context, run_info=run_info,
-            response_channel=response_channel, memory=memory,
-            activity=activity, cancel=cancel, gate=_GATE_LOCK)
         try:
+            gen = _dispatch_one(
+                call, context=context, run_info=run_info,
+                response_channel=response_channel, memory=memory,
+                activity=activity, cancel=cancel, gate=_GATE_LOCK)
             while True:
                 conduit.put(("event", next(gen)))
         except StopIteration as stop:
@@ -1719,9 +1722,13 @@ def _dispatch_parallel(calls, *, context, run_info, response_channel,
                 "parallel tool call %s (%s) raised; reporting it as that "
                 "call's error and continuing with its siblings",
                 call.id, call.name, exc_info=failure)
+            # M-06: route loop-synthesised parallel exception errors through
+            # `check_output_policy` so secrets in `str(failure)` are redacted
+            # before reaching conversation memory or the remote LLM.
             ordered.append((call, _CallOutcome(
-                result={"error": "%s failed: %s" % (
-                    call.name, failure)})))
+                result=check_output_policy(
+                    call.name, {"error": "%s failed: %s" % (
+                        call.name, failure)}))))
         else:
             ordered.append((call, outcome))
     if abandoned:

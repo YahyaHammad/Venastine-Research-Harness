@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import ast
 import json
+import keyword
 import re
 import types
 from typing import Any, Optional
@@ -154,7 +155,7 @@ _ALLOWED_NAMES = frozenset("""
     diff integrate limit Sum Product Derivative Integral Limit Order
     simplify expand factor together apart cancel collect
     trigsimp radsimp powsimp logcombine expand_trig expand_log
-    solve solveset roots nsolve dsolve linsolve nonlinsolve
+    solve solveset roots dsolve linsolve nonlinsolve
     Poly degree LC LT rem quo div
     transpose det trace adjugate
     Function Lambda Piecewise Max Min Heaviside DiracDelta KroneckerDelta
@@ -232,9 +233,47 @@ _ALLOWED_NODES = (
 
 
 # The only two calls `stringify_expr` gives a string argument to. Kept
-# minimal on purpose: each entry is a callable that must be argued not to
-# sympify what it is handed.
+# minimal on purpose: each entry is a callable whose first positional
+# string argument is validated against a strict grammar below.
 _STRING_ARG_CONSTRUCTORS = frozenset({"Symbol", "Float"})
+
+# Strict ASCII identifier for Symbol names (no whitespace, punctuation,
+# keywords, dunders, or Unicode NFKC confusables). A Symbol's `.name` is
+# printed verbatim by SymPy printers (including `lambdify`, which `nsolve`
+# used to reach with real `__builtins__`), so keeping symbol names inside
+# a closed identifier grammar ensures a Symbol can never carry code even
+# if another SymPy routine ever formats it into Python source.
+_SAFE_SYMBOL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# Strict decimal / scientific numeric literal for Float('...').
+_SAFE_FLOAT_LITERAL = re.compile(
+    r"^[+-]?(?:\d+(?:_\d+)*(?:\.(?:\d+(?:_\d+)*)?)?|\.\d+(?:_\d+)*)"
+    r"(?:[eE][+-]?\d+(?:_\d+)*)?$"
+)
+
+
+def validate_symbol_name(name: str) -> str:
+    """Validate a symbol name against the closed ASCII identifier grammar.
+
+    Refuses non-strings, punctuation/whitespace, Python keywords, dunder
+    names (`__*__`), and non-ASCII confusables.
+    """
+    if (not isinstance(name, str)
+            or not _SAFE_SYMBOL_NAME.fullmatch(name)
+            or keyword.iskeyword(name)
+            or (name.startswith("__") and name.endswith("__"))):
+        raise MathParseError(
+            "Symbol names must be plain ASCII identifiers (letters, digits, "
+            "and underscores), not Python keywords or dunder names."
+        )
+    return name
+
+
+def _validate_float_literal(value: str) -> None:
+    if not _SAFE_FLOAT_LITERAL.fullmatch(value):
+        raise MathParseError(
+            "Float string arguments must be plain decimal or scientific "
+            "number literals."
+        )
 
 
 def _validate_ast(code: str, local_dict: dict) -> None:
@@ -279,13 +318,13 @@ def _validate_ast(code: str, local_dict: dict) -> None:
 
     # A STRING may appear only where the transformations put one.
     #
-    # Seven allowlisted functions call `sympify()` on their own arguments
-    # -- `factor`, `cancel`, `together`, `apart`, `roots`, `degree`,
-    # `nsolve` -- which was found by auditing the allowlist's source
-    # rather than by guessing. Handing any of them a string literal
-    # re-enters the parser with SymPy's own default globals, real
-    # builtins included, and that is #52's mechanism 1 through a side
-    # door:
+    # Six allowlisted functions call `sympify()` on their own arguments
+    # -- `factor`, `cancel`, `together`, `apart`, `roots`, `degree`
+    # (`nsolve` was removed because it also calls `sympy.lambdify`, which
+    # compiles and `exec()`s Python source with real `__builtins__`). Handing
+    # any of them a string literal re-enters the parser with SymPy's own
+    # default globals, real builtins included, and that is #52's mechanism 1
+    # through a side door:
     #
     #     factor(" __import__(chr(111)+chr(115)).getpid() ")   -> the pid
     #
@@ -319,10 +358,15 @@ def _validate_ast(code: str, local_dict: dict) -> None:
     licensed = set()
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id in _STRING_ARG_CONSTRUCTORS):
-            for arg in node.args:
-                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    licensed.add(id(arg))
+                and node.func.id in _STRING_ARG_CONSTRUCTORS
+                and node.args):
+            arg = node.args[0]
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                if node.func.id == "Symbol":
+                    validate_symbol_name(arg.value)
+                elif node.func.id == "Float":
+                    _validate_float_literal(arg.value)
+                licensed.add(id(arg))
 
     for node in ast.walk(tree):
         if (isinstance(node, ast.Constant)
@@ -552,7 +596,10 @@ def safe_parse(expr_str: str, symbols: Optional[list[str]] = None,
     `warnings` list, which is `probability_stats`'s existing convention for
     "keep forgiving but explain".
     """
-    local_dict = {name: sympy.Symbol(name) for name in (symbols or [])}
+    local_dict = {
+        validate_symbol_name(name): sympy.Symbol(name)
+        for name in (symbols or [])
+    }
     try:
         # parse_expr() split open, so the guard can sit between the two
         # halves -- see _validate_ast. `evaluate=False` is not used
