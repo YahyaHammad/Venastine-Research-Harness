@@ -220,6 +220,23 @@ def test_the_product_token_is_the_user_agent_this_harness_sends():
     assert _net_common.USER_AGENT.startswith(_robots.PRODUCT_TOKEN + " ")
 
 
+def test_wildcard_matching_is_linear_on_adversarial_patterns():
+    """M-08: repeated `*` wildcards in untrusted remote robots.txt rules
+    must not trigger catastrophic regex backtracking."""
+    import time
+
+    pattern = "/" + "*a" * 30 + "b$"
+    path = "/" + "a" * 60
+    start = time.monotonic()
+    assert _robots._matches(pattern, path) is False
+    elapsed = time.monotonic() - start
+    assert elapsed < 0.2, f"wildcard match took {elapsed:.3f}s (backtracking)"
+    assert _robots._matches("/*.php$", "/.php") is True
+    assert _robots._matches("/a*a$", "/a") is False
+    assert _robots._matches("/a*a$", "/aa") is True
+    assert _robots._matches("/**a**b*", "/xxayybzz") is True
+
+
 # ---------------------------------------------------------------------------
 # ---- fetch_url asks before it fetches (RT1) ----------------------------------
 # ---------------------------------------------------------------------------
