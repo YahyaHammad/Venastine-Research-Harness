@@ -61,7 +61,7 @@ def packed(tmp_path, monkeypatch):
     return result
 
 
-def _agent(tmp_path, monkeypatch, model="deepseek/deepseek-chat", **kwargs):
+def _agent(tmp_path, monkeypatch, model="deepseek/deepseek-flash", **kwargs):
     monkeypatch.setenv("DEEPSEEK_API_KEY", KEY)
     monkeypatch.setenv("OPENAI_API_KEY", KEY)
     return adapter.Venastine(logs_dir=tmp_path / "logs", model_name=model,
@@ -103,7 +103,7 @@ class TestTheRun:
         command = env.commands()[-1]
         assert 'AGENT_WORKSPACE="$WORKDIR"' in command
         assert "</dev/null" in command
-        assert "--provider DEEPSEEK --model deepseek-chat" in command
+        assert "--provider DEEPSEEK --model deepseek-flash" in command
         assert "--usage-json" in command
         assert "-- 'fix the bug; then stop'" in command
 
@@ -227,7 +227,7 @@ class TestTheCounts:
         logs.mkdir(exist_ok=True)
         (logs / adapter.USAGE_FILE).write_text(json.dumps({
             "format": "venastine-usage", "version": 1, "sources": {"thread": [{
-                "provider": "DEEPSEEK", "model": "deepseek-chat", "calls": 3,
+                "provider": "DEEPSEEK", "model": "deepseek-flash", "calls": 3,
                 "totals": {"input_tokens": 900, "output_tokens": 90,
                            "cache_read_tokens": 300}}]}}), encoding="utf-8")
         (logs / adapter.EXIT_FILE).write_text("0\n", encoding="utf-8")
@@ -235,7 +235,7 @@ class TestTheCounts:
         agent.populate_context_post_run(context)
         assert (context.n_input_tokens, context.n_cache_tokens,
                 context.n_output_tokens) == (900, 300, 90)
-        assert context.model_usage["DEEPSEEK/deepseek-chat"].n_input_tokens == 900
+        assert context.model_usage["DEEPSEEK/deepseek-flash"].n_input_tokens == 900
         assert context.metadata["venastine_commit"] == packed.commit
         assert context.metadata["venastine_exit_code"] == 0
         assert context.metadata["venastine_model_calls"] == 3
@@ -246,3 +246,91 @@ class TestTheCounts:
         agent.populate_context_post_run(context)
         assert context.n_input_tokens is None
         assert context.metadata["venastine_exit_code"] is None
+
+
+class TestTheEffort:
+    """ROADMAP_v4 §15x BR11: Harbor's --effort reaches the harness."""
+
+    def test_a_level_becomes_the_harnesss_flag(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch, reasoning_effort="max")
+        env = FakeEnvironment()
+        _run(agent.run("x", env, AgentContext()))
+        assert "--model deepseek-flash --effort max --usage-json" in env.commands()[-1]
+
+    def test_auto_is_passed_on_so_nothing_is_sent(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch, reasoning_effort="auto")
+        env = FakeEnvironment()
+        _run(agent.run("x", env, AgentContext()))
+        assert "--effort auto" in env.commands()[-1]
+
+    def test_none_leaves_the_harnesss_default(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.run("x", env, AgentContext()))
+        assert "--effort" not in env.commands()[-1]
+
+    def test_an_unknown_level_is_refused_before_any_command(
+            self, tmp_path, monkeypatch, packed):
+        with pytest.raises(ValueError, match="unknown effort"):
+            _agent(tmp_path, monkeypatch, reasoning_effort="high; rm -rf ~")
+
+    def test_harbor_accepts_the_option_for_this_agent(self):
+        adapter.Venastine.parse_options({"reasoning_effort": "high"})
+
+    def test_the_level_is_kept_with_the_trial(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch, reasoning_effort="low")
+        context = AgentContext()
+        agent.populate_context_post_run(context)
+        assert context.metadata["venastine_effort"] == "low"
+
+
+class TestTheSetupTime:
+
+    def test_setup_has_thirty_minutes(self):
+        assert adapter.Venastine.DEFAULT_SETUP_TIMEOUT_SEC == 1800.0
+
+
+class TestFindingGpuTasks:
+    """ROADMAP_v4 §15x BR12, against Harbor's own dataset and download
+    code: a local dataset goes through the same calls a registry suite
+    does, without the network."""
+
+    TEMPLATE = Path(__import__("harbor").__file__).parent / "cli" / "template-task"
+
+    def _task(self, root, name, gpus=None):
+        import shutil
+        folder = root / name
+        shutil.copytree(self.TEMPLATE, folder)
+        if gpus is not None:
+            text = (folder / "task.toml").read_text(encoding="utf-8")
+            if "[environment]" in text:
+                text = text.replace("[environment]", f"[environment]\ngpus = {gpus}", 1)
+            else:
+                text += f"\n[environment]\ngpus = {gpus}\n"
+            (folder / "task.toml").write_text(text, encoding="utf-8")
+        return folder
+
+    def test_harbors_lookup_names_the_gpu_tasks(self, tmp_path):
+        from harbor.models.job.config import DatasetConfig
+        from harbor.tasks.client import TaskClient
+        from venastine_bench import gpu
+
+        self._task(tmp_path, "plain")
+        self._task(tmp_path, "needs-two", gpus=2)
+        self._task(tmp_path, "says-zero", gpus=0)
+        found = asyncio.run(gpu._config_tasks(DatasetConfig(path=tmp_path),
+                                               TaskClient()))
+        assert sorted(name for name, _ in found) == ["needs-two", "plain", "says-zero"]
+        assert gpu._gpu_names(found) == ["needs-two"]
+        assert gpu.find(path=tmp_path) == ["needs-two"]
+
+    def test_harbor_leaves_out_what_the_exclusions_name(self, tmp_path):
+        from harbor.models.job.config import DatasetConfig
+        from venastine_bench import gpu
+
+        for name in ("a", "b[1]", "c"):
+            self._task(tmp_path, name)
+        args = gpu.exclude_args(["b[1]"])
+        config = DatasetConfig(path=tmp_path, exclude_task_names=args[1::2], n_tasks=2)
+        names = [task.path.name for task in asyncio.run(config.get_task_configs())]
+        assert names == ["a", "c"]

@@ -4,7 +4,7 @@ Numbers for harness changes, instead of impressions. `venastine-bench` runs
 the harness on open agent benchmarks with [Harbor](https://github.com/laude-institute/harbor)
 (Apache-2.0), the framework Terminal-Bench and most agentic benchmarks now
 ship in, then scores a run and compares two. The design record is
-`docs/ROADMAP_v4.md`, the benchmark runner's section (BR1-BR10).
+`docs/ROADMAP_v4.md`, the benchmark runner's section (BR1-BR12).
 
 It is a separate tool beside the harness, not part of it: its own Python
 environment (3.12+, which Harbor needs), never in the pip or npm package,
@@ -28,9 +28,10 @@ Runs need Docker: each task runs in its own container.
 
 ```bash
 export DEEPSEEK_API_KEY=...        # the model's key, read the way Harbor reads it
-venastine-bench run tb41 -m deepseek/deepseek-chat --smoke          # main, 5 tasks
-venastine-bench run tb41 -m deepseek/deepseek-chat --ref my-branch  # a pushed branch
-venastine-bench run tb41 -m deepseek/deepseek-chat --arm mini-swe-agent
+venastine-bench run tb41 -m deepseek/deepseek-flash --smoke             # main, first 5 tasks
+venastine-bench run tb41 -m deepseek/deepseek-flash --ref my-branch     # a pushed branch
+venastine-bench run tb41 -m deepseek/deepseek-flash --effort max        # one effort for every trial
+venastine-bench run tb41 -m deepseek/deepseek-flash --arm mini-swe-agent
 venastine-bench compare jobs/<main job> jobs/<branch job>
 ```
 
@@ -52,6 +53,24 @@ of the harness unpacked in that container. The harness has no flag,
 variable or setting for it, no settings file can carry it, and the setup
 script acts on no folder but `~/.venastine-bench/harness`, so it refuses
 your own install, a checkout or a project (`tests/test_bench_posture.py`).
+
+**Effort** is `high` unless `--effort` names another level (`low`,
+`medium`, `high`, `xhigh`, `max`, `ultra`, the harness's own). The runner
+fixes it for the whole run rather than leaving it to `config.yaml`, so two
+runs compare like with like; `--effort auto` sends none and lets the
+harness and the provider decide. Both arms get the same level through
+Harbor's own `--effort`, and `report` and `compare` show it, with a warning
+when two runs used different levels.
+
+**Tasks that need a GPU** are left out unless you pass `--gpu`: the runner
+reads each task's `task.toml` before the run, passes Harbor one `-x` per GPU
+task, and prints and records the names. `--smoke` takes its first five
+tasks from what is left. The run's settings (arm, effort, commit, the tasks
+left out) go in `venastine-bench.json` in the job folder.
+
+**Setup gets 30 minutes** per trial, because each container installs uv,
+Python and the harness's requirements, and a busy machine running several
+trials at once is slower at it than Harbor's 6-minute default allows.
 
 **The reference arm** (`--arm mini-swe-agent`) is Harbor's own agent run
 with the same model, so a score has something to stand beside.

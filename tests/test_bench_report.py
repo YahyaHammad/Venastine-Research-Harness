@@ -18,7 +18,7 @@ if str(REPO / "bench") not in sys.path:
     sys.path.insert(0, str(REPO / "bench"))
 
 from venastine_bench import __main__ as cli  # noqa: E402
-from venastine_bench import datasets, report, usage  # noqa: E402
+from venastine_bench import datasets, effort, gpu, report, usage  # noqa: E402
 
 
 def _trial(task, n, reward=None, exception=None, tokens=None, version="abc"):
@@ -225,7 +225,7 @@ class TestTheRunCommand:
         return calls[0]
 
     def test_a_suite_run_names_the_dataset_and_the_ref(self):
-        command = self._command("run", "tb41", "-m", "deepseek/deepseek-chat",
+        command = self._command("run", "tb41", "-m", "deepseek/deepseek-flash",
                                 "--ref", "main", "--repo",
                                 "https://github.com/o/r", "--smoke")
         assert command[:4] == ["harbor", "run", "-a", cli.AGENT_PATH]
@@ -251,7 +251,7 @@ class TestTheRunCommand:
         with pytest.raises(SystemExit):
             cli.main(["run", "tb41", "--path", "x", "-m", "a/b"])
 
-    def test_a_run_resolves_the_ref_once_and_passes_the_commit(self, monkeypatch):
+    def test_a_run_resolves_the_ref_once_and_passes_the_commit(self, monkeypatch, tmp_path):
         commit = "c" * 40
         resolved, ran = [], []
         monkeypatch.setattr(cli.source, "resolve",
@@ -259,7 +259,9 @@ class TestTheRunCommand:
                             or (Path("."), commit))
         monkeypatch.setattr(cli.subprocess, "run", lambda command, **_:
                             ran.append(command) or type("R", (), {"returncode": 0}))
-        assert cli.main(["run", "tb41", "-m", "x/y", "--ref", "my-branch"]) == 0
+        monkeypatch.setattr(cli.gpu, "find", lambda **_: [])
+        assert cli.main(["run", "tb41", "-m", "x/y", "--ref", "my-branch",
+                         "-o", str(tmp_path)]) == 0
         assert resolved == [(None, "my-branch")]
         assert f"ref={commit}" in ran[0] and "ref=my-branch" not in ran[0]
 
@@ -287,6 +289,151 @@ class TestTheRunCommand:
         assert cli.run_env()["HARBOR_TELEMETRY"] == "0"
         monkeypatch.setenv("HARBOR_TELEMETRY", "1")
         assert cli.run_env()["HARBOR_TELEMETRY"] == "1"
+
+
+class TestTheEffort:
+    """ROADMAP_v4 §15x BR11: one effort for every trial, high by default,
+    through Harbor's own option so both arms get it."""
+
+    @pytest.fixture(autouse=True)
+    def _harbor(self, monkeypatch):
+        monkeypatch.setattr(cli, "harbor_executable", lambda: "harbor")
+
+    def _command(self, *argv):
+        args = cli.parser().parse_args(["run", "tb41", "-m", "a/b", *argv])
+        args.harbor_args = []
+        return cli.run_command(args)
+
+    def _after(self, command, flag):
+        return [command[i + 1] for i, part in enumerate(command) if part == flag]
+
+    def test_high_unless_told_otherwise(self):
+        assert self._after(self._command(), "--effort") == ["high"]
+
+    def test_a_named_level_goes_to_harbor(self):
+        assert self._after(self._command("--effort", "max"), "--effort") == ["max"]
+
+    def test_the_reference_arm_gets_the_same_level(self):
+        command = self._command("--arm", "mini-swe-agent", "--effort", "low")
+        assert self._after(command, "--effort") == ["low"]
+
+    def test_auto_sends_none_and_says_so_to_the_harness(self):
+        command = self._command("--effort", "auto")
+        assert "--effort" not in command
+        assert "reasoning_effort=auto" in self._after(command, "--ak")
+
+    def test_auto_on_the_reference_arm_sends_nothing(self):
+        command = self._command("--arm", "mini-swe-agent", "--effort", "auto")
+        assert "--effort" not in command
+        assert not any("reasoning_effort" in part for part in command)
+
+    def test_an_unknown_level_is_refused(self, capsys):
+        with pytest.raises(SystemExit):
+            self._command("--effort", "extreme")
+
+    def test_the_levels_are_the_harnesss_own(self):
+        import yaml
+        config = yaml.safe_load((REPO / "config.yaml").read_text(encoding="utf-8"))
+        assert list(effort.LEVELS) == config["default_effort_levels"]
+        assert effort.DEFAULT in effort.LEVELS
+
+
+class TestGpuTasks:
+    """ROADMAP_v4 §15x BR12: GPU tasks are left out unless --gpu, on any
+    machine, and the run says which."""
+
+    def test_a_task_asking_for_a_gpu_is_found(self):
+        assert gpu.needs_gpu("[environment]\ngpus = 1\n")
+        assert not gpu.needs_gpu("[environment]\ngpus = 0\n")
+        assert not gpu.needs_gpu("[environment]\ncpus = 4\n")
+        assert not gpu.needs_gpu("[task]\nname = 'x'\n")
+        assert not gpu.needs_gpu("[environment]\ngpus = true\n")
+
+    def test_each_exclusion_matches_its_own_name_only(self):
+        from fnmatch import fnmatch
+        args = gpu.exclude_args(["org/a[1]", "org/b*"])
+        assert args[0::2] == ["-x", "-x"]
+        assert fnmatch("org/a[1]", args[1]) and not fnmatch("org/a1", args[1])
+        assert fnmatch("org/b*", args[3]) and not fnmatch("org/bc", args[3])
+
+    def test_a_local_folder_is_read_without_harbor(self, tmp_path):
+        for name, toml in (("cpu", "[environment]\ncpus = 2\n"),
+                           ("gpu", "[environment]\ngpus = 1\n")):
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "task.toml").write_text(toml, encoding="utf-8")
+        (tmp_path / "not-a-task").mkdir()
+        assert gpu.find(path=tmp_path) == ["gpu"]
+        assert gpu.find(path=tmp_path / "gpu") == ["gpu"]
+
+    def _run(self, monkeypatch, tmp_path, *argv, found=("org/gpu-task",)):
+        ran, asked = [], []
+        monkeypatch.setattr(cli, "harbor_executable", lambda: "harbor")
+        monkeypatch.setattr(cli.source, "resolve", lambda repo, ref: (Path("."), "c" * 40))
+
+        def find(**kwargs):
+            asked.append(kwargs)
+            return list(found)
+        monkeypatch.setattr(cli.gpu, "find", find)
+
+        def run(command, **_):
+            ran.append(command)
+            name = command[command.index("--job-name") + 1]
+            (tmp_path / name).mkdir()
+            return type("R", (), {"returncode": 0})
+        monkeypatch.setattr(cli.subprocess, "run", run)
+        assert cli.main(["run", "tb41", "-m", "a/b", "-o", str(tmp_path), *argv]) == 0
+        return ran[0], asked
+
+    def test_they_are_left_out_and_recorded(self, monkeypatch, tmp_path, capsys):
+        command, asked = self._run(monkeypatch, tmp_path, "--smoke")
+        assert asked == [{"dataset": datasets.SUITES["tb41"].dataset, "path": None}]
+        assert command[command.index("-x") + 1] == "org/gpu-task"
+        assert "need a GPU" in capsys.readouterr().out
+        record = report.load_record(next(tmp_path.iterdir()))
+        assert record == {"effort": "high", "skipped_gpu_tasks": ["org/gpu-task"]}
+
+    def test_gpu_runs_them_without_looking(self, monkeypatch, tmp_path):
+        command, asked = self._run(monkeypatch, tmp_path, "--gpu")
+        assert asked == [] and "-x" not in command
+
+    def test_an_unreadable_suite_stops_the_run(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(cli, "harbor_executable", lambda: "harbor")
+        monkeypatch.setattr(cli.source, "resolve", lambda repo, ref: (Path("."), "c" * 40))
+
+        def find(**_):
+            raise OSError("registry unreachable")
+        monkeypatch.setattr(cli.gpu, "find", find)
+        monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: pytest.fail("ran"))
+        with pytest.raises(SystemExit, match="Pass --gpu"):
+            cli.main(["run", "tb41", "-m", "a/b", "-o", str(tmp_path)])
+
+
+class TestWhatARunWas:
+
+    def test_the_summary_names_the_effort_and_what_was_left_out(self, tmp_path):
+        job = _job(tmp_path, "j", [_trial("t", 1, reward=1.0)])
+        (job / report.RECORD).write_text(json.dumps(
+            {"effort": "max", "skipped_gpu_tasks": ["org/g"]}), encoding="utf-8")
+        text = report.format_summary("j", report.summarize(
+            report.load_job(job), report.load_record(job)))
+        assert "effort: max" in text and "left out, need a GPU: org/g" in text
+
+    def test_a_job_harbor_ran_directly_reads_harbors_config(self, tmp_path):
+        job = _job(tmp_path, "j", [_trial("t", 1, reward=1.0)])
+        (job / "config.json").write_text(json.dumps(
+            {"agents": [{"kwargs": {"reasoning_effort": "low"}}]}), encoding="utf-8")
+        assert report.load_record(job) == {"effort": "low", "skipped_gpu_tasks": []}
+        bare = _job(tmp_path, "k", [_trial("t", 1, reward=1.0)])
+        assert report.load_record(bare)["effort"] is None
+
+    def test_a_comparison_across_efforts_says_so(self, tmp_path):
+        a = report.summarize([], {"effort": "high"})
+        b = report.summarize([], {"effort": "max"})
+        a.tasks, b.tasks = {"t": 1.0}, {"t": 0.0}
+        text = report.format_comparison("a", "b", report.compare(a, b))
+        assert "different efforts (a: high, b: max)" in text
+        same = report.format_comparison("a", "b", report.compare(a, a))
+        assert "different efforts" not in same
 
 
 class TestTheSuites:

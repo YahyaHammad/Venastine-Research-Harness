@@ -13,7 +13,7 @@ continue after v3's last section, so a `§N` names one section across every road
 ## Index
 
 - **§15x. The benchmark runner** — **(DRAFT, batch set at merge)** (harness changes were judged by
-  impression, because nothing ran the harness on an open benchmark and scored it; BR1-BR10)
+  impression, because nothing ran the harness on an open benchmark and scored it; BR1-BR12)
 
 ---
 
@@ -34,7 +34,7 @@ setup it runs, a scorer and comparer for Harbor job folders, nineteen named suit
 `venastine-bench` (`bench/README.md`). The harness gains one thing: `main.py --usage-json PATH`, which
 writes the turn's token counts for the adapter to read (`core/usage_export.py`).
 
-### Design Decisions Record — §15x (BR1-BR10)
+### Design Decisions Record — §15x (BR1-BR12)
 
 | id | decision |
 |---|---|
@@ -48,6 +48,8 @@ writes the turn's token counts for the adapter to read (`core/usage_export.py`).
 | **BR8** | **A reference arm with the same model** (owner decision). `--arm mini-swe-agent` runs Harbor's own agent, so a score has a baseline that is not the harness |
 | **BR9** | **Chat mode first** (owner decision). A trial is one headless conversation turn in the task folder. Research mode, and studies built on runs, are later work |
 | **BR10** | **CI runs the unit tests on every push and one real trial on pull requests** (owner decision). The `bench` job runs `bench/tests` on Python 3.12 with Harbor and fails on a skip; the `bench-e2e` job runs `bench/e2e/run_e2e.py`, one Docker trial against a fake model, with the pull request's commit as the ref. Harbor's anonymous telemetry is off for runs unless `HARBOR_TELEMETRY` is set (owner decision) |
+| **BR11** | **One effort for a whole run, `high` unless `--effort` says otherwise** (owner decision, after the first smoke run). The level is one of the harness's own (`low` to `ultra`, `config.yaml` `default_effort_levels`) and goes to both arms through Harbor's `--effort`, so a comparison is not swayed by whatever `config.yaml` held; `auto` sends none and leaves the choice to the harness and the provider. The run records its level in `venastine-bench.json` (a job Harbor ran directly falls back to its `config.json`), and `compare` warns when two runs differ. A trial's setup gets 30 minutes, not Harbor's 6 (owner decision: the benchmark machine is otherwise idle) |
+| **BR12** | **Tasks that ask for a GPU are left out unless `--gpu`** (owner decision). The runner reads each task's `task.toml` (`[environment] gpus`) before Harbor starts and passes one escaped `-x` per GPU task, so `--smoke` and `-l` count only tasks that can run; the names are printed, recorded and listed by `report`. A suite it cannot read stops the run with a message naming `--gpu`, rather than starting trials that fail in their container |
 
 ### What §15x deliberately does not change
 

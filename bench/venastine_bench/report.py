@@ -31,6 +31,11 @@ is left out of the pairing and listed, because the two scores measured
 different tasks. The report gives the difference of the macro means, the tasks each one won, and a
 95% interval from a paired bootstrap over tasks, so a 2-point gap on 20
 tasks reads as the noise it is.
+
+WHAT A RUN WAS. `run` saves the effort and the tasks it left out for
+needing a GPU in RECORD beside Harbor's results. The summary names both,
+and a comparison of two runs at different efforts says so, because a gap
+between them is then not only the code's.
 """
 
 from __future__ import annotations
@@ -52,6 +57,9 @@ AGENT_FAILURES = frozenset({
 })
 
 TOKEN_FIELDS = ("n_input_tokens", "n_cache_tokens", "n_output_tokens")
+
+#: What `run` saves about a run beside Harbor's results.
+RECORD = "venastine-bench.json"
 
 
 @dataclass
@@ -135,6 +143,36 @@ def load_job(job_dir) -> list[Trial]:
     return sorted(trials, key=lambda t: (t.task, t.name))
 
 
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def load_record(job_dir) -> dict:
+    """What `run` saved about a job, as {"effort", "skipped_gpu_tasks"}.
+
+    A job `run` did not start (Harbor run directly) has no record; its
+    effort is then read from Harbor's own job config, where Harbor's
+    `--effort` lands, and is None when that names none either."""
+    job = Path(job_dir)
+    record = _read_json(job / RECORD)
+    record = record if isinstance(record, dict) else {}
+    effort = record.get("effort")
+    if not isinstance(effort, str):
+        config = _read_json(job / "config.json")
+        agents = config.get("agents") if isinstance(config, dict) else None
+        kwargs = (agents[0].get("kwargs") if isinstance(agents, list) and agents
+                  and isinstance(agents[0], dict) else None)
+        found = kwargs.get("reasoning_effort") if isinstance(kwargs, dict) else None
+        effort = found if isinstance(found, str) else None
+    skipped = record.get("skipped_gpu_tasks")
+    skipped = ([str(name) for name in skipped] if isinstance(skipped, list)
+               else [])
+    return {"effort": effort, "skipped_gpu_tasks": skipped}
+
+
 @dataclass
 class Summary:
     score: float | None          # macro mean over tasks, None if none scored
@@ -148,9 +186,11 @@ class Summary:
     cost_usd: float | None
     arms: list                   # distinct (agent, version, model)
     checksums: dict = field(default_factory=dict)  # task -> its checksums
+    effort: str | None = None    # the run's effort, None if not known
+    skipped: list = field(default_factory=list)   # left out: need a GPU
 
 
-def summarize(trials: list[Trial]) -> Summary:
+def summarize(trials: list[Trial], record: dict | None = None) -> Summary:
     by_task: dict[str, list[float]] = {}
     for trial in trials:
         if trial.score is not None:
@@ -178,6 +218,8 @@ def summarize(trials: list[Trial]) -> Summary:
         checksums={task: frozenset(t.checksum for t in trials
                                    if t.task == task and t.checksum)
                    for task in tasks},
+        effort=(record or {}).get("effort"),
+        skipped=list((record or {}).get("skipped_gpu_tasks") or []),
     )
 
 
@@ -194,6 +236,7 @@ class Comparison:
     only_a: list                 # tasks only run a scored
     only_b: list
     changed: list = field(default_factory=list)  # same name, other content
+    efforts: tuple = (None, None)  # (a's, b's), as the runs recorded them
 
 
 def _changed(a: Summary, b: Summary, task: str) -> bool:
@@ -234,6 +277,7 @@ def compare(a: Summary, b: Summary, *, resamples: int = 10000,
         only_a=sorted(set(a.tasks) - set(b.tasks)),
         only_b=sorted(set(b.tasks) - set(a.tasks)),
         changed=changed,
+        efforts=(a.effort, b.effort),
     )
 
 
@@ -259,6 +303,9 @@ def format_summary(name: str, summary: Summary) -> str:
         f"cached {_count(summary.tokens['n_cache_tokens'])}, "
         f"output {_count(summary.tokens['n_output_tokens'])}",
     ]
+    lines.append(f"  effort: {summary.effort or 'not recorded'}")
+    if summary.skipped:
+        lines.append(f"  left out, need a GPU: {', '.join(summary.skipped)}")
     if summary.cost_usd is not None:
         lines.append(f"  cost: ${summary.cost_usd:.4f}")
     for task, trial, exception in summary.infra_errors:
@@ -269,9 +316,14 @@ def format_summary(name: str, summary: Summary) -> str:
 def format_comparison(name_a: str, name_b: str, result: Comparison) -> str:
     changed = (f"  left out, the task changed between the runs: "
                f"{', '.join(result.changed)}" if result.changed else None)
+    effort_a, effort_b = result.efforts
+    efforts = (f"  the runs used different efforts ({name_a}: "
+               f"{effort_a or 'not recorded'}, {name_b}: "
+               f"{effort_b or 'not recorded'}), so the gap is not only "
+               "the code's" if effort_a != effort_b else None)
     if not result.tasks:
         return "\n".join(filter(None, [
-            f"{name_a} and {name_b} share no scored task", changed]))
+            f"{name_a} and {name_b} share no scored task", changed, efforts]))
     sign = "+" if result.delta >= 0 else ""
     lines = [f"{name_b} vs {name_a} on {result.tasks} shared tasks: "
              f"{_pct(result.mean_b)} vs {_pct(result.mean_a)} "
@@ -289,4 +341,6 @@ def format_comparison(name_a: str, name_b: str, result: Comparison) -> str:
             lines.append(f"  scored only in {label}: {', '.join(tasks)}")
     if changed:
         lines.append(changed)
+    if efforts:
+        lines.append(efforts)
     return "\n".join(lines)

@@ -2,7 +2,7 @@
 
     harbor run -d terminal-bench/terminal-bench@4.1.0 \\
         --agent-import-path venastine_bench.agent:Venastine \\
-        -m deepseek/deepseek-chat --ak ref=main
+        -m deepseek/deepseek-flash --effort high --ak ref=main
 
 Harbor builds the task's container; this adapter installs the harness
 into it and runs one chat-mode turn on the task's instruction, headless,
@@ -20,6 +20,17 @@ into the copy's config.yaml (`container_setup.py`), and one providers
 entry holding the key, mode 0600, outside the task's folder. The key is
 passed to that one setup step in its environment, never on a command
 line, which Harbor records.
+
+EFFORT. Harbor's `--effort` reaches this adapter as `reasoning_effort`
+and becomes the harness's own `--effort` (`effort.py`); `auto` sends none.
+With no effort given, the harness's config.yaml default applies, which
+`python -m venastine_bench run` never leaves to chance.
+
+SETUP TIME. Setup unpacks uv, Python 3.12 and the requirements in every
+trial's container, several trials at a time, and Harbor's default of six
+minutes for an agent's setup was too short on the first VPS run. The
+limit is 30 minutes (the owner's choice, 2026-12-13); Harbor's
+`--agent-setup-timeout-multiplier` still scales it.
 
 WHAT IT REPORTS. The harness's own `--usage-json` file becomes the
 trial's token counts; its database and log are kept in the trial's agent
@@ -40,7 +51,7 @@ from harbor.models.agent.context import AgentContext, ModelUsage
 from harbor.models.model_api_format import ModelApiFormat
 from harbor.models.trial.paths import EnvironmentPaths
 
-from venastine_bench import source, usage
+from venastine_bench import effort, source, usage
 
 #: The repository's uv pin (AGENTS.md, UV1); a docs-consistency test holds
 #: every `uv==` spelling to one version, and this URL names the same.
@@ -122,9 +133,12 @@ class Venastine(BaseInstalledAgent):
                         prefix maps to none (usage.PROVIDERS)
     shell_timeout       seconds per shell command (default 600)
     max_iterations      the harness's agent-loop cap (default: config.yaml's)
+    reasoning_effort    set by Harbor's --effort: one of effort.CHOICES
+                        (default: config.yaml's default_effort)
     """
 
-    capabilities = AgentCapabilities(base_url=True)
+    capabilities = AgentCapabilities(base_url=True, reasoning_effort=True)
+    DEFAULT_SETUP_TIMEOUT_SEC = 1800.0
     MODEL_CONNECTION = ModelConnectionSpec(
         supported_api_formats=[
             ModelApiFormat.OPENAI_CHAT_COMPLETIONS,
@@ -137,8 +151,10 @@ class Venastine(BaseInstalledAgent):
                  venastine_provider: str | None = None,
                  shell_timeout: int | str = 600,
                  max_iterations: int | str | None = None,
+                 reasoning_effort: str | None = None,
                  **kwargs: Any):
-        super().__init__(*args, **kwargs)
+        self._effort = effort.check(reasoning_effort or None)
+        super().__init__(*args, reasoning_effort=reasoning_effort, **kwargs)
         self._ref = source.check_ref(ref or source.DEFAULT_REF)
         self._repo = source.check_repo(repo or source.DEFAULT_REPO)
         self._provider_override = venastine_provider
@@ -208,6 +224,8 @@ class Venastine(BaseInstalledAgent):
         provider, model_id, key, endpoint = self._connection()
         providers_file = f"{STATE_DIR}/provider-entry.json"
         base_url = f" --base-url {shlex.quote(endpoint)}" if endpoint else ""
+        effort_flag = (f"--effort {shlex.quote(self._effort)} "
+                       if self._effort else "")
         # Step 1: the key, in this step's environment only.
         await self.exec_as_agent(
             environment,
@@ -236,6 +254,7 @@ class Venastine(BaseInstalledAgent):
                 f'"{SRC_DIR}/.venv/bin/python" "{SRC_DIR}/main.py" '
                 f"--provider {shlex.quote(provider)} "
                 f"--model {shlex.quote(model_id)} "
+                f"{effort_flag}"
                 f'--usage-json "{usage_path}" '
                 f"-- {shlex.quote(instruction)} "
                 f"</dev/null >{logs}/venastine.txt 2>&1; "
@@ -252,6 +271,7 @@ class Venastine(BaseInstalledAgent):
         metadata.update({"venastine_commit": self._packed.commit
                          if self._packed else None,
                          "venastine_ref": self._ref,
+                         "venastine_effort": self._effort,
                          "venastine_exit_code": _exit_code(
                              self.logs_dir / EXIT_FILE)})
         totals = usage.read(self.logs_dir / USAGE_FILE)

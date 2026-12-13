@@ -1,10 +1,11 @@
 """python -m venastine_bench: run a suite, then score and compare runs.
 
     python -m venastine_bench suites
-    python -m venastine_bench run tb41 -m deepseek/deepseek-chat
-    python -m venastine_bench run tb41 -m deepseek/deepseek-chat --ref my-branch
-    python -m venastine_bench run tb41 -m deepseek/deepseek-chat --ref my-branch \\
+    python -m venastine_bench run tb41 -m deepseek/deepseek-flash
+    python -m venastine_bench run tb41 -m deepseek/deepseek-flash --ref my-branch
+    python -m venastine_bench run tb41 -m deepseek/deepseek-flash --ref my-branch \\
         --repo https://github.com/someone/Venastine-Research-Harness
+    python -m venastine_bench run tb41 -m deepseek/deepseek-flash --effort max
     python -m venastine_bench report jobs/<job>
     python -m venastine_bench compare jobs/<main job> jobs/<branch job>
 
@@ -15,6 +16,11 @@ command and runs it; arguments after `--` go to Harbor unchanged. The model's ke
 way Harbor reads it (DEEPSEEK_API_KEY, ANTHROPIC_API_KEY, ...); this
 command never takes a key as an argument.
 
+Every trial runs at one reasoning effort, `high` unless --effort names
+another (`effort.py`), and tasks that ask for a GPU are left out unless
+--gpu is given (`gpu.py`). Both are saved beside the job's results, in
+venastine-bench.json, so `report` and `compare` can say what a run was.
+
 Harbor's anonymous usage telemetry is off for these runs unless
 HARBOR_TELEMETRY is already set.
 """
@@ -22,13 +28,15 @@ HARBOR_TELEMETRY is already set.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess  # nosec B404 - runs Harbor with an argument list
 import sys
+from datetime import datetime
 from pathlib import Path
 
-from venastine_bench import datasets, report, source
+from venastine_bench import datasets, effort, gpu, report, source
 
 BENCH_DIR = Path(__file__).resolve().parents[1]
 AGENT_PATH = "venastine_bench.agent:Venastine"
@@ -51,8 +59,9 @@ def harbor_executable() -> str:
     return found
 
 
-def run_command(args) -> list[str]:
-    """The `harbor run` command for these arguments."""
+def run_command(args, skipped=()) -> list[str]:
+    """The `harbor run` command for these arguments, leaving out the
+    tasks named in `skipped`."""
     command = [harbor_executable(), "run", "-a", ARMS[args.arm],
                "-m", args.model, "-k", str(args.samples),
                "-n", str(args.concurrency), "-o", str(args.jobs_dir)]
@@ -65,6 +74,15 @@ def run_command(args) -> list[str]:
                               if not args.path else args.smoke_tasks)]
     if args.job_name:
         command += ["--job-name", args.job_name]
+    command += gpu.exclude_args(skipped)
+    if args.effort != effort.AUTO:
+        # Harbor's own option: it reaches every agent as reasoning_effort,
+        # so the reference arm runs at the same level.
+        command += ["--effort", args.effort]
+    elif args.arm == "venastine":
+        # No effort for the provider, said out loud: without it the
+        # harness would fall back to its config.yaml default.
+        command += ["--ak", f"reasoning_effort={effort.AUTO}"]
     if args.arm == "venastine":
         command += ["--ak", f"ref={args.ref or source.DEFAULT_REF}"]
         if args.repo:
@@ -91,10 +109,39 @@ def _cmd_suites(_args) -> int:
     return 0
 
 
+def gpu_tasks(args) -> list[str]:
+    """The tasks this run leaves out because they ask for a GPU: none with
+    --gpu. A suite that cannot be read stops the run, rather than running
+    tasks that may each fail for want of a GPU."""
+    if args.gpu:
+        return []
+    try:
+        return gpu.find(dataset=None if args.path else
+                        datasets.get(args.suite).dataset, path=args.path)
+    except Exception as error:  # noqa: BLE001 -- any failure is a stop, said plainly
+        raise SystemExit(
+            f"could not read the tasks to find the ones that need a GPU "
+            f"({type(error).__name__}: {error}). Pass --gpu to run every "
+            "task without this check.") from None
+
+
+def _record(args, skipped, commit) -> None:
+    """What this run was, beside Harbor's results, for `report`."""
+    job = args.jobs_dir / args.job_name
+    if not job.is_dir():
+        return
+    record = {"arm": args.arm, "effort": args.effort,
+              "commit": commit, "gpu": bool(args.gpu),
+              "skipped_gpu_tasks": list(skipped)}
+    (job / report.RECORD).write_text(json.dumps(record, indent=2) + "\n",
+                                     encoding="utf-8")
+
+
 def _cmd_run(args) -> int:
     if args.arm != "venastine" and (args.ref or args.repo):
         raise SystemExit("--ref and --repo choose a Venastine build; the "
                          f"{args.arm} arm has none")
+    commit = None
     if args.arm == "venastine":
         # Resolve the ref once, here, and hand every trial the commit: a
         # branch that moves during the run cannot split it across builds.
@@ -105,20 +152,31 @@ def _cmd_run(args) -> int:
         print(f"testing {args.repo or source.DEFAULT_REPO} "
               f"{args.ref or source.DEFAULT_REF} = {commit}", flush=True)
         args.ref = commit
-    command = run_command(args)
+    skipped = gpu_tasks(args)
+    if skipped:
+        print(f"leaving out {len(skipped)} task(s) that need a GPU "
+              f"(--gpu runs them): {', '.join(skipped)}", flush=True)
+    # A name Harbor would otherwise pick, so the record lands in this job.
+    args.job_name = args.job_name or datetime.now().strftime("%Y-%m-%d__%H-%M-%S")
+    command = run_command(args, skipped)
     print("+ " + " ".join(command), flush=True)
-    return subprocess.run(command, env=run_env(), check=False).returncode  # nosec B603
+    code = subprocess.run(command, env=run_env(), check=False).returncode  # nosec B603
+    _record(args, skipped, commit)
+    return code
 
 
 def _cmd_report(args) -> int:
-    summary = report.summarize(report.load_job(args.job))
+    summary = report.summarize(report.load_job(args.job),
+                               report.load_record(args.job))
     print(report.format_summary(Path(args.job).name, summary))
     return 0
 
 
 def _cmd_compare(args) -> int:
-    a = report.summarize(report.load_job(args.baseline))
-    b = report.summarize(report.load_job(args.candidate))
+    a = report.summarize(report.load_job(args.baseline),
+                         report.load_record(args.baseline))
+    b = report.summarize(report.load_job(args.candidate),
+                         report.load_record(args.candidate))
     name_a, name_b = Path(args.baseline).name, Path(args.candidate).name
     if name_a == name_b:
         name_a, name_b = str(args.baseline), str(args.candidate)
@@ -151,7 +209,13 @@ def parser(prog: str = "python -m venastine_bench") -> argparse.ArgumentParser:
     run.add_argument("--path", type=Path,
                      help="a local task or dataset folder instead of a suite")
     run.add_argument("--smoke", action="store_true",
-                     help="only the suite's first few tasks")
+                     help="only the suite's first few tasks that can run")
+    run.add_argument("--effort", choices=effort.CHOICES, default=effort.DEFAULT,
+                     help="reasoning effort for every trial, on both arms "
+                     f"(default {effort.DEFAULT}; auto sends none)")
+    run.add_argument("--gpu", action="store_true",
+                     help="also run the tasks that ask for a GPU (left out "
+                     "by default, on every machine)")
     run.add_argument("--smoke-tasks", type=int, default=5,
                      help=argparse.SUPPRESS)
     run.add_argument("-k", "--samples", type=int, default=1,
