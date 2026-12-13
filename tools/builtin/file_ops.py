@@ -117,6 +117,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import re
 import tempfile
 from typing import Optional
 
@@ -361,7 +362,8 @@ def _protected_path_error(user_path: str, *, writing: bool = False,
         refused = None
         if writing:
             refused = (_git_write_error(resolved)
-                       or _hook_write_error(user_path, paths))
+                       or _hook_write_error(user_path, paths)
+                       or _windows_ambiguous_path_error(user_path, paths))
         return refused or _link_escape_error(user_path, paths)
     return (
         f"Refused: {via} '{segment}/', which holds this "
@@ -369,6 +371,37 @@ def _protected_path_error(user_path: str, *, writing: bool = False,
         "mcp.json, skills, agents). It is denied however the file tools are "
         "called."
     )
+
+
+def _windows_ambiguous_path_error(user_path: str,
+                                  paths: tuple[str, str]) -> Optional[str]:
+    """Refuse Windows write/edit paths whose components carry trailing dots,
+    trailing spaces, or NTFS alternate data stream colons (`:`).
+
+    Win32 silently strips trailing dots and spaces when creating files or
+    directories and resolves `:stream` suffixes to alternate data streams,
+    while `os.path.realpath` leaves non-existent components unchanged.
+    Protected/hook checks already normalize these spellings across all
+    platforms; refusing them outright on Windows closes the same ambiguity
+    for every write/edit path.
+    """
+    if os.name != "nt":
+        return None
+    for candidate in (user_path, paths[0]):
+        if not isinstance(candidate, str):
+            continue
+        _, tail = os.path.splitdrive(candidate)
+        for part in re.split(r"[\\/]", tail):
+            if not part or part in (".", ".."):
+                continue
+            if ":" in part or part.endswith(".") or part.endswith(" "):
+                return (
+                    f"Refused: {_quoted(user_path)} contains a trailing dot, "
+                    f"trailing space, or NTFS stream separator (':') in "
+                    f"path component {_quoted(part)}, which Windows silently "
+                    f"rewrites on disk. Use the canonical filename instead."
+                )
+    return None
 
 
 def _git_write_error(resolved: str) -> Optional[str]:

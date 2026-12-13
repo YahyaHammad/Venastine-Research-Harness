@@ -90,7 +90,11 @@ class TestOneBadRowLosesItsOwnKey:
                                provider_store.KEY_UNREADABLE: True}
         assert "B's key in the provider store does not decrypt" in caplog.text
 
-    def test_a_row_whose_settings_do_not_parse_keeps_its_key(self, keystore):
+    def test_a_row_whose_settings_do_not_parse_refuses_its_key(self, keystore):
+        """With schema v2 binding `fields` into the row AAD, corrupting or
+        tampering with `fields` must invalidate the key's GCM tag rather than
+        handing out the secret under missing/altered settings, while other
+        rows stay unaffected."""
         provider_store.create()
         provider_store.put("A", {"API_URL": "a"}, key="key-of-a")
         provider_store.put("B", {"API_URL": "b"}, key="key-of-b")
@@ -98,7 +102,7 @@ class TestOneBadRowLosesItsOwnKey:
             conn.execute("UPDATE providers SET fields='{not json' "
                          "WHERE name='B'")
         listed = provider_store.entries()
-        assert listed["B"] == {"API_KEY": "key-of-b"}
+        assert listed["B"] == {"API_KEY": "", provider_store.KEY_UNREADABLE: True}
         assert listed["A"]["API_KEY"] == "key-of-a"
 
     def test_a_launch_with_an_old_file_beside_a_bad_row_goes_on(

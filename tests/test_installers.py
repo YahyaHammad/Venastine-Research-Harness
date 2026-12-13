@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess  # nosec B404 - real local launcher fixture, no network or shell
@@ -1240,6 +1241,45 @@ class TestTheRealUv:
         assert "HARNESS RAN" in result.stdout
         assert json.loads(stamp.read_text())["installer"] == "uv"
         assert installed_module(stamp.parent).stat().st_nlink == 1
+
+
+class TestInstallerHardening:
+    """M-11 & M-12: BSD-portable mktemp template and Windows CWD lookup guard."""
+
+    def test_install_sh_mktemp_template_ends_with_x_run(self):
+        script = (REPO / "install.sh").read_text(encoding="utf-8")
+        templates = re.findall(r'mktemp\s+"([^"]+)"', script)
+        assert templates, "install.sh should invoke mktemp with a quoted template"
+        for template in templates:
+            assert re.search(r"X{6,}$", template), (
+                f"BSD/macOS mktemp requires trailing X's with no suffix: {template!r}"
+            )
+
+    def test_windows_installer_disables_cwd_executable_search(self, monkeypatch):
+        observed_before_which = []
+        monkeypatch.setattr(install, "_is_windows", lambda: True)
+        monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+
+        def fake_which(name):
+            observed_before_which.append(
+                os.environ.get("NoDefaultCurrentDirectoryInExePath")
+            )
+            return None
+
+        monkeypatch.setattr(install.shutil, "which", fake_which)
+        monkeypatch.setattr(install, "install", lambda *a, **kw: None)
+        assert install.main([]) == 0
+        assert observed_before_which == ["1"]
+
+        captured = {}
+
+        def fake_subprocess_run(argv, **kwargs):
+            captured["env"] = kwargs.get("env")
+
+        monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+        monkeypatch.setattr(install.subprocess, "run", fake_subprocess_run)
+        install.run(["python", "--version"])
+        assert captured["env"].get("NoDefaultCurrentDirectoryInExePath") == "1"
 
 
 class TestBenchInstallerHardening:

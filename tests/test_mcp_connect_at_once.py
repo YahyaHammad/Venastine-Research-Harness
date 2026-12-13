@@ -182,14 +182,30 @@ class TestEveryServerConnectsAtOnce:
 
     def test_three_servers_that_never_answer_cost_the_others_nothing(
             self, monkeypatch):
-        """The finding, at the shipped ratio of the two bounds -- 20 s per
-        server, 60 s for all -- scaled to 0.5 s and 1.5 s."""
+        """The finding, at the shipped bounds -- 20 s per server, the
+        manager's 55 s for every server, the caller's 60 s -- all scaled by
+        one factor, to 0.5 s, 1.375 s and 1.5 s.
+
+        All three, because the manager's limit is the caller's budget less
+        a margin of its own (MC2). Scaling the other two alone left that
+        margin at 5 s, so the manager's limit came to half of 1.5 s: 0.75 s,
+        0.25 s above the per-server bound where the shipped gap is 35 s. On
+        a loaded runner the stuck servers' timers started late enough for
+        the manager's limit to run out first, and each was reported as
+        still connecting when it ran out (batch 347, the v0.3.46 tag's
+        py313-info run). Holding the loop 0.3 s while the first server
+        starts fails that every time; at these bounds it passes."""
         _wire(monkeypatch, good1="ok", w1="never", w2="never", w3="never",
               good2="ok")
+        scale = 0.5 / client_module.SERVER_CONNECT_TIMEOUT_S
         monkeypatch.setattr(client_module, "SERVER_CONNECT_TIMEOUT_S", 0.5)
+        monkeypatch.setattr(client_module, "_CONNECT_MARGIN_S",
+                            client_module._CONNECT_MARGIN_S * scale)
+        budget = client_module.CONNECT_TIMEOUT_S * scale
+        assert client_module._connect_window(budget) == 1.375
         c = _client("good1", "w1", "w2", "w3", "good2")
         try:
-            c.connect_all(timeout=1.5)
+            c.connect_all(timeout=budget)
             assert list(c.clients) == ["good1", "good2"], c.failures
             assert list(c.failures) == ["w1", "w2", "w3"]
             for name in ("w1", "w2", "w3"):

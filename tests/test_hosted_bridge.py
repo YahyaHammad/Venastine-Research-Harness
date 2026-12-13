@@ -679,6 +679,76 @@ class TestASession:
         assert chunks == [b"line one"]
         assert "k1" not in sup.downloads
 
+    @pytest.mark.asyncio
+    async def test_deliver_file_blocks_cross_session_overwrite_and_caps_pending(
+            self, tmp_path):
+        sup = _supervisor(tmp_path)
+        owner = supervisor.Session(
+            sup, supervisor.SessionPaths.under(tmp_path / "owner"), keep_dir=False)
+        other = supervisor.Session(
+            sup, supervisor.SessionPaths.under(tmp_path / "other"), keep_dir=False)
+        sock_owner, sock_other = _FakeSocket(), _FakeSocket()
+
+        start_owner = json.dumps({
+            "type": "deliver_file_start", "key": "shared-key",
+            "path": "report.txt", "mime_type": "text/plain",
+            "encoding": "utf-8", "open_method": "browser",
+        }).encode()
+        assert await owner._on_meta(sock_owner, start_owner) is False
+        assert sup.downloads["shared-key"].session is owner
+        assert sup.downloads["shared-key"].open_method == "download"
+
+        # Another session cannot hijack or overwrite an existing download key.
+        start_other = json.dumps({
+            "type": "deliver_file_start", "key": "shared-key",
+            "path": "hijack.html", "mime_type": "text/html",
+        }).encode()
+        assert await other._on_meta(sock_other, start_other) is False
+        assert sup.downloads["shared-key"].session is owner
+        assert sup.downloads["shared-key"].name == "report.txt"
+        assert sock_other.texts == []
+
+        # Per-session pending download cap prevents unbounded memory growth.
+        for idx in range(supervisor.MAX_DOWNLOADS_PER_SESSION + 5):
+            packet = json.dumps({
+                "type": "deliver_file_start", "key": f"cap-{idx}",
+                "path": f"file-{idx}.txt",
+            }).encode()
+            await owner._on_meta(sock_owner, packet)
+        owner_entries = [d for d in sup.downloads.values() if d.session is owner]
+        assert len(owner_entries) == supervisor.MAX_DOWNLOADS_PER_SESSION
+
+        # Stopping the session purges every pending download it owned.
+        await owner.stop()
+        assert all(d.session is not owner for d in sup.downloads.values())
+
+    @pytest.mark.asyncio
+    async def test_deliver_file_sanitizes_mime_type_and_encoding(self, tmp_path):
+        sup = _supervisor(tmp_path)
+        session = supervisor.Session(
+            sup, supervisor.SessionPaths.under(tmp_path / "s"), keep_dir=False)
+        sock = _FakeSocket()
+        for idx, (mime, enc, want_mime, want_enc) in enumerate([
+            ("text/html", "utf-8", "application/octet-stream", "utf-8"),
+            ("image/svg+xml", "utf-8", "application/octet-stream", "utf-8"),
+            ("text/plain\r\nSet-Cookie: a=1", "utf-8", "application/octet-stream", "utf-8"),
+            ("text/plain; charset=utf-7", "utf-8", "application/octet-stream", "utf-8"),
+            ("text/plain", "utf-8\r\nX-Injected: 1", "text/plain", None),
+            ("text/plain", "not-a-real-codec", "text/plain", None),
+            ("text/markdown", "utf-8", "text/markdown", "utf-8"),
+        ]):
+            key = f"san-{idx}"
+            meta = json.dumps({
+                "type": "deliver_file_start", "key": key,
+                "path": "note.txt", "mime_type": mime, "encoding": enc,
+                "open_method": "browser",
+            }).encode()
+            await session._on_meta(sock, meta)
+            entry = sup.downloads[key]
+            assert entry.mime_type == want_mime
+            assert entry.encoding == want_enc
+            assert entry.open_method == "download"
+
 
 class TestStaleSessionsAreSwept:
     """Batch 168. What a killed bridge left of its visitors' sessions goes
@@ -764,6 +834,23 @@ class TestWhoMayOpenASession:
         assert bridge.origin_allowed({"origin": "https://demo.hf.space"})
         assert bridge.origin_allowed({"origin": "http://localhost:7860",
                                       "host": "localhost:7860"})
+        # Spoofed X-Forwarded-Host must not widen the allowed origin set by default.
+        assert not bridge.origin_allowed({
+            "origin": "https://evil.example",
+            "host": "demo.hf.space",
+            "x-forwarded-host": "evil.example",
+        })
+        assert not bridge.origin_allowed({
+            "origin": "javascript://demo.hf.space",
+            "host": "demo.hf.space",
+        })
+        # Explicit opt-in still permits trusted-proxy deployments to use X-Forwarded-Host.
+        opt_in = web.Bridge(bridge.supervisor, trust_forwarded_host=True)
+        assert opt_in.origin_allowed({
+            "origin": "https://proxy.example",
+            "host": "127.0.0.1:7860",
+            "x-forwarded-host": "proxy.example",
+        })
 
     def test_a_ticket_opens_once_and_not_late(self, tmp_path, monkeypatch):
         bridge = web.build_bridge(env={}, root=tmp_path)
@@ -1074,6 +1161,75 @@ class TestTheRoutes:
                           if supervisor.PACE_DIR_NAME not in p.parts)
         assert bridge.supervisor.sessions == {}
         assert left == [], left
+
+    def test_download_forces_attachment_sandbox_csp_and_safe_mime(self, tmp_path):
+        sup = _supervisor(tmp_path)
+        session = supervisor.Session(
+            sup, supervisor.SessionPaths.under(tmp_path / "dl"), keep_dir=False)
+        async def _noop_send_meta(_payload):
+            return None
+        session.send_meta = _noop_send_meta
+        # Even a Download entry carrying open_method="browser", active HTML/SVG
+        # MIME type, or CR/LF header injection must be served as a sandboxed
+        # attachment with application/octet-stream.
+        html_entry = supervisor.Download(
+            session=session,
+            name='evil"\r\nX-Split: 1.html',
+            mime_type="text/html",
+            encoding="utf-8\r\nSet-Cookie: bad=1",
+            open_method="browser",
+        )
+        html_entry.chunks.put_nowait(b"<script>alert(1)</script>")
+        html_entry.chunks.put_nowait(b"")
+        sup.downloads["html1"] = html_entry
+
+        svg_entry = supervisor.Download(
+            session=session,
+            name="pic.svg",
+            mime_type="image/svg+xml",
+            encoding="utf-8",
+            open_method="browser",
+        )
+        svg_entry.chunks.put_nowait(b"<svg onload=alert(1)/>")
+        svg_entry.chunks.put_nowait(b"")
+        sup.downloads["svg1"] = svg_entry
+
+        txt_entry = supervisor.Download(
+            session=session,
+            name="report.txt",
+            mime_type="text/plain",
+            encoding="utf-8",
+            open_method="download",
+        )
+        txt_entry.chunks.put_nowait(b"hello")
+        txt_entry.chunks.put_nowait(b"")
+        sup.downloads["txt1"] = txt_entry
+
+        bridge = web.Bridge(sup)
+        with self._client(bridge) as client:
+            r_html = client.get("/download/html1")
+            assert r_html.status_code == 200
+            assert r_html.headers["content-disposition"].startswith("attachment;")
+            assert "inline" not in r_html.headers["content-disposition"]
+            assert r_html.headers["content-type"] == "application/octet-stream"
+            assert r_html.headers["content-security-policy"] == "default-src 'none'; sandbox"
+            assert r_html.headers["x-content-type-options"] == "nosniff"
+            assert r_html.headers["cache-control"] == "no-store"
+            assert "set-cookie" not in r_html.headers
+            assert "x-split" not in r_html.headers
+
+            r_svg = client.get("/download/svg1")
+            assert r_svg.status_code == 200
+            assert r_svg.headers["content-disposition"] == 'attachment; filename="pic.svg"'
+            assert r_svg.headers["content-type"] == "application/octet-stream"
+            assert r_svg.headers["content-security-policy"] == "default-src 'none'; sandbox"
+
+            r_txt = client.get("/download/txt1")
+            assert r_txt.status_code == 200
+            assert r_txt.headers["content-disposition"] == 'attachment; filename="report.txt"'
+            assert r_txt.headers["content-type"] == "text/plain; charset=utf-8"
+            assert r_txt.headers["content-security-policy"] == "default-src 'none'; sandbox"
+            assert r_txt.content == b"hello"
 
     def test_the_landing_page_names_each_modelscope_site_where_it_signs_in(
             self, tmp_path):
