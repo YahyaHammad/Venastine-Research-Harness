@@ -37521,3 +37521,49 @@ the suite with no new workflow (CL4), and no entries backfilled for §151-§153 
 **Learned.** A `.jsonl` record costs the documentation bound nothing: `read_project_doc` counts
 `.md`, `.markdown`, `.rst` and `.txt` files, so a ledger directory grows without moving the number
 AGENTS.md states, where a README inside it would have.
+
+## Batch (number set at merge) -- The harness records which skills are used (ROADMAP_v4 §155, SU1-SU6) (2026-12-13)
+
+**Found.** The December 2026 review of agent-harness research (P7) noted that nothing recorded
+whether a skill was ever loaded. Progressive disclosure (§14) puts every discovered skill's name and
+description in every system prompt, so a skill nobody uses costs a line on every turn and cannot be
+told apart from one used daily. The skill creator planned next makes this matter more, because a
+skill the model writes for itself needs weeding by use.
+
+**Decided with the owner**, in §155's record: both the model's loads and a person's activations,
+each marked with its source (SU1); name, tier, source, time and thread, never arguments or text
+(SU2); `skill_usage.jsonl` beside `app.db`, rotated at 1 MiB with one old file, listed in
+`docs/PRIVACY.md` with no per-thread delete (SU3); `/skill usage` in both shells, with never-used and
+quiet learned skills named as suggestions only (SU5); and the thread taken from the registry's
+`memory` injection (SU6). For SU6 the owner first chose a ContextVar set around each run, then chose
+the registry once it was found that the loop is a generator, so a value set around it would have to
+be reset from whichever context resumed it last.
+
+**Built.**
+- **`skills/usage.py`** (new): the ledger and its summary. A failed write logs at INFO and returns
+  False (SU4).
+- **`tools/builtin/load_skill.py`**, **`skills/tui_commands.py`**, **`cli_commands.py`**: the three
+  places a use happens, and `/skill usage`.
+- **`docs/PRIVACY.md`**, **`package.json`** (`neverDistribute`), **`.gitignore`**,
+  **`.gitattributes`**: the stored-files row, the wipe commands and the three exclusions; in a clone
+  the ledger lands in the folder you run in, as `app.db` does. `venastine --venastine-doctor` prints
+  its path.
+- **`tests/test_skill_usage.py`** (34), and an autouse fixture in `tests/conftest.py` that gives each
+  test its own ledger. Stacked on §154's branch.
+
+**Verification.**
+- `tests/test_skill_usage.py` (34) passes. Each of these broke a test when made in a copy: the link
+  check removed (1 failed), the file created 0644 (1), a write failure raised (3), rotation removed
+  (2), `load_skill` not recording (1), a torn line not skipped (1), quiet flagged for any skill rather
+  than learned ones (1), a linked file read (1), and either shell not recording an activation (1
+  each).
+- The full suite on Linux (Python 3.11), stacked on §154's branch: 13,625 passed, 61 skipped, and
+  the same 12 host-only failures as `main`. No `skill_usage.jsonl` was left in the checkout or the
+  home folder afterwards. The count moved to 13698 in the README, AGENTS.md and ARCHITECTURE.md.
+- ruff is clean. bandit finds nothing in the changed files and `bandit-count-check` reports no pair
+  grew. gitleaks finds nothing in the branch's tree. CodeQL finds nothing new (one existing import
+  cycle note on `load_skill.py`'s `config_loader` import, unchanged). No requirements file changed.
+
+**Learned.** A value that has to follow one run is easiest to get from what the registry already
+injects into a tool. A ContextVar around a generator is set and reset in whichever context drives it
+at that moment, which a background worker can change between two steps.

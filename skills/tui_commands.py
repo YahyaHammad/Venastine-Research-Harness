@@ -16,6 +16,7 @@ manager, which holds no state of its own (K3).
 """
 
 from agents.manager import manager as agents
+from skills import usage
 from skills.manager import manager as skills
 from tui.commands import bind
 from tui.commands import registry as commands
@@ -49,7 +50,8 @@ def _list(app) -> None:
     app._transcript.write_system(
         "Skills (* = active):\n" + "\n".join(lines)
         + f"\nActive: {active}."
-        + "\n/skill <name> to activate, /skill off <name>, /skill clear."
+        + "\n/skill <name> to activate, /skill off <name>, /skill clear,"
+        + " /skill usage."
     )
 
 
@@ -59,6 +61,12 @@ def _cmd_skill(app, args: str) -> None:
     args = (args or "").strip()
     if not args:
         _list(app)
+        return
+
+    if args == "usage":
+        # ROADMAP_v4 §155 (SU5): read-only, and a suggestion at most.
+        app._transcript.write_system("\n".join(usage.report_lines(
+            skills.all().values(), usage.read_all())))
         return
 
     if args == "clear":
@@ -88,6 +96,9 @@ def _cmd_skill(app, args: str) -> None:
         app._transcript.write_system(f"{skill.name} is already active.")
         return
 
+    # §155 (SU1): a person's activation is a use, recorded with the thread
+    # it was made in -- None before the shell has one.
+    usage.record_use(skill, "person", getattr(app, "_session_thread", None))
     app._transcript.write_system(
         f"Activated {skill.name} — {skill.description}. "
         "Its full instructions now apply to every turn until /skill off.")

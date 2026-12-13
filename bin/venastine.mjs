@@ -634,6 +634,8 @@ function doctor(python, rt) {
           + (fs.existsSync(localProviders) ? `; ${localProviders} ${localImport(cwd)}` : '')}`,
     `  .env          : ${env.AGENT_ENV_FILE || findEnvFile() || '(none found)'}`,
     `  app.db        : ${env.APP_DB_PATH || path.join(cwd, 'app.db')}`,
+    // ROADMAP_v4 §155 (SU3): the skill usage ledger follows app.db.
+    `  skill usage   : ${path.join(path.dirname(env.APP_DB_PATH || path.join(cwd, 'app.db')), 'skill_usage.jsonl')}`,
     `  log file      : ${env.AGENT_LOG_FILE || path.join(cwd, 'logs', 'app.log')}`,
     `  output dir    : ${env.AGENT_OUTPUT_DIR || path.join(cwd, 'output')}`,
     `  workspace     : ${env.AGENT_WORKSPACE || cwd} (unless config.yaml's workspace_dir names another)`,
