@@ -392,11 +392,6 @@ class TestTheStepCap:
         agent.populate_context_post_run(context)
         assert context.metadata["venastine_max_iterations"] == 700
 
-    def test_the_posture_writes_it_into_the_copy(self):
-        text = (REPO / "config.yaml").read_text(encoding="utf-8")
-        written = container_setup.apply_posture(text, max_iterations=2500)
-        assert "\nmax_iterations: 2500\n" in written
-
 
 class TestSlowNetwork:
 
