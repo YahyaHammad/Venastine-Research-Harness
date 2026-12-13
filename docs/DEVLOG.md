@@ -37488,3 +37488,36 @@ by its opening.
 field can be listed so the model is prompted to fill it while the handler defaults it. A validator
 that reads `required` alone treats those as errors; the schema's `default` is what tells the two
 apart, and only shell's four tools use the pattern today.
+
+## Batch (number set at merge) -- A change to what the model sees or how a run is scored records what it was expected to do (ROADMAP_v4 §154, CL1-CL5) (2026-12-13)
+
+**Found.** The December 2026 review of agent-harness research (P12) pointed out that the record says
+why a change was made but not what it was expected to change. ROADMAP_v3's researcher feedback had
+already proposed the rule (ME4: no change that alters a score, a pass or a prompt ships without a
+measurement behind it), and nothing held a prediction, a measurement or a verdict, so a change that
+did nothing read the same as one that worked and a route tried and dropped left no trace.
+
+**Decided with the owner**, in §154's record: one JSONL file per change in `docs/changes/` (CL1),
+the rule covering scores, passes, prompts and wording the model sees, stated in this file and not
+enforced by path (CL2), a strict schema with a kept change needing a measurement (CL3), checked by
+the suite with no new workflow (CL4), and no entries backfilled for §151-§153 (CL5).
+
+**Built.**
+- **`scripts/change_ledger.py`** (new): `check` and `list`. It writes nothing.
+- **`AGENTS.md`**: the rule in Conventions and a line in "Before calling a change done".
+- **`tests/test_change_ledger.py`** (50). Stacked on §153's branch.
+
+**Verification.**
+- `tests/test_change_ledger.py` (50) passes. Each of these broke a test when made in a copy: a kept
+  change allowed with no measurement (2 failed), unknown keys accepted (1), links followed (1), dates
+  allowed to go back (1), and a decision allowed before other lines (1).
+- The full suite on Linux (Python 3.11), stacked on §153's branch: 13,591 passed, 61 skipped, and
+  the same 12 host-only failures as `main`. The count moved to 13664 in the README, AGENTS.md and
+  ARCHITECTURE.md.
+- ruff is clean. bandit finds nothing in the changed files and `bandit-count-check` reports no pair
+  grew. gitleaks finds nothing in the branch's tree. CodeQL finds nothing in the new files. No
+  requirements file changed.
+
+**Learned.** A `.jsonl` record costs the documentation bound nothing: `read_project_doc` counts
+`.md`, `.markdown`, `.rst` and `.txt` files, so a ledger directory grows without moving the number
+AGENTS.md states, where a README inside it would have.
