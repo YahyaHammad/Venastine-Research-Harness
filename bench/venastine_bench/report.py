@@ -151,7 +151,8 @@ def _read_json(path: Path):
 
 
 def load_record(job_dir) -> dict:
-    """What `run` saved about a job, as {"effort", "skipped_gpu_tasks"}.
+    """What `run` saved about a job, as {"effort", "max_iterations",
+    "skipped_gpu_tasks"}.
 
     A job `run` did not start (Harbor run directly) has no record; its
     effort is then read from Harbor's own job config, where Harbor's
@@ -170,7 +171,11 @@ def load_record(job_dir) -> dict:
     skipped = record.get("skipped_gpu_tasks")
     skipped = ([str(name) for name in skipped] if isinstance(skipped, list)
                else [])
-    return {"effort": effort, "skipped_gpu_tasks": skipped}
+    steps = record.get("max_iterations")
+    steps = (steps if isinstance(steps, int) and not isinstance(steps, bool)
+             else None)
+    return {"effort": effort, "max_iterations": steps,
+            "skipped_gpu_tasks": skipped}
 
 
 @dataclass
@@ -188,6 +193,7 @@ class Summary:
     checksums: dict = field(default_factory=dict)  # task -> its checksums
     effort: str | None = None    # the run's effort, None if not known
     skipped: list = field(default_factory=list)   # left out: need a GPU
+    step_cap: int | None = None  # the harness's step cap, None if not known
 
 
 def summarize(trials: list[Trial], record: dict | None = None) -> Summary:
@@ -220,6 +226,7 @@ def summarize(trials: list[Trial], record: dict | None = None) -> Summary:
                    for task in tasks},
         effort=(record or {}).get("effort"),
         skipped=list((record or {}).get("skipped_gpu_tasks") or []),
+        step_cap=(record or {}).get("max_iterations"),
     )
 
 
@@ -237,6 +244,7 @@ class Comparison:
     only_b: list
     changed: list = field(default_factory=list)  # same name, other content
     efforts: tuple = (None, None)  # (a's, b's), as the runs recorded them
+    step_caps: tuple = (None, None)
 
 
 def _changed(a: Summary, b: Summary, task: str) -> bool:
@@ -278,6 +286,7 @@ def compare(a: Summary, b: Summary, *, resamples: int = 10000,
         only_b=sorted(set(b.tasks) - set(a.tasks)),
         changed=changed,
         efforts=(a.effort, b.effort),
+        step_caps=(a.step_cap, b.step_cap),
     )
 
 
@@ -304,6 +313,8 @@ def format_summary(name: str, summary: Summary) -> str:
         f"output {_count(summary.tokens['n_output_tokens'])}",
     ]
     lines.append(f"  effort: {summary.effort or 'not recorded'}")
+    if summary.step_cap is not None:
+        lines.append(f"  step cap: {summary.step_cap}")
     if summary.skipped:
         lines.append(f"  left out, need a GPU: {', '.join(summary.skipped)}")
     if summary.cost_usd is not None:
@@ -321,9 +332,15 @@ def format_comparison(name_a: str, name_b: str, result: Comparison) -> str:
                f"{effort_a or 'not recorded'}, {name_b}: "
                f"{effort_b or 'not recorded'}), so the gap is not only "
                "the code's" if effort_a != effort_b else None)
+    cap_a, cap_b = result.step_caps
+    caps = (f"  the runs had different step caps ({name_a}: "
+            f"{cap_a or 'not recorded'}, {name_b}: {cap_b or 'not recorded'}), "
+            "so the gap is not only the code's"
+            if cap_a != cap_b and None not in (cap_a, cap_b) else None)
     if not result.tasks:
         return "\n".join(filter(None, [
-            f"{name_a} and {name_b} share no scored task", changed, efforts]))
+            f"{name_a} and {name_b} share no scored task", changed, efforts,
+            caps]))
     sign = "+" if result.delta >= 0 else ""
     lines = [f"{name_b} vs {name_a} on {result.tasks} shared tasks: "
              f"{_pct(result.mean_b)} vs {_pct(result.mean_a)} "
@@ -343,4 +360,6 @@ def format_comparison(name_a: str, name_b: str, result: Comparison) -> str:
         lines.append(changed)
     if efforts:
         lines.append(efforts)
+    if caps:
+        lines.append(caps)
     return "\n".join(lines)

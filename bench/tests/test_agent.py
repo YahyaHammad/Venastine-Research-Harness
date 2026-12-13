@@ -334,3 +334,80 @@ class TestFindingGpuTasks:
         config = DatasetConfig(path=tmp_path, exclude_task_names=args[1::2], n_tasks=2)
         names = [task.path.name for task in asyncio.run(config.get_task_configs())]
         assert names == ["a", "c"]
+
+
+class TestAMissingKey:
+    """The first smoke run started without DEEPSEEK_API_KEY: every trial
+    installed the harness and then failed at its key step. Now Harbor's
+    preflight stops the run before a trial starts."""
+
+    def _preflight(self, monkeypatch, **config):
+        from harbor.agents.factory import AgentFactory
+        from harbor.models.trial.config import AgentConfig
+        AgentFactory.run_preflight(AgentConfig(
+            import_path="venastine_bench.agent:Venastine",
+            kwargs={"ref": "main"}, **config))
+
+    def test_a_providers_own_endpoint_needs_its_key(self, monkeypatch):
+        monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+        with pytest.raises(Exception, match="DEEPSEEK_API_KEY"):
+            self._preflight(monkeypatch, model_name="deepseek/deepseek-flash")
+
+    def test_with_the_key_the_run_goes_ahead(self, monkeypatch):
+        monkeypatch.setenv("DEEPSEEK_API_KEY", KEY)
+        self._preflight(monkeypatch, model_name="deepseek/deepseek-flash")
+
+    def test_an_endpoint_you_name_may_be_keyless(self, monkeypatch):
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        self._preflight(monkeypatch, model_name="openai/mock-model",
+                        base_url="http://localhost:9/v1")
+
+    def test_a_trial_with_no_key_stops_before_any_step(
+            self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        monkeypatch.setattr(agent, "_connection",
+                            lambda: ("DEEPSEEK", "deepseek-flash", "", None))
+        env = FakeEnvironment()
+        with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"):
+            _run(agent.run("do the task", env, AgentContext()))
+        assert env.calls == []
+
+
+class TestTheStepCap:
+
+    def test_a_trial_gets_2500_steps_unless_told(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.install(env))
+        assert "--max-iterations 2500" in env.commands()[-1]
+        assert adapter.DEFAULT_MAX_ITERATIONS == 2500
+
+    def test_a_cap_below_one_is_refused(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="at least 1"):
+            _agent(tmp_path, monkeypatch, max_iterations="0")
+
+    def test_the_cap_is_kept_with_the_trial(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch, max_iterations="700")
+        context = AgentContext()
+        agent.populate_context_post_run(context)
+        assert context.metadata["venastine_max_iterations"] == 700
+
+    def test_the_posture_writes_it_into_the_copy(self):
+        text = (REPO / "config.yaml").read_text(encoding="utf-8")
+        written = container_setup.apply_posture(text, max_iterations=2500)
+        assert "\nmax_iterations: 2500\n" in written
+
+
+class TestSlowNetwork:
+
+    def test_every_download_waits_and_retries(self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.install(env))
+        install = env.commands()[-1]
+        assert "export UV_HTTP_TIMEOUT=120 UV_HTTP_RETRIES=5;" in install
+        assert install.index("UV_HTTP_RETRIES") < install.index("uv python install")
+        script = adapter.install_uv_script()
+        assert "curl -fsSL --retry 5" in script and "--connect-timeout 30" in script
+        assert "wget -q --tries=5 --timeout=60" in script
+        assert "timeout=600" in script

@@ -4,7 +4,7 @@ Numbers for harness changes, instead of impressions. `venastine-bench` runs
 the harness on open agent benchmarks with [Harbor](https://github.com/laude-institute/harbor)
 (Apache-2.0), the framework Terminal-Bench and most agentic benchmarks now
 ship in, then scores a run and compares two. The design record is
-`docs/ROADMAP_v4.md`, the benchmark runner's section (BR1-BR12).
+`docs/ROADMAP_v4.md`, the benchmark runner's section (BR1-BR13).
 
 It is a separate tool beside the harness, not part of it: its own Python
 environment (3.12+, which Harbor needs), never in the pip or npm package,
@@ -67,6 +67,17 @@ reads each task's `task.toml` before the run, passes Harbor one `-x` per GPU
 task, and prints and records the names. `--smoke` takes its first five
 tasks from what is left. The run's settings (arm, effort, commit, the tasks
 left out) go in `venastine-bench.json` in the job folder.
+
+**A trial gets 2500 steps** unless `--max-iterations` names another
+number. The harness's own `config.yaml` stops a turn at 100, which suits a
+person at a terminal who can tell it to go on; a benchmark task has nobody
+to do that. 2500 lets a long task finish and still ends a loop on a task
+that sets no time limit. The run records the cap, and `compare` warns when
+two runs had different ones.
+
+**A missing key stops the run before any trial starts**, naming the
+variable (`DEEPSEEK_API_KEY` for `deepseek/...`). An endpoint you name with
+`--base-url`, such as a local model, may need none.
 
 **Setup gets 30 minutes** per trial, because each container installs uv,
 Python and the harness's requirements, and a busy machine running several

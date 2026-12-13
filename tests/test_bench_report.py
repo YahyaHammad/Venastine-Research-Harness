@@ -254,9 +254,9 @@ class TestTheRunCommand:
     def test_a_run_resolves_the_ref_once_and_passes_the_commit(self, monkeypatch, tmp_path):
         commit = "c" * 40
         resolved, ran = [], []
-        monkeypatch.setattr(cli.source, "resolve",
+        monkeypatch.setattr(cli.source, "pack",
                             lambda repo, ref: resolved.append((repo, ref))
-                            or (Path("."), commit))
+                            or type("P", (), {"commit": commit}))
         monkeypatch.setattr(cli.subprocess, "run", lambda command, **_:
                             ran.append(command) or type("R", (), {"returncode": 0}))
         monkeypatch.setattr(cli.gpu, "find", lambda **_: [])
@@ -268,7 +268,7 @@ class TestTheRunCommand:
     def test_an_unknown_ref_stops_before_harbor(self, monkeypatch):
         def refuse(repo, ref):
             raise cli.source.SourceError("no such ref")
-        monkeypatch.setattr(cli.source, "resolve", refuse)
+        monkeypatch.setattr(cli.source, "pack", refuse)
         monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: pytest.fail("ran"))
         with pytest.raises(SystemExit, match="no such ref"):
             cli.main(["run", "tb41", "-m", "x/y", "--ref", "nope"])
@@ -368,7 +368,7 @@ class TestGpuTasks:
     def _run(self, monkeypatch, tmp_path, *argv, found=("org/gpu-task",)):
         ran, asked = [], []
         monkeypatch.setattr(cli, "harbor_executable", lambda: "harbor")
-        monkeypatch.setattr(cli.source, "resolve", lambda repo, ref: (Path("."), "c" * 40))
+        monkeypatch.setattr(cli.source, "pack", lambda repo, ref: type("P", (), {"commit": "c" * 40}))
 
         def find(**kwargs):
             asked.append(kwargs)
@@ -390,7 +390,8 @@ class TestGpuTasks:
         assert command[command.index("-x") + 1] == "org/gpu-task"
         assert "need a GPU" in capsys.readouterr().out
         record = report.load_record(next(tmp_path.iterdir()))
-        assert record == {"effort": "high", "skipped_gpu_tasks": ["org/gpu-task"]}
+        assert record == {"effort": "high", "max_iterations": 2500,
+                          "skipped_gpu_tasks": ["org/gpu-task"]}
 
     def test_gpu_runs_them_without_looking(self, monkeypatch, tmp_path):
         command, asked = self._run(monkeypatch, tmp_path, "--gpu")
@@ -398,7 +399,7 @@ class TestGpuTasks:
 
     def test_an_unreadable_suite_stops_the_run(self, monkeypatch, tmp_path):
         monkeypatch.setattr(cli, "harbor_executable", lambda: "harbor")
-        monkeypatch.setattr(cli.source, "resolve", lambda repo, ref: (Path("."), "c" * 40))
+        monkeypatch.setattr(cli.source, "pack", lambda repo, ref: type("P", (), {"commit": "c" * 40}))
 
         def find(**_):
             raise OSError("registry unreachable")
@@ -422,7 +423,8 @@ class TestWhatARunWas:
         job = _job(tmp_path, "j", [_trial("t", 1, reward=1.0)])
         (job / "config.json").write_text(json.dumps(
             {"agents": [{"kwargs": {"reasoning_effort": "low"}}]}), encoding="utf-8")
-        assert report.load_record(job) == {"effort": "low", "skipped_gpu_tasks": []}
+        assert report.load_record(job) == {"effort": "low", "max_iterations": None,
+                                           "skipped_gpu_tasks": []}
         bare = _job(tmp_path, "k", [_trial("t", 1, reward=1.0)])
         assert report.load_record(bare)["effort"] is None
 
@@ -434,6 +436,57 @@ class TestWhatARunWas:
         assert "different efforts (a: high, b: max)" in text
         same = report.format_comparison("a", "b", report.compare(a, a))
         assert "different efforts" not in same
+
+
+class TestTheStepCap:
+    """A trial's step cap: 2500 unless --max-iterations says otherwise
+    (owner decision), recorded with the run and shown by report and
+    compare, because a run cut short scores lower for a reason that is
+    not the code's."""
+
+    def test_the_cap_is_recorded_and_reported(self, tmp_path):
+        job = _job(tmp_path, "j", [_trial("t", 1, reward=1.0)])
+        (job / report.RECORD).write_text(json.dumps(
+            {"effort": "high", "max_iterations": 2500}), encoding="utf-8")
+        record = report.load_record(job)
+        assert record["max_iterations"] == 2500
+        text = report.format_summary("j", report.summarize(report.load_job(job), record))
+        assert "step cap: 2500" in text
+
+    def test_a_cap_that_is_not_a_number_is_not_recorded(self, tmp_path):
+        job = _job(tmp_path, "j", [_trial("t", 1, reward=1.0)])
+        (job / report.RECORD).write_text(json.dumps(
+            {"max_iterations": True}), encoding="utf-8")
+        assert report.load_record(job)["max_iterations"] is None
+
+    def test_a_comparison_across_caps_says_so(self):
+        a = report.summarize([], {"max_iterations": 100})
+        b = report.summarize([], {"max_iterations": 2500})
+        a.tasks, b.tasks = {"t": 0.0}, {"t": 1.0}
+        text = report.format_comparison("a", "b", report.compare(a, b))
+        assert "different step caps (a: 100, b: 2500)" in text
+        unknown = report.summarize([], {})
+        unknown.tasks = {"t": 0.0}
+        assert "step caps" not in report.format_comparison(
+            "u", "b", report.compare(unknown, b))
+
+    def test_a_cap_below_one_is_refused(self, capsys):
+        with pytest.raises(SystemExit):
+            cli.parser().parse_args(["run", "tb41", "-m", "a/b",
+                                     "--max-iterations", "0"])
+
+    def test_the_reference_arm_records_no_cap(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(cli, "harbor_executable", lambda: "harbor")
+        monkeypatch.setattr(cli.gpu, "find", lambda **_: [])
+
+        def run(command, **_):
+            (tmp_path / command[command.index("--job-name") + 1]).mkdir()
+            return type("R", (), {"returncode": 0})
+        monkeypatch.setattr(cli.subprocess, "run", run)
+        assert cli.main(["run", "tb41", "-m", "a/b", "--arm", "mini-swe-agent",
+                         "-o", str(tmp_path)]) == 0
+        record = json.loads((next(tmp_path.iterdir()) / report.RECORD).read_text())
+        assert record["max_iterations"] is None and record["arm"] == "mini-swe-agent"
 
 
 class TestTheSuites:

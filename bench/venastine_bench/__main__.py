@@ -37,6 +37,7 @@ from datetime import datetime
 from pathlib import Path
 
 from venastine_bench import datasets, effort, gpu, report, source
+from venastine_bench.limits import DEFAULT_MAX_ITERATIONS
 
 BENCH_DIR = Path(__file__).resolve().parents[1]
 AGENT_PATH = "venastine_bench.agent:Venastine"
@@ -109,6 +110,13 @@ def _cmd_suites(_args) -> int:
     return 0
 
 
+def _positive(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
 def gpu_tasks(args) -> list[str]:
     """The tasks this run leaves out because they ask for a GPU: none with
     --gpu. A suite that cannot be read stops the run, rather than running
@@ -131,6 +139,8 @@ def _record(args, skipped, commit) -> None:
     if not job.is_dir():
         return
     record = {"arm": args.arm, "effort": args.effort,
+              "max_iterations": (args.max_iterations or DEFAULT_MAX_ITERATIONS
+                                 if args.arm == "venastine" else None),
               "commit": commit, "gpu": bool(args.gpu),
               "skipped_gpu_tasks": list(skipped)}
     (job / report.RECORD).write_text(json.dumps(record, indent=2) + "\n",
@@ -145,8 +155,11 @@ def _cmd_run(args) -> int:
     if args.arm == "venastine":
         # Resolve the ref once, here, and hand every trial the commit: a
         # branch that moves during the run cannot split it across builds.
+        # Pack it here too: the mirror holds no file contents until a pack
+        # asks for them, and a trial that fetched them mid-run failed when
+        # the network was busy with image pulls. Trials reuse this archive.
         try:
-            _, commit = source.resolve(args.repo, args.ref)
+            commit = source.pack(args.repo, args.ref).commit
         except source.SourceError as error:
             raise SystemExit(str(error)) from None
         print(f"testing {args.repo or source.DEFAULT_REPO} "
@@ -227,7 +240,9 @@ def parser(prog: str = "python -m venastine_bench") -> argparse.ArgumentParser:
                      help="harness provider entry, when the model's "
                      "provider has no default mapping")
     run.add_argument("--shell-timeout", type=int, dest="shell_timeout")
-    run.add_argument("--max-iterations", type=int, dest="max_iterations")
+    run.add_argument("--max-iterations", type=_positive, dest="max_iterations",
+                     help="the harness's step cap per trial (default "
+                     f"{DEFAULT_MAX_ITERATIONS}; venastine arm only)")
     run.epilog = "Arguments after -- are passed to harbor run unchanged."
     run.set_defaults(func=_cmd_run)
 

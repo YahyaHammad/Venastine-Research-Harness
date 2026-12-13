@@ -43,7 +43,10 @@ import shlex
 from pathlib import Path, PurePosixPath
 from typing import Any, override
 
-from harbor.agents.agent_auth_resolution import ModelConnectionSpec
+from harbor.agents.agent_auth_resolution import (
+    ModelConnectionSpec,
+    require_api_key_for_default_endpoint,
+)
 from harbor.agents.capabilities import AgentCapabilities
 from harbor.agents.installed.base import BaseInstalledAgent, with_prompt_template
 from harbor.environments.base import BaseEnvironment
@@ -52,11 +55,17 @@ from harbor.models.model_api_format import ModelApiFormat
 from harbor.models.trial.paths import EnvironmentPaths
 
 from venastine_bench import effort, source, usage
+from venastine_bench.limits import DEFAULT_MAX_ITERATIONS
 
 #: The repository's uv pin (AGENTS.md, UV1); a docs-consistency test holds
 #: every `uv==` spelling to one version, and this URL names the same.
 UV_VERSION = "0.13.4"
 PYTHON_VERSION = "3.12"
+
+#: Every download in the install step waits and retries rather than
+#: failing a trial on one slow moment: trials share the machine's
+#: network with Docker's image pulls.
+UV_NETWORK = "UV_HTTP_TIMEOUT=120 UV_HTTP_RETRIES=5"
 
 #: uv's release archives for that version, by target, with the sha256 its
 #: release lists. The container checks the download against these, so a
@@ -109,10 +118,11 @@ def install_uv_script() -> str:
         '*) echo "no uv build for $target" >&2; exit 1;; esac; '
         'tmp="$(mktemp -d)"; '
         f'url="{UV_URL.format(target="$target")}"; '
-        'if command -v curl >/dev/null 2>&1; then curl -fsSL -o "$tmp/uv.tgz" "$url"; '
-        'elif command -v wget >/dev/null 2>&1; then wget -qO "$tmp/uv.tgz" "$url"; '
+        'if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 30 '
+        '--max-time 600 -o "$tmp/uv.tgz" "$url"; '
+        'elif command -v wget >/dev/null 2>&1; then wget -q --tries=5 --timeout=60 -O "$tmp/uv.tgz" "$url"; '
         'else python3 -c "import sys,urllib.request as u; '
-        'open(sys.argv[2],\'wb\').write(u.urlopen(sys.argv[1]).read())" '
+        'open(sys.argv[2],\'wb\').write(u.urlopen(sys.argv[1],timeout=600).read())" '
         '"$url" "$tmp/uv.tgz"; fi; '
         'echo "$sum  $tmp/uv.tgz" | sha256sum -c - >/dev/null; '
         'tar -xzf "$tmp/uv.tgz" -C "$tmp"; '
@@ -132,7 +142,7 @@ class Venastine(BaseInstalledAgent):
     venastine_provider  harness provider entry, when the model's provider
                         prefix maps to none (usage.PROVIDERS)
     shell_timeout       seconds per shell command (default 600)
-    max_iterations      the harness's agent-loop cap (default: config.yaml's)
+    max_iterations      the harness's agent-loop cap (default 2500)
     reasoning_effort    set by Harbor's --effort: one of effort.CHOICES
                         (default: config.yaml's default_effort)
     """
@@ -160,13 +170,26 @@ class Venastine(BaseInstalledAgent):
         self._provider_override = venastine_provider
         self._shell_timeout = int(shell_timeout)
         self._max_iterations = (int(max_iterations)
-                                if max_iterations not in (None, "") else None)
+                                if max_iterations not in (None, "")
+                                else DEFAULT_MAX_ITERATIONS)
+        if self._max_iterations < 1:
+            raise ValueError("max_iterations must be at least 1")
         self._packed: source.Packed | None = None
 
     @staticmethod
     @override
     def name() -> str:
         return "venastine"
+
+    @classmethod
+    @override
+    def check_model_credentials(cls, connection, *, kwargs, env,
+                                explicit_env=None) -> None:
+        """Refuse a run, before any trial starts, when a provider's own
+        endpoint has no key. The harness has no login of its own: without a
+        key every trial would install and then fail at its key step. An
+        endpoint you name (a local model) may need none."""
+        require_api_key_for_default_endpoint(connection, cls.name())
 
     def _pack(self) -> source.Packed:
         if self._packed is None:
@@ -187,14 +210,14 @@ class Venastine(BaseInstalledAgent):
                 environment, ("curl", "ca_certificates"))
         await environment.upload_file(packed.archive, UPLOAD_ARCHIVE)
         await environment.upload_file(SETUP_SCRIPT, UPLOAD_SETUP)
-        posture = f"--shell-timeout {self._shell_timeout}"
-        if self._max_iterations is not None:
-            posture += f" --max-iterations {self._max_iterations}"
+        posture = (f"--shell-timeout {self._shell_timeout} "
+                   f"--max-iterations {self._max_iterations}")
         await self.exec_as_agent(
             environment,
             command=(
                 "set -euo pipefail; "
                 'export PATH="$HOME/.local/bin:$PATH"; '
+                f"export {UV_NETWORK}; "
                 f"{install_uv_script()}; "
                 f'rm -rf "{SRC_DIR}"; mkdir -p "{SRC_DIR}" "{STATE_DIR}"; '
                 f'tar -xzf {UPLOAD_ARCHIVE} -C "{SRC_DIR}"; '
@@ -222,6 +245,11 @@ class Venastine(BaseInstalledAgent):
     async def run(self, instruction: str, environment: BaseEnvironment,
                   context: AgentContext) -> None:
         provider, model_id, key, endpoint = self._connection()
+        if not key:
+            raise RuntimeError(
+                f"no API key reached the {provider} trial: set the model's "
+                "key variable (for deepseek/..., DEEPSEEK_API_KEY) where "
+                "you run Harbor")
         providers_file = f"{STATE_DIR}/provider-entry.json"
         base_url = f" --base-url {shlex.quote(endpoint)}" if endpoint else ""
         effort_flag = (f"--effort {shlex.quote(self._effort)} "
@@ -272,6 +300,7 @@ class Venastine(BaseInstalledAgent):
                          if self._packed else None,
                          "venastine_ref": self._ref,
                          "venastine_effort": self._effort,
+                         "venastine_max_iterations": self._max_iterations,
                          "venastine_exit_code": _exit_code(
                              self.logs_dir / EXIT_FILE)})
         totals = usage.read(self.logs_dir / USAGE_FILE)
