@@ -86,11 +86,17 @@ def check_repo(url: str) -> str:
     return url
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def _git(args, cwd: Path, *, capture=True) -> str:
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    if _is_windows():
+        env["NoDefaultCurrentDirectoryInExePath"] = "1"
     result = subprocess.run(  # nosec B603, B607 - argv list, git from PATH
         ["git", *args], cwd=cwd, check=False,
-        capture_output=capture, text=True,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        capture_output=capture, text=True, env=env)
     if result.returncode != 0:
         raise SourceError(f"git {args[0]} failed: "
                           f"{(result.stderr or '').strip()[:400]}")

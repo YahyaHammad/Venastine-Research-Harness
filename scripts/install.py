@@ -121,7 +121,22 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
+def _windows_safe_env(env=None):
+    if not _is_windows():
+        return env
+    merged = dict(env) if env is not None else os.environ.copy()
+    merged["NoDefaultCurrentDirectoryInExePath"] = "1"
+    return merged
+
+
 def run(argv, **kwargs):
+    env = _windows_safe_env(kwargs.get("env"))
+    if env is not None:
+        kwargs = {**kwargs, "env": env}
     subprocess.run(argv, check=True, **kwargs)  # nosec B603 - explicit interpreter and argument list, no shell
 
 
@@ -325,7 +340,7 @@ def probe_python(argv):
     venv (BENCH_PROBE); None otherwise, including when it cannot start."""
     try:
         result = subprocess.run([*argv, "-c", BENCH_PROBE], check=False, capture_output=True,  # nosec B603 - fixed probe, argument list
-                                text=True, timeout=30)
+                                text=True, timeout=30, env=_windows_safe_env())
     except (OSError, subprocess.SubprocessError):
         return None
     lines = result.stdout.strip().splitlines()
@@ -337,8 +352,10 @@ def bench_python(uv=None):
     names on PATH (the `py` launcher's on Windows), then one uv already has.
     Nothing is ever downloaded."""
     candidates = [[sys.executable]]
-    if os.name == "nt" and shutil.which("py"):
-        candidates += [["py", f"-{name.removeprefix('python')}"] for name in BENCH_PYTHON_NAMES]
+    if _is_windows():
+        py = shutil.which("py")
+        if py:
+            candidates += [[py, f"-{name.removeprefix('python')}"] for name in BENCH_PYTHON_NAMES]
     candidates += [[found] for found in map(shutil.which, BENCH_PYTHON_NAMES) if found]
     for argv in candidates:
         found = probe_python(argv)
@@ -348,7 +365,8 @@ def bench_python(uv=None):
         try:
             result = subprocess.run([uv, "python", "find", "--system", "--no-python-downloads",  # nosec B603 - fixed arguments
                                      ">={}.{}".format(*BENCH_PYTHON)],
-                                    check=False, capture_output=True, text=True, timeout=60)
+                                    check=False, capture_output=True, text=True, timeout=60,
+                                    env=_windows_safe_env())
         except (OSError, subprocess.SubprocessError):
             return None
         lines = result.stdout.strip().splitlines()
@@ -403,8 +421,11 @@ def install_bench(app, bin_dir, uv=None, previous=None, cwd=None):
     try:
         digest = hashlib.sha256(requirements.read_bytes()).hexdigest()
         record = None
-        if (previous and previous.get("requirements_sha256") == digest
-                and Path(previous.get("python", "")).is_file()
+        if (isinstance(previous, dict)
+                and previous.get("requirements_sha256") == digest
+                and isinstance(previous.get("python"), str)
+                and previous["python"]
+                and Path(previous["python"]).is_file()
                 and probe_python([previous["python"]])):
             record = {**previous, "reused": True}
         else:
@@ -535,6 +556,10 @@ def install(ref, root, bin_dir, modify_path=False, uv=None, bench=True):
 
 
 def main(argv=None):
+    if _is_windows():
+        # Prevent Windows shutil.which / child processes from resolving bare
+        # executables (e.g. `uv`, `py`) out of an untrusted current directory.
+        os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default=os.environ.get("VENASTINE_REF", "main"), help="GitHub branch, tag, or full commit ID (default: main)")
     parser.add_argument("--install-dir", type=Path, default=Path(os.environ.get("VENASTINE_INSTALL_DIR", Path.home() / ".local/share/venastine")))

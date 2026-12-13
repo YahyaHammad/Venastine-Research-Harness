@@ -213,6 +213,17 @@ class TestTheSetupScriptRefusesARealCheckout:
             ["posture", str(home / container_setup.COPY_PATH)]) == 2
         assert (real / "config.yaml").read_bytes() == before
 
+    def test_a_symlinked_config_yaml_is_refused(self, home):
+        if os.name == "nt":
+            pytest.skip("symlinks need privileges on Windows")
+        real = _copy(home / "install")
+        root = home / container_setup.COPY_PATH
+        root.mkdir(parents=True)
+        (root / "config.yaml").symlink_to(real / "config.yaml")
+        before = (real / "config.yaml").read_bytes()
+        assert container_setup.main(["posture", str(root)]) == 2
+        assert (real / "config.yaml").read_bytes() == before
+
     def test_the_unpacked_copy_is_set(self, home):
         root = _copy(home / container_setup.COPY_PATH)
         assert container_setup.main(["posture", str(root), "--shell-timeout",
@@ -275,6 +286,16 @@ class TestTheProvidersFile:
         assert container_setup.main(["providers", str(self._example(tmp_path)),
                                      str(out), "OPENAI"]) == 1
         assert not out.exists()
+
+    def test_keyless_custom_base_url_is_allowed(self, tmp_path, monkeypatch, home):
+        monkeypatch.delenv(container_setup.KEY_ENV, raising=False)
+        out = home / container_setup.STATE_PATH / "provider-entry.json"
+        assert container_setup.main(
+            ["providers", str(self._example(tmp_path)), str(out), "OPENAI",
+             "--base-url", "http://127.0.0.1:11434/v1"]) == 0
+        data = json.loads(out.read_text(encoding="utf-8"))
+        assert data["OPENAI"]["API_KEY"] == ""
+        assert data["OPENAI"]["API_URL"] == "http://127.0.0.1:11434/v1"
 
     def test_an_unknown_provider_is_an_error(self, tmp_path, monkeypatch, home):
         monkeypatch.setenv(container_setup.KEY_ENV, "sk-test-not-real")

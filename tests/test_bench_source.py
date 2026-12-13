@@ -219,3 +219,16 @@ class TestTheMirror:
         second = source._remote_mirror(url.lower() + ".git/")
         assert first == second and first.is_relative_to(tmp_path)
         assert calls == ["clone", "fetch"]
+
+    def test_git_disables_windows_cwd_executable_search(self, tmp_path, monkeypatch):
+        captured = {}
+
+        def fake_run(argv, **kwargs):
+            captured["env"] = kwargs.get("env")
+            return subprocess.CompletedProcess(argv, 0, stdout="ok\n", stderr="")
+
+        monkeypatch.setattr(source, "_is_windows", lambda: True)
+        monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+        monkeypatch.setattr(source.subprocess, "run", fake_run)
+        assert source._git(["status"], cwd=tmp_path) == "ok\n"
+        assert captured["env"]["NoDefaultCurrentDirectoryInExePath"] == "1"

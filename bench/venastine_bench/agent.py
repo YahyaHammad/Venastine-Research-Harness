@@ -169,6 +169,8 @@ class Venastine(BaseInstalledAgent):
         self._repo = source.check_repo(repo or source.DEFAULT_REPO)
         self._provider_override = venastine_provider
         self._shell_timeout = int(shell_timeout)
+        if self._shell_timeout < 1:
+            raise ValueError("shell_timeout must be at least 1")
         self._max_iterations = (int(max_iterations)
                                 if max_iterations not in (None, "")
                                 else DEFAULT_MAX_ITERATIONS)
@@ -245,7 +247,7 @@ class Venastine(BaseInstalledAgent):
     async def run(self, instruction: str, environment: BaseEnvironment,
                   context: AgentContext) -> None:
         provider, model_id, key, endpoint = self._connection()
-        if not key:
+        if not key and not endpoint:
             raise RuntimeError(
                 f"no API key reached the {provider} trial: set the model's "
                 "key variable (for deepseek/..., DEEPSEEK_API_KEY) where "
@@ -269,10 +271,13 @@ class Venastine(BaseInstalledAgent):
         # Step 2: the run. The task's working folder is the workspace;
         # state and logs go to the trial's agent folder, which Harbor
         # copies out. stdin is empty, so the chat loop ends after the
-        # first turn (a piped run is headless).
+        # first turn (a piped run is headless). An EXIT trap removes the
+        # providers file as soon as this step finishes or receives a signal,
+        # so the key does not stay on disk for verifiers or post-run reads.
         await self.exec_as_agent(
             environment,
             command=(
+                f"trap 'rm -f \"{providers_file}\"' EXIT; "
                 'WORKDIR="$(pwd)"; '
                 f'rm -f "{usage_path}"; '
                 f'AGENT_WORKSPACE="$WORKDIR" '
@@ -285,11 +290,11 @@ class Venastine(BaseInstalledAgent):
                 f"{effort_flag}"
                 f'--usage-json "{usage_path}" '
                 f"-- {shlex.quote(instruction)} "
-                f"</dev/null >{logs}/venastine.txt 2>&1; "
+                f'</dev/null >"{logs}/venastine.txt" 2>&1; '
                 # The harness's exit status is a result, not a setup failure:
                 # keep it for the report and let the verifier score the task.
                 # A redirect, not a pipe to tee: after a pipe `$?` is tee's.
-                f"echo $? > {logs}/{EXIT_FILE}"
+                f'echo $? > "{logs}/{EXIT_FILE}"'
             ),
         )
 

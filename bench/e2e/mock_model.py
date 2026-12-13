@@ -19,12 +19,15 @@ Stdlib only: the check runs it with whatever Python is on the host.
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = "mock-model"
 USAGE = {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
+MAX_BODY_BYTES = 4 * 1024 * 1024
 
 
 def reply(body: dict, command: str) -> dict:
@@ -60,10 +63,20 @@ def _chunks(message: dict):
 class Handler(BaseHTTPRequestHandler):
     shell_command = "true"
     log_path = None
+    expected_token = None
     lock = threading.Lock()
 
     def log_message(self, *_args):  # quiet
         pass
+
+    def _authorized(self) -> bool:
+        if not self.expected_token:
+            return True
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Bearer "):
+            return False
+        token = auth.removeprefix("Bearer ")
+        return hmac.compare_digest(token, self.expected_token)
 
     def _send_json(self, status: int, payload: dict) -> None:
         data = json.dumps(payload).encode()
@@ -83,6 +96,9 @@ class Handler(BaseHTTPRequestHandler):
             log.write(json.dumps(entry) + "\n")
 
     def do_GET(self):  # noqa: N802 - the stdlib's name
+        if not self._authorized():
+            self._send_json(401, {"error": {"message": "unauthorized"}})
+            return
         self._record(None)
         if self.path.rstrip("/").endswith("/models"):
             self._send_json(200, {"object": "list", "data": [
@@ -91,7 +107,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": {"message": "not found"}})
 
     def do_POST(self):  # noqa: N802 - the stdlib's name
-        length = int(self.headers.get("Content-Length") or 0)
+        if not self._authorized():
+            self._send_json(401, {"error": {"message": "unauthorized"}})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._send_json(400, {"error": {"message": "bad content-length"}})
+            return
+        if length < 0:
+            self._send_json(400, {"error": {"message": "bad content-length"}})
+            return
+        if length > MAX_BODY_BYTES:
+            self._send_json(413, {"error": {"message": "body too large"}})
+            return
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
@@ -129,6 +158,7 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
     Handler.shell_command = args.command
     Handler.log_path = args.log
+    Handler.expected_token = os.environ.get("MOCK_MODEL_TOKEN") or None
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"mock model on http://{args.host}:{server.server_port}/v1",
           flush=True)

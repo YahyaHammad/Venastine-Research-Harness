@@ -164,7 +164,8 @@ def main(argv=None) -> int:
     key = "sk-e2e-" + secrets.token_hex(16)
     mock = subprocess.Popen(  # nosec B603
         [sys.executable, str(HERE / "mock_model.py"), "--host", "0.0.0.0",  # nosec B104
-         "--port", str(port), "--log", str(log), "--command", COMMAND])
+         "--port", str(port), "--log", str(log), "--command", COMMAND],
+        env={**os.environ, "MOCK_MODEL_TOKEN": key})
     try:
         time.sleep(1)
         jobs = root / "jobs"

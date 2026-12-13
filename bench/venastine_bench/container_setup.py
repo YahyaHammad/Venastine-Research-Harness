@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -170,9 +171,40 @@ def refuse_root(root: Path) -> str | None:
     here = Path(__file__).resolve().parents
     if len(here) > 2 and root == here[2]:
         return f"{root} is the checkout this script came from"
-    if not (root / "config.yaml").is_file():
+    config = root / "config.yaml"
+    if config.is_symlink():
+        return f"{config} is a symlink, not a benchmark copy"
+    if not config.is_file():
         return f"{root} has no config.yaml"
     return None
+
+
+def _read_regular(path: Path) -> str:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path} is not a regular file")
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            fd = -1
+            return handle.read()
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _write_regular(path: Path, text: str) -> None:
+    flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path} is not a regular file")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write(text)
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -206,11 +238,11 @@ def main(argv=None) -> int:
             print(f"refused: {refused}", file=sys.stderr)
             return 2
         config = Path(args.root) / "config.yaml"
-        text = apply_posture(config.read_text(encoding="utf-8"),
+        text = apply_posture(_read_regular(config),
                              shell_timeout=args.shell_timeout,
                              max_iterations=args.max_iterations)
-        config.write_text(text, encoding="utf-8")
-        wrong = check_posture(config.read_text(encoding="utf-8"))
+        _write_regular(config, text)
+        wrong = check_posture(_read_regular(config))
         if wrong:
             print(f"posture did not hold: {wrong}", file=sys.stderr)
             return 1
@@ -218,12 +250,12 @@ def main(argv=None) -> int:
         return 0
 
     key = os.environ.get(KEY_ENV, "")
-    if not key:
+    if not key and not args.base_url:
         print(f"{KEY_ENV} is empty: no key for the run", file=sys.stderr)
         return 1
     out = Path(args.out)
     state = Path.home().resolve() / STATE_PATH
-    if out.parent.resolve() != state:
+    if out.parent.resolve() != state or out.name in ("", ".", ".."):
         print(f"refused: {out} is not in ~/{STATE_PATH}", file=sys.stderr)
         return 2
     example = json.loads(Path(args.example).read_text(encoding="utf-8"))

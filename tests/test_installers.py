@@ -1240,3 +1240,54 @@ class TestTheRealUv:
         assert "HARNESS RAN" in result.stdout
         assert json.loads(stamp.read_text())["installer"] == "uv"
         assert installed_module(stamp.parent).stat().st_nlink == 1
+
+
+class TestBenchInstallerHardening:
+
+    def test_windows_bench_helpers_disable_cwd_executable_search(self, monkeypatch):
+        monkeypatch.setattr(install, "_is_windows", lambda: True)
+        monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+
+        observed_before_which = []
+
+        def fake_which(name):
+            observed_before_which.append(
+                (name, os.environ.get("NoDefaultCurrentDirectoryInExePath")))
+            return None
+
+        monkeypatch.setattr(install.shutil, "which", fake_which)
+        monkeypatch.setattr(install, "install", lambda *a, **kw: None)
+        assert install.main([]) == 0
+        assert observed_before_which == [("uv", "1")]
+
+        monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+        calls = []
+
+        def fake_subprocess_run(argv, **kwargs):
+            calls.append((argv, kwargs.get("env")))
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="")
+
+        monkeypatch.setattr(install.subprocess, "run", fake_subprocess_run)
+        monkeypatch.setattr(
+            install.shutil, "which",
+            lambda name: "C:/Windows/py.exe" if name == "py" else None)
+        install.bench_python(uv="C:/tools/uv.exe")
+        assert calls
+        assert all(env and env.get("NoDefaultCurrentDirectoryInExePath") == "1"
+                   for _, env in calls)
+        py_calls = [argv for argv, _ in calls
+                    if len(argv) >= 2 and argv[1].startswith("-3.")]
+        assert py_calls and all(argv[0] == "C:/Windows/py.exe" for argv in py_calls)
+
+    def test_install_bench_ignores_non_string_previous_python(self, tmp_path, monkeypatch):
+        app = tmp_path / "app"
+        (app / "bench").mkdir(parents=True)
+        req = app / "bench" / "requirements.txt"
+        req.write_text("harbor==0.28.0\n", encoding="utf-8")
+        (app / "bench" / "cli.py").write_text("", encoding="utf-8")
+        digest = hashlib.sha256(req.read_bytes()).hexdigest()
+        monkeypatch.setattr(install, "bench_python", lambda uv=None: None)
+        notes = install.install_bench(
+            app, tmp_path / "bin", previous={"requirements_sha256": digest, "python": 123})
+        assert notes and notes[0][0] is True
+        assert "none was found" in notes[0][1]

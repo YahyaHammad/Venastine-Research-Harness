@@ -44,7 +44,11 @@ commit. A local checkout is never read, so push a change to benchmark it.
 
 **The key** comes from the environment and never from an argument. The
 adapter passes it into the task container as an environment variable, and
-`container_setup.py` writes it to a providers file there, mode 0600.
+`container_setup.py` writes it to a providers file there, mode 0600; an
+`EXIT` trap deletes that file as soon as the trial step ends. Because the
+harness runs tools inside the task container as the same container user
+while a trial is active, use a dedicated, spend-capped API key for
+benchmark runs (especially on web-enabled suites).
 
 **The benchmark posture.** In the task container, and only there, every
 file and shell tool is on and nothing asks: a benchmark task has nobody to

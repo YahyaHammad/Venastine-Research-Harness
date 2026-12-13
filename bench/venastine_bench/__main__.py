@@ -117,6 +117,16 @@ def _positive(text: str) -> int:
     return value
 
 
+def _job_name(text: str) -> str:
+    if (not text or not text.strip() or text.startswith("-")
+            or text in (".", "..") or "/" in text or "\\" in text
+            or ".." in text
+            or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text)):
+        raise argparse.ArgumentTypeError(
+            "must be a single folder name without slashes, '..' or a leading '-'")
+    return text
+
+
 def gpu_tasks(args) -> list[str]:
     """The tasks this run leaves out because they ask for a GPU: none with
     --gpu. A suite that cannot be read stops the run, rather than running
@@ -229,17 +239,17 @@ def parser(prog: str = "python -m venastine_bench") -> argparse.ArgumentParser:
     run.add_argument("--gpu", action="store_true",
                      help="also run the tasks that ask for a GPU (left out "
                      "by default, on every machine)")
-    run.add_argument("--smoke-tasks", type=int, default=5,
+    run.add_argument("--smoke-tasks", type=_positive, default=5,
                      help=argparse.SUPPRESS)
-    run.add_argument("-k", "--samples", type=int, default=1,
+    run.add_argument("-k", "--samples", type=_positive, default=1,
                      help="trials per task (default 1)")
-    run.add_argument("-n", "--concurrency", type=int, default=4)
+    run.add_argument("-n", "--concurrency", type=_positive, default=4)
     run.add_argument("-o", "--jobs-dir", type=Path, default=Path("jobs"))
-    run.add_argument("--job-name")
+    run.add_argument("--job-name", type=_job_name)
     run.add_argument("--venastine-provider", dest="venastine_provider",
                      help="harness provider entry, when the model's "
                      "provider has no default mapping")
-    run.add_argument("--shell-timeout", type=int, dest="shell_timeout")
+    run.add_argument("--shell-timeout", type=_positive, dest="shell_timeout")
     run.add_argument("--max-iterations", type=_positive, dest="max_iterations",
                      help="the harness's step cap per trial (default "
                      f"{DEFAULT_MAX_ITERATIONS}; venastine arm only)")

@@ -523,3 +523,79 @@ class TestTheSuites:
     def test_an_unknown_suite_names_the_known_ones(self):
         with pytest.raises(ValueError, match="tb41"):
             datasets.get("nope")
+
+
+class TestBenchInputValidation:
+
+    @pytest.mark.parametrize("bad", [
+        "", " ", ".", "..", "../escape", "a/b", "a\\b", "--flag", "-x", "a\nb",
+    ])
+    def test_job_name_rejects_traversal_and_options(self, bad):
+        with pytest.raises(SystemExit):
+            cli.parser().parse_args(["run", "tb41", "-m", "a/b", "--job-name", bad])
+
+    @pytest.mark.parametrize("flag,value", [
+        ("--shell-timeout", "0"),
+        ("--shell-timeout", "-5"),
+        ("--samples", "0"),
+        ("--concurrency", "0"),
+    ])
+    def test_positive_numeric_flags_refuse_non_positive(self, flag, value):
+        with pytest.raises(SystemExit):
+            cli.parser().parse_args(["run", "tb41", "-m", "a/b", flag, value])
+
+
+class TestMockModelHardening:
+
+    def test_expected_token_and_body_size_limits(self, tmp_path):
+        import http.client
+        import importlib.util
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        spec = importlib.util.spec_from_file_location(
+            "bench_e2e_mock_model", REPO / "bench" / "e2e" / "mock_model.py")
+        mock_model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mock_model)
+
+        log = tmp_path / "requests.jsonl"
+        token = "e2e-" + "unit-test-token"
+
+        class TestHandler(mock_model.Handler):
+            shell_command = "true"
+            log_path = str(log)
+            expected_token = token
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), TestHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            host, port = server.server_address
+            conn = http.client.HTTPConnection(host, port, timeout=5)
+            conn.request("GET", "/v1/models")
+            assert conn.getresponse().status == 401
+            conn.close()
+
+            conn = http.client.HTTPConnection(host, port, timeout=5)
+            conn.request("GET", "/v1/models",
+                         headers={"Authorization": f"Bearer {token}"})
+            assert conn.getresponse().status == 200
+            conn.close()
+
+            conn = http.client.HTTPConnection(host, port, timeout=5)
+            conn.request("POST", "/v1/chat/completions", body=b"",
+                         headers={"Authorization": f"Bearer {token}",
+                                  "Content-Length": "not-a-number"})
+            assert conn.getresponse().status == 400
+            conn.close()
+
+            conn = http.client.HTTPConnection(host, port, timeout=5)
+            conn.request("POST", "/v1/chat/completions", body=b"",
+                         headers={"Authorization": f"Bearer {token}",
+                                  "Content-Length": str(mock_model.MAX_BODY_BYTES + 1)})
+            assert conn.getresponse().status == 413
+            conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)

@@ -93,6 +93,14 @@ class TestTheKey:
         run_step = env.calls[-1]
         assert "main.py" in run_step[1] and run_step[2] == {}
 
+    def test_the_run_step_cleans_up_the_providers_file_on_exit(
+            self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        env = FakeEnvironment()
+        _run(agent.run("do the task", env, AgentContext()))
+        command = env.commands()[-1]
+        assert f'trap \'rm -f "{adapter.STATE_DIR}/provider-entry.json"\' EXIT;' in command
+
 
 class TestTheRun:
 
@@ -112,13 +120,14 @@ class TestTheRun:
         agent = _agent(tmp_path, monkeypatch)
         env = FakeEnvironment()
         _run(agent.run("x", env, AgentContext()))
-        assert env.commands()[-1].rstrip().endswith(f"/{adapter.EXIT_FILE}")
+        assert env.commands()[-1].rstrip().endswith(f'/{adapter.EXIT_FILE}"')
 
     def test_the_exit_code_kept_is_the_harnesss_own(
             self, tmp_path, monkeypatch, packed):
         """Run the step's command in a real bash, with a stand-in harness
         that writes a line and exits 3: the file must say 3, not the 0 a
-        pipe's last command would have given."""
+        pipe's last command would have given, and the EXIT trap removes
+        the providers file."""
         import os
         import shutil
         import subprocess  # nosec B404 - runs the step's own command in bash
@@ -133,6 +142,9 @@ class TestTheRun:
         python.parent.mkdir(parents=True)
         python.write_text("#!/bin/sh\necho ran\nexit 3\n", encoding="utf-8")
         python.chmod(0o755)
+        providers_file = home / ".venastine-bench" / "state" / "provider-entry.json"
+        providers_file.parent.mkdir(parents=True)
+        providers_file.write_text('{"DEEPSEEK": {"API_KEY": "temp"}}', encoding="utf-8")
         monkeypatch.setattr(adapter.EnvironmentPaths, "agent_dir", logs)
         agent = _agent(tmp_path, monkeypatch)
         env = FakeEnvironment()
@@ -142,6 +154,7 @@ class TestTheRun:
             env={**os.environ, "HOME": str(home)}, check=True)
         assert (logs / adapter.EXIT_FILE).read_text(encoding="utf-8").strip() == "3"
         assert (logs / "venastine.txt").read_text(encoding="utf-8") == "ran\n"
+        assert not providers_file.exists()
 
     def test_an_unmapped_provider_needs_a_name(self, tmp_path, monkeypatch, packed):
         monkeypatch.setenv("TOGETHERAI_API_KEY", KEY)
@@ -372,8 +385,23 @@ class TestAMissingKey:
             _run(agent.run("do the task", env, AgentContext()))
         assert env.calls == []
 
+    def test_a_keyless_custom_endpoint_is_allowed_at_run(
+            self, tmp_path, monkeypatch, packed):
+        agent = _agent(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            agent, "_connection",
+            lambda: ("OPENAI", "local-model", None, "http://127.0.0.1:11434/v1"))
+        env = FakeEnvironment()
+        _run(agent.run("do the task", env, AgentContext()))
+        assert len(env.calls) == 2
+        assert "--base-url http://127.0.0.1:11434/v1" in env.commands()[0]
+
 
 class TestTheStepCap:
+
+    def test_shell_timeout_below_one_is_refused(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="at least 1"):
+            _agent(tmp_path, monkeypatch, shell_timeout="0")
 
     def test_a_trial_gets_2500_steps_unless_told(self, tmp_path, monkeypatch, packed):
         agent = _agent(tmp_path, monkeypatch)
