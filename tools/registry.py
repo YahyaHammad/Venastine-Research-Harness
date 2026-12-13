@@ -66,6 +66,7 @@ from tools.builtin import (
     pin,
     probability_stats,
     project_docs,
+    propose_skill,
     read_source,
     remember,
     shell,
@@ -822,6 +823,7 @@ class ToolRegistry:
         self, tool_name: str, params: dict,
         context: Optional["ToolContext"] = None,
         memory=None,
+        parent_run: Optional["RunInfo"] = None,
     ) -> Optional[str]:
         """Extra text for the approval prompt, or None.
 
@@ -831,6 +833,11 @@ class ToolRegistry:
 
         A composed address (§148, UP3) is said first, in
         `url_supply.NOTICE`, before anything the tool adds.
+
+        ROADMAP_v4 §156 (SC6). A notice callable that names `parent_run`
+        or `memory` receives the run's identity and its conversation, by
+        the same opt-in a handler uses; every other notice is still called
+        with `(params, context)` alone.
         """
         spec = self._tools.get(tool_name)
         if spec is None:
@@ -841,7 +848,11 @@ class ToolRegistry:
         if spec.approval_notice is None:
             return composed
         try:
-            own = spec.approval_notice(params, context)
+            wanted = self._declared_injections(spec.approval_notice)
+            extra = {name: value for name, value in
+                     (("parent_run", parent_run), ("memory", memory))
+                     if name in wanted}
+            own = spec.approval_notice(params, context, **extra)
         except Exception:  # noqa: BLE001 - a broken notice must not block
             logger.warning("approval_notice for %r failed", tool_name,
                            exc_info=True)
@@ -1186,6 +1197,20 @@ registry.register(ToolSpec(
     # child its set for the rest of the turn. A durable cross-session
     # write is exactly the authority that outlives the turn somebody was
     # watching.
+    grant_policy=GRANT_NEVER,
+    budget=BUDGET_IO))
+registry.register(ToolSpec(
+    "propose_skill", propose_skill.TOOL_SCHEMA, propose_skill.run,
+    # ROADMAP_v4 §156 (SC7): offered only when `propose_skills` is on.
+    available_check=propose_skill.available,
+    # SC2: the generality checks run before anyone is asked, so nobody
+    # approves a proposal the handler would then refuse.
+    refusal_check=propose_skill.refusal_check,
+    # SC1: the whole file and where it goes. Gated in config.ToolApprovals.
+    approval_notice=propose_skill.approval_notice,
+    # SC1, and `remember`'s M17 argument with a longer reach: a skill
+    # enters the catalog of every later conversation, so no launch-time
+    # grant and no subagent sign-off may write one.
     grant_policy=GRANT_NEVER,
     budget=BUDGET_IO))
 registry.register(ToolSpec(

@@ -2265,6 +2265,36 @@ to be that long were indistinguishable, so "the paper does not mention
 X" and "the first 600 characters do not" read the same to the model.
 The flag is the fix; raising the cap is not, for the reason above.
 
+## Learned skills (ROADMAP_v4 §156)
+
+### `propose_skills`
+
+ROADMAP_v4 §156 (SC7). Whether the agent is offered `propose_skill`, which
+writes a new skill it learned during a conversation. `false` by default,
+the owner's choice: a skill's name and description reach the catalog of
+every later conversation, so a model-written one is a persistent prompt,
+and the owner wants it studied before it is on.
+
+Turning it on changes what the model is offered, so a study of it records a
+`docs/changes/` entry (ROADMAP_v4 §154). Turning it on does not loosen
+anything else: every proposal is still approved by a person with the whole
+file shown (SC1), and the tool is still never offered where nothing can ask
+or to a subagent (`tool_approvals.propose_skill`, GRANT_NEVER).
+
+### `judge_proposed_skills`
+
+ROADMAP_v4 §156 (SC6). Whether a proposed skill is also read by a model
+before the person is asked: the critic model when one is set (`/critic`,
+`critic_model`), otherwise the main model, with no tools, in one step. Its
+opinion is added to the approval prompt and decides nothing: the harness's
+own checks (SC2) are what refuse a proposal. `false` by default, the
+owner's choice, because it costs one model call per proposal. That call is
+a saved subagent thread under the conversation that proposed the skill, and
+its spend shows under subagents in `/usage`.
+
+The critic model is preferred for the reason `critic_model` exists: a
+model is a weak judge of its own output.
+
 ## Summaries, references and the checklist (ROADMAP_v2 §21c / §23)
 
 ### `compactor_agent`
@@ -2523,6 +2553,12 @@ same gating posture, same reasons.
 §21b. Allowed everywhere; whether it can actually RUN is decided
 by the approval gate below plus §13's headless rule.
 
+#### `tool_permissions.propose_skill`  -- ships `true`
+
+ROADMAP_v4 §156. Allowed, like `remember`; whether it is offered at all is
+`propose_skills` (off by default), and whether it can run is the approval
+gate below plus §13's headless rule.
+
 #### `tool_permissions.read_project_doc`  -- ships `true`
 
 §24 (I2). Allowed, unlike `read`, because it is confined to the
@@ -2656,6 +2692,14 @@ Consequence: unreachable on any headless path, which includes every
 research pass. That is deliberate (§21's consequence 1) and is
 reinforced by the tool's GRANT_NEVER policy (M17, carried by R13),
 because a grant would otherwise route around it.
+
+#### `tool_approvals.propose_skill`  -- ships `true`
+
+ROADMAP_v4 §156 (SC1), `remember`'s D26 argument with a longer reach: a
+skill enters the catalog of every later conversation. The prompt shows the
+whole file and where it goes. Unreachable on any headless path, research
+passes included, and GRANT_NEVER, so no launch-time grant or subagent
+sign-off can write one.
 
 #### `tool_approvals.read_project_doc`  -- ships `false`
 

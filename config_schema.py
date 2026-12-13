@@ -271,6 +271,7 @@ class ToolPermissionsModel(_Model):
     pin: StrictBool
     unpin: StrictBool
     remember: StrictBool
+    propose_skill: StrictBool
     read_project_doc: StrictBool
     write_project_doc: StrictBool
     ask_user: StrictBool
@@ -315,6 +316,7 @@ class ToolApprovalsModel(_Model):
     pin: StrictBool
     unpin: StrictBool
     remember: StrictBool
+    propose_skill: StrictBool
     read_project_doc: StrictBool
     write_project_doc: StrictBool
     ask_user: StrictBool
@@ -617,6 +619,12 @@ class HarnessConfig(_Model):
 
     # -- Catalog text ------------------------------------------------------
     max_catalog_text_chars: PositiveInt
+
+    # -- Learned skills ----------------------------------------------------
+    # ROADMAP_v4 §156. Both off by default, the owner's choice: a learned
+    # skill reaches every later conversation's prompt.
+    propose_skills: StrictBool
+    judge_proposed_skills: StrictBool
 
     # -- Summaries, references, the checklist -----------------------------
     compactor_agent: str

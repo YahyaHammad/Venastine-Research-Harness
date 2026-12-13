@@ -196,9 +196,12 @@ class TestSummary:
                                now=NOW)
         assert result["quiet_learned"] == []
 
-    def test_is_learned_needs_the_project_tier(self):
+    def test_is_learned_covers_the_project_and_user_tiers(self):
+        """§156: the owner chose to flag user-tier learned skills too."""
         assert usage.is_learned(_skill(tier="project", category="learned"))
-        assert not usage.is_learned(_skill(tier="user", category="learned"))
+        assert usage.is_learned(_skill(tier="user", category="learned"))
+        assert not usage.is_learned(_skill(tier="harness",
+                                           category="learned"))
         assert not usage.is_learned(_skill(tier="project",
                                            category="learnedx"))
 

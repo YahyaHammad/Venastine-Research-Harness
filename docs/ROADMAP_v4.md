@@ -37,6 +37,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§153. A tool error says what happened and what to do next** - **(BUILT on branch `claude/tool-error-templates`; batch number set at merge)** (a call with a missing or impossible argument reached the handler and failed however the handler failed, and the harness's own errors said that a call was stopped but not what to do instead)
 - **§154. A change to what the model sees or how a run is scored records what it was expected to do** - **(BUILT on branch `claude/change-ledger`; batch number set at merge)** (the record said why a change was made but not what it was expected to change, how that would be measured, or whether a measurement ever came back, so a change that did nothing looked the same as one that worked)
 - **§155. The harness records which skills are used** - **(BUILT on branch `claude/skill-usage`; batch number set at merge)** (nothing recorded whether a skill was ever loaded, so a skill nobody used kept its line in every system prompt and there was no way to tell it apart from one used daily)
+- **§156. The agent can propose a skill it learned, and a person approves each one** - **(BUILT on branch `claude/skill-creator`; batch number set at merge)** (a method the agent worked out was lost with the conversation, and nothing could write a skill but a person editing a file)
 
 ---
 
@@ -213,7 +214,7 @@ writes for itself has to be weeded by use, and use was not measured.
 | **SU2** | **A line holds the skill's name, its tier, the source, the time and the thread's id, and nothing else** (the owner's choice). Never the call's arguments, the skill's text or anything the conversation said |
 | **SU3** | **`skill_usage.jsonl` beside `app.db`, rotated at 1 MiB with one old file (`.1`) kept** (the owner's choices). It follows `db_path` / `APP_DB_PATH`, so an npm install keeps it in `~/.config/venastine/` and a hosted session's is deleted with the session. Created 0600, and a link at its path is refused, not followed. `docs/PRIVACY.md` lists both files and adds them to the wipe commands, with no per-thread delete, matching `app.db` (the owner's choice). In a clone the file lands in the folder you run in, so `package.json`'s `neverDistribute` gains a row and `.gitignore` and `.gitattributes` exclude both names |
 | **SU4** | **A write that fails never fails the use**: `record` logs at INFO and returns False, and `load_skill` returns the body either way. A torn or foreign line is skipped when reading |
-| **SU5** | **`/skill usage` in both shells** (the owner's choice) shows, per skill, the model's loads, the person's activations, the last use and how many threads. It names skills no line mentions and learned skills (project tier, under `learned/`) unused for 30 days, **as suggestions only** (the owner's choice): nothing is removed or hidden |
+| **SU5** | **`/skill usage` in both shells** (the owner's choice) shows, per skill, the model's loads, the person's activations, the last use and how many threads. It names skills no line mentions and learned skills (project or user tier, under `learned/`; the user tier since §156, SC8) unused for 30 days, **as suggestions only** (the owner's choice): nothing is removed or hidden |
 | **SU6** | **`load_skill` gets its thread from the registry's `memory` injection**, the route `pin` takes (the owner's choice, replacing their earlier pick of a ContextVar set around each run once it was found that the loop is a generator, so a value set around it would have to be reset from whichever context resumed it last). A person's activation passes the shell's thread, or none before the shell has one |
 
 ### Built (branch `claude/skill-usage`)
@@ -238,3 +239,57 @@ writes for itself has to be weeded by use, and use was not measured.
   `security/protected_paths.py`'s read-only mounts here.
 - **Nothing acts on a suggestion.** Archiving or merging a quiet learned skill is the skill
   creator's follow-up, and the owner deferred editing learned skills (7B) rather than cancelling it.
+
+## §156. The agent can propose a skill it learned, and a person approves each one
+
+**From the owner's request alongside the December 2026 harness-research review (P7), decided with
+the owner and built on branch `claude/skill-creator`** (2026-12-13). Skills were written only by a person editing a file, so a
+method the agent worked out during a conversation was gone when it ended. Hermes lets the agent
+write skills, and two things came with that: many of its skills fit only the task they came from,
+and a security audit called persistent skills a prompt-injection route, since a skill written from
+a page the model read is an instruction that reaches every later conversation. The owner asked for
+the capability, gated like `remember`, with skills neither too broad nor too narrow.
+
+### Decisions (SC1-SC8)
+
+| # | Decision |
+|---|---|
+| **SC1** | **`propose_skill` is approval-gated like `remember`** (the owner's choice): the prompt shows the whole file and where it goes, the tool is gated in `tool_approvals` so it is not offered where nothing can ask (every research pass), and it is `GRANT_NEVER`, so no launch-time grant or subagent sign-off reaches it |
+| **SC2** | **The harness checks every proposal before anyone is asked** (the owner's choice): a `when_to_use` line, two to six different example situations, bounded lengths (the body 200 to 4,000 characters, above the largest shipped skill), no absolute path, home path, drive path, file address, code-host address or this project's directory name, and no near-duplicate of a discovered skill (the same name, a name at least 80% alike, or a description sharing 60% of its words), which the refusal names so the model can load it instead. The handler checks again, since what exists can change between the question and the answer |
+| **SC3** | **A skill goes to `.venastine/skills/learned/` in this project by default, and to the user's own `skills/learned/` only with `scope="user"`, for how the person likes to work** (the owner's choice: a skill that turns out narrow stays where it is useful). `learned/` is the category `/skill usage` reads (§155). The project folder is inside the workspace-trust hash (D17), so the write follows `/init`'s rule (I6): trust is re-granted only for a project that was trusted right before the write, and nothing is written into one that was not. **With no window** (the owner's condition): the re-grant stores a hash only when the project holds exactly what was trusted before plus the new file, read in the same pass that makes the hash, so anything else that changed during the write, by any process, leaves the project untrusted and the next launch asks. No folder on the way may be a link |
+| **SC4** | **Create-only** (the owner's choice): the file is opened `O_EXCL`, so an existing skill is never overwritten. Editing a learned skill, with a diff and an approval each time, is deferred, not cancelled (the gap register) |
+| **SC5** | **A learned skill declares no `additional_tools`, and its description is written as a quoted string**, so nothing the model wrote can change what the frontmatter parses to. It reaches the catalog from the next conversation; the running one's catalog is not rebuilt mid-session |
+| **SC6** | **An optional model check, `judge_proposed_skills`, off by default** (the owner's choice): the critic model when one is set, otherwise the main model, reads the proposal with no tools in one step, and its opinion is added to the approval prompt under the file. Like the compactor, the run is a saved subagent thread under the proposing conversation and its spend is counted under subagents in `/usage` (the owner's choice). It decides nothing; SC2 is what refuses, and a check that cannot run says so in one line |
+| **SC7** | **`propose_skills` in `config.yaml`, `false` by default** (the owner's choice), because a learned skill reaches every later conversation's prompt and the owner wants that studied first. It changes what the model is offered, so it has a change-ledger entry, `docs/changes/propose-skill.jsonl` (§154) |
+| **SC8** | **`/skill usage` flags learned skills at the user tier too** (the owner's choice), not only the project's: a skill saved there reaches every project's catalog, so one that goes unused costs more. It is still only a suggestion (§155, SU5) |
+
+### Built (branch `claude/skill-creator`)
+
+- **`tools/builtin/propose_skill.py`** (new): the schema, the SC2 checks, the rendered file, the
+  approval notice and the create-only write (SC1-SC5).
+- **`tools/registry.py`**: registered with an `available_check`, a `refusal_check`, the notice and
+  `GRANT_NEVER` (SC1, SC2, SC7). `approval_notice` hands `parent_run` and `memory` to a notice
+  that names them, the opt-in a handler already uses, and **`core/loop.py`** passes its `RunInfo`
+  (SC6).
+- **`config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`**: `propose_skills`,
+  `judge_proposed_skills`, and `propose_skill` in both tool tables (SC1, SC6, SC7).
+- **`docs/changes/propose-skill.jsonl`**: the prediction and how it will be measured (SC7).
+- **`core/workspace_trust.py`**: `trusted_snapshot` and `grant_trust_if`, a re-grant that covers
+  only an expected set of files, from the same read as the hash; the hash itself is unchanged (SC3).
+- **`skills/usage.py`**: `is_learned` covers the user tier (SC8).
+- **`json_store.py`**: `create_text_beneath`, LE7's handle walk with a create-only open, so a
+  link swapped in after the check is refused too (SC4).
+- **Tests**: `tests/test_propose_skill.py` (96); `tests/test_skill_usage.py` changed for SC8.
+
+### Gap register (§156)
+
+- **Editing a learned skill is deferred** (the owner's 7B): a model that finds its own skill wrong
+  cannot fix it, and a person edits the file. When built, every edit shows a diff and is approved.
+- **Nothing archives or merges a quiet learned skill.** `/skill usage` suggests them after 30 days
+  (§155) and a person deletes the file.
+- **`/init` still re-grants with `grant_trust`**, so a file changed under `.venastine/` between its
+  check and its re-grant is covered by the grant (I6). It could adopt `grant_trust_if`; that is
+  `/init`'s change to make, not this section's.
+- **The checks are lexical.** A skill can still be narrow in what it says, and the check of
+  this project's name ignores names shorter than four characters; the person's approval and the
+  optional model check are what read the meaning.

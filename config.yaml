@@ -1307,6 +1307,26 @@ max_injected_memories: 50
 max_catalog_text_chars: 300
 
 # ======================================================================
+# Learned skills
+# ======================================================================
+
+# Whether the agent is offered `propose_skill`, which writes a new skill it
+# learned during a conversation. Every proposal is shown to you in full and
+# written only if you approve it; it goes to this project's
+# .venastine/skills/learned/, or to your own skills folder for a skill about
+# how you like to work. A proposal must say when to use it, give two example
+# situations, stay within the length bounds, name no absolute path or this
+# repository, and not repeat a skill that already exists. Off until studied,
+# because a skill reaches every later conversation's prompt.
+propose_skills: false
+
+# Whether a proposed skill is also read by a model before you are asked: the
+# critic model when one is set, otherwise the main model, with no tools. Its
+# opinion is shown in the approval prompt and decides nothing. Costs one
+# model call per proposal.
+judge_proposed_skills: false
+
+# ======================================================================
 # Summaries, references and the checklist
 # ======================================================================
 
@@ -1429,6 +1449,7 @@ tool_permissions:
   pin: true
   unpin: true
   remember: true
+  propose_skill: true
   read_project_doc: true
   write_project_doc: true
   ask_user: true
@@ -1472,6 +1493,7 @@ tool_approvals:
   pin: false
   unpin: false
   remember: true
+  propose_skill: true
   read_project_doc: false
   write_project_doc: true
   ask_user: false

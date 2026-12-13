@@ -37567,3 +37567,62 @@ be reset from whichever context resumed it last.
 **Learned.** A value that has to follow one run is easiest to get from what the registry already
 injects into a tool. A ContextVar around a generator is set and reset in whichever context drives it
 at that moment, which a background worker can change between two steps.
+
+## Batch (number set at merge) -- The agent can propose a skill it learned, and a person approves each one (ROADMAP_v4 §156, SC1-SC8) (2026-12-13)
+
+**Found.** Skills were written only by a person editing a file, so a method the agent worked out
+during a conversation was gone when it ended. The owner asked for an agent-written skill gated like
+`remember`, and neither too broad nor too narrow. Hermes, the system it resembles, shows the two
+risks: many of its skills fit only the task they came from, and a skill written from a page the
+model read is an instruction that reaches every later conversation.
+
+**Decided with the owner**, in §156's record: an approval-gated, never-granted `propose_skill` tool
+(SC1); the harness refusing a proposal before anyone is asked unless it has a when-to-use line, two
+to six different examples, bounded lengths, no path or this project's name, and no near-duplicate
+(SC2); the project's `learned/` folder by default and the user's only with `scope="user"` (SC3);
+create-only, with editing deferred (SC4); an optional model check, off by default, using the critic
+model when one is set and otherwise the main model, as a saved subagent run like the compactor's
+(SC6); the tool itself off by default (SC7); and `/skill usage` flagging quiet learned skills at the
+user tier too (SC8). The owner's SC3 answer came with a condition: re-grant trust after the write
+only if that leaves no race to exploit. A plain re-hash would have one, since a file changed under
+`.venastine/` between the check and the re-grant would be trusted with the skill.
+
+**Built.**
+- **`tools/builtin/propose_skill.py`** (new): the schema, the SC2 checks, the rendered file, the
+  approval notice, the create-only write and the model check.
+- **`core/workspace_trust.py`**: one pass now yields the trust hash, unchanged, and each file's own
+  digest. `trusted_snapshot` returns those digests for a trusted project, and `grant_trust_if`
+  stores the hash only when the project holds exactly the expected files, so the re-grant covers
+  what was trusted before plus the new skill and nothing else.
+- **`core/json_store.py`**: `create_text_beneath`, LE7's handle walk with a create-only open.
+- **`tools/registry.py`**, **`core/loop.py`**: the tool's registration, and `approval_notice`
+  handing `parent_run` and `memory` to a notice that names them.
+- **`skills/usage.py`**: `is_learned` covers the user tier.
+- **`config.yaml`**, **`config_schema.py`**, **`CONFIG_ARCHITECTURE.md`**: `propose_skills` and
+  `judge_proposed_skills`, both off, and the tool in both tool tables. **`README.md`**: the tool in
+  the approval table's "Always" row. **`docs/changes/propose-skill.jsonl`**: the change-ledger
+  entry (§154).
+- **`tests/test_propose_skill.py`** (96). Stacked on §155's branch.
+
+**Verification.**
+- `tests/test_propose_skill.py` (96) passes. Each of these broke a test when made in a copy: the
+  create-only open (both routes), the fallback's link check, resolving the root, the trust check,
+  the re-grant, granting without comparing digests (3 failed), a snapshot that ignores trust (3),
+  a change to the hash (1), the project-name check, the duplicate checks, repeated examples, the
+  quoted description, `available`, `refusal_check`, the handler's re-check, `GRANT_NEVER`, the
+  model check always on (1), tools allowed to it (2), the registry or the loop dropping the run
+  (3 and 1), no critic preference (1), its spend not counted (1), no cut (1), a failure raised (1),
+  no parent thread (2), more than one step (1), and `is_learned` at the project tier only or at
+  every tier (1 each).
+- The full suite on Linux (Python 3.11), stacked on §155's branch: 13,721 passed, 61 skipped, and
+  the same 12 host-only failures as `main`. Nothing was left in the checkout or the home folder.
+  The count moved to 13794 in the README, AGENTS.md and ARCHITECTURE.md.
+- ruff is clean. bandit finds nothing in the changed files and `bandit-count-check` reports no pair
+  grew. gitleaks finds nothing in the branch's tree. CodeQL's only new notes are the skill file's
+  0644 mode, which is chosen (a skill is read like any other skill file, and the mode is masked by
+  the umask), and four import-cycle notes on `propose_skill.py`'s function-level imports, the
+  pattern `load_skill.py` already carries. No requirements file changed.
+
+**Learned.** A check followed by a write followed by a re-grant has a window unless the re-grant
+can say what it expects to find. Taking per-file digests in the same read as the hash closes it
+without a lock, and a change landing after that read only makes the project ask again.
