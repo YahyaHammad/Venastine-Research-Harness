@@ -103,7 +103,7 @@ rejections argue from a file that arrives with a directory you cloned, and
 the environment argument from a variable a subprocess can set; neither
 describes a person typing at the prompt, who is the harness operator and is
 the one `config.yaml` has always been edited by. The model cannot reach the
-route -- `tui/commands.dispatch` is called from the prompt's submit handler
+route -- `registry.dispatch` (the registry in `tui/commands.py`) is called from the prompt's submit handler
 and nowhere else.
 
 **What the file tools do here, stated accurately** (corrected in batch 87).
