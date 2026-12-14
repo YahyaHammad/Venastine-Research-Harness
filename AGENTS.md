@@ -93,7 +93,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 14081 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 14101 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -3478,7 +3478,7 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   and source files are out of scope entirely — widening to those turns it into
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
-  named build files, which on a clean checkout of this repository is **70 files
+  named build files, which on a clean checkout of this repository is **89 files
   and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it
@@ -3504,7 +3504,11 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   `prompts/agent_baseline_push.md`, instructions to a model as every research
   pass's prompt already is; each was read before it was counted. A study's
   case file is the user's own and outside the repository, so it moves nothing
-  here. **It said 40
+  here. The 71st to 89th are the GitHub wiki's source in `docs/wiki/`,
+  eighteen pages and the sidebar, each read before it was counted: how to
+  install, configure, use and debug the harness, published on the wiki
+  already, with settings shown only as README shows them, no executable
+  content and no secret. **It said 40
   files and ~1.1 MB until batch 128**, when it was re-measured through the
   tool's own `is_readable_doc` at 60 files and 3.58 MB -- a 3.3x
   understatement, and almost all of the growth is this record: `DEVLOG.md`

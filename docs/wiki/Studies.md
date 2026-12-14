@@ -1,0 +1,46 @@
+# Studies
+
+Is the research pipeline better than one agent given the same tools and the same budget, on your questions? A study answers that. You write the questions in a case file. The harness runs each one through the pipeline and through an agent capped at what the pipeline spent, then makes a packet for a grader with the answers' sources hidden, and reports the grades by arm.
+
+## The steps
+
+1. **Write a case file.** It's a YAML file you keep outside the harness's folder. [study-example.yaml](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/study-example.yaml) is an invented example to copy.
+
+   ```yaml
+   name: my-study
+   cases:
+     - id: roofs-vs-trees
+       question: Do green roofs cool a street more than street trees do?
+       criteria: Separates roof-level from street-level effects.
+   ```
+
+   `criteria` goes to the grader only, never to anything that answers. `held_out: true` keeps a case back for the end.
+2. **Run it:** `venastine --study run my-cases.yaml`. Every case runs through each arm, and the record is a folder beside the case file, `my-cases.study/`. Stop whenever you like: the same command carries on.
+3. **Make a packet:** `venastine --study packet my-cases.yaml` writes `my-cases.study/packet-1/`. Send the grader that folder and nothing else, because the key from each answer to its arm stays in `state.json`.
+4. **Read the grades back:** `venastine --study grades my-cases.yaml grades.csv`. A value off the scale, or a code no packet has, refuses the whole file and names the row.
+5. **See the results:** `venastine --study results my-cases.yaml` counts each rubric answer by arm, with the tokens each arm spent.
+
+`venastine --study status my-cases.yaml` says what has run. In the TUI, each step is `/research --study <step> <case-file>`. Only `run` calls a model; the other steps read and write the study's own folder and send nothing.
+
+## The arms
+
+| Arm | What answers |
+|---|---|
+| `pipeline` | The research pipeline, as an ordinary research run, unattended, with no grants and no review |
+| `agent` | One agent with the same model, effort and research tools, capped at the tokens that case's pipeline run spent |
+| `agent-pushed` | The same agent, asked after each answer to check and improve it while another round fits the budget. It's off unless your case file's `arms` names it |
+
+The default rubric asks the grader whether each answer is correct, claims more than its evidence supports, misses literature an expert would expect, and would be worth citing. A case file can give its own.
+
+## Before you run one
+
+- **It costs a lot.** Every case runs the whole pipeline, which can take hours, and each agent arm can spend as much again.
+- **Blinding is partial.** The packet strips what the harness adds to a report, such as its confidence tags, but an answer's style can still give its arm away.
+- **Keep the held-out cases for the end.** Cases marked `held_out` are left out until you pass `--held-out`, and the study records each time you do.
+- **Ask questions the model can't answer from memory.** A question whose answer predates the model's training measures what it remembers, not how it researches.
+
+## How this works
+
+The pipeline arm's answer for grading is the run's final report, whatever `report_style` shows you, because the annotated draft marks every claim and no grader could miss it. An agent cell uses the provider, model and effort its case's pipeline run recorded, whatever the session is set to now, and its cap is checked after each call, so it can end one call past it. [STUDIES.md](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/STUDIES.md) has the full case file format, the rubric, and what each step records.
+
+*Checked against release {release} (commit `{commit}`). [STUDIES.md](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/STUDIES.md) is the reference.*
