@@ -37765,3 +37765,51 @@ case crediting a real paper to fictional authors (CC8).
 
 **Learned.** A citation's name and year are the part a reader trusts without opening the paper, and
 they are the cheapest part to check, because the record that scores the source already holds them.
+
+## Batch (number set at merge) -- The documents that describe the code are checked against it, and kept short (ROADMAP_v4 §160, DS1-DS8) (2026-12-14)
+
+**Found.** The owner asked for a staleness and size check over the agent documents and the policy
+documents. The living documents named things that do not exist: `retry_until_text` (the function
+is `stream_until_text`), a `tui/commands.dispatch` function (it is the registry's method),
+`04_confidence.json` (the pipeline writes `05_confidence.json`), and two fixtures,
+`provider_factory` and `client_for_provider`, in a list of `tests/conftest.py`'s fixtures that was
+missing two dozen of the real ones. PRIVACY.md had no row for `~/.config/venastine/config-state/`,
+which every npm launch writes, including `installs.json` with each install's folder path.
+AGENTS.md was 432 KB and ARCHITECTURE.md 557 KB, and most of both was the story of how each rule
+came about, which the DEVLOG already holds. Cutting the list of built v3 sections from AGENTS.md's
+documentation map showed that seven decision families (BN, HK, IC, LI, NK, TM, UP) had been named
+only inside it, never on the map line the docs test reads.
+
+**Decided with the owner.** The owner took all six proposed defaults: living documents only, with
+the records left as written (DS1); a reference check over backquoted spans (DS2) with an exception
+list that gives a reason for each entry and is held exact (DS3); model-facing files checked and
+their findings listed, never edited (DS4); a one-time trim and then a size ceiling per document
+just above its trimmed size (DS6, DS7); and a branch stacked on §159 that leaves README.md and
+CONTRIBUTING.md to #328 (DS8).
+
+**Built.**
+- **`tests/test_doc_references.py`** (new, 23 tests): the reference check, the exceptions, the
+  three model-facing findings (all three are examples, not stale names), the stale names above
+  shown to fail beside their fixes, and the ceilings.
+- **AGENTS.md** to 229 KB and **docs/ARCHITECTURE.md** to 363 KB: batch stories out, each rule
+  kept; ARCHITECTURE's directory tree cut to one line of purpose per file; its tests section
+  rewritten from the current `tests/conftest.py`. Section 11 (known gotchas) is a list of lessons
+  and stays.
+- The stale names fixed, the seven families added to the map line, the `config-state/` row in
+  **docs/PRIVACY.md**, and **CONFIG_ARCHITECTURE.md**'s dispatch sentence.
+
+**Verification.**
+- `tests/test_doc_references.py` (23) passes. Each of these, made in a copy, broke a test: a
+  stale name put back, an unused exception, an exception that now resolves, a model-facing finding
+  taken off the list, a lowered ceiling, a resolver that accepts anything, fenced blocks read, a
+  family or DS dropped from the map line, a document without a ceiling, a document dropped from the
+  list (11 of 11).
+- The full suite on Linux (Python 3.11): 14,041 passed, 61 skipped, the same 12 host-only failures
+  as `main` (10 Landlock, 2 uv), and one TUI timing test that failed under the full parallel load
+  and passed three times alone. The count moved to 14115.
+- ruff is clean. bandit finds one new medium, a `/tmp` string in the exception list, marked
+  `nosec B108` with the reason; `bandit-count-check` reports no pair grew. gitleaks finds nothing;
+  CodeQL's notes match §159's branch exactly (194 each). No prompt moved, so no ledger entry.
+
+**Learned.** A document goes stale in two ways, and only one of them is a number somebody counted.
+The other is a name, and a name is cheap to check because the code it points at is right there.

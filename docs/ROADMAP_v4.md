@@ -41,6 +41,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§157. Study results count the reports that shipped unfinished** - **(BUILT on branch `claude/unfinished-count`; batch number set at merge)** (a run that ended with coverage gaps open or many claims unverified read as finished as any other)
 - **§158. A study can hand a run a misleading document and count what reaches the report** - **(BUILT on branch `claude/misleading-sources`; batch number set at merge)** (nothing measured whether a false claim in a source the run is handed ends up in its report, or how high a tier it is given)
 - **§159. A cited paper is checked against the claim that names it** - **(BUILT on branch `claude/citation-checks`; batch number set at merge)** (a claim could credit a paper to authors or a year it does not have, and a paper link the run never opened could cite nothing, and neither was flagged)
+- **§160. The documents that describe the code are checked against it, and kept short** - **(BUILT on branch `claude/doc-staleness`; batch number set at merge)** (the living documents named functions, files and fixtures that had been renamed or never existed, and AGENTS.md and ARCHITECTURE.md had grown to 432 KB and 557 KB, mostly the story of past batches that the DEVLOG already holds)
 
 ---
 
@@ -440,3 +441,53 @@ cited papers are by other people or from another year.
   mismatch, needs its own decision and measurement.
 - **Nothing searches the report's prose.** A citation the synthesis writes that no claim carries is
   not seen.
+
+---
+
+## §160. The documents that describe the code are checked against it, and kept short
+
+**Asked for by the owner (2026-12-14) and built on branch `claude/doc-staleness`.** The owner asked
+for a staleness and size check over the agent documents and the policy documents. Two problems were
+measured. The living documents named things that do not exist: `retry_until_text` (the function is
+`stream_until_text`), a `tui/commands.dispatch` function, `04_confidence.json` (the pipeline writes
+`05_confidence.json`) and two test fixtures, `provider_factory` and `client_for_provider`, that
+`tests/conftest.py` does not define. And AGENTS.md was 432 KB and ARCHITECTURE.md 557 KB. Most of
+both was the story of how each rule came about, batch by batch, which the DEVLOG already records.
+Seven decision families (BN, HK, IC, LI, NK, TM, UP) were named only inside a list of built v3
+sections in AGENTS.md's documentation map, so cutting that list also showed that the map line,
+which the docs test checks, had never named them.
+
+### Decisions (DS1-DS8)
+
+| # | Decision |
+|---|---|
+| **DS1** | **Living documents only** (the owner's default): AGENTS.md, CLAUDE.md, QWEN.md, CONFIG_ARCHITECTURE.md, llms.txt and docs/ARCHITECTURE, ASKING, PRIVACY, SECURITY, STUDIES and THIRD_PARTY_NOTICES. The records (DEVLOG, the ROADMAPs, BREAKING_CHANGES, TECHNICAL_DEBT) are append-only history and stay as written |
+| **DS2** | **A reference check** (the owner's default): a backquoted span shaped like a path, a run-time file, a slash command, a flag, a constant or a code name has to resolve against the tracked tree, the code, or the command catalog. Anything else in backquotes is not read |
+| **DS3** | **An exception list with a reason for each entry** (the owner's default), held exact: an entry no document needs any more fails |
+| **DS4** | **Model-facing files are checked, not edited** (the owner's default): prompts/, agents/builtin/ and skills/builtin/. What the check finds there is listed for the owner and the list is held exact |
+| **DS5** | **The check is shown to fail**: each stale reference above, written beside its fix, is flagged and the fix is not |
+| **DS6** | **A size ceiling per living document** (the owner's default), set just above its size after the trim |
+| **DS7** | **A one-time trim** (the owner's default): batch history leaves AGENTS.md and ARCHITECTURE.md, the rule stays. ARCHITECTURE's section 11 (known gotchas) is a list of lessons and stays. Every name that no document mentions any more is listed in the pull request |
+| **DS8** | **Stacked on §159, around #328** (the owner's default). README.md and CONTRIBUTING.md join the check once #328, which rewrites them, has merged |
+
+### Built (branch `claude/doc-staleness`)
+
+- **`tests/test_doc_references.py`** (new): the reference check, the exception list, the
+  model-facing findings, the failing cases and the size ceilings (DS1-DS6).
+- **AGENTS.md** (432 KB to about 229 KB) and **docs/ARCHITECTURE.md** (557 KB to about 363 KB):
+  batch history out, rules kept, the stale names fixed, the missing families on the map line, and
+  ARCHITECTURE's tests section rewritten from the current `tests/conftest.py` (DS7).
+- **CONFIG_ARCHITECTURE.md**: the command dispatch named as it is now. **docs/PRIVACY.md**: a row
+  for `~/.config/venastine/config-state/`, which every npm launch writes and no row described.
+- **Tests**: `tests/test_doc_references.py` (23).
+
+### Gap register (§160)
+
+- **Prose is not read.** A sentence that says what a function does, wrongly, passes as long as the
+  function exists.
+- **README.md and CONTRIBUTING.md are not checked yet** (DS8).
+- **A span the check does not recognise as a reference is not read**, so a stale name written
+  without backquotes, or in a shape the check does not know, is not caught.
+- **ARCHITECTURE's directory tree and section 11 still carry batch numbers** where they say which
+  change a file or a lesson came from.
+

@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## The documents checked against the code (batch number set at merge, ROADMAP_v4 §160)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A backquoted name in a living document has to resolve** | `test_every_reference_a_living_document_makes_resolves` | DS2. A change that renames or removes a file, function, flag, constant or slash command fails here while a living document still names it. Name what exists now; add a span to `NOT_A_REFERENCE` only when it was never meant as a reference to this tree, with the reason |
+| **The exception list and the model-facing findings are exact** | `test_every_exception_is_still_needed`, `test_the_model_facing_findings_are_exactly_these` | DS3, DS4. Editing a document so an exception is no longer used, or fixing a model-facing finding, fails until the entry is taken out |
+| **Each living document has a size ceiling** | `test_no_living_document_outgrows_its_ceiling` | DS6. A batch that adds its history to AGENTS.md or ARCHITECTURE.md fails here; the story goes to the DEVLOG and the rule stays. Raise `CEILINGS` only for a rule that needs the room |
+
+---
+
 ## NUL is not a terminal (batch 345, ROADMAP_v3 §150)
 
 | Change | Test | Fix |
