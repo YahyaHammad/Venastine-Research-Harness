@@ -591,15 +591,16 @@ other name.
 
 ---
 
-## CITATION.cff and README's Status (batch 246)
+## CITATION.cff and the status page (batch 246)
 
 | Change | Test | Fix |
 |---|---|---|
 | Change README's title, package.json's description, license, repository or keywords, or pyproject's authors, and not CITATION.cff | `test_citation_cff_names_this_project_as_its_metadata_does` | Make CITATION.cff say the same: the package metadata is the source, the citation follows it |
 | Mistype a digit of the ORCID iD in CITATION.cff, write it without `https://orcid.org/`, or drop it | `test_citation_cff_orcids_carry_a_valid_check_digit` | Copy the iD from orcid.org as its full URL |
 | Add `version`, `date-released` or `commit` to CITATION.cff | `test_citation_cff_states_no_version` | Remove it (owner, batch 246), or make the release write it and change the test with the reason |
-| Build a ROADMAP_v3 section, add one, or mark one NOT BUILT in the index without updating README's Status | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Put the section in the Status section's built ranges or in its "still to build" sentence |
-| Open or close a TECHNICAL_DEBT item without updating README's Status | `test_readme_status_names_the_open_technical_debt_items` | Name exactly the items whose headings say open |
+| Build a ROADMAP_v3 section, add one, or mark one NOT BUILT in the index without updating `docs/STATUS.md` (README's Status until it moved there) | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Put the section in `docs/STATUS.md`'s built ranges or in its "still to build" sentence |
+| Open or close a TECHNICAL_DEBT item without updating `docs/STATUS.md` | `test_readme_status_names_the_open_technical_debt_items` | Name exactly the items whose headings say open |
+| Drop README's link to `docs/STATUS.md` from its Status section | `test_readme_status_points_at_the_status_page` | Keep the link: README's Status is a pointer to the record |
 
 ---
 
@@ -6810,3 +6811,11 @@ the only reason it lands now is that the review happened now.
 | **`PipelineRun.confidence_weights`** | `test_the_run_keeps_the_weights_it_was_scored_with` | Batch 285 (AD1). Set where the pipeline resolves `effective_confidence`; a test patching that function sees its return value kept on the run |
 | ~~`test_critic_routing_sends_3a_3b_6c_to_critic_model`~~ | `test_critic_routing_sends_3a_3b_6b_to_critic_model` | Batch 285. Renamed for the passes it asserts: the critic runs 3a, 3b and 6b, and 6c makes no model call |
 | **The fake `models` endpoint records its options** | `test_a_window_retrieve`, `test_an_anthropic_effort_retrieve` | Batch 284 (MW2). `retrieve` and `list` take `**options` and `get` takes `config`; each call appends `(method, options)` to `.options` |
+
+---
+
+## README's pipeline diagram
+
+| Change | Test | Fix |
+|---|---|---|
+| Edit `docs/assets/research-mode-birds-eye.mermaid` without README's copy, or the other way round | `test_readme_pipeline_diagram_is_the_asset_file` | Make README's `mermaid` block the file's text exactly: the file is the source |

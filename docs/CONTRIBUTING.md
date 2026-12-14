@@ -4,7 +4,7 @@ Thanks for considering a contribution. This file makes the inbound license expli
 
 ## License of contributions
 
-This project is licensed under the **Apache License 2.0** — see [LICENSE](./LICENSE) (Copyright 2026 Yahya Hammad).
+This project is licensed under the **Apache License 2.0** — see [LICENSE](../LICENSE) (Copyright 2026 Yahya Hammad).
 
 By submitting a pull request, issue, or patch you agree that your contribution will be licensed under the same Apache-2.0 terms, per Apache-2.0 §5:
 
@@ -50,6 +50,55 @@ No CLA to sign, and **no CI check** — CI runs the test suite and nothing else,
 5. **Update Project Docs:** if everything works and the tests run green and you have completed the set of changes you want in the code, update the project docs — see the table below for what lives where.
 6. **Commit with sign-off:** `git commit -s -m "area: what changed"`
 7. **Open a PR** against `main` — describe *what* and *why*, not just *how*. Link any issue.
+
+## Ways to contribute
+
+Three kinds of contribution help the project most, and the first is open now.
+
+### Run a study in your field
+
+The most useful thing a researcher can give the project is evidence: does the
+pipeline beat one agent given the same model, tools and token budget on
+questions from your own field? A study measures exactly that, and
+[STUDIES.md](./STUDIES.md) is the full guide.
+
+1. **Write a case file** of questions you could grade yourself, each with the
+   `criteria` a referee in your field would look for. Copy
+   [study-example.yaml](./study-example.yaml) and keep the file outside the
+   harness's folder.
+2. **Mark some cases `held_out: true`** before anything runs. They stay out
+   of packets and results until you pass `--held-out`, and the study records
+   each time you do, so keep them for the end.
+3. **Run it** with `venastine --study run my-cases.yaml`, then write a grading
+   packet with `--study packet`, grade it blind, and read the grades back with
+   `--study grades`. Choose questions whose answers came out after the
+   model's training, or the study measures its memory rather than its
+   research.
+4. **Share what you found** by starting a thread in the repository's
+   [Discussions](https://github.com/YahyaHammad/Venastine-Research-Harness/discussions).
+   Say which model and effort the runs used, give the report from
+   `--study results`, and include the case file if you are happy for others
+   to rerun it. Leave out each run's `sources/` and `supplied/` folders,
+   which hold other people's text (see *Source use and publishing* in the
+   README). If you also post about it on LinkedIn, tag
+   [Venastine Research](https://www.linkedin.com/company/venastine-research)
+   or [Yahya Hammad](https://www.linkedin.com/in/yahya-a-hammad/).
+
+A result where the pipeline lost is as useful as one where it won, and the
+project wants both.
+
+### Add a benchmark adapter (coming)
+
+A benchmark runner, for comparing the pipeline on public benchmarks, is being
+designed. Once it lands, this section will say how to add an adapter for
+another benchmark.
+
+### Add a research suite (coming)
+
+Research suites, packs of agents, skills and tools for one discipline, are
+planned as plug-ins. They need a written plug-in specification first, and
+this section will link it once it exists. Until then, a skill or an agent for
+your field can be written today: see *Agents and skills* in the README.
 
 ## Reporting a vulnerability
 
@@ -131,7 +180,9 @@ Each row gives the path (batch 89 moved the reference record into `docs/`; `READ
 
 | Document | What it is for | Where to find instructions for updating it |
 |---|---|---|
-| **`README.md`** | User-facing overview: setup, running, research pipeline, security model, TUI/CLI reference, config tables. Also the entry point to the policy docs below — it links `SECURITY`, `CONTRIBUTING`, `CODE_OF_CONDUCT`, `PRIVACY` and `THIRD_PARTY_NOTICES` | Update when user-visible behavior, flags, or defaults change. Keep § *CLI flag reference* and § *The TUI* in sync with `main.py`/`tui/commands.py`, and § *Status* in sync with the actual open-issue counts. No separate guide — the file is the guide. |
+| **`README.md`** | User-facing overview: setup, running, research pipeline, security model, TUI/CLI reference, config tables. Also the entry point to the policy docs below — it links `SECURITY`, `CONTRIBUTING`, `CODE_OF_CONDUCT`, `PRIVACY` and `THIRD_PARTY_NOTICES` | Update when user-visible behavior, flags, or defaults change. Keep § *CLI flag reference* and § *The TUI* in sync with `main.py`/`tui/commands.py`, and § *Status*'s link to `docs/STATUS.md`. No separate guide — the file is the guide. |
+| **`docs/STATUS.md`** | What is built, what is left, and where the audits stand (README's § *Status* until it moved here) | Update when a ROADMAP_v3 section is built or added, or a `TECHNICAL_DEBT.md` item opens or closes; `tests/test_docs_consistency.py` fails until it says the same as the roadmap's index and the register's headings. |
+| **`docs/README.md`** | An index of `docs/`, sorted by reader | Add a line when you add a document to `docs/`, under the reader it is for. |
 | **`AGENTS.md`** | **Single source of truth** for agent context. `CLAUDE.md`/`QWEN.md` are verbatim pointers to it | `AGENTS.md` § *Documentation map* + per-section invariants. Change here only when a new invariant or command is added — keep it DRY; do not copy `ARCHITECTURE.md` prose. |
 | **`docs/ARCHITECTURE.md`** | File-by-file contracts: what each module owns / does not own, known gotchas | `ARCHITECTURE.md`'s file tree + `AGENTS.md` § *The layers, and the boundaries that matter*. Update the owning-file table when you add/move a module; add a gotcha entry when you fix a subtle bug. |
 | **`CONFIG_ARCHITECTURE.md`** | Why every value in `config.yaml` is the value it is: `config.py`'s rationale from before the values moved into YAML, keyed by the YAML's own names | Read the entry for a key before changing it. **Hand-maintained** — it was produced once by a migration script that was not kept, so nothing regenerates it. Add an entry when you add a `config.yaml` key, and mark any departure from the carried-over prose the way batch 83 did, so a diff against the pre-migration `config.py` still checks out. |
