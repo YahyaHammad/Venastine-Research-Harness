@@ -21,6 +21,7 @@ from tools.builtin._math_common import (
     parse_params,
     safe_parse,
     serialize,
+    validate_symbol_name,
 )
 
 _OPERATIONS = Literal[
@@ -115,7 +116,7 @@ def run(params: dict) -> dict:
                                 if s != parsed.variable]
 
     try:
-        var = sympy.Symbol(parsed.variable)
+        var = sympy.Symbol(validate_symbol_name(parsed.variable))
         expr = safe_parse(parsed.expression, symbols=syms, rewritten=rewritten)
         op = parsed.operation
 

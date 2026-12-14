@@ -21,6 +21,7 @@ logs/
 # something else is still covered.
 *.db-wal
 *.db-shm
+*.db-journal
 # S07-02 (batch 144). `json_store.write_json_atomic` writes `<store>.<hex>
 # .tmp` beside its destination and renames it into place, and until this
 # batch the rename sat outside the handler that sweeps -- so a failed

@@ -146,6 +146,10 @@ class TestWhatARecordMayHold:
         ("host", "", "no host"),
         ("remote_workspace", "/srv/\x1b[2Jwork", "control"),
         ("identity_file", "/keys/id\nrm", "control"),
+        ("host", "box&calc.invalid", "metacharacter"),
+        ("user", "agent|id", "metacharacter"),
+        ("identity_file", "C:\\keys\\id%TEMP%", "metacharacter"),
+        ("identity_file", "C:\\keys\\id&evil", "metacharacter"),
     ])
     def test_a_field_that_could_change_what_runs_is_refused(
             self, field, value, says):
@@ -521,6 +525,8 @@ class TestAnImportedTargetConnectsAsTheKeysDid:
             "-o", "PreferredAuthentications=publickey",
             "-o", "StrictHostKeyChecking=yes",
             "-o", "UserKnownHostsFile=/run/venastine-kh",
+            "-o", "GlobalKnownHostsFile=none",
+            "-o", "UpdateHostKeys=no",
             "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3",
@@ -601,3 +607,16 @@ class TestTheRetiredKeysInConfig:
     def test_clear_retired_refuses_a_key_that_is_not_retired(self):
         with pytest.raises(ValueError, match="not retired"):
             config_edit.clear_retired(["ssh_binary"])
+
+
+def test_wildcard_matches_is_linear_on_adversarial_patterns():
+    """M-08: known_hosts wildcard matching must not backtrack exponentially."""
+    import time
+
+    pattern = "*a" * 30 + "b"
+    name = "a" * 60
+    start = time.monotonic()
+    assert ssh_targets._wildcard_matches(name, pattern) is False
+    assert time.monotonic() - start < 0.2
+    assert ssh_targets._wildcard_matches("[box.example]:2222", "[*.example]:222?") is True
+    assert ssh_targets._wildcard_matches("[box.example]:2222", "[*.example]:222") is False

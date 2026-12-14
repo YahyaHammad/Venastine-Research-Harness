@@ -1648,11 +1648,11 @@ def _dispatch_parallel(calls, *, context, run_info, response_channel,
 
     def _work(call):
         """Drive one call's generator, pushing what it would have yielded."""
-        gen = _dispatch_one(
-            call, context=context, run_info=run_info,
-            response_channel=response_channel, memory=memory,
-            activity=activity, cancel=cancel, gate=_GATE_LOCK)
         try:
+            gen = _dispatch_one(
+                call, context=context, run_info=run_info,
+                response_channel=response_channel, memory=memory,
+                activity=activity, cancel=cancel, gate=_GATE_LOCK)
             while True:
                 conduit.put(("event", next(gen)))
         except StopIteration as stop:
@@ -1730,7 +1730,7 @@ def _dispatch_parallel(calls, *, context, run_info, response_channel,
                 "parallel tool call %s (%s) raised; reporting it as that "
                 "call's error and continuing with its siblings",
                 call.id, call.name, exc_info=failure)
-            # ROADMAP_v4 §153 (TE5). Through the redactor: this is a
+            # ROADMAP_v4 §153 (TE5), with main's M-06. Through the redactor: this is a
             # result the LOOP builds, so nothing else would scan it, and an
             # exception's text can hold whatever the tool was handling.
             ordered.append((call, _CallOutcome(

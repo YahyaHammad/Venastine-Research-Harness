@@ -404,6 +404,12 @@ class TestAComputeToolIsBoundedByAClockThatCanStopIt:
         assert "PYTHONPATH" in env, (
             "the child cannot import its own tool without this")
 
+    def test_windows_child_env_disables_cwd_executable_search(self, monkeypatch):
+        monkeypatch.setattr(isolation.platform, "system", lambda: "Windows")
+        monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+        env = isolation._child_env()
+        assert env.get("NoDefaultCurrentDirectoryInExePath") == "1"
+
     def test_the_child_is_located_from_the_module_not_the_cwd(self):
         """dispatch has no guarantee about the working directory -- the TUI
         runs from wherever it was launched, and a subagent inherits
