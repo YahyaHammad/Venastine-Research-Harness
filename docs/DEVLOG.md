@@ -37742,7 +37742,7 @@ case crediting a real paper to fictional authors (CC8).
   flagged claim, and the line under the pipeline arm.
 - **`docs/fabricated-sources/FABRICATED-transformer-credit.md`** and its planted case;
   **`docs/STUDIES.md`**, **`docs/PRIVACY.md`**.
-- **`tests/test_citation_check.py`** (90). Stacked on §157's branch.
+- **`tests/test_citation_check.py`** (89). Stacked on §157's branch.
 
 **Verification.** (filled in below)
 
