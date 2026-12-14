@@ -37744,7 +37744,23 @@ case crediting a real paper to fictional authors (CC8).
   **`docs/STUDIES.md`**, **`docs/PRIVACY.md`**.
 - **`tests/test_citation_check.py`** (89). Stacked on §157's branch.
 
-**Verification.** (filled in below)
+**Verification.**
+- `tests/test_citation_check.py` (89) passes, and `test_scholar.py`, `test_annotated_draft.py`,
+  `test_study.py`, `test_unfinished.py` and `test_planted_sources.py` pass with the shipped example's
+  case count raised to six. Each of these broke a test when made in a copy: the results shown to
+  final synthesis, no year's slack, the check not called, an earlier result not cleared, a read link
+  counted unread, letters like Ł not folded, the draft line or the study line dropped, any one
+  mismatched paper flagging a claim, and a 404 read as unchecked.
+- The full suite on Linux (Python 3.11): 14,018 passed, 61 skipped, and the same 12 host-only
+  failures as `main` (10 Landlock, 2 uv). The count moved to 14092 in the README, AGENTS.md and
+  ARCHITECTURE.md.
+- The doc reader's bound: still 71 files (the new planted file is in the denied folder), but this
+  section's own ROADMAP and DEVLOG text took the readable documents to 7.00 MB, past the stated
+  ceiling of 7. Nothing widened the tool; the record grew. The ceiling in AGENTS.md is raised to
+  8 MB rather than the record trimmed to pass, since understating that bound is the costly direction.
+- ruff is clean. bandit finds nothing new and `bandit-count-check` reports no pair grew. gitleaks
+  finds nothing in the branch's tree, and CodeQL's notes match §157's branch exactly (194 each).
+  No requirements file changed; the change ledger is unchanged (no prompt moves).
 
 **Learned.** A citation's name and year are the part a reader trusts without opening the paper, and
 they are the cheapest part to check, because the record that scores the source already holds them.
