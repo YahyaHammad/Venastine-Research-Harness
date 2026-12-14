@@ -538,6 +538,12 @@ class TestScrubbedEnv:
         passed_env = mock_popen.call_args.kwargs["env"]
         assert passed_env.get("PATHEXT") == ".COM;.EXE;.BAT"
 
+    def test_windows_disables_cwd_executable_search(self, monkeypatch):
+        monkeypatch.setattr("security.sandbox.platform.system", lambda: "Windows")
+        monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+        env = _scrubbed_env()
+        assert env.get("NoDefaultCurrentDirectoryInExePath") == "1"
+
 
 # ===========================================================================
 # ---- Backend internals ----------------------------------------------------
@@ -3088,6 +3094,10 @@ class TestTheDangerousFlagSpellingFamily:
         "tree -o out.txt",         # exact, guarded since 117
         "tree -oout.txt",          # attached short argument
         "tree -ao out.txt",        # a bundle of short options
+        "tree -ao../escape.txt",   # bundled short option + attached non-letter arg
+        "tree -ao.git/hooks/pre-commit",  # bundled short option + attached dot path
+        "date -us2024-01-01",      # bundled short option + attached numeric arg
+        "sort -ro/tmp/out.txt",    # bundled short option + attached slash path
     ])
     def test_every_spelling_the_parser_accepts_is_not_inert(
             self, command):
@@ -3162,9 +3172,48 @@ class TestTheDangerousFlagSpellingFamily:
         was an auto-approved READ of a host file -- and `file -f`
         echoes every unopenable line, which is the content."""
         for command in ("tree -o/etc/passwd", "grep -f/etc/passwd x",
-                        "file -f/etc/shadow", "cat -A/etc/passwd"):
+                        "file -f/etc/shadow", "cat -A/etc/passwd",
+                        "file -bf/etc/passwd", "grep -if/etc/passwd a.txt",
+                        "tree -ao../escape.txt", "cat -../escape.txt"):
             assert _escapes_workspace(command, "/workspace") is True, \
                 command
+
+    def test_bundled_short_options_cannot_hide_protected_or_hook_paths(
+            self, _tiered):
+        """M-04: attached short-option bundles like `-if.venastine/mcp.json`
+        or `-ao.git/hooks/pre-commit` must trigger the protected-segment and
+        hook approval gates, not auto-approve."""
+        from tools.builtin.shell import (
+            _command_touches_hook,
+            _command_touches_protected,
+        )
+
+        for command in (
+            "grep -f.venastine/mcp.json a.txt",
+            "grep -if.venastine/mcp.json a.txt",
+            "file -bf.venastine/settings.json",
+            "tree -ao.git/hooks/pre-commit",
+        ):
+            assert _command_touches_protected(command) is not None, command
+            assert _asks(command) is True, command
+
+        for command in (
+            "grep -if.husky/pre-commit a.txt",
+            "tree -ao.pre-commit-config.yaml",
+            "file -bflefthook.yml",
+        ):
+            assert _command_touches_hook(command) is not None, command
+            assert _asks(command) is True, command
+
+        # M-05: trailing dots, spaces, and NTFS ADS suffixes in shell tokens
+        for command in (
+            "cat .venastine./mcp.json",
+            "cat .venastine::$DATA/mcp.json",
+            "cat .git./config",
+            "cat .husky./pre-commit",
+            "cat lefthook.yml::$DATA",
+        ):
+            assert _asks(command) is True, command
 
     def test_a_flag_that_carries_no_path_still_passes(self):
         """The control, and the reason the clause is sound: the tail of

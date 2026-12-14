@@ -22,7 +22,8 @@ main() {
     fi
     [[ -n "$python" ]] || { echo 'Install Python 3.11+ (including venv), then run this installer again.' >&2; return 1; }
     command -v curl >/dev/null 2>&1 || { echo 'Install curl, then run this installer again.' >&2; return 1; }
-    helper=$(mktemp "${TMPDIR:-/tmp}/venastine-install.XXXXXXXX.py")
+    # Keep trailing X's at the end so BSD/macOS mktemp randomizes the filename.
+    helper=$(mktemp "${TMPDIR:-/tmp}/venastine-install.XXXXXXXX")
     # A subshell keeps cleanup and shell options out of a caller's shell.
     trap 'rm -f -- "$helper"' EXIT
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \

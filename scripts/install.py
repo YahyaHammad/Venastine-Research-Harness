@@ -105,7 +105,15 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
 def run(argv, **kwargs):
+    if _is_windows():
+        env = dict(kwargs["env"]) if kwargs.get("env") is not None else os.environ.copy()
+        env["NoDefaultCurrentDirectoryInExePath"] = "1"
+        kwargs = {**kwargs, "env": env}
     subprocess.run(argv, check=True, **kwargs)  # nosec B603 - explicit interpreter and argument list, no shell
 
 
@@ -387,6 +395,10 @@ def install(ref, root, bin_dir, modify_path=False, uv=None):
 
 
 def main(argv=None):
+    if _is_windows():
+        # Prevent Windows shutil.which / child processes from resolving bare
+        # executables (e.g. `uv`) out of an untrusted current directory.
+        os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default=os.environ.get("VENASTINE_REF", "main"), help="GitHub branch, tag, or full commit ID (default: main)")
     parser.add_argument("--install-dir", type=Path, default=Path(os.environ.get("VENASTINE_INSTALL_DIR", Path.home() / ".local/share/venastine")))

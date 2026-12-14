@@ -142,6 +142,22 @@ class TestWhatCounts:
         assert git_hooks.hook_name(".HUSKY/pre-commit") == ".HUSKY"
         assert git_hooks.hook_name("LeftHook.YML") == "LeftHook.YML"
 
+    @pytest.mark.parametrize("path, expected_tool", [
+        (".husky./pre-commit", "husky"),
+        (".husky /pre-commit", "husky"),
+        (".husky::$DATA/pre-commit", "husky"),
+        (".pre-commit-config.yaml.", "pre-commit"),
+        (".pre-commit-config.yaml ", "pre-commit"),
+        (".pre-commit-config.yaml::$DATA", "pre-commit"),
+        ("lefthook.yml.", "lefthook"),
+        ("lefthook.yml::$DATA", "lefthook"),
+    ])
+    def test_trailing_dots_spaces_and_ads_still_count_as_hooks(
+            self, path, expected_tool):
+        assert git_hooks.hook_name(path) is not None
+        reason = git_hooks.hook_reason(os.path.join(os.sep, "x", path))
+        assert reason is not None and expected_tool in reason
+
     def test_every_lefthook_spelling_is_named(self):
         assert len(git_hooks.HOOK_CONFIG_NAMES) == 1 + 4 * 5
         assert {"lefthook.yml", ".lefthook.yaml", "lefthook-local.json",
