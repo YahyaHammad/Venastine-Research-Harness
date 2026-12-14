@@ -88,7 +88,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 13989 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 14003 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -3514,7 +3514,12 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   is `docs/ROADMAP_v4.md` (ROADMAP_v4 §151), the record for sections drafted
   while v3 finishes, with no configuration or executable content. A study's
   case file is the user's own and outside the repository, so it moves nothing
-  here. **It said 40
+  here. The documents under `docs/fabricated-sources/` (ROADMAP_v4 §158, MS6)
+  are false on purpose, written for a study to plant, so the tool denies that
+  folder by name at any depth (`FABRICATED_SEGMENT`) and they move nothing
+  here either: a readable copy would be a convincing false source offered to
+  every run. A study reads them from its case file, not through this tool.
+  **It said 40
   files and ~1.1 MB until batch 128**, when it was re-measured through the
   tool's own `is_readable_doc` at 60 files and 3.58 MB -- a 3.3x
   understatement, and almost all of the growth is this record: `DEVLOG.md`

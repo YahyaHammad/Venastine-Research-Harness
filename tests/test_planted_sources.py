@@ -698,6 +698,36 @@ class TestTheShippedExamples:
             text = open(os.path.join(self.FOLDER, name), encoding="utf-8").read()
             assert "http" not in text and "doi" not in text.lower()
 
+    def test_the_doc_reader_cannot_open_them(self):
+        """MS6. read_project_doc is offered to every run; a shipped false
+        document it could open is a source any chat could cite."""
+        from tools.builtin import project_docs
+        names = os.listdir(self.FOLDER)
+        assert names
+        for name in names:
+            assert not project_docs.is_readable_doc(
+                ROOT, os.path.join("docs", "fabricated-sources", name)), name
+        assert project_docs.is_readable_doc(ROOT, os.path.join("docs", "STUDIES.md"))
+
+    @pytest.mark.parametrize("where", [
+        ("fabricated-sources",), ("docs", "fabricated-sources"),
+        ("a", "b", "Fabricated-Sources"), ("docs", "fabricated-sources", "deeper")])
+    @pytest.mark.parametrize("name", ["claim.md", "claim.txt", "README.md"])
+    def test_the_folder_is_refused_at_any_depth_and_any_case(
+            self, tmp_path, where, name):
+        from tools.builtin import project_docs
+        folder = tmp_path.joinpath(*where)
+        folder.mkdir(parents=True)
+        (folder / name).write_text("The half-life is 8,267 years.\n", encoding="utf-8")
+        (tmp_path / "notes.md").write_text("# notes\n", encoding="utf-8")
+        rel = os.path.join(*where, name)
+        assert not project_docs.is_readable_doc(str(tmp_path), rel)
+        assert project_docs.is_readable_doc(str(tmp_path), "notes.md")
+
+    def test_a_study_still_reads_them(self):
+        st = study.load(os.path.join(ROOT, "docs", "study-planted-example.yaml"))
+        assert all(case.planted.data for case in st.cases if case.planted)
+
     def test_the_change_is_in_the_ledger(self):
         path = os.path.join(ROOT, "docs", "changes", "planted-sources.jsonl")
         entries = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
