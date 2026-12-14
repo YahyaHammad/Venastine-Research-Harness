@@ -101,13 +101,18 @@ def gated_pair(mocker):
 
 
 def _drive(tool_name, *, granted=None, budget=None, channel=None,
-           calls=1, mocker=None, max_steps=2, context=None):
+           calls=1, mocker=None, max_steps=2, context=None, params=None):
     """Run one turn whose first response calls `tool_name` `calls` times.
+
+    `params` are the arguments each call carries: a built-in tool's call is
+    refused before it is asked about when its arguments do not fit its
+    schema (ROADMAP_v4 §153), so a test about asking sends whole ones.
 
     Returns (permission_request events, the final ModelResponse).
     """
     uses = make_model_response(text="", tool_calls=[
-        {"id": f"c{i}", "name": tool_name, "input": {"n": i}}
+        {"id": f"c{i}", "name": tool_name,
+         "input": dict(params) if params is not None else {"n": i}}
         for i in range(calls)
     ])
     done = make_model_response(text="done")
@@ -541,7 +546,8 @@ class TestGrantPolicyReachesEveryPlaceThatAsks:
         reached it; before this, a grant naming it skipped the prompt and
         wrote a memory that outlives the run (M17)."""
         prompts, _ = _drive("remember", granted={"remember"},
-                            channel=_AnswerChannel(), mocker=mocker)
+                            channel=_AnswerChannel(), mocker=mocker,
+                            params={"content": "x"})
         assert len(prompts) == 1, (
             "a GRANT_NEVER tool was covered by a name-level grant")
 
@@ -589,13 +595,14 @@ class TestGrantPolicyReachesEveryPlaceThatAsks:
 
         # Without the grant the override does its job on both axes.
         assert not visible(None)
+        params = {"path": "AGENTS.md"}
         assert len(_drive(name, channel=_AnswerChannel(), mocker=mocker,
-                          context=ctx)[0]) == 1
+                          context=ctx, params=params)[0]) == 1
 
         # With it, advertisement and enforcement agree the other way.
         assert visible(grant)
         assert _drive(name, granted=grant, channel=_AnswerChannel(),
-                      mocker=mocker, context=ctx)[0] == []
+                      mocker=mocker, context=ctx, params=params)[0] == []
 
     def test_the_policy_does_not_reach_a_subject_keyed_signoff_memo(self):
         """The distinction the enforcement check turns on, named so the next
@@ -823,7 +830,7 @@ class TestAnAnsweredCallActuallyRuns:
         _stub_handler(mocker, "write_project_doc")
 
         turn = _drive_real(
-            mocker, [("write_project_doc", {"doc": "AGENTS.md",
+            mocker, [("write_project_doc", {"name": "AGENTS.md",
                                             "content": "x"})],
             [], granted={"write_project_doc"})
 

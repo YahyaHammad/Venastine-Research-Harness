@@ -37,7 +37,7 @@ from security.permissions import (
     is_tool_allowed,
     requires_approval,
 )
-from tools import isolation, url_supply
+from tools import argument_check, error_templates, isolation, url_supply
 from tools.base import (
     BUDGET_COMPUTE,
     BUDGET_HUMAN,
@@ -475,9 +475,20 @@ class ToolRegistry:
         skip a prompt, never widen anything.
         """
         spec = self._tools.get(tool_name)
-        if spec is None or spec.refusal_check is None:
+        if spec is None:
             return None
-        return spec.refusal_check(params, context)
+        # A tool's own check speaks first: it names the tool's own rule (a
+        # protected path, a session cap), and every refusal_check is total
+        # over whatever the model emitted (tests/test_tool_arguments.py).
+        if spec.refusal_check is not None:
+            reason = spec.refusal_check(params, context)
+            if reason is not None:
+                return reason
+        # ROADMAP_v4 §153 (TE1-TE3): then the schema's own answer, for
+        # built-in tools only (TE2).
+        if config.CHECK_TOOL_ARGUMENTS:
+            return argument_check.problems(tool_name, spec.schema, params)
+        return None
 
     def is_allowed(
         self, tool_name: str, context: Optional["ToolContext"] = None,
@@ -862,8 +873,8 @@ class ToolRegistry:
             # task) that it cannot about a global policy denial.
             if is_tool_allowed(tool_name, None):
                 raise ToolCallDenied(
-                    f"{tool_name} is not available in this context")
-            raise ToolCallDenied(f"{tool_name} is disabled by policy")
+                    error_templates.not_available(tool_name))
+            raise ToolCallDenied(error_templates.disabled(tool_name))
 
         # §32 A7 (#70). BEFORE the approval gate, and that order is the
         # whole fix. A call the tool will refuse must report the REAL
@@ -922,7 +933,7 @@ class ToolRegistry:
         if self.approval_needed(tool_name, params, context, memory=memory):
             approved = approval_callback(tool_name, params) if approval_callback else False
             if not approved:
-                raise ToolCallDenied(f"{tool_name} requires approval and was not given")
+                raise ToolCallDenied(error_templates.declined(tool_name))
             person_approved = True
 
         # §25 (R5): content policy on the ARGUMENTS, the mirror of the

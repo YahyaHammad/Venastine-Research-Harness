@@ -359,6 +359,8 @@ class HarnessConfig(_Model):
     # ROADMAP_v4 §152 (RF4). Off until a study shows what refusing a third
     # identical failing call does to a run.
     refuse_repeated_failures: StrictBool
+    # ROADMAP_v4 §153 (TE3). On by default, the owner's choice.
+    check_tool_arguments: StrictBool
 
     # -- Subagents ---------------------------------------------------------
     # Zero is a real answer here: `subagent_depth >= this` then refuses
