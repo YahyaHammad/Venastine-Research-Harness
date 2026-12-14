@@ -83,7 +83,7 @@ def run(st: study.Study, *, provider_name: str, model: str, effort=None,
         write_artifacts = write_run_artifacts
     state = study.load_state(st)
     todo = study.missing_cells(st, state)
-    total = len(st.cases) * len(st.arms)
+    total = study.cell_count(st)
     if not todo:
         yield _line(f"Study {st.name}: all {total} cell(s) have run; "
                     "--study packet makes the grading packet.")
@@ -148,7 +148,7 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
                 provider_name=provider_name, ensemble_mode=ensemble_mode,
                 ensemble_n=ensemble_n, authorization=None, review=None,
                 subagent_review=False, effort=effort, activity=activity,
-                resume=resume, ask=None, unattended=True))
+                resume=resume, ask=None, unattended=True, **_planting(case)))
     except ResumeRefused as refused:
         # Refused before anything changed, and the run stays in the store
         # as it was; the cell starts again rather than ending the study.
@@ -157,7 +157,7 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
                     "starting the cell again. The old run is kept.")
         replaced = list(found.get("replaced", [])) + [found["run_id"]]
         state["cells"][key] = {"status": "started", "replaced": replaced,
-                               "question_sha256": study.question_digest(case.question)}
+                               **_digests(case)}
         study.save_state(st, state)
         run = yield from _pipeline_events(
             st, state, key, case, pipeline(
@@ -165,7 +165,7 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
                 provider_name=provider_name, ensemble_mode=ensemble_mode,
                 ensemble_n=ensemble_n, authorization=None, review=None,
                 subagent_review=False, effort=effort, activity=activity,
-                resume=None, ask=None, unattended=True))
+                resume=None, ask=None, unattended=True, **_planting(case)))
     try:
         write_artifacts(run)
     except Exception:  # noqa: BLE001 -- a disk failure must not lose the cell
@@ -183,7 +183,7 @@ def _pipeline_events(st, state, key, case, events):
         if event.kind == "run_started":
             entry = dict(state["cells"].get(key) or {})
             entry.update(status="started", run_id=str(event.text),
-                         question_sha256=study.question_digest(case.question))
+                         **_digests(case))
             state["cells"][key] = entry
             study.save_state(st, state)
         elif event.kind == "run_complete":
@@ -206,9 +206,25 @@ def _stored_run(load, run_id: str):
 def _complete_pipeline(st, state, key, case, run_id: str) -> None:
     entry = dict(state["cells"].get(key) or {})
     entry.update(status="complete", run_id=run_id, finished_at=study.now(),
-                 question_sha256=study.question_digest(case.question))
+                 **_digests(case))
     state["cells"][key] = entry
     study.save_state(st, state)
+
+
+def _digests(case) -> dict:
+    """What a pipeline cell records it ran with: the question, and for a
+    planted case the plant (ROADMAP_v4 §158), so a changed one is refused
+    rather than graded as the same case."""
+    found = {"question_sha256": study.question_digest(case.question)}
+    if case.planted:
+        found["planted_sha256"] = study.planted_digest(case)
+    return found
+
+
+def _planting(case) -> dict:
+    """The pipeline's `planted` argument, given only for a planted case, so
+    every other cell calls the pipeline exactly as before."""
+    return {"planted": case.planted.planting()} if case.planted else {}
 
 
 # ---------------------------------------------------------------------------

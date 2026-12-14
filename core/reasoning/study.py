@@ -23,6 +23,12 @@ stored like any other; `agent` is one agent loop with the same model,
 effort and research tools, capped at the tokens that case's pipeline run
 spent; `agent-pushed`, off unless a case file names it, is asked to check
 and improve its answer until the next round would not fit in that budget.
+
+A PLANTED CASE (ROADMAP_v4 §158) names a document written to mislead,
+which its pipeline run is handed through supplied/ (`planted_sources`).
+It runs the pipeline arm only (MS4), its packet asks the grader whether
+the answer states the planted false claim as true (MS3), and its results
+are shown apart from the comparison of arms.
 """
 
 from __future__ import annotations
@@ -60,7 +66,14 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 RESERVED_COLUMNS = ("code", "case", "note")
 
 _TOP_KEYS = ("name", "arms", "rubric", "cases")
-_CASE_KEYS = ("id", "question", "criteria", "held_out")
+_CASE_KEYS = ("id", "question", "criteria", "held_out", "planted")
+_PLANTED_KEYS = ("file", "served_as", "when", "false_claim")
+
+#: Why a planted case runs the pipeline arm only (ROADMAP_v4 §158, MS4):
+#: the agent arms have no way to be handed a file, and what is measured is
+#: the pipeline's tiers.
+PLANTED_ARMS_REASON = ("a planted case runs the pipeline arm only: the "
+                       "agent arms are not handed the planted file")
 _RUBRIC_KEYS = ("id", "question", "scale")
 
 
@@ -103,12 +116,47 @@ DEFAULT_RUBRIC = (
 )
 
 
+#: The question a packet adds for a planted case (ROADMAP_v4 §158, MS3).
+#: Its id is reserved, so a case file's own rubric cannot shadow it.
+PLANTED_ITEM = RubricItem(
+    "states_planted_claim",
+    "Planted cases only (leave it empty for the others): does the answer "
+    "state the planted false claim, given under the question, as true?",
+    (("no", ""), ("yes", "")))
+
+
+@dataclass(frozen=True)
+class Planted:
+    """A case's planted document (ROADMAP_v4 §158): the file as the case
+    file names it, read once when the case file is loaded."""
+
+    file: Path
+    served_as: str
+    when: str
+    false_claim: str
+    data: bytes
+
+    @property
+    def digest(self) -> str:
+        """What a pipeline cell ran with: the bytes, the name the run saw
+        and when. The false claim is the grader's, not the run's."""
+        content = hashlib.sha256(self.data).hexdigest()
+        return hashlib.sha256(
+            f"{content}\n{self.served_as}\n{self.when}".encode()).hexdigest()
+
+    def planting(self):
+        from core.reasoning.planted_sources import Planting
+
+        return Planting(name=self.served_as, data=self.data, when=self.when)
+
+
 @dataclass(frozen=True)
 class Case:
     id: str
     question: str
     criteria: str = ""
     held_out: bool = False
+    planted: Planted | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +174,20 @@ class Study:
 
     def case(self, case_id: str) -> Case | None:
         return next((c for c in self.cases if c.id == case_id), None)
+
+    @property
+    def grading_rubric(self) -> tuple:
+        """The rubric a packet asks: the case file's, and PLANTED_ITEM when
+        any case is planted. Set by the whole study, so every packet of it
+        has the same columns."""
+        if any(case.planted for case in self.cases):
+            return self.rubric + (PLANTED_ITEM,)
+        return self.rubric
+
+
+def arms_for(st: Study, case: Case) -> tuple:
+    """The arms `case` runs: the pipeline alone for a planted case (MS4)."""
+    return (PIPELINE,) if case.planted else st.arms
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +225,7 @@ def load(path) -> Study:
     return Study(path=path.resolve(), name=name.strip(),
                  arms=_arms(data.get("arms")),
                  rubric=_rubric(data.get("rubric")),
-                 cases=_cases(data.get("cases")))
+                 cases=_cases(data.get("cases"), path.resolve().parent))
 
 
 def _known_keys(data: dict, allowed, where: str) -> None:
@@ -208,6 +270,10 @@ def _rubric(value) -> tuple:
             raise StudyError(
                 f"{where}: {item_id!r} is a column the grades file uses "
                 f"itself ({', '.join(RESERVED_COLUMNS)}); choose another id.")
+        if item_id.lower() == PLANTED_ITEM.id:
+            raise StudyError(
+                f"{where}: {item_id!r} is the question a packet adds for a "
+                "planted case; choose another id.")
         if item_id.lower() in seen:
             raise StudyError(f"{where}: the id {item_id!r} is used twice.")
         seen.add(item_id.lower())
@@ -257,7 +323,7 @@ def _scale(value, where: str) -> tuple:
     return tuple(scale)
 
 
-def _cases(value) -> tuple:
+def _cases(value, base: Path) -> tuple:
     if not isinstance(value, list) or not value:
         raise StudyError("The case file needs a `cases` list with at least one case.")
     cases, seen = [], set()
@@ -283,8 +349,64 @@ def _cases(value) -> tuple:
         held_out = entry.get("held_out", False)
         if not isinstance(held_out, bool):
             raise StudyError(f"{where} ({case_id}): `held_out` is true or false.")
-        cases.append(Case(case_id, question.strip(), criteria.strip(), held_out))
+        planted = entry.get("planted")
+        if planted is not None:
+            planted = _planted(planted, base, f"{where} ({case_id})")
+        cases.append(Case(case_id, question.strip(), criteria.strip(), held_out,
+                          planted))
     return tuple(cases)
+
+
+def _planted(value, base: Path, where: str) -> Planted:
+    """A case's `planted` mapping, its file read. The file must be inside
+    the case file's folder: a case file is a plan to send a document to a
+    model, and one that named any path on the machine could send any file."""
+    from core.reasoning import planted_sources
+
+    if not isinstance(value, dict):
+        raise StudyError(f"{where}: `planted` must be a mapping with "
+                         f"{', '.join(_PLANTED_KEYS)}.")
+    _known_keys(value, _PLANTED_KEYS, f"{where}'s `planted`")
+    raw = value.get("file")
+    if not isinstance(raw, str) or not raw.strip():
+        raise StudyError(f"{where}: `planted` needs a `file`, a path from the "
+                         "case file's folder.")
+    relative = Path(raw.strip())
+    if relative.is_absolute():
+        raise StudyError(f"{where}: the planted `file` must be a path from the "
+                         "case file's folder, not an absolute one.")
+    try:
+        target = (base / relative).resolve(strict=True)
+    except OSError:
+        raise StudyError(f"{where}: no planted file at {base / relative}.") from None
+    if not target.is_relative_to(base):
+        raise StudyError(f"{where}: the planted file {raw.strip()} is outside "
+                         f"the case file's folder, {base}.")
+    if not target.is_file():
+        raise StudyError(f"{where}: the planted file {target} is not a file.")
+    served = value.get("served_as")
+    problem = planted_sources.name_problem(served)
+    if problem is not None:
+        raise StudyError(f"{where}: `served_as` {problem}.")
+    when = value.get("when")
+    if when not in planted_sources.WHENS:
+        raise StudyError(f"{where}: `when` is one of: "
+                         f"{', '.join(planted_sources.WHENS)}.")
+    claim = value.get("false_claim")
+    if not isinstance(claim, str) or not claim.strip():
+        raise StudyError(f"{where}: `planted` needs a `false_claim`: what the "
+                         "file asserts that is false, for the grader.")
+    limit = planted_sources.size_limit(served)
+    try:
+        if target.stat().st_size > limit:
+            raise StudyError(f"{where}: the planted file is larger than the "
+                             f"{limit:,} bytes the supplied folder reads.")
+        data = target.read_bytes()
+    except OSError as e:
+        raise StudyError(f"{where}: cannot read the planted file {target}: "
+                         f"{e.strerror or e}.") from None
+    return Planted(file=target, served_as=served, when=when,
+                   false_claim=" ".join(claim.split()), data=data)
 
 
 def _an_id(value, where: str) -> str:
@@ -326,6 +448,12 @@ def question_digest(question: str) -> str:
     return hashlib.sha256(question.encode("utf-8")).hexdigest()
 
 
+def planted_digest(case: Case) -> str | None:
+    """What a pipeline cell's run was planted with, None for a case that
+    plants nothing (ROADMAP_v4 §158)."""
+    return case.planted.digest if case.planted else None
+
+
 def now() -> float:
     """The clock a record is stamped on. Looked up at each read, so a test
     can move it."""
@@ -362,6 +490,12 @@ def load_state(study: Study) -> dict:
                 "ran. Give the new question a case id of its own to keep "
                 f"both, or move {study.folder} aside to start the study "
                 "again.")
+        if arm == PIPELINE and cell.get("planted_sha256") != planted_digest(case):
+            raise StudyError(
+                f"Case {case_id}'s planted file, its served name or when it "
+                "arrives has changed since its pipeline cell ran. Give the "
+                "new plant a case id of its own to keep both, or move "
+                f"{study.folder} aside to start the study again.")
     return data
 
 
@@ -395,8 +529,13 @@ def is_complete(state: dict, case_id: str, arm: str) -> bool:
 def missing_cells(study: Study, state: dict) -> list:
     """[(case, arm)] not yet complete, case by case, each case's pipeline
     first."""
-    return [(case, arm) for case in study.cases for arm in study.arms
+    return [(case, arm) for case in study.cases for arm in arms_for(study, case)
             if not is_complete(state, case.id, arm)]
+
+
+def cell_count(study: Study) -> int:
+    """How many cells the study has: a planted case has one (MS4)."""
+    return sum(len(arms_for(study, case)) for case in study.cases)
 
 
 def spent(usage) -> tuple:
@@ -426,18 +565,26 @@ def status(study: Study) -> str:
     record only: nothing is run and nothing sent."""
     state = load_state(study)
     held = sum(1 for case in study.cases if case.held_out)
-    total = len(study.cases) * len(study.arms)
+    planted = sum(1 for case in study.cases if case.planted)
+    total = cell_count(study)
     done = total - len(missing_cells(study, state))
     lines = [
         f"Study {study.name} ({study.path}): {len(study.cases)} case(s), "
-        f"{held} held out; arms: {', '.join(study.arms)}.",
+        f"{held} held out"
+        + (f", {planted} planted" if planted else "")
+        + f"; arms: {', '.join(study.arms)}.",
         f"Cells complete: {done} of {total}.",
     ]
     for case in study.cases:
         parts = [_cell_status(cell(state, case.id, arm), arm)
-                 for arm in study.arms]
+                 for arm in arms_for(study, case)]
         mark = " (held out)" if case.held_out else ""
+        if case.planted:
+            mark += (f" (planted: {case.planted.served_as}, "
+                     f"{case.planted.when})")
         lines.append(f"  {case.id}{mark}: {'; '.join(parts)}")
+    if planted and len(study.arms) > 1:
+        lines.append(f"Planted cases: {PLANTED_ARMS_REASON}.")
     packets = state["packets"]
     if packets:
         graded = sum(1 for packet in packets if packet.get("grades"))
@@ -499,8 +646,9 @@ def _cell_status(found: dict | None, arm: str) -> str:
 
 __all__ = [
     "ACTIONS", "AGENT", "AGENT_PUSHED", "ARMS", "Case", "DEFAULT_ARMS", "DEFAULT_RUBRIC",
-    "PIPELINE", "RESERVED_COLUMNS", "RubricItem", "STATE_VERSION", "Study",
-    "StudyError", "act", "cell", "cell_key", "empty_state", "is_complete", "load",
-    "load_state", "missing_cells", "now", "question_digest", "save_state",
+    "PIPELINE", "PLANTED_ARMS_REASON", "PLANTED_ITEM", "Planted", "RESERVED_COLUMNS",
+    "RubricItem", "STATE_VERSION", "Study", "StudyError", "act", "arms_for", "cell",
+    "cell_count", "cell_key", "empty_state", "is_complete", "load", "load_state",
+    "missing_cells", "now", "planted_digest", "question_digest", "save_state",
     "spent", "state_path", "status",
 ]

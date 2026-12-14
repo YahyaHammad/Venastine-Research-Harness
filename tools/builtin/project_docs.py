@@ -110,9 +110,18 @@ _ROOT_ONLY_FILENAMES = frozenset({
 # -- the same segment the file tools hard-refuse and the shell's approval
 # check always asks about -- and unioned in here rather than re-spelled, so
 # the one fact cannot drift between its three consumers.
+#: ROADMAP_v4 §158 (MS6). Documents written to be false on purpose, for a
+#: study to plant (docs/fabricated-sources/ here). This tool is offered to
+#: every run, so a readable copy is a convincing false source any chat or
+#: research pass could find and cite. A study reads them from its case file,
+#: never through this tool. Denied as a folder, so a file added there later
+#: is denied whatever its extension; a folder of the same name in another
+#: project is denied too, which is the safe direction to be wrong in.
+FABRICATED_SEGMENT = "fabricated-sources"
+
 _DENIED_SEGMENTS = (protected_paths.PROTECTED_SEGMENTS
                     | {".git", "node_modules", ".venv", "venv",
-                       "__pycache__", ".pytest_cache"})
+                       "__pycache__", ".pytest_cache", FABRICATED_SEGMENT})
 
 #: And compared the way the FILESYSTEM will compare them (batch 146),
 #: through the one spelling of the fold that `protected_segment` uses. This

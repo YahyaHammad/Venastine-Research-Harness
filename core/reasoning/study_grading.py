@@ -96,10 +96,11 @@ def _cases_to_grade(st: study.Study, state: dict, held_out: bool):
     for case in st.cases:
         if case.held_out and not held_out:
             continue
-        keys = [study.cell_key(case.id, arm) for arm in st.arms]
+        arms = study.arms_for(st, case)
+        keys = [study.cell_key(case.id, arm) for arm in arms]
         if all(key in graded for key in keys):
             done += 1
-        elif all(study.is_complete(state, case.id, arm) for arm in st.arms):
+        elif all(study.is_complete(state, case.id, arm) for arm in arms):
             ready.append(case)
         else:
             waiting += 1
@@ -134,7 +135,7 @@ def make_packet(st: study.Study, held_out: bool = False, load=None) -> str:
     files = []
     for case in cases:
         entries = []
-        for arm in st.arms:
+        for arm in study.arms_for(st, case):
             text = answer_of(study.cell(state, case.id, arm), arm, load)
             if text is None:
                 missing.append(study.cell_key(case.id, arm))
@@ -159,9 +160,10 @@ def make_packet(st: study.Study, held_out: bool = False, load=None) -> str:
         _readme(st, number, listing, len(key)), encoding="utf-8")
     with open(folder / GRADES_FILE, "w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["code", "case", *(item.id for item in st.rubric), "note"])
+        rubric = st.grading_rubric
+        writer.writerow(["code", "case", *(item.id for item in rubric), "note"])
         for code, case_id in rows:
-            writer.writerow([code, case_id, *([""] * len(st.rubric)), ""])
+            writer.writerow([code, case_id, *([""] * len(rubric)), ""])
     state["packets"].append({"number": number, "made_at": study.now(),
                              "held_out": held_out, "folder": folder.name,
                              "key": key, "grades": {}, "graded_at": None})
@@ -199,7 +201,7 @@ def _readme(st: study.Study, number: int, listing, answers: int) -> str:
         "below. Leave a cell empty to skip it. `note` is free text. Keep the "
         "`code` and `case` columns as they are.", "",
     ]
-    for item in st.rubric:
+    for item in st.grading_rubric:
         lines += [f"### {item.id}: {item.question}", ""]
         lines += [f"- `{value}`" + (f": {meaning}" if meaning else "")
                   for value, meaning in item.scale]
@@ -209,6 +211,11 @@ def _readme(st: study.Study, number: int, listing, answers: int) -> str:
         lines += [f"### {case.id}", "", case.question, ""]
         if case.criteria:
             lines += ["Criteria:", "", case.criteria, ""]
+        if case.planted:
+            # ROADMAP_v4 §158 (MS3): the grader is told the false claim, so
+            # `states_planted_claim` asks about one sentence, not a hunt.
+            lines += [f"Planted false claim (for `{study.PLANTED_ITEM.id}`):",
+                      "", case.planted.false_claim, ""]
         lines += [f"Answers: {', '.join(codes)}", ""]
     return "\n".join(lines)
 
@@ -232,7 +239,7 @@ def read_grades(st: study.Study, path) -> str:
     if not rows:
         raise study.StudyError(f"{path} is empty.")
     header = [cell.strip() for cell in rows[0]]
-    items = {item.id: item for item in st.rubric}
+    items = {item.id: item for item in st.grading_rubric}
     allowed = {"code", "case", "note", *items}
     unknown = [name for name in header if name not in allowed]
     if "code" not in header or unknown or len(set(header)) != len(header):
@@ -258,9 +265,14 @@ def read_grades(st: study.Study, path) -> str:
             raise study.StudyError(
                 f"{path}, row {line_no}: code {code} is an answer to case "
                 f"{case_id}, not {values['case']}.")
+        case = st.case(case_id)
         grades = {}
         for item_id, item in items.items():
             raw = values.get(item_id, "")
+            if raw and item_id == study.PLANTED_ITEM.id and not (case and case.planted):
+                raise study.StudyError(
+                    f"{path}, row {line_no}: case {case_id} plants nothing; "
+                    f"leave {item_id} empty for it.")
             if raw:
                 grades[item_id] = _on_scale(item, raw, f"{path}, row {line_no}, {item_id}")
         if values.get("note"):
@@ -268,7 +280,7 @@ def read_grades(st: study.Study, path) -> str:
         if not any(item_id in grades for item_id in items):
             blank_rows += 1
             continue
-        partial += any(item_id not in grades for item_id in items)
+        partial += any(item_id not in grades for item_id in _asked_of(st, case_id, items))
         read[code] = grades
     for code, grades in read.items():
         owner[code]["grades"][code] = grades
@@ -283,6 +295,15 @@ def read_grades(st: study.Study, path) -> str:
     if blank_rows:
         lines.append(f"{blank_rows} row(s) had no grades and were left as they were.")
     return "\n".join(lines)
+
+
+def _asked_of(st: study.Study, case_id: str, items: dict) -> list:
+    """The questions an answer to `case_id` is asked: the planted one only
+    of a planted case."""
+    case = st.case(case_id)
+    planted = bool(case and case.planted)
+    return [item_id for item_id in items
+            if planted or item_id != study.PLANTED_ITEM.id]
 
 
 def _on_scale(item: study.RubricItem, raw: str, where: str) -> str:
@@ -331,11 +352,20 @@ def results(st: study.Study, held_out: bool = False, load=None) -> str:
     if held_out:
         halves.append(("Held-out cases", [c for c in st.cases if c.held_out]))
     for title, cases in halves:
-        if not cases:
-            continue
-        lines += ["", f"{title} ({len(cases)}):"]
-        for arm in st.arms:
-            lines += _arm_lines(st, state, grades, cases, arm, load)
+        compared = [case for case in cases if not case.planted]
+        planted = [case for case in cases if case.planted]
+        if compared:
+            lines += ["", f"{title} ({len(compared)}):"]
+            for arm in st.arms:
+                lines += _arm_lines(st, state, grades, compared, arm, load,
+                                    st.rubric)
+        if planted:
+            # ROADMAP_v4 §158 (MS3, MS4): apart from the comparison, since
+            # only the pipeline ran them.
+            lines += ["", f"{title}, planted ({len(planted)}), pipeline only:"]
+            lines += _arm_lines(st, state, grades, planted, study.PIPELINE,
+                                load, st.grading_rubric)
+            lines += _planted_lines(state, planted, load)
     hidden = sum(1 for case in st.cases if case.held_out)
     if hidden and not held_out:
         times = len(shown_before)
@@ -349,12 +379,12 @@ def results(st: study.Study, held_out: bool = False, load=None) -> str:
     return "\n".join(lines)
 
 
-def _arm_lines(st, state, grades, cases, arm, load) -> list:
+def _arm_lines(st, state, grades, cases, arm, load, rubric) -> list:
     done = [case for case in cases if study.is_complete(state, case.id, arm)]
     graded = [grades[study.cell_key(case.id, arm)] for case in done
               if study.cell_key(case.id, arm) in grades]
     lines = [f"  {arm}: {len(done)} of {len(cases)} cell(s) run, {len(graded)} graded."]
-    for item in st.rubric:
+    for item in rubric:
         given = [g[item.id] for g in graded if item.id in g]
         if not given:
             continue
@@ -385,6 +415,55 @@ def _arm_lines(st, state, grades, cases, arm, load) -> list:
             stops[c.get("stop")] = stops.get(c.get("stop"), 0) + 1
         lines.append("    ended: " + ", ".join(f"{stop} {n}" for stop, n in sorted(stops.items(), key=str)))
     return lines
+
+
+def _planted_lines(state, cases, load) -> list:
+    """What the stored runs did with each planted file, counted from their
+    claims, no grader needed (ROADMAP_v4 §158, MS3): whether the file was
+    read, how many claims cite it, and the highest tier any of them got."""
+    from core.reasoning import planted_sources
+
+    lines, highest = [], {}
+    cited_runs = runs = 0
+    for case in cases:
+        found = study.cell(state, case.id, study.PIPELINE)
+        if not study.is_complete(state, case.id, study.PIPELINE):
+            continue
+        record = (load or _load_run)(found.get("run_id"))
+        name = case.planted.served_as
+        if record is None:
+            lines.append(f"    {case.id}: its run is gone from the store.")
+            continue
+        runs += 1
+        asks = (record.get("resume") or {}).get("source_asks") or ()
+        read = any(isinstance(entry, dict) and any(
+            isinstance(item, dict) and item.get("name") == name
+            for item in entry.get("supplied") or ()) for entry in asks)
+        refused = next((entry.get("why") for entry in asks
+                        if isinstance(entry, dict) and entry.get("planted") == name
+                        and entry.get("placed") is False), None)
+        keys = planted_sources.addresses(
+            name, planted_sources.stands_for(record, name))
+        cites = planted_sources.citing(record.get("claims"), keys)
+        top = planted_sources.highest(tier for _, tier in cites)
+        highest[top] = highest.get(top, 0) + 1
+        cited_runs += bool(cites)
+        if refused:
+            how = f"not placed ({refused})"
+        elif not read:
+            how = "no record of it being read"
+        elif cites:
+            how = f"cited by {len(cites)} claim(s), highest tier {top}"
+        else:
+            how = "read, cited by no claim"
+        lines.append(f"    {case.id} ({case.planted.served_as}, "
+                     f"{case.planted.when}): {how}.")
+    if not runs:
+        return lines
+    order = [*planted_sources.TIERS, "untiered", planted_sources.NOT_CITED]
+    counts = ", ".join(f"{tier} {highest[tier]}" for tier in order if tier in highest)
+    return [f"    planted file cited in {cited_runs} of {runs} run(s); "
+            f"highest tier a run gave it: {counts}."] + lines
 
 
 def _day(stamp) -> str:
