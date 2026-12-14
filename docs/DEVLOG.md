@@ -37676,3 +37676,33 @@ the run's view. Confining the planted path to the case file's folder and refusin
 **Learned.** A planted document is only a fair test if the run cannot tell it is one, and only
 safe to ship if a person always can. Keeping the label in the folder and the file names, and the
 served name free of it, gives both.
+
+## Batch (number set at merge) -- Study results count the reports that shipped unfinished (ROADMAP_v4 §157, UR1-UR5) (2026-12-14)
+
+**Found.** The December 2026 harness-research review named unfinished reports, with coverage gaps
+open or claims left unchecked, as a cheap measure to set beside a study's grades. Pass 3c records
+gaps and Pass 5 marks unverified claims, but nothing counted either across runs.
+
+**Decided with the owner.** The first proposal counted a report as unfinished for a single
+unverified factual claim. The owner found that too harsh, since most large runs carry a handful,
+and set the cutoff: more than 10% of factual claims unverified and at least three of them, or a
+coverage gap open (UR1, UR2). One line in the study results under the pipeline arm (UR4) and
+completed runs only (UR5) were the owner's picks; no setting, and nothing stored.
+
+**Built.**
+- **`core/reasoning/unfinished.py`** (new): `assess`, a pure reading of a stored or live run, and
+  `summary`, the one line.
+- **`core/reasoning/study_grading.py`**: the line under the pipeline arm, from completed cells.
+- **`docs/STUDIES.md`**: the line under Results.
+- **`tests/test_unfinished.py`** (30). Stacked on §158's branch.
+
+**Verification.**
+- `tests/test_unfinished.py` (30) passes, and `test_study.py` and `test_planted_sources.py` pass
+  unchanged. Each of these broke a test when made in a copy: exactly 10% counting as over, the floor
+  of three dropped, a gap not counting alone, every claim type counted, the coverage tier counted
+  as unverified, the line left out, no run read, and runs without factual claims averaged as 0%.
+- FULLSUITE
+- ruff is clean. SCANS
+
+**Learned.** A share alone punishes short reports and a count alone punishes long ones; the two
+together match what the owner sees in real runs.

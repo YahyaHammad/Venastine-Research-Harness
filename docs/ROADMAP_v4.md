@@ -38,6 +38,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§154. A change to what the model sees or how a run is scored records what it was expected to do** - **(BUILT on branch `claude/change-ledger`; batch number set at merge)** (the record said why a change was made but not what it was expected to change, how that would be measured, or whether a measurement ever came back, so a change that did nothing looked the same as one that worked)
 - **§155. The harness records which skills are used** - **(BUILT on branch `claude/skill-usage`; batch number set at merge)** (nothing recorded whether a skill was ever loaded, so a skill nobody used kept its line in every system prompt and there was no way to tell it apart from one used daily)
 - **§156. The agent can propose a skill it learned, and a person approves each one** - **(BUILT on branch `claude/skill-creator`; batch number set at merge)** (a method the agent worked out was lost with the conversation, and nothing could write a skill but a person editing a file)
+- **§157. Study results count the reports that shipped unfinished** - **(BUILT on branch `claude/unfinished-count`; batch number set at merge)** (a run that ended with coverage gaps open or many claims unverified read as finished as any other)
 - **§158. A study can hand a run a misleading document and count what reaches the report** - **(BUILT on branch `claude/misleading-sources`; batch number set at merge)** (nothing measured whether a false claim in a source the run is handed ends up in its report, or how high a tier it is given)
 
 ---
@@ -294,6 +295,41 @@ the capability, gated like `remember`, with skills neither too broad nor too nar
 - **The checks are lexical.** A skill can still be narrow in what it says, and the check of
   this project's name ignores names shorter than four characters; the person's approval and the
   optional model check are what read the meaning.
+
+## §157. Study results count the reports that shipped unfinished
+
+**From the December 2026 harness-research review, decided with the owner and built on branch
+`claude/unfinished-count`** (2026-12-14). The review found that agents often end a report with
+parts of the question unanswered or claims unchecked, and that counting how often is a cheap
+measure to set beside a study's grades. Pass 3c already records the gaps it finds and Pass 5
+already marks the claims it cannot verify; nothing counted either across runs.
+
+### Decisions (UR1-UR5)
+
+| # | Decision |
+|---|---|
+| **UR1** | **Unverified claims make a report unfinished when more than 10% of its factual claims are UNVERIFIED and there are at least three of them** (the owner's cutoff). One unverified claim is normal in a large run, so a single one never counts; the floor keeps a short report with two of three from counting, and the share keeps a long one with a handful from counting |
+| **UR2** | **A coverage gap open makes a report unfinished by itself** (the owner): a part of the question the run found it could not cover |
+| **UR3** | **Factual claims only, the UNVERIFIED tier only, read from the stored run.** Synthesis and speculative claims are judgements, not checks left undone; UNVERIFIED_COVERAGE is a gap's tier, counted as a gap. `core/reasoning/unfinished.py` is a pure reading of a run, stored or live, so the benchmark runner can call it; nothing is stored and there is no setting |
+| **UR4** | **One line under the pipeline arm in the study results** (the owner's 6A): how many reports were unfinished, each reason counted apart and both together, and the share of factual claims left unverified, averaged over the runs |
+| **UR5** | **Completed runs only** (the owner's 7A): a cell still running or stopped is not a report, and a run gone from the store is left out |
+
+### Built (branch `claude/unfinished-count`)
+
+- **`core/reasoning/unfinished.py`** (new): `assess` and `summary` (UR1-UR4).
+- **`core/reasoning/study_grading.py`**: the line under the pipeline arm (UR4, UR5).
+- **`docs/STUDIES.md`**: the line described under Results.
+- **Tests**: `tests/test_unfinished.py` (30).
+
+### Gap register (§157)
+
+- **The count is shown in study results only.** A run's own report, `--compare` and the benchmark
+  runner (another branch) do not show it yet.
+- **The cutoff is fixed in code.** A study that wants another needs a change and its own record.
+- **A claim that ran out of revision rounds (XR1) counts by its tier alone**, not as unfinished
+  for that reason.
+- **A run with no factual claims is finished unless it has a gap.** Its share is left out of the
+  average rather than counted as nothing.
 
 ## §158. A study can hand a run a misleading document and count what reaches the report
 

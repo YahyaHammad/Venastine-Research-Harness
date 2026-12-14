@@ -161,6 +161,13 @@ a mean for a numeric scale), the tokens a cell spent, and for the agent
 arms the share of the matched budget spent and how each ended. Nothing is
 sent.
 
+Under the pipeline arm, one more line counts the reports that shipped
+unfinished: a report with a coverage gap open, or one where more than 10%
+of its factual claims were left unverified and there are at least three of
+them. It gives each reason apart and the share of factual claims left
+unverified, on average a run. Only finished runs are counted
+(ROADMAP_v4 §157).
+
 ## The held-out half
 
 A case set tuned against stops measuring. So the cases marked `held_out`
