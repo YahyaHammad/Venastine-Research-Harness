@@ -3487,7 +3487,7 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
   named build files, which on a clean checkout of this repository is **71 files
-  and under 8 MB at depths 0-3**, including every agent and skill body under
+  and under 16 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it
   governs are deliberately NOT tracked, so they do not move this figure at

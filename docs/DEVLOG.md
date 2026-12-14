@@ -37756,8 +37756,9 @@ case crediting a real paper to fictional authors (CC8).
   ARCHITECTURE.md.
 - The doc reader's bound: still 71 files (the new planted file is in the denied folder), but this
   section's own ROADMAP and DEVLOG text took the readable documents to 7.00 MB, past the stated
-  ceiling of 7. Nothing widened the tool; the record grew. The ceiling in AGENTS.md is raised to
-  8 MB rather than the record trimmed to pass, since understating that bound is the costly direction.
+  ceiling of 7. Nothing widened the tool; the record grew. The owner set the ceiling in AGENTS.md
+  to 16 MB, so it stops moving a megabyte at a time, rather than the record being trimmed to pass;
+  understating that bound is the costly direction, and the file count stays exact.
 - ruff is clean. bandit finds nothing new and `bandit-count-check` reports no pair grew. gitleaks
   finds nothing in the branch's tree, and CodeQL's notes match §157's branch exactly (194 each).
   No requirements file changed; the change ledger is unchanged (no prompt moves).
