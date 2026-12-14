@@ -407,6 +407,30 @@ def write_text_beneath(root: str, resolved: str, text: str, *,
         os.close(handle)
 
 
+def create_text_beneath(root: str, resolved: str, text: str, *,
+                        mode: int = 0o644) -> None:
+    """Create the NEW file `resolved` inside `root` with `text`, through
+    handles as `write_text_beneath` writes one, but never replacing: the
+    open is `O_CREAT | O_EXCL`, so an existing file, or a link at the
+    file's own name, raises `FileExistsError` and nothing is written. A
+    link swapped into a folder on the way raises `LinkInPath`. For a
+    create-only write that must land where a person was told it would
+    (ROADMAP_v4 §156, SC4). POSIX only -- ask `beneath_supported()` first.
+    """
+    handle, name = _parent_beneath(root, resolved, create=True)
+    try:
+        flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                 | getattr(os, "O_CLOEXEC", 0))
+        try:
+            fd = os.open(name, flags, mode, dir_fd=handle)
+        except OSError as error:
+            raise _as_link_in_path(error, resolved) from error
+    finally:
+        os.close(handle)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+        out.write(text)
+
+
 def open_beneath(root: str, resolved: str) -> int:
     """A read-only descriptor on the REGULAR file `resolved` inside `root`,
     reached through handles as `write_text_beneath` reaches one: a link

@@ -1397,7 +1397,8 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
             signoff = None
         if needs_approval:
             notice = registry.approval_notice(
-                call.name, call.input, context, memory=memory)
+                call.name, call.input, context, memory=memory,
+                parent_run=run_info)
             # §42 (RA5). The agent's own stated reason, asked
             # of the registry so the loop names no key -- the
             # same way it asks what KIND of question a tool

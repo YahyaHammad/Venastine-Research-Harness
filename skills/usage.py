@@ -36,7 +36,7 @@ states for `logs/app.log`: the file is created owner-only through
 `os.open`, never opened under the umask and chmodded after.
 
 SUGGESTIONS ONLY (SU5). `summary()` flags a skill no line names and a
-learned skill (project tier, under `learned/`) unused for 30 days. It
+learned skill (project or user tier, under `learned/`) unused for 30 days. It
 removes nothing and recommends nothing beyond saying so: whether a quiet
 skill is dead or merely seasonal is the person's call.
 """
@@ -204,10 +204,15 @@ class SkillUsage:
 
 
 def is_learned(skill) -> bool:
-    """A skill the model wrote for itself: project tier, under `learned/`
-    (the skill creator's folder)."""
+    """A skill the model wrote for itself: under `learned/` (the skill
+    creator's folder) in the project or the user tier.
+
+    The user tier counts too (ROADMAP_v4 §156, the owner's choice): a skill
+    saved there reaches every project's catalog, so one that goes unused
+    costs more than a project's. The harness tier never does, since the
+    skill creator cannot write there."""
     category = getattr(skill, "category", "") or ""
-    return (getattr(skill, "tier", "") == "project"
+    return (getattr(skill, "tier", "") in ("project", "user")
             and category.split("/")[0] == LEARNED_CATEGORY)
 
 

@@ -105,12 +105,31 @@ def _content_hash(project_path: str) -> str:
          loaded. The relative path is fed in too, with \\0 separators, so
          concatenation boundaries can't be forged.
     """
+    return _hash_and_digests(project_path)[0]
+
+
+#: What a non-regular file contributes, to the grant and to its digest.
+_NON_REGULAR = b"<non-regular file>"
+
+
+def _hash_and_digests(project_path: str) -> tuple:
+    """`(the grant's hash, {relative path: that file's own sha256})`, from
+    ONE read of each file.
+
+    The digests exist for `grant_trust_if` (ROADMAP_v4 §156, SC3): they
+    say what the hash covered, file by file, so a grant can be refused
+    when anything other than the expected change happened. Both come from
+    the same bytes, so the hash cannot cover content the digests did not
+    see. The hash itself is computed exactly as it always was.
+    """
     resolved = os.path.realpath(project_path)
     hasher = hashlib.sha256()
+    digests = {}
     for rel in content_files(project_path):
         path = os.path.join(resolved, rel.replace("/", os.sep))
         hasher.update(rel.encode("utf-8"))
         hasher.update(b"\0")
+        own = hashlib.sha256()
         # Bounded reads, and regular files only. This hash runs BEFORE the
         # user has consented to anything, over content that arrived with a
         # directory they cloned: f.read() on a multi-GB blob is one
@@ -122,10 +141,13 @@ def _content_hash(project_path: str) -> str:
             with open(path, "rb") as f:
                 for chunk in iter(lambda: f.read(1 << 16), b""):
                     hasher.update(chunk)
+                    own.update(chunk)
         else:
-            hasher.update(b"<non-regular file>")
+            hasher.update(_NON_REGULAR)
+            own.update(_NON_REGULAR)
         hasher.update(b"\0")
-    return hasher.hexdigest()
+        digests[rel] = own.hexdigest()
+    return hasher.hexdigest(), digests
 
 
 def is_trusted(project_path: str) -> bool:
@@ -156,6 +178,46 @@ def grant_trust(project_path: str) -> None:
     store = _load_trust_store()
     store[resolved] = _content_hash(project_path)
     _save_trust_store(store)
+
+
+def trusted_snapshot(project_path: str):
+    """What a trusted project holds now, file by file, or None when it is
+    not trusted. `{}` for a project with nothing to trust, which
+    `is_trusted` also answers True for (§44).
+
+    The first half of a write-and-re-grant that leaves no window
+    (ROADMAP_v4 §156, SC3): pass the result, plus the files you wrote, to
+    `grant_trust_if`. Raises OSError as `is_trusted` does.
+    """
+    if not content_files(project_path):
+        return {}
+    current, digests = _hash_and_digests(project_path)
+    store = _load_trust_store()
+    if store.get(os.path.realpath(project_path)) != current:
+        return None
+    return digests
+
+
+def grant_trust_if(project_path: str, expected: dict) -> bool:
+    """Grant trust only if the project now holds exactly `expected`
+    ({relative path: sha256}), and return whether it did.
+
+    NO WINDOW BETWEEN THE CHECK AND THE GRANT. `grant_trust` re-hashes
+    whatever is on disk, so a file changed between a caller's check and
+    its grant would be trusted with the caller's change. Here the hash
+    that is stored comes from the same read as the digests compared, so
+    the grant covers what was trusted before plus what the caller wrote,
+    and nothing else. A change that lands after that read makes the
+    stored hash stale, and the next launch asks, which is the safe way to
+    be wrong. Raises OSError as `grant_trust` does.
+    """
+    current, digests = _hash_and_digests(project_path)
+    if digests != expected:
+        return False
+    store = _load_trust_store()
+    store[os.path.realpath(project_path)] = current
+    _save_trust_store(store)
+    return True
 
 
 def _load_trust_store() -> dict:
