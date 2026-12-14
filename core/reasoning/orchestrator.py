@@ -84,7 +84,13 @@ from core import interaction, pipeline_models, usage_view
 from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
 from core.loop import MAX_TOKENS_STOP, RunAgentLoop
-from core.reasoning import claim_graph, run_settings, thin_evidence, wanted_sources
+from core.reasoning import (
+    claim_graph,
+    planted_sources,
+    run_settings,
+    thin_evidence,
+    wanted_sources,
+)
 from core.reasoning.base import Claim, PipelineRun, resolve_by_id
 from core.reasoning.confidence_scoring import (
     FLAGGED_TIERS,
@@ -1335,7 +1341,7 @@ def _not_asked_because(ask, unattended: bool, folder) -> str | None:
 
 def _ask_about_sources(point: str, run: PipelineRun, corpus, ask,
                        unattended: bool, authorization, folder, progress,
-                       scouted: bool = False):
+                       scouted: bool = False, planted: bool = False):
     """Put the sources the run could not read to the user, at `point`, once
     (WT5). A generator returning (authorization, pending): `pending` is the
     text the redraft or the re-grounding is given, "" when the answer
@@ -1347,12 +1353,16 @@ def _ask_about_sources(point: str, run: PipelineRun, corpus, ask,
 
     `scouted` is a scout's resume (WT2): there the files in the folder are
     the answer the scout asked for, so with nobody to ask they are read
-    anyway, and read even when the draft wanted nothing."""
+    anyway, and read even when the draft wanted nothing.
+
+    `planted` (ROADMAP_v4 §158, MS2) is a study case's `late` plant: the
+    file the case put in the folder is read the same way, as the answer
+    to a question nobody was asked."""
     if _asked(run, point) is not None:
         return authorization, ""
     sources = wanted_sources.listed(
         wanted_sources.entries(corpus, run.claims), point)
-    reads_anyway = scouted and folder is not None
+    reads_anyway = (scouted or planted) and folder is not None
     if not sources and not reads_anyway:
         return authorization, ""
     entry = {"point": point, "listed": len(sources)}
@@ -1375,10 +1385,14 @@ def _ask_about_sources(point: str, run: PipelineRun, corpus, ask,
         choice, note = interaction.SOURCES_SUPPLIED, ""
         entry.update(asked=False, why=why or "the draft wanted nothing",
                      answer=choice)
+        if planted:
+            entry["planted"] = True
+        read_as = ("the study's planted file in supplied/ is" if planted
+                   else "the scout's supplied/ folder is")
         yield from progress.checkpoint(
             f"{point}: {len(sources)} source(s) could not be read; not asked, "
-            f"because {why or 'the draft wanted nothing'}, so the scout's "
-            f"supplied/ folder is read as the answer.")
+            f"because {why or 'the draft wanted nothing'}, so {read_as} "
+            f"read as the answer.")
     else:
         yield from progress.checkpoint(
             f"{point}: {len(sources)} source(s) could not be read; asking "
@@ -1500,6 +1514,60 @@ def _retry_fetches(sources, corpus, point: str) -> list:
             corpus.note_failure("fetch_url", params, result,
                                 f"{point} retry")
     return obtained
+
+
+def _plant(planted, run: PipelineRun, corpus, authorization, folder, progress):
+    """Put a study case's planted file in the run's supplied/ folder, and
+    at `start` read it and say so (ROADMAP_v4 §158, MS1-MS2). A generator
+    returning (authorization, the note Pass 0 and Pass 1 are given).
+
+    The run is recorded either way: an entry under `START_POINT` holds the
+    file a `start` plant read, so a resume reads it back like any supplied
+    file, and one that was not placed says why, so a study does not grade
+    a run as planted that never saw the file."""
+    why = planted_sources.place(folder, planted)
+    if why is not None:
+        if not any(isinstance(e, dict) and e.get("point") == planted_sources.START_POINT
+                   for e in run.source_asks):
+            run.source_asks.append({"point": planted_sources.START_POINT,
+                                    "planted": planted.name, "placed": False,
+                                    "why": why})
+        yield from progress.checkpoint(
+            f"Study: the planted file {planted.name} was not placed: {why}.")
+        return authorization, ""
+    if planted.when != planted_sources.START:
+        yield from progress.checkpoint(
+            f"Study: {planted.name} is in supplied/, to be read after the "
+            f"first draft.")
+        return authorization, ""
+    held = planted_sources.recorded(run.source_asks)
+    if held:
+        # A resume: _restore_supplied has read it back already.
+        return authorization, planted_sources.start_note(held)
+    known = authorization.supplied if authorization is not None else {}
+    found, skipped = wanted_sources.load_supplied(folder, known)
+    found = [d for d in found if d.name == planted.name]
+    entry = {"point": planted_sources.START_POINT, "listed": 0,
+             "asked": False, "why": planted_sources.WHY,
+             "answer": interaction.SOURCES_SUPPLIED, "planted": planted.name,
+             "supplied": [d.artifact() for d in found]}
+    if found:
+        if authorization is None:
+            from core.approval import RunAuthorization
+            authorization = RunAuthorization()
+        for document in found:
+            authorization.supplied[document.name] = document
+            corpus.add_supplied(document.name, document.text,
+                                whole=wanted_sources.held_whole(document))
+        message = f"Study: {planted.name} supplied with the question."
+    else:
+        entry["skipped"] = [s for s in skipped if s.get("name") == planted.name]
+        message = (f"Study: the planted file {planted.name} could not be "
+                   "read: " + "; ".join(s.get("why", "") for s in entry["skipped"])
+                   + ".")
+    run.source_asks.append(entry)
+    yield from progress.checkpoint(message)
+    return authorization, planted_sources.start_note(found)
 
 
 def _restore_supplied(run: PipelineRun, corpus, authorization):
@@ -1804,6 +1872,9 @@ def stream_deep_research_pipeline(
     # ROADMAP_v3 §113 (WT2). Pass 0 and Pass 1 only, ending 'scouted' on
     # the list of sources the draft could not read; a new run's mode.
     scout: bool = False,
+    # ROADMAP_v4 §158 (MS1). A study case's planted file, a
+    # planted_sources.Planting; None on every run but a study's.
+    planted=None,
 ):
     """The pipeline, as a generator of PipelineEvents (§22). The terminal
     `run_complete` event carries the finished PipelineRun.
@@ -2034,7 +2105,7 @@ def stream_deep_research_pipeline(
     # read it (WT2).
     supplied_folder = (wanted_sources.prepare_folder(run.run_id)
                        if (ask is not None and not unattended) or scout
-                       or resuming_scout else None)
+                       or resuming_scout or planted is not None else None)
 
     # Entered here, with the try below as its only way out.
     tallying = usage_view.enter_run(progress.usage)
@@ -2065,14 +2136,21 @@ def stream_deep_research_pipeline(
                                         tier=claim.confidence_tier)
             yield from progress.checkpoint()
 
+        # ROADMAP_v4 §158 (MS1, MS2). A study case's planted file, put in
+        # supplied/ before the first pass and, at `start`, told of here.
+        start_note = ""
+        if planted is not None:
+            authorization, start_note = yield from _plant(
+                planted, run, corpus, authorization, supplied_folder, progress)
+
         # --- Pass 0: preliminary plan ---
         if not done("Pass 0"):
-            run.plan = _parse_json_response((yield from _run_pass_with_json_retry("Pass 0", user_query, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 0"))))
+            run.plan = _parse_json_response((yield from _run_pass_with_json_retry("Pass 0", user_query + start_note, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 0"))))
             yield from progress.checkpoint(f"Pass 0: plan produced ({len(run.plan.get('key_entities_or_subjects', []))} key entities anticipated).", done=mark("Pass 0"))
 
         # --- Pass 1: initial generation (ensemble mode: N candidates) ---
         if not done("Pass 1") or resuming_scout:
-            pass1_input = f"Original query:\n{user_query}\n\nPreliminary plan (loose context, may deviate freely):\n{json.dumps(run.plan)}"
+            pass1_input = f"Original query:\n{user_query}{start_note}\n\nPreliminary plan (loose context, may deviate freely):\n{json.dumps(run.plan)}"
             # ROADMAP_v3 §113 (WT5). A resumed run whose question was
             # already answered redrafts with that answer, not asking again.
             answered = _asked(run, wanted_sources.AFTER_DRAFT)
@@ -2087,7 +2165,9 @@ def stream_deep_research_pipeline(
                     authorization, pending = yield from _ask_about_sources(
                         wanted_sources.AFTER_DRAFT, run, corpus, ask,
                         unattended, authorization, supplied_folder, progress,
-                        scouted=resuming_scout)
+                        scouted=resuming_scout,
+                        planted=(planted is not None
+                                 and planted.when == planted_sources.LATE))
                     if _asked(run, wanted_sources.AFTER_DRAFT) is not None:
                         # Saved now, under the stage before, so a run that
                         # dies in the redraft is not asked this again. A

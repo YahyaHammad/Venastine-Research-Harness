@@ -392,6 +392,25 @@ def question(sources, point: str, path: str) -> dict:
     }
 
 
+def supplied_lines(supplied) -> list:
+    """How the run is told of supplied files: one line saying how to read
+    and cite them, then one per file. Takes `Supplied` objects or their
+    artifact records (ROADMAP_v4 §158 reads a resumed run's from its asks)."""
+    lines = ["Files the user supplied for this run. Read them with "
+             "`read_source`, by name, a page at a time. Cite a file that is "
+             "the user's copy of an address by that address, and any other "
+             "as `supplied/<name>`:"]
+    for doc in supplied:
+        if isinstance(doc, dict):
+            name, total, url = (doc.get("name"), doc.get("total_chars") or 0,
+                                doc.get("stands_for"))
+        else:
+            name, total, url = doc.name, doc.total, doc.url
+        lines.append(f"- {name} ({total:,} characters)"
+                     + (f": the user's copy of {url}" if url else ""))
+    return lines
+
+
 def pending_note(supplied, obtained, note: str) -> str:
     """What the redraft or the re-grounding is told, or "" when the answer
     brought nothing it could use."""
@@ -401,13 +420,7 @@ def pending_note(supplied, obtained, note: str) -> str:
              "Some sources could not be read the first time. The user has "
              "since answered:"]
     if supplied:
-        lines += ["", "Files the user supplied for this run. Read them with "
-                      "`read_source`, by name, a page at a time. Cite a "
-                      "file that is the user's copy of an address by that "
-                      "address, and any other as `supplied/<name>`:"]
-        lines += [f"- {doc.name} ({doc.total:,} characters)"
-                  + (f": the user's copy of {doc.url}" if doc.url else "")
-                  for doc in supplied]
+        lines += [""] + supplied_lines(supplied)
     if obtained:
         lines += ["", "Sources that failed before and answer now, with "
                       "`fetch_url`:"]

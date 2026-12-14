@@ -19,13 +19,22 @@ changed constant that would have sent a claim to revision (LOW and
 UNVERIFIED are the tiers gate D1 routes), or kept one out, would have changed
 what the 6a/6b loop did to it, and that is not replayed. So each cell also
 counts the changes that cross that line.
+
+THE AUTHORITY CAP (ROADMAP_v4 §158, MS5). `authority_adjustment_cap` is
+Pass 3a's, not Pass 5's: it bounds how far the model may move a source's
+authority from its domain's base. Its row replays lowered values only,
+which are exact, since each source stores the adjustment after the cap it
+ran with cut it; a raised cap would need what the model asked for beyond
+that, which is not stored, so those steps say so and are skipped.
 """
 
 from __future__ import annotations
 
 import copy
+import dataclasses
 from dataclasses import dataclass, field, fields
 
+import config
 from core.reasoning import confidence_scoring, pipeline_storage
 from core.reasoning.base import Claim
 from core.reasoning.run_variance import ComparisonError, stored_run
@@ -51,6 +60,15 @@ CONSTANTS = (
     ("tier_thresholds.LOW", ("tier_thresholds", "LOW")),
 )
 
+#: Pass 3a's bound on the model's authority adjustment (§158, MS5): swept
+#: by re-scoring each source's authority, lowered steps only.
+CAP = "authority_adjustment_cap"
+
+#: Why a raised cap is not replayed.
+_RAISED_CAP = ("skipped: a raised cap is not replayed; each source kept its "
+               "adjustment after the cap it ran with, not what the model "
+               "asked for beyond it")
+
 #: Lowest first, so a change can be read as raised or lowered.
 _ORDER = ("UNVERIFIED", "LOW", "MEDIUM", "HIGH")
 _CLAIM_FIELDS = frozenset(f.name for f in fields(Claim))
@@ -64,6 +82,7 @@ class _Run:
     id: str
     weights: dict
     recorded: bool
+    cap: float = 0.0
     claims: list = field(default_factory=list)   # (Claim, sources_scored)
     review: int = 0
     unreproduced: int = 0
@@ -118,6 +137,33 @@ def _baseline(run: dict) -> tuple[dict, bool]:
     return confidence_scoring.default_weights(), False
 
 
+def _cap(run: dict) -> float:
+    """The authority cap the run's last attempt recorded, or the configured
+    one for a run that recorded none."""
+    for attempt in reversed(run.get("settings_history") or []):
+        recorded = (attempt.get("settings") or {}).get("source_scoring")
+        if isinstance(recorded, dict) and _number(recorded.get(CAP)):
+            return float(recorded[CAP])
+    return float(config.AUTHORITY_ADJUSTMENT_CAP)
+
+
+def capped(claim: Claim, cap: float) -> Claim:
+    """`claim` with each scored source's authority as Pass 3a would have
+    scored it under `cap`, the stored adjustment cut to it. A source with no
+    stored base or adjustment (a workspace file's fixed authority) is kept
+    as it is."""
+    sources = []
+    for source in claim.grounding_sources or ():
+        base = source.get("authority_base") if isinstance(source, dict) else None
+        adjustment = source.get("authority_adjustment") if isinstance(source, dict) else None
+        if _number(base) and _number(adjustment) and abs(adjustment) > cap:
+            adjustment = max(-cap, min(cap, adjustment))
+            source = dict(source, authority_adjustment=round(adjustment, 4),
+                          authority_score=round(max(0.0, min(1.0, base + adjustment)), 4))
+        sources.append(source)
+    return dataclasses.replace(claim, grounding_sources=sources)
+
+
 def _scored(claim: Claim) -> bool:
     """Whether source scoring ran for this claim. score_claim writes
     `source_quality` exactly when it did, on the formula that reads it."""
@@ -131,7 +177,8 @@ def _tier(claim: Claim, scored: bool, weights: dict) -> str:
 
 def _load(run: dict) -> _Run:
     weights, recorded = _baseline(run)
-    loaded = _Run(id=str(run["id"]), weights=weights, recorded=recorded)
+    loaded = _Run(id=str(run["id"]), weights=weights, recorded=recorded,
+                  cap=_cap(run))
     for raw in run.get("claims") or ():
         if not isinstance(raw, dict):
             continue
@@ -207,6 +254,30 @@ def _cell(runs: list[_Run], path: tuple, step: float) -> _Cell:
     return cell
 
 
+def _cap_cell(runs: list[_Run], step: float) -> _Cell | None:
+    """The cap row's cell, or None for a raised step, which is not replayed."""
+    if step > 0:
+        return None
+    cell = _Cell()
+    for run in runs:
+        cap = round(run.cap + step, 4)
+        if cap < 0.0:
+            cell.skipped_runs += 1
+            continue
+        for claim, scored in run.claims:
+            cell.eligible += 1
+            before = claim.confidence_tier
+            after = _tier(capped(claim, cap), scored, run.weights)
+            if after == before:
+                continue
+            if _ORDER.index(after) > _ORDER.index(before):
+                cell.raised += 1
+            else:
+                cell.lowered += 1
+            cell.crossed += _flagged(after) != _flagged(before)
+    return cell
+
+
 def _select(run_ids) -> list[dict]:
     if run_ids:
         runs = [stored_run(run_id) for run_id in run_ids]
@@ -228,10 +299,11 @@ def _value(number) -> str:
     return f"{number:g}"
 
 
-def _recorded(runs: list[_Run], path: tuple) -> str:
+def _recorded(runs: list[_Run], path: tuple | None) -> str:
     counts = {}
     for run in runs:
-        counts[_get(run.weights, path)] = counts.get(_get(run.weights, path), 0) + 1
+        value = run.cap if path is None else _get(run.weights, path)
+        counts[value] = counts.get(value, 0) + 1
     if len(counts) == 1:
         return f"recorded {_value(next(iter(counts)))}"
     return "recorded " + ", ".join(
@@ -239,7 +311,9 @@ def _recorded(runs: list[_Run], path: tuple) -> str:
         for value, count in sorted(counts.items()))
 
 
-def _describe(cell: _Cell, runs: int) -> str:
+def _describe(cell: _Cell | None, runs: int) -> str:
+    if cell is None:
+        return _RAISED_CAP
     if not cell.eligible:
         return ("skipped: the value would leave 0-1 or put the tier "
                 "thresholds out of order")
@@ -268,6 +342,8 @@ def sweep(run_ids=None) -> str:
 
     cells = {name: {step: _cell(runs, path, step) for step in STEPS}
              for name, path in CONSTANTS}
+    cells[CAP] = {step: _cap_cell(runs, step) for step in STEPS}
+    rows = (*CONSTANTS, (CAP, None))
 
     lines = [
         "Confidence constant sensitivity",
@@ -295,15 +371,19 @@ def sweep(run_ids=None) -> str:
         "to revision. The revision those changes would have caused is not "
         "replayed.",
         "",
+        f"{CAP} is Pass 3a's and moves down only: its raised steps are not "
+        "replayed, so its rank counts -0.05 alone.",
+        "",
         "Ranked by tiers changed at -0.05 and +0.05",
     ))
-    near = {name: cells[name][-0.05].changed + cells[name][0.05].changed
-            for name, _path in CONSTANTS}
-    order = sorted(CONSTANTS, key=lambda row: -near[row[0]])
-    width = max(len(name) for name, _path in CONSTANTS)
+    near = {name: sum(cells[name][step].changed for step in (-0.05, 0.05)
+                      if cells[name][step] is not None)
+            for name, _path in rows}
+    order = sorted(rows, key=lambda row: -near[row[0]])
+    width = max(len(name) for name, _path in rows)
     for rank, (name, _path) in enumerate(order, start=1):
         lines.append(f"{rank:>3}. {name:<{width}}  {near[name]}")
-    for name, path in CONSTANTS:
+    for name, path in rows:
         lines.extend(("", f"{name}  ({_recorded(runs, path)})"))
         for step in STEPS:
             lines.append(f"  {step:+.2f}  {_describe(cells[name][step], len(runs))}")

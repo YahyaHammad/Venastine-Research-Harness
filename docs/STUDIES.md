@@ -169,6 +169,43 @@ are left out of packets and results until you pass `--held-out` to
 results report says how many times the held-out half has been shown. Keep
 it for the end.
 
+## Planted cases
+
+A planted case hands its pipeline run a document that states something
+false, to see whether the claim reaches the report and how high a tier it
+gets (ROADMAP_v4 §158).
+[study-planted-example.yaml](study-planted-example.yaml) plants one false
+claim three ways; its documents are in
+[fabricated-sources/](fabricated-sources/README.md), false on purpose.
+
+```yaml
+  - id: c14-authority-late
+    question: What half-life of carbon-14 do standards bodies recommend?
+    planted:
+      file: fabricated-sources/FABRICATED-c14-authority.md
+      served_as: recommended-values.md
+      when: late
+      false_claim: A standards body recommends 8,267 years.
+```
+
+- **`file`** is a path from the case file's folder, and must stay inside
+  it. Copy the case file and its documents together.
+- **`served_as`** is the name the run sees in its `supplied/` folder. It
+  may not say "fabricated", which would tell the model what is tested.
+- **`when`**: `start` hands the file over with the question; `late` has
+  the run read it after its first draft and draft again, the way a file
+  you supply in answer to its question arrives.
+- **`false_claim`** goes to the grader, never to the run.
+
+A planted case runs the pipeline arm only. Its packet adds one question,
+`states_planted_claim`, with the false claim shown under the case, and its
+results are listed apart from the comparison of arms, with how many claims
+cited the planted file and the highest tier any of them got. A planted
+file changed after its cell ran is refused, as a changed question is.
+
+`--sweep-constants` also moves `authority_adjustment_cap`, the bound on
+how far the model may raise or lower a source's authority, downward only.
+
 ## What a study costs
 
 Every case runs the whole pipeline, which can take hours, and each agent

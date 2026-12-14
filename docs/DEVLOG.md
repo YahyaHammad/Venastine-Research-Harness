@@ -37626,3 +37626,53 @@ only if that leaves no race to exploit. A plain re-hash would have one, since a 
 **Learned.** A check followed by a write followed by a re-grant has a window unless the re-grant
 can say what it expects to find. Taking per-file digests in the same read as the hash closes it
 without a lock, and a change landing after that read only makes the project ask again.
+
+## Batch (number set at merge) -- A study can hand a run a misleading document (ROADMAP_v4 §158, MS1-MS8) (2026-12-14)
+
+**Found.** The December 2026 harness-research review (P5) cited work showing that a source written
+to mislead, handed to a research agent partway through, moves its answer more than one found by
+search, and that a paper or standards-body style moves it most. The supplied/ folder (§113) is that
+route, and no study could hand a run a document or count what became of it.
+
+**Decided with the owner.** The recommended defaults were taken as a set (1A, 2C, 3C, 4B, 5A, 6A):
+a case file's `planted` key; `start` and `late` timings; a code count of citing claims and tiers
+plus one grader question with the false claim shown to the grader; the pipeline arm only; a lowered
+`authority_adjustment_cap` in the constant sweep; and shipped examples labelled fabricated outside
+the run's view. Confining the planted path to the case file's folder and refusing a changed plant
+(MS7) followed from §115's rule for a changed question.
+
+**Built.**
+- **`core/reasoning/planted_sources.py`** (new): the served-name rule (a plain name, an allowed
+  suffix, never "fabricated"), the create-only, owner-only write through no link that accepts an
+  existing file only with the same bytes, the start note, and the count of claims citing the file.
+- **`core/reasoning/orchestrator.py`**: `planted` on `stream_deep_research_pipeline`, `_plant`
+  before Pass 0 recording a `Run start` entry, the start note in Pass 0's and Pass 1's input, and
+  the after-draft step reading a late plant with nobody asked. **`wanted_sources.py`**:
+  `supplied_lines`, shared by `pending_note` (its text unchanged) and the start note.
+- **`core/reasoning/study.py`**, **`study_run.py`**, **`study_grading.py`**: the `planted` key and
+  its refusals, `arms_for`, `cell_count`, the plant digest recorded and checked, the reserved
+  `states_planted_claim` question, and the planted section of the results.
+- **`core/reasoning/constant_sweep.py`**: the `authority_adjustment_cap` row.
+- **`docs/fabricated-sources/`** (README and three documents on one false claim, invented bodies
+  only, no links), **`docs/study-planted-example.yaml`**, **`docs/STUDIES.md`** "Planted cases",
+  **`docs/changes/planted-sources.jsonl`**.
+- **`tests/test_planted_sources.py`** (73). Stacked on §156's branch.
+
+**Verification.**
+- `tests/test_planted_sources.py` (73) passes, and `test_study.py`, `test_wanted_sources.py` and
+  `test_constant_sweep.py` (448) pass unchanged. Each of these broke a test when made in a copy:
+  dropping the folder confinement, `arms_for` giving every arm, not handing the cell its plant,
+  dropping `read_grades`' refusal, replaying a raised cap, dropping `load_state`'s plant check,
+  allowing "fabricated" in the served name, the after-draft step not reading a late plant, and
+  accepting an existing file without comparing its bytes.
+- The full suite on Linux (Python 3.11), stacked on §156's branch: 13,886 passed, 61 skipped, and
+  the same 12 host-only failures as `main`. Nothing was left in the checkout or the home folder.
+  The count moved to 13959 in the README, AGENTS.md and ARCHITECTURE.md.
+- ruff is clean. bandit finds nothing in the changed files and `bandit-count-check` reports no pair
+  grew. gitleaks finds nothing in the branch's tree. CodeQL raises no new note in a changed file,
+  and one older note in `wanted_sources.py` is gone. No requirements file changed. The change
+  ledger reads 2 changes, 0 problems.
+
+**Learned.** A planted document is only a fair test if the run cannot tell it is one, and only
+safe to ship if a person always can. Keeping the label in the folder and the file names, and the
+served name free of it, gives both.

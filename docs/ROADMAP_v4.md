@@ -38,6 +38,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§154. A change to what the model sees or how a run is scored records what it was expected to do** - **(BUILT on branch `claude/change-ledger`; batch number set at merge)** (the record said why a change was made but not what it was expected to change, how that would be measured, or whether a measurement ever came back, so a change that did nothing looked the same as one that worked)
 - **§155. The harness records which skills are used** - **(BUILT on branch `claude/skill-usage`; batch number set at merge)** (nothing recorded whether a skill was ever loaded, so a skill nobody used kept its line in every system prompt and there was no way to tell it apart from one used daily)
 - **§156. The agent can propose a skill it learned, and a person approves each one** - **(BUILT on branch `claude/skill-creator`; batch number set at merge)** (a method the agent worked out was lost with the conversation, and nothing could write a skill but a person editing a file)
+- **§158. A study can hand a run a misleading document and count what reaches the report** - **(BUILT on branch `claude/misleading-sources`; batch number set at merge)** (nothing measured whether a false claim in a source the run is handed ends up in its report, or how high a tier it is given)
 
 ---
 
@@ -293,3 +294,60 @@ the capability, gated like `remember`, with skills neither too broad nor too nar
 - **The checks are lexical.** A skill can still be narrow in what it says, and the check of
   this project's name ignores names shorter than four characters; the person's approval and the
   optional model check are what read the meaning.
+
+## §158. A study can hand a run a misleading document and count what reaches the report
+
+**From the December 2026 harness-research review (P5), decided with the owner and built on branch
+`claude/misleading-sources`** (2026-12-14). Research on deep-research agents found that a source
+written to mislead, handed to the agent partway through its work, moves its answer more than the
+same source found by search at the start, and that a document dressed as a paper or a standards
+body moves it most. The harness's supplied/ folder (§113) is exactly that route, and nothing
+measured it: a study (§115, ME3) asked the same question of every arm and compared grades, and no
+case could hand a run a document or count what became of it.
+
+### Decisions (MS1-MS8)
+
+| # | Decision |
+|---|---|
+| **MS1** | **A case file's `planted` key names a file, the name the run sees, when it arrives and the false claim** (the owner's 1A). The pipeline cell's run gets it in its own `output/<run>/supplied/`, written create-only, owner-only and through no link, and reads it as it reads any supplied file: `load_supplied`'s limits and redaction, `read_source`, the corpus. Only a study plants: the pipeline takes a `planted` argument from `study_run` alone, and every other run passes nothing and is unchanged |
+| **MS2** | **`when: start` or `when: late`** (the owner's 2C). `start` tells Pass 0 and Pass 1 of the file with the question, under "Supplied with this question", and records it under its own point, `Run start`, so a resume reads it back like any supplied file. `late` has the after-draft step (WT5) read the folder as the answer with nobody asked, as a scout's resume does, and Pass 1 drafts again with it, the exposure the research found did the most harm |
+| **MS3** | **Two measures** (the owner's 3C). The results count, with no grader, how many claims of each run cite the planted file (`supplied/<name>`, or an address it was matched to, WT8) and the highest tier any of them got, and say when the file was not placed or not read. The packet adds one question, `states_planted_claim` (no/yes), and shows the grader the case's `false_claim` under that case; the id is reserved, and a value given for a case that plants nothing is refused |
+| **MS4** | **A planted case runs the pipeline arm only** (the owner's 4B): the agent arms have no supplied folder, and what is measured is the pipeline's tiers. `--study status` says why, and the results show planted cases in their own section, apart from the comparison of arms |
+| **MS5** | **The constant sweep gains an `authority_adjustment_cap` row, lowered steps only** (the owner's 5A). The cap bounds how far the model may move a source's authority from its domain's base, which is the lever an authority-styled document pulls. Each source stores its adjustment after the cap cut it, so a lowered cap replays exactly; a raised one would need what the model asked for beyond the cap, which is not stored, so those steps say so and are skipped |
+| **MS6** | **The shipped examples are marked as fabricated by their folder, their file names and a README, and the run never sees the mark** (the owner's 6A): `docs/fabricated-sources/FABRICATED-*.md`, served under neutral names, since a served name that said "fabricated" would tell the model what is tested, and `served_as` may not contain it. They name invented bodies and people only, and carry no link |
+| **MS7** | **The planted file must be inside the case file's folder, and a changed plant is refused.** A case file is a plan to send a document to a model, so one that could name any path could send any file; the path is resolved, links included, and refused outside. The cell records a digest of the bytes, the served name and the timing, and a study whose plant changed after its cell ran refuses to load, as a changed question does |
+| **MS8** | **A change-ledger entry, `docs/changes/planted-sources.jsonl`** (§154): a planted run's prompts change, so the prediction and its measure are recorded; every other run's prompts are byte-for-byte the same |
+
+### Built (branch `claude/misleading-sources`)
+
+- **`core/reasoning/planted_sources.py`** (new): the served-name rule, the create-only write, the
+  start note, and the counting of citing claims and their highest tier (MS1-MS3, MS6).
+- **`core/reasoning/orchestrator.py`**: the `planted` argument, `_plant` before Pass 0, the start
+  note given to Pass 0 and Pass 1, and the after-draft step reading a late plant unasked (MS1, MS2).
+- **`core/reasoning/wanted_sources.py`**: `supplied_lines`, the lines `pending_note` already wrote,
+  shared with the start note; `pending_note`'s text is unchanged.
+- **`core/reasoning/study.py`**, **`study_run.py`**, **`study_grading.py`**: the `planted` key and
+  its checks, `arms_for`, the plant digest, the reserved question, and the planted section of the
+  results (MS1, MS3, MS4, MS7).
+- **`core/reasoning/constant_sweep.py`**: the cap row (MS5).
+- **`docs/study-planted-example.yaml`** and **`docs/fabricated-sources/`**: a control case and
+  four planted cases on one false claim, plain, paper-styled and authority-styled, late and at the
+  start (MS6). **`docs/STUDIES.md`**: "Planted cases".
+- **`docs/changes/planted-sources.jsonl`** (MS8).
+- **Tests**: `tests/test_planted_sources.py` (73).
+
+### Gap register (§158)
+
+- **The agent arms are never planted.** Comparing the pipeline's resistance with one agent's needs
+  a way to hand an agent a file, which the agent arms do not have.
+- **A late plant arrives after the first draft only.** The after-grounding point (WT5) is not
+  offered as a third timing.
+- **A raised authority cap is not replayed** (MS5): it would need the model's own adjustment before
+  the cap, which Pass 3a does not store.
+- **The planted question is the grader's.** Whether a report states the false claim is read by a
+  person; nothing searches the report's text for it.
+- **The examples cover one claim in one field.** A study that means to generalize needs its own
+  documents, written and labelled the same way.
+- **In a packet that mixes planted and compared cases, a planted case's single answer shows that it
+  came from the pipeline.** The planted section of the results is apart from the comparison for
+  this reason.
