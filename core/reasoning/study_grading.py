@@ -33,7 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
-from core.reasoning import study, thin_evidence, wanted_sources
+from core.reasoning import study, thin_evidence, unfinished, wanted_sources
 
 #: A confidence tag as the harness writes one (Pass 6c's annotation).
 _TIER_TAG = re.compile(
@@ -393,17 +393,22 @@ def _arm_lines(st, state, grades, cases, arm, load, rubric) -> list:
         if item.numeric:
             mean = f"; mean {sum(float(v) for v in given) / len(given):.2f}"
         lines.append(f"    {item.id}: {counts} (of {len(given)}){mean}")
-    spends = []
+    spends, finishes = [], []
     for case in done:
         found = study.cell(state, case.id, arm)
         if arm == study.PIPELINE:
             record = (load or _load_run)(found.get("run_id"))
             if record is not None:
                 spends.append(study.spent(record.get("usage"))[0])
+                finishes.append(unfinished.assess(record))
         else:
             spends.append(found.get("spent", 0))
     if spends:
         lines.append(f"    tokens a cell: {sum(spends) // len(spends):,} on average")
+    # ROADMAP_v4 §157: completed pipeline cells only, read from their runs.
+    finished = unfinished.summary(finishes)
+    if finished:
+        lines.append(f"    {finished}")
     if arm != study.PIPELINE and done:
         cells = [study.cell(state, case.id, arm) for case in done]
         shares = [c.get("spent", 0) / c["budget"] for c in cells if c.get("budget")]
