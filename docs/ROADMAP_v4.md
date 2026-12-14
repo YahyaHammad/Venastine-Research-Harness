@@ -477,7 +477,8 @@ which the docs test checks, had never named them.
 - **AGENTS.md** (432 KB to about 229 KB) and **docs/ARCHITECTURE.md** (557 KB to about 363 KB):
   batch history out, rules kept, the stale names fixed, the missing families on the map line, and
   ARCHITECTURE's tests section rewritten from the current `tests/conftest.py` (DS7).
-- **CONFIG_ARCHITECTURE.md**: the command dispatch named as it is now.
+- **CONFIG_ARCHITECTURE.md**: the command dispatch named as it is now. **docs/PRIVACY.md**: a row
+  for `~/.config/venastine/config-state/`, which every npm launch writes and no row described.
 - **Tests**: `tests/test_doc_references.py` (23).
 
 ### Gap register (§160)
