@@ -34,10 +34,12 @@ whole session lifecycle be driven without an HTTP stack.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import site
@@ -62,6 +64,22 @@ GANGLION = b"__GANGLION__\n"
 # start.
 MAX_PREAMBLE_BYTES = 64 * 1024
 CHUNK_SIZE = 64 * 1024
+MAX_DOWNLOADS_PER_SESSION = 32
+MAX_DOWNLOAD_CHUNKS_QUEUED = 64
+_DOWNLOAD_KEY_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_ENCODING_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+SAFE_DOWNLOAD_MIME_TYPES = frozenset({
+    "text/plain",
+    "text/markdown",
+    "text/csv",
+    "text/tab-separated-values",
+    "application/json",
+    "application/pdf",
+    "application/octet-stream",
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+})
 
 # Never a secret: what a Python process needs to start at all on the two
 # platforms this runs on. Everything else is set below or left out.
@@ -264,8 +282,42 @@ class Download:
 def _safe_name(path: str) -> str:
     """The file NAME only, with nothing a header could be split on."""
     name = os.path.basename(str(path)) or "download.txt"
-    return "".join(ch for ch in name if ch.isprintable() and ch not in '"\\/;')[:120] \
-        or "download.txt"
+    cleaned = "".join(
+        ch for ch in name if ch.isprintable() and ch not in '"\\/;'
+    )[:120]
+    if cleaned in ("", ".", ".."):
+        return "download.txt"
+    return cleaned
+
+
+def safe_download_mime_type(value) -> str:
+    """Return an allowlisted download media type, or application/octet-stream.
+
+    Rejects active browser types (text/html, image/svg+xml, etc.) and anything
+    carrying header delimiters or parameters (CR, LF, NUL, semicolons).
+    """
+    if not isinstance(value, str):
+        return "application/octet-stream"
+    if any(ch in value for ch in ("\r", "\n", "\x00", ";")):
+        return "application/octet-stream"
+    normalized = value.strip().lower()
+    if normalized in SAFE_DOWNLOAD_MIME_TYPES:
+        return normalized
+    return "application/octet-stream"
+
+
+def safe_download_encoding(value) -> Optional[str]:
+    """Return a validated codec name safe for a Content-Type charset, or None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or not _ENCODING_RE.fullmatch(text):
+        return None
+    try:
+        codecs.lookup(text)
+    except LookupError:
+        return None
+    return text
 
 
 # ---------------------------------------------------------------------------
@@ -429,14 +481,29 @@ class Session:
                                   "new_tab": bool(meta.get("new_tab", True))}]))
             return False
         if kind == "deliver_file_start":
-            key = str(meta.get("key", ""))
-            if key:
-                self.supervisor.downloads[key] = Download(
-                    session=self, name=_safe_name(meta.get("path", "")),
-                    mime_type=str(meta.get("mime_type") or "text/plain"),
-                    encoding=meta.get("encoding"),
-                    open_method=str(meta.get("open_method") or "download"))
-                await socket.send_text(json.dumps(["deliver_file_start", key]))
+            key = meta.get("key")
+            if not isinstance(key, str) or not _DOWNLOAD_KEY_RE.fullmatch(key):
+                return False
+            existing = self.supervisor.downloads.get(key)
+            if existing is not None and existing.session is not self:
+                return False
+            if existing is None:
+                pending = sum(
+                    1 for entry in self.supervisor.downloads.values()
+                    if entry.session is self
+                )
+                if pending >= MAX_DOWNLOADS_PER_SESSION:
+                    return False
+            self.supervisor.downloads[key] = Download(
+                session=self,
+                name=_safe_name(meta.get("path", "")),
+                mime_type=safe_download_mime_type(
+                    meta.get("mime_type") or "text/plain"
+                ),
+                encoding=safe_download_encoding(meta.get("encoding")),
+                open_method="download",
+            )
+            await socket.send_text(json.dumps(["deliver_file_start", key]))
         return False
 
     async def _on_sign_in(self, kind: str, meta: dict) -> None:
@@ -525,10 +592,15 @@ class Session:
         if len(unpacked) == 3 and unpacked[0] == "deliver_chunk":
             download = self.supervisor.downloads.get(str(unpacked[1]))
             if download is not None and download.session is self:
+                if download.chunks.qsize() >= MAX_DOWNLOAD_CHUNKS_QUEUED:
+                    return
                 chunk = unpacked[2]
                 if isinstance(chunk, str):
-                    chunk = chunk.encode(download.encoding or "utf-8")
-                download.chunks.put_nowait(chunk)
+                    enc = safe_download_encoding(download.encoding) or "utf-8"
+                    chunk = chunk.encode(enc)
+                elif not isinstance(chunk, (bytes, bytearray)):
+                    return
+                download.chunks.put_nowait(bytes(chunk))
 
     async def _pump_browser(self, socket) -> None:
         while True:

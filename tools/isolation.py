@@ -132,6 +132,9 @@ def _child_env() -> dict:
         value = os.environ.get(name)
         if value:
             env[name] = value
+    if platform.system() == "Windows":
+        # Prevent Windows from searching an untrusted CWD ahead of PATH.
+        env["NoDefaultCurrentDirectoryInExePath"] = "1"
     return env
 
 
