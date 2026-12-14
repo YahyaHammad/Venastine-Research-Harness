@@ -1382,3 +1382,26 @@ class TestTheRunningApp:
         assert all(r.parent_id is None for r in live), (
             "a depth-1 peer was recorded as a child of something; both are "
             "children of the chat turn, which opens no span")
+
+
+class TestParallelExceptionRedaction:
+    """M-06: an exception raised past containment inside a parallel batch
+    must pass through `check_output_policy` so secrets in `str(failure)` are
+    never persisted to memory or sent to the LLM unredacted."""
+
+    def test_parallel_exception_redacts_secrets_in_error_result(self, mocker):
+        _make_parallel(mocker, "get_time")
+        secret = "sk-" + "ant-api03-" + "1234567890abcdefghijklmnopqrstuvwxyzABCD"
+
+        def exploding_dispatch(call, **kw):
+            if False:
+                yield
+            raise RuntimeError(f"upstream failed with token {secret}")
+
+        mocker.patch("core.loop._dispatch_one", side_effect=exploding_dispatch)
+        events, mem = _drive(mocker, [("get_time", {}), ("get_time", {})])
+        errors = [r["error"] for r in _results(events)]
+        assert len(errors) == 2
+        for err in errors:
+            assert secret not in err
+            assert "REDACTED" in err

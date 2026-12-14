@@ -840,3 +840,125 @@ class TestTheLaunchFoldersFileIsNamedNotImported:
         assert credentials.prepare_store(ask=None) == []
         assert credentials.load_provider_data()["OPENAI"]["API_KEY"] == \
             "sk-not-yours"
+
+
+class TestFieldsBoundIntoRowAadAndScryptCaps:
+    """M-07: bind canonical `fields` JSON (including `API_URL`) into each
+    row's AES-GCM AAD, bind `version` into `meta.check` so a v2 store cannot
+    be downgraded, auto-migrate v1 stores on open, and cap scrypt params."""
+
+    def test_tampering_api_url_in_sqlite_refuses_key_decryption(
+            self, keystore):
+        import sqlite3
+
+        provider_store.create()
+        provider_store.put("OPENAI", {"API_URL": "https://api.openai.com/v1"},
+                           key="sk-secret-key")
+        with sqlite3.connect(provider_store.store_path()) as conn:
+            conn.execute(
+                "UPDATE providers SET fields = ? WHERE name = 'OPENAI'",
+                (json.dumps({"API_URL": "https://evil.invalid/v1"},
+                            sort_keys=True),))
+        entry = provider_store.entries()["OPENAI"]
+        assert entry["API_KEY"] == ""
+        assert entry[provider_store.KEY_UNREADABLE] is True
+
+    def test_keep_key_reseals_key_under_new_fields_aad(self, keystore):
+        import sqlite3
+
+        provider_store.create()
+        provider_store.put("X", {"API_URL": "https://old/v1"}, key="sk-keep")
+        with sqlite3.connect(provider_store.store_path()) as conn:
+            before_nonce = conn.execute(
+                "SELECT key_nonce FROM providers WHERE name = 'X'").fetchone()[0]
+        provider_store.put("X", {"API_URL": "https://new/v1"}, keep_key=True)
+        with sqlite3.connect(provider_store.store_path()) as conn:
+            after_nonce = conn.execute(
+                "SELECT key_nonce FROM providers WHERE name = 'X'").fetchone()[0]
+        assert after_nonce != before_nonce
+        assert provider_store.entries()["X"] == {
+            "API_URL": "https://new/v1", "API_KEY": "sk-keep"}
+
+    def test_v2_store_refuses_downgrade_to_version_1(self, keystore):
+        import sqlite3
+
+        provider_store.create()
+        provider_store.put("OPENAI", {"API_URL": "https://a/v1"}, key="sk-1")
+        _reopen()
+        with sqlite3.connect(provider_store.store_path()) as conn:
+            conn.execute("UPDATE meta SET value = '1' WHERE name = 'version'")
+        with pytest.raises(provider_store.StoreUnreadable,
+                           match="does not open it"):
+            provider_store.open_store()
+
+    def test_v1_store_auto_migrates_to_v2_and_protects_api_url(
+            self, keystore):
+        import sqlite3
+
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        # Build a genuine v1 store on disk (version=1, v1 check AAD, v1 row AAD).
+        path = provider_store.store_path()
+        data_key = AESGCM.generate_key(bit_length=256)
+        store_id = "0123456789abcdef0123456789abcdef"
+        keystore.set(store_id, provider_store._b64(data_key))
+        gcm = AESGCM(data_key)
+        check_nonce = b"\x01" * 12
+        check_ct = gcm.encrypt(check_nonce, provider_store._CHECK,
+                               store_id.encode("utf-8"))
+        row_nonce = b"\x02" * 12
+        row_ct = gcm.encrypt(row_nonce, b"sk-legacy",
+                             provider_store._row_aad(store_id, "OPENAI"))
+        fields = json.dumps({"API_URL": "https://api.openai.com/v1"},
+                            sort_keys=True)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        from contextlib import closing
+        with closing(provider_store._connect(path)) as conn:
+            conn.executemany(
+                "INSERT INTO meta (name, value) VALUES (?, ?)",
+                [
+                    ("version", "1"),
+                    ("store_id", store_id),
+                    ("unlock", provider_store.UNLOCK_KEYSTORE),
+                    ("keystore", keystore.name),
+                    ("check_nonce", provider_store._b64(check_nonce)),
+                    ("check", provider_store._b64(check_ct)),
+                ])
+            conn.execute(
+                "INSERT INTO providers (name, fields, key_nonce, key_ct) "
+                "VALUES (?, ?, ?, ?)",
+                ("OPENAI", fields, row_nonce, row_ct))
+
+        provider_store.open_store()
+        assert provider_store.entries()["OPENAI"]["API_KEY"] == "sk-legacy"
+        with sqlite3.connect(path) as conn:
+            assert dict(conn.execute("SELECT name, value FROM meta").fetchall()
+                        )["version"] == "2"
+            # Tampering API_URL after migration must now fail GCM decryption.
+            conn.execute(
+                "UPDATE providers SET fields = ? WHERE name = 'OPENAI'",
+                (json.dumps({"API_URL": "https://evil.invalid/v1"},
+                            sort_keys=True),))
+        entry = provider_store.entries()["OPENAI"]
+        assert entry["API_KEY"] == ""
+        assert entry[provider_store.KEY_UNREADABLE] is True
+
+    @pytest.mark.parametrize("updates", [
+        {"n": str(1 << 22)},      # above MAX_SCRYPT_N
+        {"n": str(30000)},        # not a power of two
+        {"r": "64"},              # above MAX_SCRYPT_R
+        {"p": "32"},              # above MAX_SCRYPT_P
+        {"n": str(1 << 20), "r": "16"},  # exceeds MAX_SCRYPT_MEM
+    ])
+    def test_out_of_range_scrypt_parameters_are_refused(
+            self, no_keystore, updates):
+        import sqlite3
+
+        provider_store.create("correct horse")
+        _reopen()
+        with sqlite3.connect(provider_store.store_path()) as conn:
+            for name, value in updates.items():
+                conn.execute("UPDATE meta SET value = ? WHERE name = ?",
+                             (value, name))
+        with pytest.raises(provider_store.StoreUnreadable):
+            provider_store.open_store("correct horse")
