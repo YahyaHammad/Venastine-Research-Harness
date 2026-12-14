@@ -23,6 +23,9 @@ secrets.json export-ignore
 *.db-wal export-ignore
 *.db-shm export-ignore
 *.db-journal export-ignore
+# ROADMAP_v4 §155 (SU3), for .gitignore's reason one channel over.
+skill_usage.jsonl export-ignore
+skill_usage.jsonl.1 export-ignore
 logs/ export-ignore
 output/ export-ignore
 CLAUDE-SECURITY-* export-ignore

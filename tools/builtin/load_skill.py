@@ -9,6 +9,7 @@ SkillManager, not here.
 """
 
 from core import config_loader
+from skills import usage
 
 TOOL_SCHEMA = {
     "name": "load_skill",
@@ -47,7 +48,7 @@ def has_skills() -> bool:
     return bool(config_loader.skill_catalog_text())
 
 
-def run(params: dict) -> dict:
+def run(params: dict, memory=None) -> dict:
     # params.get, not params[]. NO provider validates tool inputs against
     # the schema, so a call with the key missing or misspelled raised a
     # bare KeyError -- and _run() catches only ToolCallDenied, so it
@@ -73,4 +74,11 @@ def run(params: dict) -> dict:
     if skill is None:
         return {"error": f"Unknown skill: {name!r} is not in "
                          f"the available skills catalog."}
+    # ROADMAP_v4 §155 (SU1, SU6). A load the model made is a use. The
+    # thread comes from the registry's `memory` injection -- the same route
+    # `pin` takes -- not from a ContextVar: the loop is a generator, and a
+    # value set around it would have to be reset from whatever context
+    # resumed it last. `record` never raises for the disk (SU4), so the
+    # body is returned whether or not the line was written.
+    usage.record_use(skill, "model", getattr(memory, "thread_id", None))
     return {"result": skill.body}

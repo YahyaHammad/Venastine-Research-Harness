@@ -1139,6 +1139,26 @@ def isolated_network_ledger(tmp_path_factory, monkeypatch):
     yield ledger
 
 
+@pytest.fixture(autouse=True)
+def isolated_skill_usage(tmp_path_factory, monkeypatch):
+    """A fresh skill usage ledger for every test (ROADMAP_v4 §155).
+
+    The ledger sits beside `app.db`, which is the developer's real file,
+    and both shells and `load_skill` append to it on every use -- so
+    without this a test activating a skill would leave a line in the
+    developer's ledger. Under the session's base temp, for
+    `isolated_network_ledger`'s reason: most tests never write it.
+    """
+    import uuid
+
+    from skills import usage
+
+    where = tmp_path_factory.getbasetemp() / (
+        f"skill_usage-{uuid.uuid4().hex}.jsonl")
+    monkeypatch.setattr(usage, "ledger_path", lambda: str(where))
+    yield str(where)
+
+
 def _clear(*names):
     """A reset for memos that are containers: empty each in place, so a
     name some other module imported keeps pointing at the live object."""

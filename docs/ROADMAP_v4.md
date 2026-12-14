@@ -36,6 +36,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§152. A tool call that failed twice, unchanged, is not run a third time** - **(BUILT on branch `claude/repeat-detector`; batch number set at merge)** (a model that gets an error back sometimes sends the same call again and again, paying for the whole prompt each time to be told the same thing)
 - **§153. A tool error says what happened and what to do next** - **(BUILT on branch `claude/tool-error-templates`; batch number set at merge)** (a call with a missing or impossible argument reached the handler and failed however the handler failed, and the harness's own errors said that a call was stopped but not what to do instead)
 - **§154. A change to what the model sees or how a run is scored records what it was expected to do** - **(BUILT on branch `claude/change-ledger`; batch number set at merge)** (the record said why a change was made but not what it was expected to change, how that would be measured, or whether a measurement ever came back, so a change that did nothing looked the same as one that worked)
+- **§155. The harness records which skills are used** - **(BUILT on branch `claude/skill-usage`; batch number set at merge)** (nothing recorded whether a skill was ever loaded, so a skill nobody used kept its line in every system prompt and there was no way to tell it apart from one used daily)
 
 ---
 
@@ -194,3 +195,46 @@ ship without a measurement behind it; this is the record that rule needs.
   and a reviewer checks that one exists.
 - **`measured` names a study by text**, and nothing checks that the study or its results exist.
 - **No entries yet.** The first will come with the study cases planned in this document.
+
+## §155. The harness records which skills are used
+
+**From the December 2026 harness-research review (P7), decided with the owner and built on branch
+`claude/skill-usage`** (2026-12-13). Progressive disclosure puts every discovered skill's name and
+one-line description in every system prompt (§14), and nothing recorded whether a skill was ever
+loaded. A skill nobody uses costs a catalog line on every turn and looks the same as one used
+daily. The skill creator planned next in this document makes that matter more: a skill the model
+writes for itself has to be weeded by use, and use was not measured.
+
+### Decisions (SU1-SU6)
+
+| # | Decision |
+|---|---|
+| **SU1** | **Both kinds of use are recorded, each with its source** (the owner's choice): the model's `load_skill` call (`model`) and a person's `/skill <name>` activation (`person`), in the TUI and the CLI. Re-activating an active skill is not a new use |
+| **SU2** | **A line holds the skill's name, its tier, the source, the time and the thread's id, and nothing else** (the owner's choice). Never the call's arguments, the skill's text or anything the conversation said |
+| **SU3** | **`skill_usage.jsonl` beside `app.db`, rotated at 1 MiB with one old file (`.1`) kept** (the owner's choices). It follows `db_path` / `APP_DB_PATH`, so an npm install keeps it in `~/.config/venastine/` and a hosted session's is deleted with the session. Created 0600, and a link at its path is refused, not followed. `docs/PRIVACY.md` lists both files and adds them to the wipe commands, with no per-thread delete, matching `app.db` (the owner's choice). In a clone the file lands in the folder you run in, so `package.json`'s `neverDistribute` gains a row and `.gitignore` and `.gitattributes` exclude both names |
+| **SU4** | **A write that fails never fails the use**: `record` logs at INFO and returns False, and `load_skill` returns the body either way. A torn or foreign line is skipped when reading |
+| **SU5** | **`/skill usage` in both shells** (the owner's choice) shows, per skill, the model's loads, the person's activations, the last use and how many threads. It names skills no line mentions and learned skills (project tier, under `learned/`) unused for 30 days, **as suggestions only** (the owner's choice): nothing is removed or hidden |
+| **SU6** | **`load_skill` gets its thread from the registry's `memory` injection**, the route `pin` takes (the owner's choice, replacing their earlier pick of a ContextVar set around each run once it was found that the loop is a generator, so a value set around it would have to be reset from whichever context resumed it last). A person's activation passes the shell's thread, or none before the shell has one |
+
+### Built (branch `claude/skill-usage`)
+
+- **`skills/usage.py`** (new): `record`, `record_use`, `read_all`, `summary`, `report_lines`
+  (SU1-SU5).
+- **`tools/builtin/load_skill.py`**: records a successful load with the injected thread (SU1, SU6).
+- **`skills/tui_commands.py` and `cli_commands.py`**: record an activation, and `/skill usage`
+  (SU1, SU5).
+- **`docs/PRIVACY.md`, `package.json`, `.gitignore`, `.gitattributes`**: the stored-files row, the
+  wipe commands and the three exclusions (SU3). `venastine --venastine-doctor` prints the
+  ledger's path.
+- **Tests**: `tests/test_skill_usage.py` (34); `tests/conftest.py` gives every test its own ledger,
+  so no test writes beside the developer's `app.db`.
+
+### Gap register (§155)
+
+- **A subagent's or research pass's load is recorded with its own thread**, not the conversation
+  that started it; `/skill usage` counts threads, not conversations.
+- **The model's file and shell tools can edit the ledger** when the workspace contains it (a clone
+  run from its own folder). The ledger only feeds suggestions, so it is not added to
+  `security/protected_paths.py`'s read-only mounts here.
+- **Nothing acts on a suggestion.** Archiving or merging a quiet learned skill is the skill
+  creator's follow-up, and the owner deferred editing learned skills (7B) rather than cancelling it.

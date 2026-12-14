@@ -138,6 +138,24 @@
       ]
     },
     {
+      "label": "the skill usage ledger",
+      "match": "exact",
+      "value": [
+        "skill_usage.jsonl",
+        "skill_usage.jsonl.1"
+      ],
+      "channels": [
+        "git",
+        "archive",
+        "npm"
+      ],
+      "samples": [
+        "skill_usage.jsonl",
+        "skill_usage.jsonl.1"
+      ],
+      "note": "ROADMAP_v4 §155 (SU3). Written beside app.db, which in a clone is the folder you run in, so `git add -A` there would stage which skills were used in which thread."
+    },
+    {
       "label": "logs",
       "match": "dir",
       "value": [

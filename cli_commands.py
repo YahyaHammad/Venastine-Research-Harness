@@ -408,6 +408,7 @@ def _cmd_skill(session: ChatSession, args: str) -> None:
     """Activate a skill for this session: its full body is pinned into
     every later turn's prompt until deactivated (§19 K1)."""
     from agents.manager import manager as agents
+    from skills import usage
     from skills.manager import manager as skills
 
     args = (args or "").strip()
@@ -424,7 +425,14 @@ def _cmd_skill(session: ChatSession, args: str) -> None:
                 mark = "*" if skill.name in session.active_skills else "-"
                 _out(f"  {mark} {skill.name}: {skill.description}")
         _out(f"Active: {', '.join(session.active_skills) or 'none'}.")
-        _out("/skill <name> to activate, /skill off <name>, /skill clear.")
+        _out("/skill <name> to activate, /skill off <name>, /skill clear, "
+             "/skill usage.")
+        return
+    if args == "usage":
+        # ROADMAP_v4 §155 (SU5): read-only, and a suggestion at most.
+        for line in usage.report_lines(skills.all().values(),
+                                       usage.read_all()):
+            _out(line)
         return
     if args == "clear":
         session.active_skills = []
@@ -449,6 +457,8 @@ def _cmd_skill(session: ChatSession, args: str) -> None:
     if already:
         _out(f"{skill.name} is already active.")
         return
+    # §155 (SU1): a person's activation is a use, recorded with its thread.
+    usage.record_use(skill, "person", session.thread_id)
     _out(f"Activated {skill.name} — {skill.description}. Its full "
          "instructions now apply to every turn until /skill off.")
     # K2: report, do not refuse -- the TUI's reasoning, unchanged.

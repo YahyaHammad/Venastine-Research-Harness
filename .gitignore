@@ -22,6 +22,12 @@ logs/
 *.db-wal
 *.db-shm
 *.db-journal
+# ROADMAP_v4 §155 (SU3). The skill usage ledger sits beside `app.db`, so
+# in a clone it lands in the folder you run in, as the database does. It
+# names skills and threads, not content, but it is still this machine's
+# history of what was used where.
+skill_usage.jsonl
+skill_usage.jsonl.1
 # S07-02 (batch 144). `json_store.write_json_atomic` writes `<store>.<hex>
 # .tmp` beside its destination and renames it into place, and until this
 # batch the rename sat outside the handler that sweeps -- so a failed
