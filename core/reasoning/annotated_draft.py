@@ -37,6 +37,7 @@ import re
 
 import config
 from core.reasoning import (
+    citation_check,
     claim_graph,
     claim_graph_page,
     thin_evidence,
@@ -362,6 +363,12 @@ def _entry(claim, weights, titles: dict, candidates: bool,
         item("sources", ", ".join(_source_line(s, titles, unread)
                                   for s in claim.grounding_sources
                                   if isinstance(s, dict)))
+    # ROADMAP_v4 §159 (CC2): what the citation check found, after the
+    # sources it is about. Nothing when it found nothing, or did not run.
+    found = citation_check.problems(claim)
+    if found:
+        item("citation check", "; ".join(
+            _one_line(citation_check.describe(p)) for p in found))
     return lines
 
 

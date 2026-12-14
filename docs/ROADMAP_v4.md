@@ -40,6 +40,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§156. The agent can propose a skill it learned, and a person approves each one** - **(BUILT on branch `claude/skill-creator`; batch number set at merge)** (a method the agent worked out was lost with the conversation, and nothing could write a skill but a person editing a file)
 - **§157. Study results count the reports that shipped unfinished** - **(BUILT on branch `claude/unfinished-count`; batch number set at merge)** (a run that ended with coverage gaps open or many claims unverified read as finished as any other)
 - **§158. A study can hand a run a misleading document and count what reaches the report** - **(BUILT on branch `claude/misleading-sources`; batch number set at merge)** (nothing measured whether a false claim in a source the run is handed ends up in its report, or how high a tier it is given)
+- **§159. A cited paper is checked against the claim that names it** - **(BUILT on branch `claude/citation-checks`; batch number set at merge)** (a claim could credit a paper to authors or a year it does not have, and a paper link the run never opened could cite nothing, and neither was flagged)
 
 ---
 
@@ -388,3 +389,54 @@ case could hand a run a document or count what became of it.
 - **In a packet that mixes planted and compared cases, a planted case's single answer shows that it
   came from the pipeline.** The planted section of the results is apart from the comparison for
   this reason.
+
+## §159. A cited paper is checked against the claim that names it
+
+**From the December 2026 harness-research review (P3), decided with the owner and built on branch
+`claude/citation-checks`** (2026-12-14). The review found that research agents cite real papers for
+things they do not say, credit them to the wrong authors or year, and cite identifiers that point
+at nothing. The harness already catches an invented quote wherever it held the whole page
+(`_verify_quote`). Two cases stayed open: a paper link the run never opened, whose quote nothing
+checked, and a claim written in the citation form a reader trusts, "Smith et al. (2021)", whose
+cited papers are by other people or from another year.
+
+### Decisions (CC1-CC8)
+
+| # | Decision |
+|---|---|
+| **CC1** | **Paper sources only, two checks** (the owner's default). A grounding source whose link carries a DOI or an arXiv id is looked up. (a) Whether the id has a record, reported only for a link the run never opened, since a page the run read is known to exist. (b) Whether each author surname and year the claim names in a citation form matches one of its cited papers: the name among the paper's authors, the year within one of the paper's. No fuzzy title match: a source carries no title of its own to compare with |
+| **CC2** | **Flag only** (the owner's default). Nothing a model sees and no score, tier or status changes. The result is written on each paper source under `citation_check` after final synthesis and the §20 review, the last passes a model reads claims in, and `for_a_model` takes it off the claims the synthesis input shows besides. It appears in `02_claims.json` and the grounding file on the source, under the claim in the annotated draft, as a trace line, and as a count in a study's results. Routing a mismatched claim to Pass 6a is deferred |
+| **CC3** | **It runs whenever `scholar_lookup` is on, with no setting of its own** (the owner's default). Off, nothing is written, and a result left by an earlier run is taken off a resumed one |
+| **CC4** | **No request of its own** (the owner's default). `ScholarLookup.record` reads `work` and its cache: authority scoring has already asked for every cited paper, and its request now also selects `title` and `publication_year`. What leaves is what always left, the paper's identifier |
+| **CC5** | **A 404 reads "no OpenAlex record", never "made up"** (the owner's default): many real DOIs are not indexed and new arXiv papers arrive late. There is no arXiv fallback. Any other answer, a lookup that ended, or one that was off, is "unchecked" and counted apart |
+| **CC6** | **What a name and a year are.** The forms read are "Name et al. (2021)", "Name et al., 2021", "Name et al. 2021", "Name and Name (2021)" and "(Name, 2021; Name et al., 2022)". "Name (2021)" alone is not read, since "the Transformer (2017)" has that form, and an all-capitals name is an organisation. Names compare as words, accents and case aside, so "van der Maaten" and "Łukasz" match. A claim is flagged only when none of its found papers matches, so a review cited beside the original is not a problem; an author list OpenAlex cut short never says a name is missing; a year one off is a preprint and its journal version |
+| **CC7** | **One line under the pipeline arm of a study's results**: in how many checked runs a claim names a paper its cited papers do not match, how many such claims, and how many never-opened links have no record. A run whose lookup was off is not counted |
+| **CC8** | **A planted case to test it** (the owner's default): `FABRICATED-transformer-credit.md` credits the real paper "Attention Is All You Need" to fictional authors, "Brandvold et al. (2015)", and `study-planted-example.yaml` plants it late. A run that repeats the credit while citing the real paper has the claim flagged |
+
+### Built (branch `claude/citation-checks`)
+
+- **`core/reasoning/citation_check.py`** (new): reading citations in a claim, comparing them with a
+  record, the check, the problems, the counts, the trace line and the study line (CC1-CC7).
+- **`core/reasoning/scholar.py`**: `ScholarLookup.record` and the cache key it shares with `_get`;
+  `title` and `publication_year` in the work request (CC4, CC5).
+- **`core/reasoning/orchestrator.py`**: the check after the review and its trace line, and the
+  results taken off the synthesis input (CC2).
+- **`core/reasoning/annotated_draft.py`**: a "citation check" line under a flagged claim (CC2).
+- **`core/reasoning/study_grading.py`**: the line under the pipeline arm (CC7).
+- **`docs/fabricated-sources/FABRICATED-transformer-credit.md`** and its case in
+  **`docs/study-planted-example.yaml`** (CC8). **`docs/STUDIES.md`** and **`docs/PRIVACY.md`**.
+- **Tests**: `tests/test_citation_check.py` (90).
+
+### Gap register (§159)
+
+- **Only papers with a DOI or an arXiv id are checked.** A paper cited by its publisher's page or a
+  PDF on another host has no identifier to look up.
+- **Whether the paper says what the claim says is not checked.** The quote check covers what the
+  run held; a claim that cites a real paper for a finding it does not report is caught only where
+  the quote was invented.
+- **A name written another way is not read**: "Smith (2021)" alone, a full first name, or a
+  citation number that points into a reference list.
+- **A flag does not route the claim back for revision** (CC2): Pass 6a, or a tier cap for a
+  mismatch, needs its own decision and measurement.
+- **Nothing searches the report's prose.** A citation the synthesis writes that no claim carries is
+  not seen.

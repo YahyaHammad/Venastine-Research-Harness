@@ -37716,3 +37716,35 @@ completed runs only (UR5) were the owner's picks; no setting, and nothing stored
 
 **Learned.** A share alone punishes short reports and a count alone punishes long ones; the two
 together match what the owner sees in real runs.
+
+## Batch (number set at merge) -- A cited paper is checked against the claim that names it (ROADMAP_v4 §159, CC1-CC8) (2026-12-14)
+
+**Found.** The December 2026 harness-research review (P3) found research agents citing real papers
+for things they do not say, crediting them to the wrong authors or year, and citing identifiers
+that point at nothing. `_verify_quote` already catches an invented quote on a page the run held
+whole. Left open: a paper link the run never opened, and a claim written as "Smith et al. (2021)"
+whose cited papers are by others or from another year.
+
+**Decided with the owner.** The owner took all six proposed defaults: paper sources with a DOI or
+arXiv id, an existence check for never-opened links and an author-and-year check with a year's
+slack, no title match (CC1); flag only, never shown to a model or scored (CC2); on whenever
+`scholar_lookup` is, with no setting (CC3), reusing authority scoring's request with title and year
+added (CC4); a 404 read as "no record", never "made up", with no arXiv fallback (CC5); and a planted
+case crediting a real paper to fictional authors (CC8).
+
+**Built.**
+- **`core/reasoning/citation_check.py`** (new): the citation forms, the comparison, the check, the
+  problems and the lines for the trace and a study.
+- **`core/reasoning/scholar.py`**: `ScholarLookup.record`, reading the cache `work` fills, and
+  `title` and `publication_year` in its select.
+- **`core/reasoning/orchestrator.py`**, **`annotated_draft.py`**, **`study_grading.py`**: the check
+  after the review, its trace line, the results taken off the synthesis input, the line under a
+  flagged claim, and the line under the pipeline arm.
+- **`docs/fabricated-sources/FABRICATED-transformer-credit.md`** and its planted case;
+  **`docs/STUDIES.md`**, **`docs/PRIVACY.md`**.
+- **`tests/test_citation_check.py`** (90). Stacked on §157's branch.
+
+**Verification.** (filled in below)
+
+**Learned.** A citation's name and year are the part a reader trusts without opening the paper, and
+they are the cheapest part to check, because the record that scores the source already holds them.

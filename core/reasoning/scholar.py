@@ -442,7 +442,7 @@ class ScholarLookup:
         answer; `failed_reason` is set only when the lookups are over."""
         if not self.usable:
             return None
-        key = f"{path}|{sorted(params.items())}"
+        key = _cache_key(path, params)
         hit = _cache.get(key)
         if hit is _NO_RECORD:
             return None
@@ -518,6 +518,29 @@ class ScholarLookup:
         if not isinstance(payload, dict) or not payload.get("id"):
             return None
         return payload
+
+    def record(self, url: str):
+        """(state, work) for a cited paper (ROADMAP_v4 §159, CC4).
+
+        `work` and its own cache, so a paper authority scoring already looked
+        up costs no second request. The state says which of three things a
+        missing record is, because they mean different things to a reader:
+
+          "found"      the record, as `work` returns it.
+          "none"       OpenAlex answered 404: it has no record of the id.
+                       Many real DOIs are not indexed and new arXiv papers
+                       arrive late, so this is "unresolved", never "made up".
+          "unchecked"  no answer: the lookup is off, has ended for the run,
+                       or refused this one request. Says nothing at all.
+        """
+        work = self.work(url)
+        if work is not None:
+            return "found", work
+        doi = doi_for(url)
+        if doi and self.enabled and _cache.get(_cache_key(
+                f"works/doi:{doi}", {"select": _WORK_SELECT})) is _NO_RECORD:
+            return "none", None
+        return "unchecked", None
 
     def _count(self, filters: str) -> int | None:
         payload = self._get("works", {"filter": filters, "per_page": 1,
@@ -636,8 +659,18 @@ class ScholarLookup:
         }
 
 
-_WORK_SELECT = ("id,doi,type,publication_date,cited_by_count,is_retracted,"
-                "primary_location,primary_topic,authorships")
+# `title` and `publication_year` are §159's (CC4): the citation check reads
+# them from the same request authority scoring makes, so checking a paper
+# costs no request of its own.
+_WORK_SELECT = ("id,doi,title,type,publication_date,publication_year,"
+                "cited_by_count,is_retracted,primary_location,primary_topic,"
+                "authorships")
+
+
+def _cache_key(path: str, params: dict) -> str:
+    """The cache's key for one request: `_get`'s, and `record`'s reading of
+    whether that request was answered 404."""
+    return f"{path}|{sorted(params.items())}"
 
 # Enough to find the strongest name on a paper without turning a
 # hyperauthorship record into a 3000-id query string.
