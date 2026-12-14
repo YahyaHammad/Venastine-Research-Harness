@@ -32,6 +32,19 @@ different tasks. The report gives the difference of the macro means, the tasks e
 95% interval from a paired bootstrap over tasks, so a 2-point gap on 20
 tasks reads as the noise it is.
 
+TESTS PASSED. A reward is often all or nothing: a task scores 1 only
+when every one of its tests passes, so a run that passed 59 of 60 tests
+reads the same as one that passed none. Beside each task's score the
+report gives the tests it passed, read from the trial's
+verifier/ctrf.json, the Common Test Report Format file that
+`pytest --ctrf` writes. A task whose verifier writes none shows "not
+reported". The count is a second number, never the score: the file is
+written where the agent worked, so a test script that stops before
+rewriting it can leave one the agent wrote. A task sampled more than once
+adds its trials' counts. The run's rate is the mean of each task's share
+of tests passed, over the tasks that reported, so a task with 166 tests
+weighs the same as a task with 7. Infrastructure errors give none.
+
 WHAT A RUN WAS. `run` saves the effort and the tasks it left out for
 needing a GPU in RECORD beside Harbor's results. The summary names both,
 and a comparison of two runs at different efforts says so, because a gap
@@ -41,7 +54,9 @@ between them is then not only the code's.
 from __future__ import annotations
 
 import json
+import os
 import random
+import stat
 import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,6 +76,10 @@ TOKEN_FIELDS = ("n_input_tokens", "n_cache_tokens", "n_output_tokens")
 #: What `run` saves about a run beside Harbor's results.
 RECORD = "venastine-bench.json"
 
+#: A trial's test report, under its folder, and the most of it read.
+CTRF = Path("verifier") / "ctrf.json"
+CTRF_MAX_BYTES = 16 * 1024 * 1024
+
 
 @dataclass
 class Trial:
@@ -76,6 +95,7 @@ class Trial:
     cost_usd: float | None = None
     metadata: dict = field(default_factory=dict)
     checksum: str | None = None
+    tests: tuple | None = None   # (passed, total) from ctrf.json, if any
 
 
 def _reward(verifier_result) -> float | None:
@@ -127,6 +147,56 @@ def parse_trial(data: dict) -> Trial | None:
     )
 
 
+def _count_of(value) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def parse_ctrf(data) -> tuple | None:
+    """(passed, total) from a CTRF document, or None if it gives none.
+
+    Only the report's own summary is read. A report with no tests, or
+    counts that cannot be true (more passed than run), gives none."""
+    results = data.get("results") if isinstance(data, dict) else None
+    counts = results.get("summary") if isinstance(results, dict) else None
+    if not isinstance(counts, dict):
+        return None
+    passed, total = _count_of(counts.get("passed")), _count_of(counts.get("tests"))
+    if passed is None or not total or passed > total:
+        return None
+    return passed, total
+
+
+def read_tests(trial_dir) -> tuple | None:
+    """(passed, total) from a trial folder's ctrf.json, or None.
+
+    The file is read only when it and its verifier folder are not links
+    and it is no larger than CTRF_MAX_BYTES: a report is a few kilobytes,
+    and a link could point anywhere on the machine that reads the job."""
+    path = Path(trial_dir) / CTRF
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        if not stat.S_ISDIR(os.lstat(path.parent).st_mode):
+            return None
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+        fd = os.open(path, flags)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            return None
+        raw = handle.read(CTRF_MAX_BYTES + 1)
+    if len(raw) > CTRF_MAX_BYTES:
+        return None
+    try:
+        return parse_ctrf(json.loads(raw.decode("utf-8")))
+    except (ValueError, RecursionError):
+        # RecursionError: a document nested deeper than the parser goes.
+        return None
+
+
 def load_job(job_dir) -> list[Trial]:
     """Every trial in a Harbor job folder, sorted by task then trial."""
     trials = []
@@ -137,6 +207,8 @@ def load_job(job_dir) -> list[Trial]:
             continue
         trial = parse_trial(data)
         if trial is not None:
+            if trial.score is not None:
+                trial.tests = read_tests(path.parent)
             trials.append(trial)
     if not trials:
         raise FileNotFoundError(f"no trial results under {job_dir}")
@@ -194,6 +266,13 @@ class Summary:
     effort: str | None = None    # the run's effort, None if not known
     skipped: list = field(default_factory=list)   # left out: need a GPU
     step_cap: int | None = None  # the harness's step cap, None if not known
+    tests: dict = field(default_factory=dict)  # task -> (passed, total)
+    tests_rate: float | None = None  # mean share passed over those tasks
+
+
+def _rate(counts: tuple) -> float:
+    passed, total = counts
+    return passed / total
 
 
 def summarize(trials: list[Trial], record: dict | None = None) -> Summary:
@@ -208,6 +287,12 @@ def summarize(trials: list[Trial], record: dict | None = None) -> Summary:
         for name, value in trial.tokens.items():
             tokens[name] = value if tokens[name] is None else tokens[name] + value
     costs = [t.cost_usd for t in trials if t.cost_usd is not None]
+    tests: dict[str, tuple] = {}
+    for trial in trials:
+        if trial.tests is not None and trial.task in tasks:
+            passed, total = tests.get(trial.task, (0, 0))
+            tests[trial.task] = (passed + trial.tests[0], total + trial.tests[1])
+    tests = dict(sorted(tests.items()))
     return Summary(
         score=statistics.fmean(tasks.values()) if tasks else None,
         tasks=tasks,
@@ -227,6 +312,9 @@ def summarize(trials: list[Trial], record: dict | None = None) -> Summary:
         effort=(record or {}).get("effort"),
         skipped=list((record or {}).get("skipped_gpu_tasks") or []),
         step_cap=(record or {}).get("max_iterations"),
+        tests=tests,
+        tests_rate=(statistics.fmean(_rate(c) for c in tests.values())
+                    if tests else None),
     )
 
 
@@ -245,6 +333,10 @@ class Comparison:
     changed: list = field(default_factory=list)  # same name, other content
     efforts: tuple = (None, None)  # (a's, b's), as the runs recorded them
     step_caps: tuple = (None, None)
+    tests_tasks: int = 0         # shared tasks both reported tests for
+    tests_a: float | None = None   # a's mean share passed on those tasks
+    tests_b: float | None = None
+    tests_interval: tuple | None = None
 
 
 def _changed(a: Summary, b: Summary, task: str) -> bool:
@@ -256,6 +348,20 @@ def _changed(a: Summary, b: Summary, task: str) -> bool:
     return bool(left and right and left != right)
 
 
+def _interval(diffs: list, resamples: int, seed: int) -> tuple | None:
+    """The 95% paired bootstrap interval of the mean of diffs, or None
+    with fewer than two."""
+    if len(diffs) < 2:
+        return None
+    # Not for security: a seeded generator so the same two runs always
+    # give the same interval.
+    rng = random.Random(seed)  # nosec B311
+    n = len(diffs)
+    means = sorted(statistics.fmean(rng.choices(diffs, k=n))
+                   for _ in range(resamples))
+    return (means[int(0.025 * resamples)], means[int(0.975 * resamples) - 1])
+
+
 def compare(a: Summary, b: Summary, *, resamples: int = 10000,
             seed: int = 0) -> Comparison:
     """Run b against run a (the baseline), paired by task."""
@@ -263,22 +369,15 @@ def compare(a: Summary, b: Summary, *, resamples: int = 10000,
     changed = [task for task in both if _changed(a, b, task)]
     shared = [task for task in both if task not in changed]
     diffs = [b.tasks[task] - a.tasks[task] for task in shared]
-    interval = None
-    if len(diffs) >= 2:
-        # Not for security: a seeded generator so the same two runs always
-        # give the same interval.
-        rng = random.Random(seed)  # nosec B311
-        n = len(diffs)
-        means = sorted(statistics.fmean(rng.choices(diffs, k=n))
-                       for _ in range(resamples))
-        interval = (means[int(0.025 * resamples)],
-                    means[int(0.975 * resamples) - 1])
+    tested = [task for task in shared if task in a.tests and task in b.tests]
+    rates_a = [_rate(a.tests[task]) for task in tested]
+    rates_b = [_rate(b.tests[task]) for task in tested]
     return Comparison(
         tasks=len(shared),
         mean_a=statistics.fmean(a.tasks[t] for t in shared) if shared else None,
         mean_b=statistics.fmean(b.tasks[t] for t in shared) if shared else None,
         delta=statistics.fmean(diffs) if diffs else None,
-        interval=interval,
+        interval=_interval(diffs, resamples, seed),
         wins_a=[t for t, d in zip(shared, diffs) if d < 0],
         wins_b=[t for t, d in zip(shared, diffs) if d > 0],
         ties=sum(d == 0 for d in diffs),
@@ -287,6 +386,11 @@ def compare(a: Summary, b: Summary, *, resamples: int = 10000,
         changed=changed,
         efforts=(a.effort, b.effort),
         step_caps=(a.step_cap, b.step_cap),
+        tests_tasks=len(tested),
+        tests_a=statistics.fmean(rates_a) if tested else None,
+        tests_b=statistics.fmean(rates_b) if tested else None,
+        tests_interval=_interval([y - x for x, y in zip(rates_a, rates_b)],
+                                 resamples, seed),
     )
 
 
@@ -321,7 +425,22 @@ def format_summary(name: str, summary: Summary) -> str:
         lines.append(f"  cost: ${summary.cost_usd:.4f}")
     for task, trial, exception in summary.infra_errors:
         lines.append(f"  infra error: {task} ({trial}): {exception}")
+    lines.append(f"  tests passed: {_pct(summary.tests_rate)} "
+                 f"({len(summary.tests)} of {len(summary.tasks)} tasks "
+                 "reported tests)")
+    for task, score in summary.tasks.items():
+        counts = summary.tests.get(task)
+        tests = (f"{counts[0]:,} of {counts[1]:,} tests passed" if counts
+                 else "tests not reported")
+        lines.append(f"  {task}: {_pct(score)}, {tests}")
     return "\n".join(lines)
+
+
+def _bounds(interval: tuple) -> str:
+    low, high = interval
+    return (f"  95% paired bootstrap interval: {100 * low:+.1f} "
+            f"to {100 * high:+.1f} points"
+            + ("" if low > 0 or high < 0 else " (includes no difference)"))
 
 
 def format_comparison(name_a: str, name_b: str, result: Comparison) -> str:
@@ -346,13 +465,18 @@ def format_comparison(name_a: str, name_b: str, result: Comparison) -> str:
              f"{_pct(result.mean_b)} vs {_pct(result.mean_a)} "
              f"({sign}{100 * result.delta:.1f} points)"]
     if result.interval:
-        low, high = result.interval
-        lines.append(f"  95% paired bootstrap interval: {100 * low:+.1f} "
-                     f"to {100 * high:+.1f} points"
-                     + ("" if low > 0 or high < 0
-                        else " (includes no difference)"))
+        lines.append(_bounds(result.interval))
     lines.append(f"  tasks better in {name_b}: {len(result.wins_b)}, "
                  f"in {name_a}: {len(result.wins_a)}, same: {result.ties}")
+    if result.tests_tasks:
+        gap = 100 * (result.tests_b - result.tests_a)
+        lines.append(f"  tests passed on the {result.tests_tasks} tasks both "
+                     f"reported: {_pct(result.tests_b)} vs "
+                     f"{_pct(result.tests_a)} ({gap:+.1f} points)")
+        if result.tests_interval:
+            lines.append(_bounds(result.tests_interval))
+    else:
+        lines.append("  tests passed: no shared task reported tests in both")
     for label, tasks in ((name_a, result.only_a), (name_b, result.only_b)):
         if tasks:
             lines.append(f"  scored only in {label}: {', '.join(tasks)}")

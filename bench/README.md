@@ -103,6 +103,17 @@ whose checksum changed between them: a comparison is of the harness, not of
 two versions of a task. Every suite is pinned by a release tag or a content
 digest, never `latest`, so this should not happen within one suite.
 
+## Tests passed
+
+Most suites score a task 1 only when every one of its tests passes, so a run
+that passed 59 of 60 tests scores the same 0 as one that passed none. `report`
+lists each task's score with the tests it passed beside it, read from the
+trial's `verifier/ctrf.json` (the report `pytest --ctrf` writes), and `compare`
+gives the gap in tests passed on the tasks both runs reported. A task whose
+verifier writes no such file shows "tests not reported". The score stays the
+headline: the file is written where the agent worked, so it is a hint about
+how close a run came, never a result.
+
 ## Suites
 
 `venastine-bench suites` lists them. Task counts and terms were read on

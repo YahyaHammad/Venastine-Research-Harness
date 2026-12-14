@@ -13,7 +13,7 @@ continue after v3's last section, so a `§N` names one section across every road
 ## Index
 
 - **§15x. The benchmark runner** — **(DRAFT, batch set at merge)** (harness changes were judged by
-  impression, because nothing ran the harness on an open benchmark and scored it; BR1-BR13)
+  impression, because nothing ran the harness on an open benchmark and scored it; BR1-BR14)
 
 ---
 
@@ -34,7 +34,7 @@ setup it runs, a scorer and comparer for Harbor job folders, nineteen named suit
 `venastine-bench` (`bench/README.md`). The harness gains one thing: `main.py --usage-json PATH`, which
 writes the turn's token counts for the adapter to read (`core/usage_export.py`).
 
-### Design Decisions Record — §15x (BR1-BR13)
+### Design Decisions Record — §15x (BR1-BR14)
 
 | id | decision |
 |---|---|
@@ -51,6 +51,7 @@ writes the turn's token counts for the adapter to read (`core/usage_export.py`).
 | **BR11** | **One effort for a whole run, `high` unless `--effort` says otherwise** (owner decision, after the first smoke run). The level is one of the harness's own (`low` to `ultra`, `config.yaml` `default_effort_levels`) and goes to both arms through Harbor's `--effort`, so a comparison is not swayed by whatever `config.yaml` held; `auto` sends none and leaves the choice to the harness and the provider. The run records its level in `venastine-bench.json` (a job Harbor ran directly falls back to its `config.json`), and `compare` warns when two runs differ. A trial's setup gets 30 minutes, not Harbor's 6 (owner decision: the benchmark machine is otherwise idle) |
 | **BR12** | **Tasks that ask for a GPU are left out unless `--gpu`** (owner decision). The runner reads each task's `task.toml` (`[environment] gpus`) before Harbor starts and passes one escaped `-x` per GPU task, so `--smoke` and `-l` count only tasks that can run; the names are printed, recorded and listed by `report`. A suite it cannot read stops the run with a message naming `--gpu`, rather than starting trials that fail in their container |
 | **BR13** | **A trial gets 2500 steps unless `--max-iterations` says otherwise** (owner decision, after every trial of the second smoke run stopped at `config.yaml`'s 100). The runner writes the cap into the container's copy of `config.yaml`; the harness's own default and its rule that a cap is a positive whole number are unchanged, so "uncapped" was not an option without changing the harness for the benchmark's sake. 2500 rather than a figure too large to reach, because Harbor lets a task set no time limit, and a stuck loop there would otherwise run on the owner's key. The cap is recorded with the run, and `compare` warns when two runs differ. Task images are left to Harbor to pull (owner decision): the 30-minute setup limit covers a slow pull, and many tasks build their image rather than pull it. Two fixes from the same smoke runs: Harbor's preflight refuses a run whose provider has no key before any trial starts, and `run` packs the tested commit before Harbor starts, so no trial fetches from GitHub while others pull images |
+| **BR14** | **The report shows the tests each task passed beside its score** (owner decision, after the third smoke run scored 0 on all five tasks though one failed only its speed test). Rewards on most suites are all or nothing, so a near miss and a blank both read 0 and two harness versions are hard to tell apart on hard tasks. The count is read from the trial's `verifier/ctrf.json` (CTRF, which `pytest --ctrf` writes), only from a regular file that is not a link, in a verifier folder that is not one, and under 16 MiB, and only for trials that scored. The run's rate is the mean of each task's share, and `compare` gives its gap with the same paired bootstrap as the score. It stays a second number: the file is written in the agent's own container, so a test script that stops before rewriting it can leave one the agent wrote. Considered: scoring by tests passed (rejected, it would stop matching the published leaderboards), and parsing each suite's own test output (rejected, one parser per suite, where CTRF is the format Harbor's task template writes) |
 
 ### What §15x deliberately does not change
 

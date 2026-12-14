@@ -170,6 +170,126 @@ class TestComparing:
         assert report.compare(a, b).tasks == 1
 
 
+def _ctrf(passed, total):
+    return {"results": {"tool": {"name": "pytest"},
+                        "summary": {"tests": total, "passed": passed,
+                                    "failed": total - passed}}}
+
+
+def _tested_job(root, name, runs):
+    """A job whose trials each wrote a ctrf.json. runs: [(task, n, reward,
+    report)], where report is a document, raw text, or None for no file."""
+    job = _job(root, name, [_trial(task, n, reward=reward)
+                            for task, n, reward, _ in runs])
+    for task, n, _, document in runs:
+        if document is None:
+            continue
+        folder = job / f"{task}__{n}" / "verifier"
+        folder.mkdir()
+        text = document if isinstance(document, str) else json.dumps(document)
+        (folder / "ctrf.json").write_text(text, encoding="utf-8")
+    return job
+
+
+class TestTestsPassed:
+    """A reward is all or nothing, so the report adds the tests passed."""
+
+    def test_each_task_shows_its_tests_beside_its_score(self, tmp_path):
+        job = _tested_job(tmp_path, "j", [
+            ("vf2", 1, 0, _ctrf(59, 60)), ("crypto", 1, 0, _ctrf(10, 19)),
+            ("bare", 1, 1, None)])
+        summary = report.summarize(report.load_job(job))
+        assert summary.tests == {"crypto": (10, 19), "vf2": (59, 60)}
+        assert summary.score == pytest.approx(1 / 3)
+        text = report.format_summary("j", summary)
+        assert "vf2: 0.0%, 59 of 60 tests passed" in text
+        assert "bare: 100.0%, tests not reported" in text
+        assert "(2 of 3 tasks reported tests)" in text
+
+    def test_the_run_rate_weighs_tasks_the_same(self, tmp_path):
+        job = _tested_job(tmp_path, "j", [
+            ("big", 1, 0, _ctrf(0, 100)), ("small", 1, 0, _ctrf(1, 1))])
+        assert report.summarize(report.load_job(job)).tests_rate == 0.5
+
+    def test_samples_of_a_task_add_their_counts(self, tmp_path):
+        job = _tested_job(tmp_path, "j", [
+            ("t", 1, 0, _ctrf(3, 4)), ("t", 2, 1, _ctrf(4, 4))])
+        assert report.summarize(report.load_job(job)).tests == {"t": (7, 8)}
+
+    def test_the_score_never_comes_from_the_tests(self, tmp_path):
+        job = _tested_job(tmp_path, "j", [("t", 1, 0, _ctrf(9, 9))])
+        assert report.summarize(report.load_job(job)).tasks == {"t": 0.0}
+
+    def test_an_infrastructure_error_gives_no_tests(self, tmp_path):
+        job = _job(tmp_path, "j", [_trial("t", 1, exception="RuntimeError")])
+        folder = job / "t__1" / "verifier"
+        folder.mkdir()
+        (folder / "ctrf.json").write_text(json.dumps(_ctrf(1, 2)), encoding="utf-8")
+        trial = report.load_job(job)[0]
+        assert trial.tests is None and report.summarize([trial]).tests == {}
+
+    @pytest.mark.parametrize("document", [
+        "{", "[]", {"results": {}}, {"results": {"summary": {"tests": 0, "passed": 0}}},
+        _ctrf(5, 4), {"results": {"summary": {"tests": 3, "passed": -1}}},
+        {"results": {"summary": {"tests": 3, "passed": True}}},
+        {"results": {"summary": {"tests": "3", "passed": 1}}}])
+    def test_a_report_that_cannot_be_true_is_not_reported(self, tmp_path, document):
+        job = _tested_job(tmp_path, "j", [("t", 1, 0, document)])
+        assert report.load_job(job)[0].tests is None
+
+    def test_a_linked_report_is_not_read(self, tmp_path):
+        outside = tmp_path / "elsewhere.json"
+        outside.write_text(json.dumps(_ctrf(1, 1)), encoding="utf-8")
+        job = _tested_job(tmp_path, "j", [("t", 1, 0, None)])
+        folder = job / "t__1" / "verifier"
+        folder.mkdir()
+        try:
+            (folder / "ctrf.json").symlink_to(outside)
+        except OSError:
+            pytest.skip("this system cannot make a link")
+        assert report.load_job(job)[0].tests is None
+
+    def test_a_linked_verifier_folder_is_not_read(self, tmp_path):
+        outside = tmp_path / "elsewhere"
+        outside.mkdir()
+        (outside / "ctrf.json").write_text(json.dumps(_ctrf(1, 1)), encoding="utf-8")
+        job = _tested_job(tmp_path, "j", [("t", 1, 0, None)])
+        try:
+            (job / "t__1" / "verifier").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip("this system cannot make a link")
+        assert report.load_job(job)[0].tests is None
+
+    def test_a_report_nested_too_deep_is_not_reported(self, tmp_path):
+        job = _tested_job(tmp_path, "j", [("t", 1, 0, "[" * 100000 + "]" * 100000)])
+        assert report.load_job(job)[0].tests is None
+
+    def test_a_report_too_large_is_not_read(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(report, "CTRF_MAX_BYTES", 64)
+        job = _tested_job(tmp_path, "j", [("t", 1, 0, _ctrf(1, 2))])
+        assert report.load_job(job)[0].tests is None
+
+    def test_a_comparison_gives_the_tests_gap(self, tmp_path):
+        a = report.summarize(report.load_job(_tested_job(tmp_path, "a", [
+            ("t1", 1, 0, _ctrf(1, 4)), ("t2", 1, 0, _ctrf(2, 4)),
+            ("t3", 1, 0, None)])))
+        b = report.summarize(report.load_job(_tested_job(tmp_path, "b", [
+            ("t1", 1, 0, _ctrf(3, 4)), ("t2", 1, 0, _ctrf(4, 4)),
+            ("t3", 1, 0, _ctrf(1, 1))])))
+        result = report.compare(a, b)
+        assert result.tests_tasks == 2
+        assert (result.tests_a, result.tests_b) == (0.375, 0.875)
+        assert result.tests_interval == (0.5, 0.5)
+        text = report.format_comparison("a", "b", result)
+        assert "tests passed on the 2 tasks both reported: 87.5% vs 37.5% (+50.0 points)" in text
+
+    def test_a_comparison_without_tests_says_so(self, tmp_path):
+        a = report.summarize(report.load_job(_tested_job(tmp_path, "a", [("t", 1, 0, None)])))
+        b = report.summarize(report.load_job(_tested_job(tmp_path, "b", [("t", 1, 1, None)])))
+        assert "no shared task reported tests in both" in report.format_comparison(
+            "a", "b", report.compare(a, b))
+
+
 class TestUsage:
 
     def _write(self, tmp_path, sources):
