@@ -173,9 +173,10 @@ def _resolve_in_project(root: str, user_path: str) -> Optional[str]:
 def _is_readable_doc(root: str, resolved: str) -> bool:
     rel = os.path.relpath(resolved, root)
     parts = rel.split(os.sep)
-    if any(segment.casefold() in _DENIED_FOLDED for segment in parts):
+    if any(protected_paths.normalize_segment(segment) in _DENIED_FOLDED
+           for segment in parts):
         return False
-    name = os.path.basename(resolved).lower()
+    name = protected_paths.normalize_segment(os.path.basename(resolved))
     if name in _DENIED_FILENAMES or name.startswith(".env"):
         return False
     if name in _DOC_FILENAMES:

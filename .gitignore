@@ -21,6 +21,7 @@ logs/
 # something else is still covered.
 *.db-wal
 *.db-shm
+*.db-journal
 # ROADMAP_v4 §155 (SU3). The skill usage ledger sits beside `app.db`, so
 # in a clone it lands in the folder you run in, as the database does. It
 # names skills and threads, not content, but it is still this machine's

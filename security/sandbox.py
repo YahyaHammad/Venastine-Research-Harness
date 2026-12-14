@@ -1745,24 +1745,54 @@ def _ssh_auth_options() -> list[str]:
     bounds its serves rather than serving exactly one, and why a refused
     call is quarantined rather than retried.
 
-    The preference list is measured too: a server offering both serves
-    `keyboard-interactive`, so naming only `password` would fail against an
-    ordinary sshd while reading as a credential problem.
+    The authentication methods are narrowed to match what is actually stored
+    (and the host platform):
+
+      * nothing stored -> slice 4 verbatim (`BatchMode=yes`, `publickey`).
+      * key passphrase only (no login password) -> `KbdInteractiveAuthentication=no`,
+        `PasswordAuthentication=no`, `PreferredAuthentications=publickey`, so a
+        compromised server can never invoke `keyboard-interactive` to spoof a
+        local key-passphrase prompt.
+      * key passphrase + login password, OR any Windows client ->
+        `KbdInteractiveAuthentication=no`, `PreferredAuthentications=publickey,password`.
+        Disabling `keyboard-interactive` both stops a compromised server from
+        spoofing the local key-passphrase prompt and ensures no server-controlled
+        prompt string ever reaches Windows OpenSSH's `.cmd` askpass shim.
+      * login password only on POSIX -> `publickey,keyboard-interactive,password`
+        (the POSIX helper uses `exec` with `shlex.quote`, and no key passphrase
+        is present in the listener).
     """
-    if _ssh_stored_secrets():
+    stored = _ssh_stored_secrets()
+    if not stored:
+        return [
+            # SS47, and the measurement that justifies the key-only default:
+            # WITHOUT this, an encrypted key with no agent HANGS -- 20 s and
+            # still waiting, because ssh is trying to prompt for a passphrase
+            # on a terminal this process does not own.
+            "-o", "BatchMode=yes",
+            "-o", "PreferredAuthentications=publickey",
+        ]
+    has_login = askpass.LOGIN in stored
+    has_key_pass = askpass.KEY_PASSPHRASE in stored
+    if not has_login:
+        return [
+            "-o", "BatchMode=no",
+            "-o", "KbdInteractiveAuthentication=no",
+            "-o", "PasswordAuthentication=no",
+            "-o", "PreferredAuthentications=publickey",
+        ]
+    if has_key_pass or os.name == "nt":
         return [
             "-o", "BatchMode=no",
             "-o", "NumberOfPasswordPrompts=1",
-            "-o", ("PreferredAuthentications="
-                   "publickey,keyboard-interactive,password"),
+            "-o", "KbdInteractiveAuthentication=no",
+            "-o", "PreferredAuthentications=publickey,password",
         ]
     return [
-        # SS47, and the measurement that justifies the key-only default:
-        # WITHOUT this, an encrypted key with no agent HANGS -- 20 s and
-        # still waiting, because ssh is trying to prompt for a passphrase
-        # on a terminal this process does not own.
-        "-o", "BatchMode=yes",
-        "-o", "PreferredAuthentications=publickey",
+        "-o", "BatchMode=no",
+        "-o", "NumberOfPasswordPrompts=1",
+        "-o", ("PreferredAuthentications="
+               "publickey,keyboard-interactive,password"),
     ]
 
 
@@ -1775,6 +1805,16 @@ def _ssh_connection_argv(binary: str, target: str, known: str) -> list[str]:
     ever proved the host reachable.
     """
     auth = _ssh_auth_options()
+    if any(ch in known for ch in ('"', "\r", "\n", "\x00")):
+        raise SandboxUnavailable(
+            "The SSH known_hosts path contains characters that cannot be "
+            "passed safely to OpenSSH."
+        )
+    known_opt = (
+        f'UserKnownHostsFile="{known}"'
+        if any(ch.isspace() for ch in known)
+        else f"UserKnownHostsFile={known}"
+    )
     argv = [
         binary,
         # NO DOTFILES, the same property `bash --norc --noprofile` gives on
@@ -1790,15 +1830,33 @@ def _ssh_connection_argv(binary: str, target: str, known: str) -> list[str]:
         *auth,
         # SS49. The pin is the whole host-key policy: an unknown key and a
         # CHANGED key both refuse, and neither can be answered by a prompt
-        # that a headless run has nobody to show.
+        # that a headless run has nobody to show. System known_hosts files
+        # and server-driven key updates are disabled so only the pinned key
+        # file is consulted and it is never rewritten.
         "-o", "StrictHostKeyChecking=yes",
-        "-o", f"UserKnownHostsFile={known}",
+        "-o", known_opt,
+        "-o", "GlobalKnownHostsFile=none",
+        "-o", "UpdateHostKeys=no",
         "-o", f"ConnectTimeout={_SSH_CONNECT_TIMEOUT_S}",
         "-o", f"ServerAliveInterval={_SSH_ALIVE_INTERVAL_S}",
         "-o", f"ServerAliveCountMax={_SSH_ALIVE_COUNT_MAX}",
     ]
     record, _ = _ssh_active()
     identity = record.identity_file.strip() if record is not None else ""
+    if os.name == "nt" and "BatchMode=no" in auth:
+        # Defense in depth on Windows: OpenSSH invokes the `.cmd` askpass shim
+        # with prompts built from `target` and `identity_file`. Refuse before
+        # spawning `ssh.exe` if either carries a `cmd.exe` metacharacter.
+        if askpass.has_cmd_metacharacters(target):
+            raise SandboxUnavailable(
+                "The SSH target contains characters that cannot be passed "
+                "safely to the Windows askpass helper."
+            )
+        if identity and askpass.has_cmd_metacharacters(identity):
+            raise SandboxUnavailable(
+                "The SSH identity file path contains characters that cannot "
+                "be passed safely to the Windows askpass helper."
+            )
     if identity:
         argv += ["-i", identity]
         # Only meaningful WITH an identity: it restricts ssh to the keys
@@ -2348,9 +2406,18 @@ def _names_dangerous_flag(token: str, dangerous: frozenset) -> bool:
     if not shorts:
         return False
     letters = head[1:]
-    if letters.isalpha():
-        return bool(shorts.intersection(letters))  # rule 4
-    return letters[0] in shorts                     # rule 3
+    # Scan every leading ASCII alphanumeric option character before the
+    # first non-alphanumeric delimiter (such as `/`, `.`, `-`, or `*`).
+    # This closes bundled short options with attached non-letter arguments
+    # (`tree -ao../escape.txt`, `sort -ro/tmp/x`, `date -us2024-01-01`)
+    # while keeping `-P*.txt` (leading "P") and `-L2` (leading "L2") inert.
+    for ch in letters:
+        if ch.isascii() and ch.isalnum():
+            if ch in shorts:
+                return True
+        else:
+            break
+    return False
 
 
 def _is_inert(command: str) -> bool:
@@ -2635,9 +2702,14 @@ def _escapes_workspace(command: str, workspace_dir: str) -> bool:
         if "=" in token and not _within(workspace_dir,
                                         token.split("=", 1)[1]):
             return True
-        if (token.startswith("-") and len(token) > 2
-                and not _within(workspace_dir, token[2:])):
-            return True
+        if token.startswith("-") and len(token) > 1:
+            # Check every attached suffix after a short-option bundle
+            # (`-f/etc/passwd`, `-bf/etc/passwd`, `-ao../escape.txt`) so
+            # bundling benign short flags before a path-taking flag cannot
+            # hide an absolute or parent-traversal path.
+            for idx in range(1, len(token)):
+                if not _within(workspace_dir, token[idx:]):
+                    return True
     return False
 
 
@@ -2897,7 +2969,7 @@ def containment_for(
 _SAFE_ENV_KEYS = frozenset({
     "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TEMP", "TMP",
     "LANG", "LC_ALL", "TERM", "SHELL", "COMSPEC", "WINDIR",
-    "PATHEXT",
+    "PATHEXT", "NoDefaultCurrentDirectoryInExePath",
 })
 # WHY `PATHEXT`, and why this was found by running rather than by reading:
 # without it, `powershell -c "& 'prog' args"` STARTS the external program and
@@ -2929,6 +3001,10 @@ def _scrubbed_env() -> dict:
             env[key] = os.environ[key]
     if platform.system() != "Windows":
         env["PATH"] = "/usr/bin:/bin"
+    else:
+        # Prevent Windows CreateProcess / cmd.exe / shutil.which from resolving
+        # bare executable names out of an untrusted workspace CWD before PATH.
+        env["NoDefaultCurrentDirectoryInExePath"] = "1"
     return env
 
 

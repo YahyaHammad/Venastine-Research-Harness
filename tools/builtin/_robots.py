@@ -184,10 +184,33 @@ def rules_for(text: str, token: str = PRODUCT_TOKEN) -> Rules:
 
 
 def _matches(pattern: str, path: str) -> bool:
+    """Linear-time RFC 9309 wildcard matcher (`*` and trailing `$`).
+
+    Avoids regex compilation/backtracking on untrusted remote `robots.txt`
+    rules (M-08): greedy earliest-match for each `*`-delimited literal piece
+    is exact for `p0 .* p1 .* ... .* pk ($)` and runs in O(|path| + |pattern|).
+    """
     anchored = pattern.endswith("$")
     body = pattern[:-1] if anchored else pattern
-    regex = ".*".join(re.escape(part) for part in body.split("*"))
-    return re.match(regex + ("$" if anchored else ""), path) is not None
+    parts = body.split("*")
+    if len(parts) == 1:
+        return path == parts[0] if anchored else path.startswith(parts[0])
+    if not path.startswith(parts[0]):
+        return False
+    pos = len(parts[0])
+    for piece in parts[1:-1]:
+        if not piece:
+            continue
+        idx = path.find(piece, pos)
+        if idx == -1:
+            return False
+        pos = idx + len(piece)
+    last = parts[-1]
+    if not last:
+        return True
+    if anchored:
+        return len(path) - pos >= len(last) and path.endswith(last)
+    return path.find(last, pos) != -1
 
 
 def verdict(rules: Rules, path: str) -> Verdict:
