@@ -35,6 +35,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§151. A Claude request asks for its repeated prefix to be cached** - **(BUILT on branch `claude/prompt-caching`; batch number set at merge)** (no request marked anything with `cache_control`, so every step of a tool loop paid the full input price for the tool list, the system prompt and the whole conversation again, although each step repeats all of it)
 - **§152. A tool call that failed twice, unchanged, is not run a third time** - **(BUILT on branch `claude/repeat-detector`; batch number set at merge)** (a model that gets an error back sometimes sends the same call again and again, paying for the whole prompt each time to be told the same thing)
 - **§153. A tool error says what happened and what to do next** - **(BUILT on branch `claude/tool-error-templates`; batch number set at merge)** (a call with a missing or impossible argument reached the handler and failed however the handler failed, and the harness's own errors said that a call was stopped but not what to do instead)
+- **§154. A change to what the model sees or how a run is scored records what it was expected to do** - **(BUILT on branch `claude/change-ledger`; batch number set at merge)** (the record said why a change was made but not what it was expected to change, how that would be measured, or whether a measurement ever came back, so a change that did nothing looked the same as one that worked)
 
 ---
 
@@ -157,3 +158,39 @@ with the exception's text, which nothing redacted, because the loop built that r
 - **The model is never told that it left out a defaulted argument** such as `rationale` (TE1).
 - **Not studied yet.** Whether the new wording changes what a model does next is for the study cases
   planned in this document.
+
+---
+
+## §154. A change to what the model sees or how a run is scored records what it was expected to do
+
+**From the December 2026 harness-research review (P12), decided with the owner and built on branch
+`claude/change-ledger`** (2026-12-13). The roadmaps record why a change was made, and DEVLOG records
+what was built and tested. Neither records what a change was expected to do to a run, how that would
+be measured, or what the measurement showed, so a change that did nothing reads the same as one that
+worked, and a route that was tried and dropped leaves no trace for the next person to find. ME4 in
+`docs/ROADMAP_v3_researcher_feedback.md` asked that no change altering a score, a pass or a prompt
+ship without a measurement behind it; this is the record that rule needs.
+
+### Decisions (CL1-CL5)
+
+| # | Decision |
+|---|---|
+| **CL1** | **One JSONL file per change, `docs/changes/<slug>.jsonl`** (the owner's choice, over one shared file and over YAML: a ledger is appended to, and YAML suits configuration). One JSON object per line, appended and never edited: `predicted` first and once (`change`, `refs`, `alters`, `prediction`, `measure`), then any number of `measured` (`study`, `models`, `result`, optional numeric `metrics`), then at most one `decided` last (`outcome` kept, reverted or abandoned, and `reason`). Every line has a `date` |
+| **CL2** | **A change that alters a score, a pass, a prompt or wording the model sees carries an entry** (ME4's three, plus model-facing wording, the owner's choice). `alters` names which. The rule is stated in `AGENTS.md` and not enforced by path, because no path list tells a wording change from a refactor (the owner's choice) |
+| **CL3** | **The schema is strict**: an unknown key, a missing field, a date that is not a calendar day or goes back, a second prediction or decision, or a line after the decision is refused, each naming its file and line. **A kept change needs at least one measurement** (from ME4); a reverted or abandoned one needs none, because a route dropped before it was studied is worth recording too |
+| **CL4** | **`scripts/change_ledger.py check` and `list`, run by the suite.** `tests/test_change_ledger.py` checks the repository's own ledger, so CI's existing test job holds the schema and no workflow is added. Nothing in the script writes a file |
+| **CL5** | **No entries are backfilled here**: §151-§153 are open pull requests whose own entries are theirs to add. `docs/changes/` is not packaged (`package.json`'s `files` does not list it), and a `.jsonl` file is not a document `read_project_doc` counts, so its bound is unchanged |
+
+### Built (branch `claude/change-ledger`)
+
+- **`scripts/change_ledger.py`** (new): `read`, `check`, `summary` and the `check`/`list` command
+  (CL1, CL3, CL4).
+- **`AGENTS.md`**: the rule in Conventions and a line in "Before calling a change done" (CL2).
+- **Tests**: `tests/test_change_ledger.py` (50).
+
+### Gap register (§154)
+
+- **Nothing makes a change add its entry** (CL2, accepted): the test checks the entries that exist,
+  and a reviewer checks that one exists.
+- **`measured` names a study by text**, and nothing checks that the study or its results exist.
+- **No entries yet.** The first will come with the study cases planned in this document.
