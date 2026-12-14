@@ -543,6 +543,17 @@ google_thinking_budgets:
   max: -1
 
 # ======================================================================
+# Prompt caching
+# ======================================================================
+
+# How long Claude keeps the repeated start of each request (the tool list,
+# the stable part of the system prompt, the conversation so far) for a
+# cheap reread: `5m`, or `1h` when steps are often more than five minutes
+# apart (a cache write then costs twice the input price, not 1.25 times).
+# `disabled` sends no cache markers. Anthropic, and Claude via OpenRouter.
+prompt_cache: 5m
+
+# ======================================================================
 # Database
 # ======================================================================
 

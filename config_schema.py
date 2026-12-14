@@ -198,6 +198,10 @@ CompactionStrategy = Literal["rederive", "chain"]
 
 #: ROADMAP_v3 §110 (AD2): which file a research run's report.md is.
 ReportStyle = Literal["synthesis", "draft-first"]
+# ROADMAP_v4 §151 (PC4). The prompt cache's lifetime, or `disabled`. Not
+# `off`: YAML 1.1 reads a bare off as false, which would arrive here as a
+# type error about a word the user typed correctly.
+PromptCache = Literal["5m", "1h", "disabled"]
 
 #: ROADMAP_v3 §141 (CP1): the base preset `preset:` records. `custom` is
 #: deliberately not one -- see the presets section at the end of this file.
@@ -416,6 +420,9 @@ class HarnessConfig(_Model):
     model_effort_levels: dict[str, list[str]]
     default_effort_levels: list[str]
     google_thinking_budgets: dict[str, StrictInt]
+
+    # -- Prompt caching (ROADMAP_v4 §151) ---------------------------------
+    prompt_cache: PromptCache
 
     # -- Database ----------------------------------------------------------
     db_path: NonEmptyStr
