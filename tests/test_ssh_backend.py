@@ -331,9 +331,30 @@ class TestTheGoldenArgv:
         assert "StrictHostKeyChecking=yes" in opts
         assert "PreferredAuthentications=publickey" in opts
         assert "UserKnownHostsFile=/run/venastine-kh" in opts
+        assert "GlobalKnownHostsFile=none" in opts
+        assert "UpdateHostKeys=no" in opts
         # ... -p <port> <target> <one script>. The script is last, which
         # is SS51's whole constraint.
         assert argv[-4:-1] == ["-p", str(PORT), f"{USER}@{HOST}"]
+
+    def test_known_hosts_path_with_spaces_is_quoted_for_openssh(self, ssh_on):
+        argv = sandbox._ssh_connection_argv(
+            "/usr/bin/ssh", f"{USER}@{HOST}", "/run/my dir/venastine-kh"
+        )
+        assert 'UserKnownHostsFile="/run/my dir/venastine-kh"' in argv
+
+    @pytest.mark.parametrize("bad_known", [
+        '/run/bad"quote/kh',
+        "/run/bad\nline/kh",
+        "/run/bad\rline/kh",
+        "/run/bad\x00nul/kh",
+    ])
+    def test_known_hosts_path_with_quotes_or_newlines_is_refused(
+            self, ssh_on, bad_known):
+        with pytest.raises(SandboxUnavailable):
+            sandbox._ssh_connection_argv(
+                "/usr/bin/ssh", f"{USER}@{HOST}", bad_known
+            )
 
     def test_batch_mode_is_present_because_without_it_ssh_hangs(self, ssh_on):
         """SS47, and the measurement the whole key-only decision rests on:
@@ -918,7 +939,7 @@ class TestTheKnownHostsFile:
         argv = sandbox._ssh_argv("true")
         written = [a for a in argv if a.startswith("UserKnownHostsFile=")]
         assert len(written) == 1
-        path = written[0].split("=", 1)[1]
+        path = written[0].split("=", 1)[1].strip('"')
         assert path, "an empty UserKnownHostsFile= is an argv ssh refuses"
         try:
             assert "ssh-ed25519" in open(path, encoding="utf-8").read()
@@ -1067,6 +1088,8 @@ SLICE_4_ARGV = [
     "-o", "PreferredAuthentications=publickey",
     "-o", "StrictHostKeyChecking=yes",
     "-o", "UserKnownHostsFile=/run/venastine-kh",
+    "-o", "GlobalKnownHostsFile=none",
+    "-o", "UpdateHostKeys=no",
     "-o", "ConnectTimeout=10",
     "-o", "ServerAliveInterval=15",
     "-o", "ServerAliveCountMax=3",
@@ -1128,8 +1151,11 @@ class TestAStoredCredentialChangesTheAuthOptions:
         assert "BatchMode=no" in argv
         assert "BatchMode=yes" not in argv
         assert "NumberOfPasswordPrompts=1" in argv
-        assert ("PreferredAuthentications="
-                "publickey,keyboard-interactive,password") in argv
+        # Both key_passphrase and login are stored: keyboard-interactive is
+        # disabled so a compromised server cannot spoof a local key prompt
+        # (M-03) and on Windows cannot inject into the `.cmd` shim (M-02).
+        assert "KbdInteractiveAuthentication=no" in argv
+        assert "PreferredAuthentications=publickey,password" in argv
 
     def test_the_options_sit_where_slice_four_had_them(self, ssh_on,
                                                        ssh_secrets):
@@ -1140,24 +1166,51 @@ class TestAStoredCredentialChangesTheAuthOptions:
                             "BatchMode=no"]
 
     def test_the_measured_preference_order_is_what_ships(self, ssh_on,
-                                                         ssh_secrets):
-        """A server offering both serves keyboard-interactive, so naming
-        only `password` would fail against an ordinary sshd while reading
-        as a credential problem."""
+                                                         ssh_secrets,
+                                                         monkeypatch):
+        """On POSIX with ONLY a login password stored (no key passphrase),
+        keyboard-interactive stays preferred before password; on Windows or
+        when a key passphrase is stored, keyboard-interactive is disabled."""
+        ssh_secrets.delete("ssh.%s.key_passphrase" % HOST)
+        monkeypatch.setattr(sandbox.os, "name", "posix")
         argv = _connection_argv()
         index = argv.index("PreferredAuthentications="
                            "publickey,keyboard-interactive,password")
         assert argv[index - 1] == "-o"
+        assert "KbdInteractiveAuthentication=no" not in argv
 
-    def test_only_a_passphrase_stored_still_switches_modes(self, ssh_on,
-                                                           ssh_secrets):
+    def test_only_a_passphrase_stored_disables_password_and_kbdint(
+            self, ssh_on, ssh_secrets, monkeypatch):
+        """M-03: with only a key passphrase stored, neither password nor
+        keyboard-interactive may be negotiated with the remote server."""
         ssh_secrets.delete("ssh.%s.login" % HOST)
-        assert "BatchMode=no" in _connection_argv()
+        for platform_name in ("posix", "nt"):
+            monkeypatch.setattr(sandbox.os, "name", platform_name)
+            argv = _connection_argv()
+            assert "BatchMode=no" in argv
+            assert "KbdInteractiveAuthentication=no" in argv
+            assert "PasswordAuthentication=no" in argv
+            assert "PreferredAuthentications=publickey" in argv
 
-    def test_only_a_login_stored_still_switches_modes(self, ssh_on,
-                                                      ssh_secrets):
+    def test_only_a_login_stored_disables_kbdint_on_windows(
+            self, ssh_on, ssh_secrets, monkeypatch):
+        """M-02: on Windows, keyboard-interactive is disabled even when only
+        a login password is stored, so no server-controlled prompt reaches
+        the `.cmd` askpass shim."""
         ssh_secrets.delete("ssh.%s.key_passphrase" % HOST)
-        assert "BatchMode=no" in _connection_argv()
+        monkeypatch.setattr(sandbox.os, "name", "nt")
+        argv = _connection_argv()
+        assert "BatchMode=no" in argv
+        assert "KbdInteractiveAuthentication=no" in argv
+        assert "PreferredAuthentications=publickey,password" in argv
+
+    def test_windows_connection_argv_refuses_cmd_metacharacters_when_askpass_used(
+            self, ssh_on, ssh_secrets, monkeypatch):
+        monkeypatch.setattr(sandbox.os, "name", "nt")
+        with pytest.raises(SandboxUnavailable, match="Windows askpass"):
+            sandbox._ssh_connection_argv(
+                "/usr/bin/ssh", "agent&calc@build.example.invalid",
+                "/run/venastine-kh")
 
     def test_the_probe_and_the_run_read_the_same_decision(self, ssh_on,
                                                           ssh_secrets):

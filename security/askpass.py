@@ -88,6 +88,7 @@ key, and which must never be answered by a program.
 import hmac
 import logging
 import os
+import shlex
 import shutil
 import socket
 import stat
@@ -95,6 +96,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Optional
 
 from security import secrets
 
@@ -108,7 +110,20 @@ LOGIN = "login"
 #: path in it is not the identity file's path and cannot be matched on.
 _KEY_PROMPT_PREFIX = "Enter passphrase for key "
 #: Measured: the `password` method and the `keyboard-interactive` method.
-_PASSWORD_SUFFIXES = ("'s password: ", ") Password: ")
+_PASSWORD_SUFFIX = "'s password: "
+_KBDINT_SUFFIX = ") Password: "
+_PASSWORD_SUFFIXES = (_PASSWORD_SUFFIX, _KBDINT_SUFFIX)
+
+#: Characters that `cmd.exe` treats as command separators, redirections,
+#: quoting escapes, or variable expansion delimiters inside a `.cmd` shim.
+#: Spaces and parentheses are safe inside double quotes (e.g. `Program Files
+#: (x86)`), so they stay allowed; everything here is refused on Windows.
+CMD_UNSAFE_CHARS = frozenset('&|<>^%"!\r\n')
+
+
+def has_cmd_metacharacters(text: str) -> bool:
+    """True when *text* carries a Windows `cmd.exe` metacharacter."""
+    return any(ch in CMD_UNSAFE_CHARS for ch in text)
 
 #: How many prompts one connection window may legitimately produce. A
 #: stacked host asks twice; a wrong password asks twice; the cap is above
@@ -156,29 +171,49 @@ sys.stdout.write(buf.decode("utf-8", "replace"))
 '''
 
 
-def classify(prompt: str):
+def classify(prompt: str, *, allow_kbdint: bool = True):
     """Which stored secret answers *prompt*, or None to refuse.
 
     The one place a prompt string becomes a decision. Returns a logical
     name rather than a value, so this function can be tested against the
     measured strings without a store existing at all.
+
+    No measured OpenSSH prompt contains a line break, so any multiline
+    string is refused outright. When *allow_kbdint* is False (Windows, or
+    any connection holding a local key passphrase), the keyboard-interactive
+    suffix is refused as defense in depth alongside
+    `KbdInteractiveAuthentication=no`.
     """
+    if "\n" in prompt or "\r" in prompt:
+        return None
     if prompt.startswith(_KEY_PROMPT_PREFIX):
         return KEY_PASSPHRASE
-    for suffix in _PASSWORD_SUFFIXES:
-        if prompt.endswith(suffix):
-            return LOGIN
+    if prompt.endswith(_PASSWORD_SUFFIX):
+        return LOGIN
+    if allow_kbdint and prompt.endswith(_KBDINT_SUFFIX):
+        return LOGIN
     return None
 
 
 class _Listener:
     """One connection window's worth of answering."""
 
-    def __init__(self, answers: dict) -> None:
+    def __init__(self, answers: dict, *,
+                 allow_kbdint: Optional[bool] = None) -> None:
         #: {logical name -> Secret}. Absent means "refuse that prompt",
         #: which is how a host with a passphrase but no password still gets
         #: a refusal rather than an empty string for the password ask.
         self._answers = answers
+        # Never allow keyboard-interactive prompts when a local key
+        # passphrase is held (a compromised server could spoof the local key
+        # prompt) or on Windows (where `.cmd` must never receive server-
+        # controlled prompt text).
+        if allow_kbdint is None:
+            self._allow_kbdint = (
+                KEY_PASSPHRASE not in self._answers and os.name != "nt"
+            )
+        else:
+            self._allow_kbdint = bool(allow_kbdint)
         self._token = os.urandom(32).hex()
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._sock.bind(("127.0.0.1", 0))
@@ -256,12 +291,24 @@ class _Listener:
             if not chunk:
                 break
             data += chunk
-        token, _, rest = data.partition(b"\n")
-        prompt = rest.partition(b"\n")[0]
+        token, sep, rest = data.partition(b"\n")
+        if not sep:
+            self._refuse("malformed request")
+            conn.sendall(b"\n")
+            return
+        # Check the whole prompt before the trailing `\n\n` framing rather
+        # than only its first line, so embedded newlines cannot smuggle
+        # text past `classify`.
+        if rest.endswith(b"\n\n"):
+            prompt_bytes = rest[:-2]
+        elif rest.endswith(b"\n"):
+            prompt_bytes = rest[:-1]
+        else:
+            prompt_bytes = rest
         # compare_digest, not ==. The token is a secret of its own for the
         # length of one connection, and a timing oracle on it is a timing
         # oracle on the password behind it.
-        # REFUSE FIRST, REPLY SECOND, in all four branches. The reply is
+        # REFUSE FIRST, REPLY SECOND, in all branches. The reply is
         # an empty line, which makes the helper exit non-zero and ssh give
         # up -- but sending it before `_refuse` has locked the store leaves
         # a window in which the answer is already out and the plaintext is
@@ -282,7 +329,12 @@ class _Listener:
             self._refuse("more prompts than a connection can make")
             conn.sendall(b"\n")
             return
-        name = classify(prompt.decode("utf-8", "replace"))
+        if b"\n" in prompt_bytes or b"\r" in prompt_bytes:
+            self._refuse("multiline prompt")
+            conn.sendall(b"\n")
+            return
+        name = classify(prompt_bytes.decode("utf-8", "replace"),
+                        allow_kbdint=self._allow_kbdint)
         if name is None:
             self._refuse("unrecognised prompt")
             conn.sendall(b"\n")
@@ -328,6 +380,12 @@ def _write_helper(directory: str) -> str:
     with open(script, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(_HELPER_SOURCE)
     if os.name == "nt":
+        if (has_cmd_metacharacters(sys.executable)
+                or has_cmd_metacharacters(script)):
+            raise ValueError(
+                "Windows askpass helper path contains unsupported cmd.exe "
+                "metacharacters"
+            )
         shim = os.path.join(directory, "venastine_askpass.cmd")
         with open(shim, "w", newline="") as handle:
             handle.write('@echo off\r\n"%s" "%s" %%*\r\n'
@@ -336,8 +394,8 @@ def _write_helper(directory: str) -> str:
     os.chmod(script, stat.S_IRWXU)
     launcher = os.path.join(directory, "venastine_askpass.sh")
     with open(launcher, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write('#!/bin/sh\nexec "%s" "%s" "$@"\n'
-                     % (sys.executable, script))
+        handle.write('#!/bin/sh\nexec %s %s "$@"\n'
+                     % (shlex.quote(sys.executable), shlex.quote(script)))
     os.chmod(launcher, stat.S_IRWXU)
     return launcher
 
@@ -373,13 +431,15 @@ class serving:
     and a class makes each half explicit.
     """
 
-    def __init__(self, answers: dict) -> None:
+    def __init__(self, answers: dict, *,
+                 allow_kbdint: Optional[bool] = None) -> None:
         # No None-filter here, and that is a deliberate removal: one was
         # written, and the mutation pass showed it can never be observed,
         # because `_Listener._answer` checks for a missing answer anyway
         # and a None value reaches the same refusal. Two guards where one
         # fires is the shape that reads as protection without being any.
         self._answers = dict(answers)
+        self._allow_kbdint = allow_kbdint
         self._listener = None
         self._dir = ""
 
@@ -387,7 +447,8 @@ class serving:
         self._dir = tempfile.mkdtemp(prefix="venastine-askpass-")
         try:
             helper = _write_helper(self._dir)
-            self._listener = _Listener(self._answers)
+            self._listener = _Listener(self._answers,
+                                       allow_kbdint=self._allow_kbdint)
             self._listener.start()
         except BaseException:
             self._cleanup()

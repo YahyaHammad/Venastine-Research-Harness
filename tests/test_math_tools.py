@@ -598,43 +598,156 @@ def test_string_literals_are_licensed_only_where_the_parser_emits_them():
     safe_parse("1.5*y")          # -> Float('1.5') * Symbol('y')
 
 
-def test_a_symbol_name_may_be_an_arbitrary_string_and_is_inert():
-    """`Symbol` is licensed, so `Symbol(" anything ")` parses. Recorded
-    rather than treated as a leak: a Symbol's name is a label, it is
-    never evaluated, and refusing odd names would mean validating
-    identifiers for no security gain.
-
-    Pinned so that if `Symbol` ever gains string-evaluating behaviour,
-    the licensing decision is revisited deliberately.
+def test_symbol_names_must_be_safe_ascii_identifiers():
+    """`Symbol` is licensed only for plain ASCII identifiers (no spaces,
+    punctuation, keywords, dunders, or Unicode confusables). Previously
+    arbitrary strings were allowed on the premise that a Symbol's name is
+    never evaluated; in practice SymPy's `lambdify` (reached through
+    `nsolve`) prints `Symbol.name` verbatim into Python source passed to
+    `exec()` with real `__builtins__`.
     """
-    from sympy import Symbol
+    with pytest.raises(MathParseError) as excinfo:
+        safe_parse('Symbol(" __import__(chr(111)) ")')
+    assert "Symbol names must be plain ASCII identifiers" in str(excinfo.value)
 
-    out = safe_parse('Symbol(" __import__(chr(111)) ")')
-    assert isinstance(out, Symbol)
-    assert out.name == " __import__(chr(111)) "
+    assert safe_parse('Symbol("x_1")') == Symbol("x_1")
 
 
 def test_no_allowlisted_name_evaluates_a_string_it_can_be_handed():
     """The audit, as a test.
 
-    Seven allowlisted functions call `sympify()` internally. That is fine
-    -- their arguments are already SymPy objects by the time the parser
-    calls them -- and it is ONLY fine because no string can reach them.
-    This asserts the two halves together: the sympifying names are still
-    permitted (so this test is not vacuous), and a string cannot be
-    passed to one.
+    Six allowlisted functions call `sympify()` internally (`nsolve` was
+    removed because it invokes `sympy.lambdify` / `exec()` with real
+    `__builtins__`). That is fine -- their arguments are already SymPy
+    objects by the time the parser calls them -- and it is ONLY fine
+    because no string can reach them. This asserts the two halves
+    together: the sympifying names are still permitted (so this test is
+    not vacuous), and a string cannot be passed to one.
     """
     sympifying = {"factor", "cancel", "together", "apart", "roots",
-                  "degree", "nsolve"}
+                  "degree"}
     assert sympifying <= _ALLOWED_NAMES, (
         "these are permitted names; if they were removed this test stops "
         "testing anything")
+    assert "nsolve" not in _ALLOWED_NAMES, (
+        "nsolve calls sympy.lambdify (exec with real builtins) and must "
+        "stay outside the allowlist")
 
     for name in sorted(sympifying):
         with pytest.raises(MathParseError) as excinfo:
             safe_parse(f'{name}(" 1+1")')
         assert "string literals are not allowed" in str(excinfo.value), (
             f"a string literal reached {name}(), which sympifies it")
+
+
+class TestMathSymbolFloatAndNsolveHardening:
+    """M-01: close Symbol + nsolve (sympy.lambdify) code execution and
+    restrict Symbol/Float string literals to closed grammars."""
+
+    def test_nsolve_is_refused_before_evaluation(self, monkeypatch):
+        import tools.builtin._math_common as math_common
+
+        def _must_not_run(*args, **kwargs):
+            raise AssertionError("eval_expr reached for nsolve")
+
+        monkeypatch.setattr(math_common, "eval_expr", _must_not_run)
+        with pytest.raises(MathParseError) as excinfo:
+            safe_parse("nsolve(x**2 - 2, x, 1)")
+        assert "nsolve" in str(excinfo.value)
+
+    @pytest.mark.parametrize("bad_name", [
+        "",
+        "1x",
+        "a b",
+        "x+1",
+        "int(42)",
+        "import",
+        "lambda",
+        "__import__",
+        "__class__",
+        "a.b",
+        "x\n1",
+    ])
+    def test_symbol_constructor_rejects_unsafe_names(self, bad_name):
+        with pytest.raises(MathParseError) as excinfo:
+            safe_parse(f"Symbol({bad_name!r})")
+        assert "Symbol names must be plain ASCII identifiers" in str(excinfo.value)
+
+    def test_symbol_constructor_rejects_extra_string_positional_args(self):
+        with pytest.raises(MathParseError) as excinfo:
+            safe_parse('Symbol("x", "extra")')
+        assert "string literals are not allowed" in str(excinfo.value)
+
+    @pytest.mark.parametrize("bad_name", [
+        "int(42)",
+        "__import__",
+        "import",
+        "x + y",
+    ])
+    def test_symbols_parameter_rejects_unsafe_names(self, bad_name):
+        with pytest.raises(MathParseError) as excinfo:
+            safe_parse("x + 1", symbols=[bad_name])
+        assert "Symbol names must be plain ASCII identifiers" in str(excinfo.value)
+
+    def test_symbolic_math_variable_and_logic_variables_reject_unsafe_names(self):
+        from tools.builtin import logic, symbolic_math
+
+        # Matches Pydantic's identifier pattern, caught by validate_symbol_name.
+        res_dunder = symbolic_math.run({
+            "operation": "simplify",
+            "expression": "x + 1",
+            "variable": "__import__",
+        })
+        assert "error" in res_dunder
+        assert "Symbol names must be plain ASCII identifiers" in res_dunder["error"]
+
+        # `symbols` list is not regex-constrained in Pydantic; caught by safe_parse.
+        res_syms = symbolic_math.run({
+            "operation": "simplify",
+            "expression": "x + 1",
+            "symbols": ["int(42)"],
+        })
+        assert "error" in res_syms
+        assert "Symbol names must be plain ASCII identifiers" in res_syms["error"]
+
+        res_logic = logic.run({
+            "operation": "satisfiable",
+            "expression": "a & b",
+            "variables": ["a", "__import__"],
+        })
+        assert "error" in res_logic
+        assert "Symbol names must be plain ASCII identifiers" in res_logic["error"]
+
+    @pytest.mark.parametrize("bad_float", [
+        "1+1",
+        "nan",
+        "inf",
+        "int(1)",
+        "",
+        "1.2.3",
+    ])
+    def test_float_constructor_rejects_non_numeric_strings(self, bad_float):
+        with pytest.raises(MathParseError) as excinfo:
+            safe_parse(f"Float({bad_float!r})")
+        assert "Float string arguments must be plain decimal" in str(excinfo.value)
+
+    def test_float_constructor_rejects_extra_string_positional_args(self):
+        with pytest.raises(MathParseError) as excinfo:
+            safe_parse('Float("1.5", "30")')
+        assert "string literals are not allowed" in str(excinfo.value)
+
+    @pytest.mark.parametrize("expr", [
+        "1.5",
+        ".5",
+        "1.",
+        "1e-5",
+        "1.5E+3",
+        'Float("1.5", 30)',
+        'Float("-2.25e-4")',
+    ])
+    def test_valid_float_literals_still_parse(self, expr):
+        out = safe_parse(expr)
+        assert isinstance(out, sympy.Float)
 
 
 # ===========================================================================

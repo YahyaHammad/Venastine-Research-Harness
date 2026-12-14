@@ -92,6 +92,7 @@ from security.capability import (
 from security.protected_paths import (
     PROTECTED_SEGMENTS_FOLDED,
     WRITE_PROTECTED_SEGMENTS_FOLDED,
+    normalize_segment,
     protected_segment,
     write_protected_segment,
 )
@@ -364,6 +365,19 @@ def _profile_and_containment(command: str, requires_network: bool = False,
     return profile, containment_for(profile, is_docker_available())
 
 
+def _token_path_candidates(token: str) -> list[str]:
+    """Path-like slices of a raw shell token: the whole token, the tail
+    after a first `=`, and every attached suffix of a single-dash short
+    option bundle (`-f.venastine/mcp.json`, `-if.venastine/mcp.json`,
+    `-ao.git/hooks/pre-commit`), matching `sandbox._escapes_workspace`."""
+    candidates = [token]
+    if "=" in token:
+        candidates.append(token.split("=", 1)[1])
+    if token.startswith("-") and len(token) > 1:
+        candidates.extend(token[idx:] for idx in range(1, len(token)))
+    return candidates
+
+
 def _command_touches_protected(command: str) -> str | None:
     """The protected segment a command's tokens name, or None.
 
@@ -401,16 +415,13 @@ def _command_touches_protected(command: str) -> str | None:
     if not isinstance(command, str):
         return None
     for token in command.split():
-        candidates = [token]
-        if "=" in token:
-            candidates.append(token.split("=", 1)[1])
-        for candidate in candidates:
+        for candidate in _token_path_candidates(token):
             for part in re.split(r"[\\/]", candidate):
                 # Folded, like the resolved branch below it (batch 146).
                 # This is the branch for a token realpath cannot help with,
                 # so an exact-case compare here was the half of the fold
                 # that `protected_segment` could not reach.
-                if part.casefold() in _ASKED_SEGMENTS_FOLDED:
+                if normalize_segment(part) in _ASKED_SEGMENTS_FOLDED:
                     return part
             try:
                 resolved = os.path.realpath(
@@ -441,10 +452,7 @@ def _command_touches_hook(command: str) -> str | None:
     if not isinstance(command, str):
         return None
     for token in command.split():
-        candidates = [token]
-        if "=" in token:
-            candidates.append(token.split("=", 1)[1])
-        for candidate in candidates:
+        for candidate in _token_path_candidates(token):
             if git_hooks.hook_name(candidate) is not None:
                 return candidate
             try:

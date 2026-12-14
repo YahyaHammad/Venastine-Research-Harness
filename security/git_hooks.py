@@ -62,6 +62,7 @@ from typing import Optional
 from security.protected_paths import (
     folded_segments,
     nested_git_dirs,
+    normalize_segment,
     write_protected_segment,
 )
 
@@ -117,9 +118,9 @@ def hook_name(path: str) -> Optional[str]:
         return None
     parts = _parts(path)
     for part in parts:
-        if part.casefold() in _FOLDERS_FOLDED:
+        if normalize_segment(part) in _FOLDERS_FOLDED:
             return part
-    if parts and parts[-1].casefold() in _CONFIGS_FOLDED:
+    if parts and normalize_segment(parts[-1]) in _CONFIGS_FOLDED:
         return parts[-1]
     return None
 
@@ -297,9 +298,10 @@ def clear_cache() -> None:
 
 
 def _named_reason(name: str) -> str:
-    if name.casefold() in _FOLDERS_FOLDED:
+    folded = normalize_segment(name)
+    if folded in _FOLDERS_FOLDED:
         return f"husky runs the files in a {name} folder as git hooks"
-    tool = ("pre-commit" if name.casefold() == ".pre-commit-config.yaml"
+    tool = ("pre-commit" if folded == ".pre-commit-config.yaml"
             else "lefthook")
     return f"{tool} runs the commands {name} names from a git hook"
 
@@ -360,7 +362,7 @@ def _husky_folder(path: str) -> Optional[str]:
     `.husky/_`, and the hooks it runs are one folder up."""
     current = path
     while True:
-        if os.path.basename(current).casefold() in _FOLDERS_FOLDED:
+        if normalize_segment(os.path.basename(current)) in _FOLDERS_FOLDED:
             return current
         parent = os.path.dirname(current)
         if parent == current:
