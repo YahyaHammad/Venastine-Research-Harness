@@ -37707,8 +37707,12 @@ completed runs only (UR5) were the owner's picks; no setting, and nothing stored
   unchanged. Each of these broke a test when made in a copy: exactly 10% counting as over, the floor
   of three dropped, a gap not counting alone, every claim type counted, the coverage tier counted
   as unverified, the line left out, no run read, and runs without factual claims averaged as 0%.
-- FULLSUITE
-- ruff is clean. SCANS
+- The full suite on Linux (Python 3.11), stacked on §158's branch with its doc-reader fix merged:
+  13,930 passed, 61 skipped, and the same 12 host-only failures as `main`. The count moved to
+  14003 in the README, AGENTS.md and ARCHITECTURE.md.
+- ruff is clean. bandit finds nothing in the changed files and `bandit-count-check` reports no pair
+  grew. gitleaks finds nothing in the branch's tree, and CodeQL raises no note that §158's branch
+  does not. No requirements file changed, and the change ledger is unchanged (no prompt moves).
 
 **Learned.** A share alone punishes short reports and a count alone punishes long ones; the two
 together match what the owner sees in real runs.
