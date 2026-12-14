@@ -356,6 +356,9 @@ class HarnessConfig(_Model):
     # ROADMAP_v3 §102 (MW2). Positive: zero would be "no time to answer",
     # and httpx reads None, the only way to say "never", as no limit.
     model_call_read_timeout_s: PositiveNumber
+    # ROADMAP_v4 §152 (RF4). Off until a study shows what refusing a third
+    # identical failing call does to a run.
+    refuse_repeated_failures: StrictBool
 
     # -- Subagents ---------------------------------------------------------
     # Zero is a real answer here: `subagent_depth >= this` then refuses

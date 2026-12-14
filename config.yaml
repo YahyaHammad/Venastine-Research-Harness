@@ -80,6 +80,13 @@ model_call_retry_base_delay_s: 3.0
 # Takes effect on the next launch.
 model_call_read_timeout_s: 600
 
+# Whether a tool call that has already failed twice in this turn, with exactly
+# the same arguments, is refused instead of run a third time. A failure is an
+# error result (a denial, arguments that did not parse, a tool that crashed or
+# refused); a shell command that exits non-zero is not one. Any call that
+# succeeds in between clears the count. Off until it has been studied.
+refuse_repeated_failures: false
+
 # ======================================================================
 # Subagents
 # ======================================================================

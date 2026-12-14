@@ -37398,3 +37398,43 @@ allows an hour (PC4).
 pickled without `__reduce__`: the copy protocol calls `__new__` with the text alone and raises
 `TypeError`. It was measured before it was written down, after a first comment claimed the subclass
 "pickles as a plain str".
+
+## Batch (number set at merge) -- A tool call that failed twice, unchanged, is not run a third time (ROADMAP_v4 §152, RF1-RF4) (2026-12-12)
+
+**Found.** The December 2026 review of agent-harness research listed a repeat detector among the
+cheap fixes: a model that gets an error back sometimes sends the very same call again, and again,
+paying for the whole prompt each time to be told the same thing. The loop asked about and ran every
+call as if it were the first.
+
+**Decided with the owner**, in §152's record. A failure is a result with an `error` key, so a shell
+command that exits non-zero is not one (RF1); any call that succeeds clears every count, accepting
+that fail, fail, another call, fail is never caught (RF2); counted per turn, and the third identical
+call is answered by the loop instead of run (RF3); off by default behind `refuse_repeated_failures`
+until it is studied (RF4).
+
+**Built.**
+- **`core/repeat_failures.py`** (new), a leaf: `is_failure`, `call_key` (the tool and its arguments
+  written with sorted keys), `refusal` (built from the tool's name alone, so it echoes nothing a
+  tool or page wrote) and `RepeatFailures`.
+- **`core/loop.py`**: one counter per `_run` when the key is on. Refused calls take the refusal as
+  their result in their place in the group; the rest dispatch as before, and each call that ran is
+  recorded in the model's order before it is settled.
+- **`refuse_repeated_failures`** in `config.yaml`, the 193rd settable scalar. Stacked on the prompt
+  caching branch, so the counts here include §151's.
+
+**Verification.**
+- `tests/test_repeat_failures.py` (11) passes. Each of these broke a test when made in a copy: never
+  refusing (3 failed), never clearing the count (2), counting every result as a failure (3), sharing
+  one counter across turns (2), and refusing a whole parallel group instead of its repeated calls (2).
+- The full suite on Linux (Python 3.11), stacked on §151's branch: 12,991 passed, 58 skipped, and
+  the same 12 host-only failures as `main` (`test_confine`'s Landlock walls, two `uv` installer
+  tests). The count moved to 13061 in the README, AGENTS.md and ARCHITECTURE.md.
+- ruff is clean. bandit finds nothing in the changed files and `bandit-count-check` reports no pair
+  grew. gitleaks finds nothing in the branch's tree, scanned from inside it so the config's path
+  allowlist applies. No requirements file changed.
+- Not run against a live provider.
+
+**Learned.** The refusal is decided for the whole group before any of it is dispatched, and the
+results are recorded after, so two identical failing calls sent together in one group both run.
+Deciding call by call instead would make whether the second runs depend on the order the model
+wrote them in.

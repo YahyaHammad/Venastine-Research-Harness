@@ -33,6 +33,7 @@ recorded as an owner decision in `DEVLOG.md`.
 ## Index
 
 - **§151. A Claude request asks for its repeated prefix to be cached** - **(BUILT on branch `claude/prompt-caching`; batch number set at merge)** (no request marked anything with `cache_control`, so every step of a tool loop paid the full input price for the tool list, the system prompt and the whole conversation again, although each step repeats all of it)
+- **§152. A tool call that failed twice, unchanged, is not run a third time** - **(BUILT on branch `claude/repeat-detector`; batch number set at merge)** (a model that gets an error back sometimes sends the same call again and again, paying for the whole prompt each time to be told the same thing)
 
 ---
 
@@ -75,3 +76,39 @@ they were always zero on Anthropic.
 - **OpenRouter's route is unverified live**: its documentation says what it accepts, and no request
   has been sent with a key yet. Nor does it say whether tools may carry a marker, so they do not.
 - **Other providers' automatic caching** (OpenAI, DeepSeek, Google) needs no marker and is untouched.
+
+---
+
+## §152. A tool call that failed twice, unchanged, is not run a third time
+
+**From the December 2026 harness-research review, decided with the owner and built on branch
+`claude/repeat-detector`** (2026-12-12). A model that gets an error back sometimes sends the very
+same call again, and again, each time paying for the whole prompt to learn what it was already
+told. Nothing in the loop noticed: every call was asked about and run as if it were the first.
+
+### Decisions (RF1-RF4)
+
+| # | Decision |
+|---|---|
+| **RF1** | **A failure is a result with an `error` key**: a denial, arguments that did not parse, an unknown tool, a tool that raised or refused. A shell command that ran and exited non-zero is a result, not a failure, because running a failing test again after an edit is the ordinary loop. Two calls are the same when the tool and the arguments, written with sorted keys, are identical |
+| **RF2** | **Any call that succeeds clears every count** (the owner's choice), so a read that fails until another call writes the file is never refused. The owner accepted the cost: fail, fail, another call, fail is never caught. A run that does that points to a fault in the model or the harness, which is traced by reading the transcript |
+| **RF3** | **Counted per turn**: one counter per `_run`, so a new message from the person starts clean. The third identical call is answered by the loop, not asked about and not run, with an error that says it failed twice and would fail the same way. A refused call is not counted: it did not run |
+| **RF4** | **`refuse_repeated_failures` in `config.yaml`, `false` by default** (the owner's choice), because it changes what the model is told, and the owner wants that studied before it changes a run |
+
+### Built (branch `claude/repeat-detector`)
+
+- **`core/repeat_failures.py`** (new): `is_failure`, `call_key`, `refusal` and `RepeatFailures`.
+  A leaf with no project imports.
+- **`core/loop.py`**: `_run` holds one `RepeatFailures` when the key is on. Each group's refused
+  calls get the refusal as their result in place, the rest are dispatched as before (one alone, more
+  in parallel), and every call that ran is recorded in the model's order before it is settled.
+- **`config_schema.py`, `config.yaml`, `CONFIG_ARCHITECTURE.md`**: `refuse_repeated_failures` (RF4).
+- **Tests**: `tests/test_repeat_failures.py` (11).
+
+### Gap register (§152)
+
+- **Fail, fail, another call, fail is not caught** (RF2, accepted).
+- **Two calls that differ only in an argument that changes nothing** (a trailing space in a path)
+  are different calls, and both run.
+- **Not studied yet.** The key is off until a study case measures it; the misleading-source study
+  cases planned in this document are where that run belongs.

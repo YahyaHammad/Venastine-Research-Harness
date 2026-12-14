@@ -324,6 +324,28 @@ and falls back when it fails.
 The key is read when a client is built, once per provider per process, so a
 change takes effect at the next launch.
 
+### `refuse_repeated_failures`
+
+ROADMAP_v4 §152 (RF1-RF4). Whether the loop refuses a tool call that has
+already failed twice in this turn with exactly the same arguments, instead of
+running it a third time. The refused call is not asked about and not run; the
+model is told, as that call's error, that it failed twice and would fail the
+same way, and to change the arguments or take another approach.
+
+- **A failure is an error result** (RF1): a denial, arguments that did not
+  parse, an unknown tool, a tool that raised or refused. A shell command that
+  ran and exited non-zero is a result, because running a failing test again
+  after an edit is the ordinary loop.
+- **Any call that succeeds clears every count** (RF2), so a read that fails
+  until another call writes the file is not refused. The owner accepted that
+  fail, fail, another call, fail is then never caught: a run that does that
+  points to a fault in the model or the harness, which is read in the
+  transcript.
+- **Counted per turn** (RF3). A new message starts clean.
+
+`false` by default (RF4): the owner wants it studied before it changes what a
+run does.
+
 ## Subagents (ROADMAP_v2 §18)
 
 ### `subagent_max_depth`
