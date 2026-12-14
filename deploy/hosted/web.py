@@ -55,6 +55,9 @@ from deploy.hosted.supervisor import (
     Limits,
     SocketClosed,
     Supervisor,
+    _safe_name,
+    safe_download_encoding,
+    safe_download_mime_type,
 )
 
 logger = logging.getLogger(__name__)
@@ -97,6 +100,7 @@ _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
+_DOWNLOAD_CSP = "default-src 'none'; sandbox"
 
 # HD13. The page a ModelScope site's redirect gets carries a one-time handle:
 # never cached, with nothing in it that could run or send, and framed by no
@@ -308,6 +312,7 @@ class Bridge:
                  tickets_per_minute: int = 10,
                  forwarded_for: str = "last",
                  framed_by: str = "'none'",
+                 trust_forwarded_host: bool = False,
                  unlock=single_user.unlock_config) -> None:
         if forwarded_for not in ("first", "last"):
             raise ValueError(f"forwarded_for is 'first' or 'last', not "
@@ -321,6 +326,7 @@ class Bridge:
         self.tickets_per_minute = tickets_per_minute
         self.forwarded_for = forwarded_for
         self.framed_by = framed_by
+        self.trust_forwarded_host = bool(trust_forwarded_host)
         self._unlock = unlock
         self._unlocked = False
         self._tickets: dict = {}
@@ -370,11 +376,19 @@ class Bridge:
         origin = headers.get("origin")
         if not origin:
             return False
-        host = (urlsplit(origin).netloc or "").lower()
+        parsed = urlsplit(origin)
+        if parsed.scheme.lower() not in ("http", "https"):
+            return False
+        host = (parsed.netloc or "").lower()
         if not host:
             return False
         allowed = set(self.allowed_hosts)
-        for name in ("host", "x-forwarded-host"):
+        names = (
+            ("host", "x-forwarded-host")
+            if self.trust_forwarded_host
+            else ("host",)
+        )
+        for name in names:
             value = headers.get(name)
             if value:
                 allowed.add(value.split(",")[0].strip().lower())
@@ -601,14 +615,22 @@ class Bridge:
         entry = self.supervisor.downloads.get(key)
         if entry is None:
             return Response("Not found", status_code=404)
-        disposition = "inline" if entry.open_method == "browser" else "attachment"
-        content_type = entry.mime_type + (
-            f"; charset={entry.encoding}" if entry.encoding else "")
+        mime_type = safe_download_mime_type(entry.mime_type)
+        encoding = safe_download_encoding(entry.encoding)
+        content_type = mime_type + (
+            f"; charset={encoding}"
+            if encoding and mime_type.startswith("text/")
+            else ""
+        )
         return StreamingResponse(
             self.supervisor.download(key), media_type=content_type,
-            headers={"Content-Disposition":
-                     f'{disposition}; filename="{entry.name}"',
-                     **_SECURITY_HEADERS})
+            headers={
+                "Content-Disposition":
+                    f'attachment; filename="{_safe_name(entry.name)}"',
+                "Content-Security-Policy": _DOWNLOAD_CSP,
+                "Cache-Control": "no-store",
+                **_SECURITY_HEADERS,
+            })
 
     async def websocket(self, websocket):
         if not self.origin_allowed(websocket.headers):

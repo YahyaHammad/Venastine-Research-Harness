@@ -882,6 +882,66 @@ class TestTheProtectedSegmentIsCaseFolded:
         assert ".VENASTINE" in result["error"], result["error"]
 
 
+class TestWindowsTrailingDotsSpacesAndAdsAreRefused:
+    """M-05: Win32 strips trailing dots/spaces and resolves `::$DATA` on
+    creation while `os.path.realpath` leaves non-existent components intact.
+    Protected and git-hook segment checks normalize these spellings on all
+    platforms, and Windows writes refuse trailing dots, spaces, and `:` in
+    any path component."""
+
+    @pytest.mark.parametrize("path", [
+        ".venastine./mcp.json",
+        ".venastine /settings.json",
+        ".venastine::$DATA/mcp.json",
+        ".VENASTINE. ::$DATA/mcp.json",
+    ])
+    def test_protected_segment_normalizes_dots_spaces_and_ads(
+            self, workspace, path):
+        from tools.registry import registry
+
+        for tool in ("read", "write", "edit"):
+            reason = registry.refusal_reason(
+                tool, {"path": path, **_REST_OF_THE_CALL[tool]})
+            assert reason is not None and "resolves into" in reason, (
+                f"{tool} admitted {path!r}: {reason!r}")
+
+        res = file_ops.write_run({"path": path, "content": "{}"})
+        assert "error" in res and "resolves into" in res["error"]
+        assert not os.path.exists(os.path.join(workspace, ".venastine"))
+
+    @pytest.mark.parametrize("path", [
+        ".git./hooks/pre-commit",
+        ".git /config",
+        ".git::$DATA/config",
+    ])
+    def test_git_write_guard_normalizes_dots_spaces_and_ads(
+            self, workspace, path):
+        res = file_ops.write_run({"path": path, "content": "x"})
+        assert "error" in res and ".git" in res["error"].lower()
+        assert not os.path.exists(os.path.join(workspace, ".git"))
+
+    @pytest.mark.parametrize("path", [
+        "notes.txt.",
+        "notes.txt ",
+        "sub./notes.txt",
+        "notes.txt::$DATA",
+        "notes.txt:hidden",
+    ])
+    def test_windows_write_and_edit_refuse_ambiguous_components(
+            self, workspace, path, monkeypatch):
+        from tools.registry import registry
+
+        monkeypatch.setattr(file_ops.os, "name", "nt")
+        for tool in ("write", "edit"):
+            reason = registry.refusal_reason(
+                tool, {"path": path, **_REST_OF_THE_CALL[tool]})
+            assert reason is not None and "trailing dot" in reason, (
+                f"{tool} admitted {path!r}: {reason!r}")
+        res = file_ops.write_run({"path": path, "content": "x"})
+        assert "error" in res and "trailing dot" in res["error"]
+        assert not os.path.exists(os.path.join(workspace, "notes.txt"))
+
+
 class TestAHardlinkCannotReachTheProtectedFile:
     """Batch 146 found it and batch 160 closed it (TECHNICAL_DEBT 90) -- no
     report names it; it came from asking S17's question of S04's file.

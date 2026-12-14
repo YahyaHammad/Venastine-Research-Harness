@@ -498,7 +498,7 @@ def hardlinked_segment(resolved_path: str, roots) -> str | None:
         except OSError:
             continue
         for entry in entries:
-            if entry.casefold() not in PROTECTED_SEGMENTS_FOLDED:
+            if normalize_segment(entry) not in PROTECTED_SEGMENTS_FOLDED:
                 continue
             for dirpath, _dirnames, filenames in os.walk(
                     os.path.join(root, entry)):
@@ -510,6 +510,19 @@ def hardlinked_segment(resolved_path: str, roots) -> str | None:
                     if (other.st_dev, other.st_ino) == identity:
                         return entry
     return None
+
+
+def normalize_segment(part: str) -> str:
+    """Canonicalise one path segment for protected-name comparison.
+
+    Strips any NTFS alternate data stream suffix (`:stream`, `::$DATA`)
+    and trailing dots or spaces (which Win32 silently strips when opening
+    or creating a non-existent path), then case-folds. Applied
+    unconditionally across platforms -- matching `folded_segments`'s
+    batch-146 fail-closed rule and covering WSL `/mnt/c/...` NTFS mounts
+    as well.
+    """
+    return part.split(":", 1)[0].rstrip(". ").casefold()
 
 
 def folded_segments(names) -> frozenset:
@@ -574,7 +587,7 @@ def write_protected_segment(resolved_path: str) -> str | None:
     and are not `.git`.
     """
     for part in re.split(r"[\\/]", resolved_path):
-        if part.casefold() in WRITE_PROTECTED_SEGMENTS_FOLDED:
+        if normalize_segment(part) in WRITE_PROTECTED_SEGMENTS_FOLDED:
             return part
     return None
 
@@ -777,7 +790,7 @@ def protected_segment(resolved_path: str) -> str | None:
     there the same fold costs one prompt.
     """
     for part in re.split(r"[\\/]", resolved_path):
-        if part.casefold() in PROTECTED_SEGMENTS_FOLDED:
+        if normalize_segment(part) in PROTECTED_SEGMENTS_FOLDED:
             # The spelling from the PATH, not from the list, so the refusal
             # names what the caller actually wrote.
             return part

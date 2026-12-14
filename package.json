@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.3.46-b.0.claude-prompt-caching.r1fafb2dc333c",
+  "version": "0.3.47-b.0.claude-prompt-caching.r4e49ceeb0e8b",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",
@@ -117,12 +117,13 @@
       "note": "ROADMAP_v3 §83 (CG4). The ChatGPT-plan sign-in's access and refresh tokens, written beside providers.json; the .lock is the empty file its refreshes serialize on."
     },
     {
-      "label": "local databases and their WAL sidecars",
+      "label": "local databases and their WAL/journal sidecars",
       "match": "suffix",
       "value": [
         ".db",
         ".db-wal",
-        ".db-shm"
+        ".db-shm",
+        ".db-journal"
       ],
       "channels": [
         "git",
@@ -132,7 +133,8 @@
       "samples": [
         "app.db",
         "app.db-wal",
-        "app.db-shm"
+        "app.db-shm",
+        "app.db-journal"
       ]
     },
     {

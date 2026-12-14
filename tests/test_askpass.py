@@ -134,7 +134,7 @@ class TestTheTransport:
             port, token = _port_and_token(live)
             assert _speak(port, token, REAL_KEY_PROMPT) == \
                 KEY_PASS.encode() + b"\n"
-            assert _speak(port, token, REAL_KBDINT_PROMPT) == \
+            assert _speak(port, token, REAL_PASSWORD_PROMPT) == \
                 LOGIN_PASS.encode() + b"\n"
         # Receiving a reply does not join the listener: successful sends
         # are recorded afterward. Context exit joins it before inspection.
@@ -152,7 +152,7 @@ class TestTheTransport:
         with askpass.serving(answers) as live:
             port, token = _port_and_token(live)
             for _ in range(2):
-                assert _speak(port, token, REAL_KBDINT_PROMPT) == \
+                assert _speak(port, token, REAL_PASSWORD_PROMPT) == \
                     LOGIN_PASS.encode() + b"\n"
             assert live.refusal == ""
 
@@ -231,7 +231,7 @@ class TestEveryRefusalLocks:
                 {askpass.KEY_PASSPHRASE:
                  secrets.get("ssh.h.key_passphrase")}) as live:
             port, token = _port_and_token(live)
-            assert _speak(port, token, REAL_KBDINT_PROMPT) == b"\n"
+            assert _speak(port, token, REAL_PASSWORD_PROMPT) == b"\n"
             assert "no stored secret" in live.refusal
         assert not secrets.is_unlocked()
 
@@ -239,8 +239,8 @@ class TestEveryRefusalLocks:
         with askpass.serving(answers) as live:
             port, token = _port_and_token(live)
             for _ in range(askpass.MAX_SERVES):
-                _speak(port, token, REAL_KBDINT_PROMPT)
-            assert _speak(port, token, REAL_KBDINT_PROMPT) == b"\n"
+                _speak(port, token, REAL_PASSWORD_PROMPT)
+            assert _speak(port, token, REAL_PASSWORD_PROMPT) == b"\n"
             assert "more prompts" in live.refusal
         assert not secrets.is_unlocked()
 
@@ -275,7 +275,7 @@ class TestServingNothing:
         passing None for a missing entry must not make it servable."""
         with askpass.serving({askpass.LOGIN: None}) as live:
             port, token = _port_and_token(live)
-            assert _speak(port, token, REAL_KBDINT_PROMPT) == b"\n"
+            assert _speak(port, token, REAL_PASSWORD_PROMPT) == b"\n"
             assert "no stored secret" in live.refusal
 
 
@@ -325,7 +325,7 @@ class TestTheHelperScript:
             env = dict(os.environ)
             env.update(live.env)
             proc = sandbox.subprocess.run(
-                [live.env["SSH_ASKPASS"], REAL_KBDINT_PROMPT],
+                [live.env["SSH_ASKPASS"], REAL_PASSWORD_PROMPT],
                 capture_output=True, text=True, env=env, timeout=30)
             assert proc.returncode == 0, proc.stderr
             assert proc.stdout.strip() == LOGIN_PASS
@@ -340,7 +340,71 @@ class TestTheHelperScript:
             env.update(live.env)
             env["VEN_ASKPASS_TOKEN"] = "0" * 64
             proc = sandbox.subprocess.run(
-                [live.env["SSH_ASKPASS"], REAL_KBDINT_PROMPT],
+                [live.env["SSH_ASKPASS"], REAL_PASSWORD_PROMPT],
                 capture_output=True, text=True, env=env, timeout=30)
             assert proc.returncode != 0
             assert proc.stdout.strip() == ""
+
+
+class TestKbdIntAndPromptHardening:
+    """M-02 and M-03: prevent keyboard-interactive spoofing of local key
+    passphrases, disable keyboard-interactive on Windows, reject multiline
+    prompts, and guard Windows helper paths against cmd metacharacters."""
+
+    def test_kbdint_prompt_refused_when_key_passphrase_is_held(
+            self, answers, monkeypatch):
+        """Even on POSIX, holding KEY_PASSPHRASE disables keyboard-interactive
+        in the listener so a compromised server cannot spoof a key prompt."""
+        monkeypatch.setattr(askpass.os, "name", "posix")
+        with askpass.serving(answers) as live:
+            port, token = _port_and_token(live)
+            assert _speak(port, token, REAL_KBDINT_PROMPT) == b"\n"
+            assert live.refusal == "unrecognised prompt"
+        assert not secrets.is_unlocked()
+
+    def test_kbdint_prompt_refused_on_windows_even_for_login_only(
+            self, store, monkeypatch):
+        monkeypatch.setattr(askpass.os, "name", "nt")
+        with askpass.serving({askpass.LOGIN: secrets.get("ssh.h.login")}) as live:
+            port, token = _port_and_token(live)
+            assert _speak(port, token, REAL_KBDINT_PROMPT) == b"\n"
+            assert live.refusal == "unrecognised prompt"
+        assert not secrets.is_unlocked()
+
+    def test_kbdint_prompt_still_allowed_on_posix_for_login_only(
+            self, store):
+        """When only LOGIN is held on POSIX (no KEY_PASSPHRASE),
+        keyboard-interactive stays allowed while a spoofed key prompt is
+        refused because no key passphrase is held."""
+        with askpass.serving(
+                {askpass.LOGIN: secrets.get("ssh.h.login")},
+                allow_kbdint=True) as live:
+            port, token = _port_and_token(live)
+            assert _speak(port, token, REAL_KBDINT_PROMPT) == \
+                LOGIN_PASS.encode() + b"\n"
+            assert _speak(port, token, REAL_KEY_PROMPT) == b"\n"
+            assert "no stored secret" in live.refusal
+        assert not secrets.is_unlocked()
+
+    def test_multiline_prompt_is_refused_and_locks_store(self, answers):
+        with askpass.serving(answers) as live:
+            port, token = _port_and_token(live)
+            assert _speak(port, token,
+                          REAL_KEY_PROMPT + "\nsmuggled line") == b"\n"
+            assert live.refusal == "multiline prompt"
+        assert not secrets.is_unlocked()
+
+    def test_classify_refuses_multiline_and_honours_allow_kbdint(self):
+        assert askpass.classify(REAL_KEY_PROMPT + "\nmore") is None
+        assert askpass.classify(REAL_PASSWORD_PROMPT + "\rmore") is None
+        assert askpass.classify(REAL_KBDINT_PROMPT, allow_kbdint=False) is None
+        assert askpass.classify(REAL_PASSWORD_PROMPT, allow_kbdint=False) == \
+            askpass.LOGIN
+
+    def test_windows_write_helper_rejects_cmd_metacharacters_in_path(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setattr(askpass.os, "name", "nt")
+        bad_dir = tmp_path / "dir&bad"
+        bad_dir.mkdir()
+        with pytest.raises(ValueError, match="cmd.exe metacharacters"):
+            askpass._write_helper(str(bad_dir))
