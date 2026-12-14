@@ -85,6 +85,7 @@ from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
 from core.loop import MAX_TOKENS_STOP, RunAgentLoop
 from core.reasoning import (
+    citation_check,
     claim_graph,
     planted_sources,
     run_settings,
@@ -1304,7 +1305,7 @@ def _synthesis_input(run: PipelineRun, directives: list | None = None) -> str:
     """
     text = (
         f"Original query:\n{run.user_query}\n\n"
-        f"Final annotated claims:\n{json.dumps([vars(c) for c in run.claims])}\n\n"
+        f"Final annotated claims:\n{json.dumps([citation_check.for_a_model(vars(c)) for c in run.claims])}\n\n"
         f"Coverage gaps:\n{json.dumps(run.coverage_gaps)}"
     )
     if directives:
@@ -2633,6 +2634,16 @@ def stream_deep_research_pipeline(
                                  authorization, review,
                                  enabled=subagent_review, effort=effort,
                                  activity=activity)
+
+        # --- ROADMAP_v4 §159: the cited papers checked (pure code) ---
+        # AFTER final synthesis and the review, the last passes that show a
+        # model the claims, so nothing written here reaches a prompt (CC2).
+        # The lookups are authority scoring's, already cached (CC4).
+        citation_check.check(run.claims, scholar, corpus)
+        cited = citation_check.trace_line(
+            citation_check.tally(run.claims), scholar)
+        if cited:
+            run.log(cited)
 
         # --- §105 (XR4): where the evidence is thin (pure code) ---
         # AFTER the review, which can change a claim's tier and regenerate

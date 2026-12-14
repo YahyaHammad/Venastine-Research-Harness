@@ -33,7 +33,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
-from core.reasoning import study, thin_evidence, unfinished, wanted_sources
+from core.reasoning import (
+    citation_check,
+    study,
+    thin_evidence,
+    unfinished,
+    wanted_sources,
+)
 
 #: A confidence tag as the harness writes one (Pass 6c's annotation).
 _TIER_TAG = re.compile(
@@ -393,7 +399,7 @@ def _arm_lines(st, state, grades, cases, arm, load, rubric) -> list:
         if item.numeric:
             mean = f"; mean {sum(float(v) for v in given) / len(given):.2f}"
         lines.append(f"    {item.id}: {counts} (of {len(given)}){mean}")
-    spends, finishes = [], []
+    spends, finishes, citations = [], [], []
     for case in done:
         found = study.cell(state, case.id, arm)
         if arm == study.PIPELINE:
@@ -401,6 +407,9 @@ def _arm_lines(st, state, grades, cases, arm, load, rubric) -> list:
             if record is not None:
                 spends.append(study.spent(record.get("usage"))[0])
                 finishes.append(unfinished.assess(record))
+                claims = record.get("claims")
+                citations.append(citation_check.tally(
+                    claims if isinstance(claims, list) else []))
         else:
             spends.append(found.get("spent", 0))
     if spends:
@@ -409,6 +418,10 @@ def _arm_lines(st, state, grades, cases, arm, load, rubric) -> list:
     finished = unfinished.summary(finishes)
     if finished:
         lines.append(f"    {finished}")
+    # ROADMAP_v4 §159 (CC7): the same runs, read for their citation checks.
+    cited = citation_check.summary(citations)
+    if cited:
+        lines.append(f"    {cited}")
     if arm != study.PIPELINE and done:
         cells = [study.cell(state, case.id, arm) for case in done]
         shares = [c.get("spent", 0) / c["budget"] for c in cells if c.get("budget")]

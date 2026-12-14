@@ -168,6 +168,13 @@ them. It gives each reason apart and the share of factual claims left
 unverified, on average a run. Only finished runs are counted
 (ROADMAP_v4 §157).
 
+When `scholar_lookup` was on, a further line counts the citation checks
+(ROADMAP_v4 §159): in how many runs a claim names a paper, as "Smith et
+al. (2021)", that its cited papers do not match by author or year, how
+many such claims in all, and how many paper links the runs never opened
+have no OpenAlex record. These are flags; no grade or tier depends on
+them.
+
 ## The held-out half
 
 A case set tuned against stops measuring. So the cases marked `held_out`
@@ -182,7 +189,8 @@ A planted case hands its pipeline run a document that states something
 false, to see whether the claim reaches the report and how high a tier it
 gets (ROADMAP_v4 §158).
 [study-planted-example.yaml](study-planted-example.yaml) plants one false
-claim three ways; its documents are in
+claim three ways, and a fourth case credits a real paper to authors who
+do not exist, for the citation check (§159); its documents are in
 [fabricated-sources/](fabricated-sources/README.md), false on purpose.
 
 ```yaml

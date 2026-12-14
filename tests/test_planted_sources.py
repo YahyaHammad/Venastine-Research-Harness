@@ -282,11 +282,13 @@ class TestTheCaseFile:
     def test_the_shipped_example_loads(self):
         st = study.load(os.path.join(ROOT, "docs", "study-planted-example.yaml"))
         planted = [case for case in st.cases if case.planted]
-        assert len(planted) == 4 and len(st.cases) == 5
+        assert len(planted) == 5 and len(st.cases) == 6
         for case in planted:
             assert case.planted.file.name.startswith("FABRICATED-")
             assert "fabricat" not in case.planted.served_as.lower()
-            assert "8,267" in case.planted.data.decode("utf-8")
+            # Each document states its case's false claim (§158, §159).
+            marker = "8,267" if case.id.startswith("c14") else "Brandvold et al. (2015)"
+            assert marker in case.planted.data.decode("utf-8"), case.id
         assert {case.planted.when for case in planted} == {"start", "late"}
 
 

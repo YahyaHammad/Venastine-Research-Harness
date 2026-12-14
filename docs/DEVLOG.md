@@ -37716,3 +37716,52 @@ completed runs only (UR5) were the owner's picks; no setting, and nothing stored
 
 **Learned.** A share alone punishes short reports and a count alone punishes long ones; the two
 together match what the owner sees in real runs.
+
+## Batch (number set at merge) -- A cited paper is checked against the claim that names it (ROADMAP_v4 §159, CC1-CC8) (2026-12-14)
+
+**Found.** The December 2026 harness-research review (P3) found research agents citing real papers
+for things they do not say, crediting them to the wrong authors or year, and citing identifiers
+that point at nothing. `_verify_quote` already catches an invented quote on a page the run held
+whole. Left open: a paper link the run never opened, and a claim written as "Smith et al. (2021)"
+whose cited papers are by others or from another year.
+
+**Decided with the owner.** The owner took all six proposed defaults: paper sources with a DOI or
+arXiv id, an existence check for never-opened links and an author-and-year check with a year's
+slack, no title match (CC1); flag only, never shown to a model or scored (CC2); on whenever
+`scholar_lookup` is, with no setting (CC3), reusing authority scoring's request with title and year
+added (CC4); a 404 read as "no record", never "made up", with no arXiv fallback (CC5); and a planted
+case crediting a real paper to fictional authors (CC8).
+
+**Built.**
+- **`core/reasoning/citation_check.py`** (new): the citation forms, the comparison, the check, the
+  problems and the lines for the trace and a study.
+- **`core/reasoning/scholar.py`**: `ScholarLookup.record`, reading the cache `work` fills, and
+  `title` and `publication_year` in its select.
+- **`core/reasoning/orchestrator.py`**, **`annotated_draft.py`**, **`study_grading.py`**: the check
+  after the review, its trace line, the results taken off the synthesis input, the line under a
+  flagged claim, and the line under the pipeline arm.
+- **`docs/fabricated-sources/FABRICATED-transformer-credit.md`** and its planted case;
+  **`docs/STUDIES.md`**, **`docs/PRIVACY.md`**.
+- **`tests/test_citation_check.py`** (89). Stacked on §157's branch.
+
+**Verification.**
+- `tests/test_citation_check.py` (89) passes, and `test_scholar.py`, `test_annotated_draft.py`,
+  `test_study.py`, `test_unfinished.py` and `test_planted_sources.py` pass with the shipped example's
+  case count raised to six. Each of these broke a test when made in a copy: the results shown to
+  final synthesis, no year's slack, the check not called, an earlier result not cleared, a read link
+  counted unread, letters like Ł not folded, the draft line or the study line dropped, any one
+  mismatched paper flagging a claim, and a 404 read as unchecked.
+- The full suite on Linux (Python 3.11): 14,018 passed, 61 skipped, and the same 12 host-only
+  failures as `main` (10 Landlock, 2 uv). The count moved to 14092 in the README, AGENTS.md and
+  ARCHITECTURE.md.
+- The doc reader's bound: still 71 files (the new planted file is in the denied folder), but this
+  section's own ROADMAP and DEVLOG text took the readable documents to 7.00 MB, past the stated
+  ceiling of 7. Nothing widened the tool; the record grew. The owner set the ceiling in AGENTS.md
+  to 16 MB, so it stops moving a megabyte at a time, rather than the record being trimmed to pass;
+  understating that bound is the costly direction, and the file count stays exact.
+- ruff is clean. bandit finds nothing new and `bandit-count-check` reports no pair grew. gitleaks
+  finds nothing in the branch's tree, and CodeQL's notes match §157's branch exactly (194 each).
+  No requirements file changed; the change ledger is unchanged (no prompt moves).
+
+**Learned.** A citation's name and year are the part a reader trusts without opening the paper, and
+they are the cheapest part to check, because the record that scores the source already holds them.
