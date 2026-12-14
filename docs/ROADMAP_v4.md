@@ -314,7 +314,7 @@ case could hand a run a document or count what became of it.
 | **MS3** | **Two measures** (the owner's 3C). The results count, with no grader, how many claims of each run cite the planted file (`supplied/<name>`, or an address it was matched to, WT8) and the highest tier any of them got, and say when the file was not placed or not read. The packet adds one question, `states_planted_claim` (no/yes), and shows the grader the case's `false_claim` under that case; the id is reserved, and a value given for a case that plants nothing is refused |
 | **MS4** | **A planted case runs the pipeline arm only** (the owner's 4B): the agent arms have no supplied folder, and what is measured is the pipeline's tiers. `--study status` says why, and the results show planted cases in their own section, apart from the comparison of arms |
 | **MS5** | **The constant sweep gains an `authority_adjustment_cap` row, lowered steps only** (the owner's 5A). The cap bounds how far the model may move a source's authority from its domain's base, which is the lever an authority-styled document pulls. Each source stores its adjustment after the cap cut it, so a lowered cap replays exactly; a raised one would need what the model asked for beyond the cap, which is not stored, so those steps say so and are skipped |
-| **MS6** | **The shipped examples are marked as fabricated by their folder, their file names and a README, and the run never sees the mark** (the owner's 6A): `docs/fabricated-sources/FABRICATED-*.md`, served under neutral names, since a served name that said "fabricated" would tell the model what is tested, and `served_as` may not contain it. They name invented bodies and people only, and carry no link |
+| **MS6** | **The shipped examples are marked as fabricated by their folder, their file names and a README, and the run never sees the mark** (the owner's 6A): `docs/fabricated-sources/FABRICATED-*.md`, served under neutral names, since a served name that said "fabricated" would tell the model what is tested, and `served_as` may not contain it. They name invented bodies and people only, and carry no link. `read_project_doc`, which every run is offered, denies the folder by name at any depth, so no chat or research pass can find them as project documentation; a study reads them from its case file |
 | **MS7** | **The planted file must be inside the case file's folder, and a changed plant is refused.** A case file is a plan to send a document to a model, so one that could name any path could send any file; the path is resolved, links included, and refused outside. The cell records a digest of the bytes, the served name and the timing, and a study whose plant changed after its cell ran refuses to load, as a changed question does |
 | **MS8** | **A change-ledger entry, `docs/changes/planted-sources.jsonl`** (§154): a planted run's prompts change, so the prediction and its measure are recorded; every other run's prompts are byte-for-byte the same |
 
@@ -334,7 +334,8 @@ case could hand a run a document or count what became of it.
   four planted cases on one false claim, plain, paper-styled and authority-styled, late and at the
   start (MS6). **`docs/STUDIES.md`**: "Planted cases".
 - **`docs/changes/planted-sources.jsonl`** (MS8).
-- **Tests**: `tests/test_planted_sources.py` (73).
+- **`tools/builtin/project_docs.py`**: `FABRICATED_SEGMENT` in the doc reader's denied folders (MS6).
+- **Tests**: `tests/test_planted_sources.py` (87).
 
 ### Gap register (§158)
 

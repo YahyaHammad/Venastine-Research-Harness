@@ -37656,10 +37656,12 @@ the run's view. Confining the planted path to the case file's folder and refusin
 - **`docs/fabricated-sources/`** (README and three documents on one false claim, invented bodies
   only, no links), **`docs/study-planted-example.yaml`**, **`docs/STUDIES.md`** "Planted cases",
   **`docs/changes/planted-sources.jsonl`**.
-- **`tests/test_planted_sources.py`** (73). Stacked on §156's branch.
+- **`tools/builtin/project_docs.py`**: the doc reader denies `fabricated-sources/` (MS6), added
+  after CI found the committed examples readable (below).
+- **`tests/test_planted_sources.py`** (87). Stacked on §156's branch.
 
 **Verification.**
-- `tests/test_planted_sources.py` (73) passes, and `test_study.py`, `test_wanted_sources.py` and
+- `tests/test_planted_sources.py` (87) passes, and `test_study.py`, `test_wanted_sources.py` and
   `test_constant_sweep.py` (448) pass unchanged. Each of these broke a test when made in a copy:
   dropping the folder confinement, `arms_for` giving every arm, not handing the cell its plant,
   dropping `read_grades`' refusal, replaying a raised cap, dropping `load_state`'s plant check,
@@ -37668,6 +37670,10 @@ the run's view. Confining the planted path to the case file's folder and refusin
 - The full suite on Linux (Python 3.11), stacked on §156's branch: 13,886 passed, 61 skipped, and
   the same 12 host-only failures as `main`. Nothing was left in the checkout or the home folder.
   The count moved to 13959 in the README, AGENTS.md and ARCHITECTURE.md.
+- That run had the example documents untracked, so the documented bound on `read_project_doc`
+  (71 files on a clean checkout) held locally and failed in CI at 75: the committed examples were
+  readable by every run. The owner chose to deny the folder in the doc reader. The bound is 71
+  again, 14 tests cover the denial (removing it fails all 14), and the count moved to 13973.
 - ruff is clean. bandit finds nothing in the changed files and `bandit-count-check` reports no pair
   grew. gitleaks finds nothing in the branch's tree. CodeQL raises no new note in a changed file,
   and one older note in `wanted_sources.py` is gone. No requirements file changed. The change
