@@ -10,7 +10,13 @@ import json
 import pytest
 
 import config
-from core.reasoning import annotated_draft, citation_check, scholar, study, study_grading
+from core.reasoning import (
+    annotated_draft,
+    citation_check,
+    scholar,
+    study,
+    study_grading,
+)
 from core.reasoning.base import Claim, PipelineRun
 from core.reasoning.citation_check import (
     FOUND,
@@ -23,14 +29,14 @@ from core.reasoning.citation_check import (
 )
 from core.reasoning.scholar import ScholarLookup
 from core.reasoning.source_corpus import SourceCorpus
-from tests.test_planted_sources import Store, store  # noqa: F401  (fixture)
-from tests.test_scholar import (  # noqa: F401  (fixtures)
-    GPT3,
-    _not_found,
-    openalex,
-    real_httpx,
-)
+from tests import test_scholar
+from tests.test_planted_sources import store  # noqa: F401  (fixture)
+from tests.test_scholar import GPT3, _not_found
 from tests.test_unfinished import _arm_block, _study
+
+# The OpenAlex fixtures: the real `_http_get`, with the network replaced.
+openalex = test_scholar.openalex
+real_httpx = test_scholar.real_httpx
 
 ARXIV = "https://arxiv.org/abs/1706.03762"
 DOI = "https://doi.org/10.1234/paper"
@@ -618,7 +624,3 @@ def test_the_module_says_what_it_exports():
         if not name.startswith("_") and name not in {
             "annotations", "dataclass", "field", "re", "unicodedata",
             "workspace_evidence", "doi_for"})
-
-
-def test_store_is_the_planted_tests_store():
-    assert Store is not None

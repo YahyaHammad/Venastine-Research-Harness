@@ -425,7 +425,7 @@ cited papers are by other people or from another year.
 - **`core/reasoning/study_grading.py`**: the line under the pipeline arm (CC7).
 - **`docs/fabricated-sources/FABRICATED-transformer-credit.md`** and its case in
   **`docs/study-planted-example.yaml`** (CC8). **`docs/STUDIES.md`** and **`docs/PRIVACY.md`**.
-- **Tests**: `tests/test_citation_check.py` (90).
+- **Tests**: `tests/test_citation_check.py` (89).
 
 ### Gap register (§159)
 
