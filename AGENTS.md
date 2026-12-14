@@ -88,7 +88,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 13653 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 13673 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -3486,8 +3486,8 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   and source files are out of scope entirely — widening to those turns it into
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
-  named build files, which on a clean checkout of this repository is **70 files
-  and under 7 MB at depths 0-3**, including every agent and skill body under
+  named build files, which on a clean checkout of this repository is **89 files
+  and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it
   governs are deliberately NOT tracked, so they do not move this figure at
@@ -3512,7 +3512,11 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   `prompts/agent_baseline_push.md`, instructions to a model as every research
   pass's prompt already is; each was read before it was counted. A study's
   case file is the user's own and outside the repository, so it moves nothing
-  here. **It said 40
+  here. The 71st to 89th (batch 349) are the GitHub wiki's source in
+  `docs/wiki/`, eighteen pages and the sidebar, each read before it was
+  counted: how to install, configure, use and debug the harness, published on
+  the wiki already, with settings shown only as README shows them, no
+  executable content and no secret. **It said 40
   files and ~1.1 MB until batch 128**, when it was re-measured through the
   tool's own `is_readable_doc` at 60 files and 3.58 MB -- a 3.3x
   understatement, and almost all of the growth is this record: `DEVLOG.md`
@@ -3533,7 +3537,7 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   more the record was all of it: that batch's own DEVLOG entry crossed the
   line. Raised to 6 MB, which is roughly forty more batches at the rate
   measured since (4.01 MB at batch 144, 5.00 MB at batch 188, about 23 KB a
-  batch); nothing the tool can reach was widened. **It was 6 MB until batch 285**, when the real figure reached 6.01 MB with the file count unchanged at 66, and the record was all of it again: that batch's §110 section and DEVLOG entry crossed the line. Raised to 7 MB, roughly ninety more batches at the rate measured since (5.00 MB at batch 188, 6.01 MB at batch 285, about 11 KB a batch); nothing the tool can reach was widened. The FILE COUNT is pinned exactly instead,
+  batch); nothing the tool can reach was widened. **It was 6 MB until batch 285**, when the real figure reached 6.01 MB with the file count unchanged at 66, and the record was all of it again: that batch's §110 section and DEVLOG entry crossed the line. Raised to 7 MB, roughly ninety more batches at the rate measured since (5.00 MB at batch 188, 6.01 MB at batch 285, about 11 KB a batch); nothing the tool can reach was widened. **It was 7 MB until batch 349**, and this time the record was not the cause: that batch's nineteen wiki pages, 0.19 MB, took the real figure from 6.91 MB to 7.10 MB. The tool reaches more documents than before, each read before it was counted, but how it reaches them did not change. Raised to 8 MB, roughly sixty more batches at the rate measured since (6.01 MB at batch 285, 6.91 MB at batch 347, about 15 KB a batch). The FILE COUNT is pinned exactly instead,
   and it did not move. ARCHITECTURE.md used to say the most a prompt-injected pass
   gains is the README (audit #97); understating a security bound is the one
   direction that costs something.
