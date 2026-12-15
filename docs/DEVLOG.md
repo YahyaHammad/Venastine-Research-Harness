@@ -37885,3 +37885,24 @@ benchmark runner's tasks once it lands, since no study arm runs the general agen
 
 **Learned.** Two of the six proposals were questions, not changes, and writing them down as plans
 with a measure keeps them from being decided by taste later.
+
+## Batch (number set at merge) -- A research pass can report a problem with what it was given, and the report links them (ROADMAP_v4 §164, PB1-PB5) (2026-12-15)
+
+**Found.** A research pass that could not read a source, met instructions that contradicted each
+other or lacked a tool could only say so in its answer, where it reads as part of the research. The
+person reading the report had no list of such remarks and no count.
+
+**Decided with the owner.** A `report_problem` tool for research pipeline passes only (PB1), off by
+default (PB2). Each problem is a line in the run's trace plus an in-memory list, with no database
+column (PB3), and the report links a separate `problems.md` from its first line (PB5). One line of
+600 characters, 20 a run, no repeats from the same pass (PB4).
+
+**Built.** `tools/builtin/report_problem.py` and `core/problem_log.py`; the log on the run's
+authorization bundle, handed to each research pass; `problems.md` and the opening line in the output
+writer; the two tool-table keys.
+
+**Verification.** See the pull request: `tests/test_report_problem.py` (30) and the full suite.
+
+**Learned.** The trace already survives a resume, so keeping the problems as trace lines gave
+resume for nothing: the list is rebuilt from the lines rather than stored twice.
+

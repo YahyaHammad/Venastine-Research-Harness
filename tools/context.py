@@ -115,6 +115,11 @@ class RunInfo:
     # already holds from. None outside a research pass, where fetch_url is
     # unchanged. Typed as object for this module's leaf rule above.
     corpus: Optional[object] = None
+    # ROADMAP_v4 §164 (PB1). This pass's view of the run's problem log, a
+    # core.problem_log.PassProblems, which report_problem keeps reports in.
+    # None outside a research pass, where the tool is not offered. Typed as
+    # object for this module's leaf rule above.
+    problems: Optional[object] = None
 
     def remember_signoff(self, tool_name: str, subject, subset) -> None:
         """Record an answer so the rest of this run need not re-ask.

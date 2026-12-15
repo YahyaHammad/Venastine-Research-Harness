@@ -84,6 +84,7 @@ from core import interaction, pipeline_models, usage_view
 from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
 from core.loop import MAX_TOKENS_STOP, RunAgentLoop
+from core.problem_log import ProblemLog
 from core.reasoning import (
     citation_check,
     claim_graph,
@@ -1995,6 +1996,10 @@ def stream_deep_research_pipeline(
         from core.approval import RunAuthorization
         authorization = RunAuthorization()
     authorization.corpus = corpus
+    # ROADMAP_v4 §164 (PB1, PB3). The run's problem log, writing into the
+    # run's own trace, which a checkpoint saves and a resume restores; a
+    # resumed run's earlier reports are read back from those lines.
+    authorization.problems = ProblemLog(run.trace)
 
     # §45 (SQ2). Resolved ONCE, before Pass 0, so the warning about
     # running without one is the first thing the trace says rather than

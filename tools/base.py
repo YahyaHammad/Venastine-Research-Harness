@@ -382,6 +382,11 @@ class ToolSpec:
     # returns_images' reason: the answer is the RUN's, and only the loop
     # holds the run.
     reads_supplied: bool = False
+    # ROADMAP_v4 §164 (PB1). Keeps a report in the run's problem log
+    # (report_problem), so it is offered only in a research pass, which is
+    # the one kind of thread that has one -- registry.schemas(problems=).
+    # Not an available_check, for reads_supplied's reason.
+    reports_problems: bool = False
     # ROADMAP_v3 §148 (UP1). The parameter naming an address this tool will
     # send a request to, whose PROVENANCE decides whether the call asks: an
     # address no supplied text in the thread holds was composed by the

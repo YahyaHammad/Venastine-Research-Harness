@@ -509,6 +509,20 @@ def _authorization_kwargs(authorization) -> dict:
     }
 
 
+def _pass_problems(authorization, pass_id: str):
+    """ROADMAP_v4 §164 (PB1). The run's problem log as this research pass
+    sees it, or None when the run keeps none.
+
+    Here and not in _authorization_kwargs, because only a research pass
+    passes it: the log is per run and a report is tagged with the pass
+    that made it, and stream_deep_research_mode is the one place both are
+    known. Every other thread that carries the bundle -- a conversation
+    turn, a subagent -- gets None, so report_problem is not offered there.
+    """
+    log = getattr(authorization, "problems", None)
+    return log.for_pass(pass_id) if log is not None else None
+
+
 def advertisement_facts(authorization=None, response_channel=None,
                         granted_tools=None) -> tuple:
     """(callable_only, granted) for a caller BUILDING A PROMPT (#68).
@@ -1977,6 +1991,7 @@ class RunAgentLoop:
         cancel=None,
         supplied=None,
         corpus=None,
+        problems=None,
     ):
         """Generator yielding LoopEvent objects as the loop progresses.
 
@@ -2099,7 +2114,10 @@ class RunAgentLoop:
             # research run, which read_source pages through.
             supplied=supplied,
             # ROADMAP_v3 §106: the research run's corpus, for fetch_url.
-            corpus=corpus)
+            corpus=corpus,
+            # ROADMAP_v4 §164 (PB1): this pass's problem log, for
+            # report_problem. Only a research pass passes one.
+            problems=problems)
         # ROADMAP_v4 §152 (RF3, RF4). One count per _run, which is one turn,
         # so a new message from the person starts clean; None when the owner
         # has not turned the refusal on.
@@ -2115,7 +2133,8 @@ class RunAgentLoop:
         # tool having ceased to exist.
         tool_schemas = registry.schemas(
             context, callable_only=headless, granted=run_info.granted_tools,
-            images=run_info.images, supplied=bool(run_info.supplied))
+            images=run_info.images, supplied=bool(run_info.supplied),
+            problems=run_info.problems is not None)
         if not run_info.images:
             unoffered = tuple(sorted(registry.image_hidden(
                 context, granted=run_info.granted_tools)))
@@ -2885,6 +2904,7 @@ class RunAgentLoop:
                 # error mid-pipeline.
                 compaction_mode="backstop",
                 activity=activity,
+                problems=_pass_problems(authorization, pass_id),
                 **_authorization_kwargs(authorization),
             ):
                 if event.final_response is not None:

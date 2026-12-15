@@ -109,7 +109,7 @@ class TestTheCatalogueCoversTheFile:
 
         names = set(rows)
         tools = list(config_schema.ToolPermissionsModel.model_fields)
-        assert len(tools) == 33
+        assert len(tools) == 34
         for tool in tools:
             assert f"tool_permissions.{tool}" in names
             if tool in APPROVAL_BY_SHELL_MODE:
@@ -139,8 +139,8 @@ class TestTheCatalogueCoversTheFile:
         marked = {row.name for row in config_edit.catalogue() if row.authority}
         expected = set(config_schema.HARNESS_AUTHORITY_KEYS)
         leaves = {name for name in marked if "." in name}
-        assert len(leaves) == 62, (
-            "tool_permissions holds all 33 tools and tool_approvals holds "
+        assert len(leaves) == 64, (
+            "tool_permissions holds all 34 tools and tool_approvals holds "
             "all but the four whose approval lives solely in "
             "shell_approval_mode")
         assert marked - leaves == expected
@@ -345,8 +345,10 @@ class TestTheRoundTripIsLossless:
         # `propose_skill` in both tool tables (ROADMAP_v4 §156, SC7). 199
         # since the limits-line batch: `show_limits_to_model` (ROADMAP_v4
         # §161, LS1). 200 since the general-goals batch:
-        # `general_agent_instructions` (ROADMAP_v4 §162, GG1).
-        assert touched == 200, f"{touched} settable scalars, expected 200"
+        # `general_agent_instructions` (ROADMAP_v4 §162, GG1). 202 since
+        # the report-problem batch: `report_problem` in both tool tables
+        # (ROADMAP_v4 §164, PB2).
+        assert touched == 202, f"{touched} settable scalars, expected 202"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -463,7 +465,7 @@ class TestTheTablesCanBeAskedAbout:
     def test_a_table_is_found_and_explained(self):
         row = config_edit.find("tool_permissions")
         assert row is not None
-        assert "33 tools" in row.values
+        assert "34 tools" in row.values
         lines = " ".join(config_edit.explain("tool_permissions"))
         assert "not a key" not in lines
         assert "AUTHORITY" in lines

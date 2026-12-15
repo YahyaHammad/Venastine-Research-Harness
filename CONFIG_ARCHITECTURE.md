@@ -2629,6 +2629,15 @@ answered the run's question; it opens nothing and takes no path. It is
 offered only in a run that holds such files (`reads_supplied`), so
 shipping it on puts it in front of no model that has nothing to read.
 
+#### `tool_permissions.report_problem`  -- ships `false`
+
+ROADMAP_v4 §164 (PB1-PB2). Lets a research pass note a problem with what
+it was given or could reach (an instruction it cannot follow, a source it
+cannot open, a tool it lacks) as a trace line and in `problems.md`, linked
+from the top of `report.md`. Off because it changes what the model sees.
+Turned on, it is still offered only to a research pipeline pass, which is
+the only place the run holds a problem log.
+
 ### `tool_approvals`
 
 #### `tool_approvals.fetch_url`  -- ships `false`
@@ -2780,3 +2789,8 @@ can see. Gating it would also make it invisible in every research pass
 ROADMAP_v3 §113 (WT3): UNGATED. Everything it can return is what the
 user put in that run's folder, and gating it would hide it from the
 research passes it exists for (§13), which cannot ask.
+
+#### `tool_approvals.report_problem`  -- ships `false`
+
+ROADMAP_v4 §164 (PB2): UNGATED. It writes one line to the run's own
+trace and nothing else, and a research pass cannot ask (§13).

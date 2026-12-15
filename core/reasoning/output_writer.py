@@ -35,6 +35,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import config
 import json_store
+from core import problem_log
 from core.reasoning import (
     annotated_draft,
     claim_graph,
@@ -112,6 +113,9 @@ def write_run_artifacts(run: PipelineRun) -> str:
       pass_threads.json       §27 one entry per pass, {"pass", "thread_id"}
       confidence_chart.svg    Tier distribution bar chart (batch 212)
       trace.md                Full trace log
+      problems.md             §164 what the passes reported was in their
+                              way (only if any); report.md then opens with
+                              a line linking to it
       report.md               Final synthesis report, opening with a link to
                               01_annotated_draft.md; under report_style:
                               draft-first, the annotated draft itself (AD2)
@@ -229,7 +233,10 @@ def write_run_artifacts(run: PipelineRun) -> str:
     write("trace.md", "\n".join(f"- {line}" for line in run.trace))
     # Before the reports, which link to it (§111, DG8).
     _write_claim_graph(run, write)
-    report = _write_reports(run, write)
+    linked = _linking_problems(run, write)
+    report = _write_reports(run, linked)
+    # The PDF renders what report.md holds, the problems line included.
+    report = getattr(linked, "opened_with", "") + report
 
     # Supplementary artifacts -- failure here is non-fatal.
     _write_confidence_chart(run, output_dir)
@@ -339,7 +346,27 @@ def _write_scout(run: PipelineRun, write) -> None:
     write("pass_threads.json",
           json.dumps(getattr(run, "pass_threads", []) or [], indent=2))
     write("trace.md", "\n".join(f"- {line}" for line in run.trace))
-    write("report.md", run.final_report)
+    _linking_problems(run, write)("report.md", run.final_report)
+
+
+def _linking_problems(run: PipelineRun, write):
+    """Writes problems.md when the run's passes reported any, and returns
+    a `write` that opens report.md with a line linking to it (ROADMAP_v4
+    §164, PB5). The reports are read from the trace, which is their record
+    (PB3), so a resumed run lists the ones made before it stopped too.
+    With none, nothing is written and `write` comes back unchanged."""
+    problems = problem_log.problems_from_trace(run.trace)
+    if not problems:
+        return write
+    write(problem_log.FILENAME, problem_log.problems_page(problems))
+    link = problem_log.report_link(problems)
+
+    def linked(name, text):
+        if name == "report.md":
+            text = f"{link}\n\n{text}"
+        return write(name, text)
+    linked.opened_with = f"{link}\n\n"
+    return linked
 
 
 def _write_reports(run: PipelineRun, write) -> str:

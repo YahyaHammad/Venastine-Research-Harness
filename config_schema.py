@@ -281,6 +281,7 @@ class ToolPermissionsModel(_Model):
     ask_user: StrictBool
     todo_write: StrictBool
     read_source: StrictBool
+    report_problem: StrictBool
 
 
 class ToolApprovalsModel(_Model):
@@ -326,6 +327,7 @@ class ToolApprovalsModel(_Model):
     ask_user: StrictBool
     todo_write: StrictBool
     read_source: StrictBool
+    report_problem: StrictBool
 
 
 # ---------------------------------------------------------------------------

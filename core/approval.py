@@ -146,3 +146,7 @@ class RunAuthorization:
     # reason -- every pass, retry and resume of the run carries it -- and
     # set by the orchestrator when it makes the corpus.
     corpus: Optional[object] = None
+    # ROADMAP_v4 §164 (PB1, PB3). The run's core.problem_log.ProblemLog,
+    # which report_problem keeps reports in; set by the orchestrator beside
+    # the corpus, for the corpus's reason. None everywhere else.
+    problems: Optional[object] = None
