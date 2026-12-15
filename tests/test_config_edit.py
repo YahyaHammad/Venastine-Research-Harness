@@ -349,9 +349,10 @@ class TestTheRoundTripIsLossless:
         # the report-problem batch: `report_problems` and `report_problem`
         # in both tool tables (ROADMAP_v4 §164, PB2). 206 since the
         # forget-memory batch: `forget_memories` and `forget` in both tool
-        # tables (ROADMAP_v4 §165, FM4). 207 since the falsification
-        # batch: `falsification_pass` (ROADMAP_v4 §168, FP4).
-        assert touched == 207, f"{touched} settable scalars, expected 207"
+        # tables (ROADMAP_v4 §165, FM4). 208 since the falsification
+        # batch: `falsification_pass` and `falsification_search`
+        # (ROADMAP_v4 §168, FP4, FP5).
+        assert touched == 208, f"{touched} settable scalars, expected 208"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

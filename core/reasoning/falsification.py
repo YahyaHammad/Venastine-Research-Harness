@@ -73,16 +73,55 @@ MAX_EVIDENCE = 3
 MAX_TEXT = 600
 
 
+#: How the pass looks (the owner's pick, 2026-12-15): the run's own
+#: sources first and the web only where they settle nothing (A, the
+#: default), or the web for every observation (B). The key is
+#: `falsification_search`; the schema holds the same two names.
+SOURCES_FIRST = "sources_first"
+EVERY_CLAIM = "every_claim"
+SEARCH_MODES = frozenset({SOURCES_FIRST, EVERY_CLAIM})
+
+#: What the pass is told about looking, by mode. In the pass's input, not
+#: its system prompt, so the prompt stays one text whichever mode is set.
+HOW_TO_LOOK = {
+    SOURCES_FIRST: (
+        "Look in the sources this run already read first. They are listed "
+        "below, and fetch_url reads a listed page from this run's own copy "
+        "without downloading it again. Search the web for an observation "
+        "only when those sources do not settle it."),
+    EVERY_CLAIM: (
+        "Search the web for each observation, whether or not the sources "
+        "this run already read settle it. They are listed below, and "
+        "fetch_url reads a listed page from this run's own copy."),
+}
+
+#: At most this many of the run's sources are listed, newest URL spelling
+#: of each, in the corpus's sorted order; a title is cut like any text.
+MAX_SOURCES = 100
+MAX_TITLE = 200
+
+
 def select(claims: list[Claim]) -> list[Claim]:
     """The claims the pass tests, in the run's order."""
     return [c for c in claims
             if c.type in TESTED_TYPES and c.confidence_tier in TESTED_TIERS]
 
 
-def pass_input(user_query: str, claims: list[Claim]) -> str:
-    """What the pass reads: the question and the claims it tests, shown as
-    every other pass is shown claims (without §159's check results)."""
+def pass_input(user_query: str, claims: list[Claim], corpus=None,
+               search: str = SOURCES_FIRST) -> str:
+    """What the pass reads: the question, how to look, the sources this run
+    read, and the claims it tests, shown as every other pass is shown
+    claims (without §159's check results)."""
+    sources = []
+    if corpus is not None:
+        for key in sorted(corpus.documents)[:MAX_SOURCES]:
+            document = corpus.documents[key]
+            sources.append({"url": document.url,
+                            "title": (document.title or "")[:MAX_TITLE]})
+    how = HOW_TO_LOOK.get(search, HOW_TO_LOOK[SOURCES_FIRST])
     return (f"Original query:\n{user_query}\n\n"
+            f"How to look:\n{how}\n\n"
+            f"Sources this run read:\n{json.dumps(sources)}\n\n"
             f"Claims to test:\n"
             f"{json.dumps([citation_check.for_a_model(vars(c)) for c in claims])}")
 

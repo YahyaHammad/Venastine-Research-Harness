@@ -384,9 +384,9 @@ first line of `report.md`.
 allowed in `tool_permissions`, like `propose_skill`, so this key is the switch.
 
 
-### `falsification_pass`
+### `falsification_pass`, `falsification_search`
 
-ROADMAP_v4 §168 (FP1-FP4). Whether the research pipeline runs Pass 5b after
+ROADMAP_v4 §168 (FP1-FP5). Whether the research pipeline runs Pass 5b after
 Pass 5: for each MEDIUM or HIGH factual or synthesis claim, the critic model
 names observations that would show it false and looks for them.
 
@@ -394,6 +394,9 @@ names observations that would show it false and looks for them.
   falsifier it found has a quote verified verbatim against the source.
 - **`not testable as stated` is recorded**, in `05b_falsification.json`, and
   not scored.
+- **Where it looks** (FP5): `sources_first`, the owner's default, reads the
+  run's own sources and searches the web only where they settle nothing;
+  `every_claim` searches for every observation. An instruction, not a gate.
 
 `false` by default (FP4): it adds a pass and changes what Pass 6a is shown.
 
@@ -2129,12 +2132,9 @@ clamp it, and the floor binds below roughly 160k and nowhere above:
 | 262,144 | 222,822 | 235,929 | 235,929 | fraction |
 | 1,000,000 | 850,000 | 900,000 | 900,000 | fraction |
 
-The headroom is computed as `window - int(fraction * window)` rather than
-`(1 - fraction) * window`, so the unclamped case reproduces the fraction
-exactly. The two differ by the truncation, and truncating the headroom
-down put the trigger one token ABOVE `int(fraction * window)` -- harmless
-as a number, not harmless as an identity, since every table above would
-have been off by one with nothing to point at.
+The headroom is `window - int(fraction * window)`, not `(1 - fraction) *
+window`, so the unclamped case reproduces the fraction exactly; truncating
+the headroom put the trigger one token above it, off by one in every table.
 
 ### `compaction_min_headroom_tokens`
 

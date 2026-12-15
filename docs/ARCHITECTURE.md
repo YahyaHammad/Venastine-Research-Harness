@@ -183,7 +183,7 @@ Venastine Research Harness/
 │   ├── test_workspace_default.py   # 62 tests -- ROADMAP_v3 §123 (WD1-WD5): the shipped workspace is `.` and an unchanged install moves with it
 │   ├── test_workspace_trust.py     # 26 tests -- ROADMAP_v2 §14 AC1/AC2 + hash-control properties (path-in-hash, determinism)
 │   ├── test_config_presets.py      # 62 tests -- the config presets and ROADMAP_v3 §141's drift guard over every authority key
-│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 207 settable scalars set to their own values in one document
+│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 208 settable scalars set to their own values in one document
 │   ├── test_config_update.py     # 49 tests -- the three-way merge that carries an edited config.yaml across an npm update, including keys a release adds
 │   ├── test_config_loader.py       # 143 tests -- core/config_loader.py: frontmatter parsing, the three tiers, settings.json keys, and the config.yaml defaults the loader relies on
 │   ├── test_load_skill.py          # 8 tests -- load_skill view-only retrieval, D24 permission declaration, catalog prompt injection
@@ -402,7 +402,7 @@ Venastine Research Harness/
 │       ├── study_grading.py       # §115 ME3: the blind packet (shuffled answers under random codes, the key kept in the record, the harness's own marks removed), the grades read back, and the results by arm with the held-out half shown only when asked and each showing recorded
 │       ├── planted_sources.py     # ROADMAP_v4 §158 (MS1-MS3, MS6): a study's planted file -- the served-name rule, the create-only write into the run's supplied/, the start note, and the claims citing it with the highest tier they got
 │       ├── citation_check.py      # ROADMAP_v4 §159 (CC1-CC7): each cited paper with a DOI or arXiv id checked against the claim that names it
-│       ├── falsification.py       # ROADMAP_v4 §168 (FP1-FP4): Pass 5b, the falsification pass -- which claims it tests, the routing rule in code, and Pass 6a's feedback. Off by default
+│       ├── falsification.py       # ROADMAP_v4 §168 (FP1-FP5): Pass 5b, the falsification pass -- which claims it tests, the routing rule in code, and Pass 6a's feedback. Off by default
 │       ├── unfinished.py          # ROADMAP_v4 §157 (UR1-UR4): whether a finished run's report shipped unfinished
 │       ├── pipeline_storage.py    # ROADMAP §5: PipelineRunRecord table + create/update/load_pipeline_run. §27: pass_threads_json + classify_legacy_pass_threads (raw SQL, the ensure_columns seam)
 │       ├── resume.py              # ROADMAP_v3 §98: a failed or abandoned run picked up where it stopped. prepare() rebuilds it from its resume point (RS2), or for a run recorded before §98 from its trace (RS9), and refuses with a reason before anything is written

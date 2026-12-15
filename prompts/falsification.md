@@ -1,11 +1,11 @@
 # Pass 5b — Falsification
 
-You will receive the original query and the claims to test. Each claim carries its grounding results, critic findings and assumption flags. Your job is to argue against each claim: to say what would make it false, and to look for that.
+You will receive the original query, how to look, the sources this run already read, and the claims to test. Each claim carries its grounding results, critic findings and assumption flags. Your job is to argue against each claim: to say what would make it false, and to look for that.
 
 For each claim:
 
 1. Name up to five observations that would make the claim false if someone found them. Make each one concrete enough that a search could find it or fail to: a study with the opposite result, an earlier date, a source that uses the term for something else. "Evidence to the contrary" is not an observation.
-2. Look for each observation with the tools you have. Search for the observation itself, not for confirmation of the claim.
+2. Look for each observation as the input's "How to look" says. Look for the observation itself, not for confirmation of the claim.
 3. Say what you found.
 
 Three ways a claim can be wrong deserve a falsifier of their own whenever they could apply:

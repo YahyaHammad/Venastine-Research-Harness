@@ -256,6 +256,38 @@ def _run(mocker, payloads, verified=True):
     return run, call_log, inputs
 
 
+class TestHowItLooks:
+    """FP5, the owner's pick of 2026-12-15: the run's sources first (A) by
+    default, the web for every observation (B) as a setting."""
+
+    def test_the_schema_offers_exactly_the_two_modes(self):
+        from typing import get_args
+
+        import config_schema
+        assert set(get_args(config_schema.FalsificationSearch)) == falsification.SEARCH_MODES
+
+    def test_the_run_s_sources_are_listed_with_their_titles(self):
+        text = falsification.pass_input("q", [_claim()], _corpus())
+        listed = json.loads(text.split("Sources this run read:\n", 1)[1].split("\n\n", 1)[0])
+        assert [s["url"] for s in listed] == [URL]
+        assert falsification.HOW_TO_LOOK[falsification.SOURCES_FIRST] in text
+
+    def test_no_corpus_lists_none_and_an_unknown_mode_reads_as_a(self):
+        text = falsification.pass_input("q", [_claim()], None, search="nonsense")
+        assert "Sources this run read:\n[]" in text
+        assert falsification.HOW_TO_LOOK[falsification.SOURCES_FIRST] in text
+
+    def test_the_list_is_bounded(self):
+        corpus = SourceCorpus()
+        for i in range(falsification.MAX_SOURCES + 5):
+            url = f"https://example.org/p{i:03d}"
+            corpus.add("fetch_url", {"url": url, "content": PAGE, "offset": 0,
+                                     "chars_available": len(PAGE), "truncated": False})
+        text = falsification.pass_input("q", [_claim()], corpus)
+        listed = json.loads(text.split("Sources this run read:\n", 1)[1].split("\n\n", 1)[0])
+        assert len(listed) == falsification.MAX_SOURCES
+
+
 class TestInThePipeline:
 
     def test_off_by_default_and_nothing_changes(self, mocker):
@@ -346,4 +378,22 @@ class TestInThePipeline:
         payloads = _clean_pipeline_payloads()
         payloads["Pass 5b"] = json.dumps([])
         run, _, _ = _run(mocker, payloads)
-        assert run.settings_history[0]["settings"]["passes"] == {"falsification": True}
+        assert run.settings_history[0]["settings"]["passes"] == {
+            "falsification": True,
+            "falsification_search": falsification.SOURCES_FIRST}
+
+    def test_the_pass_is_told_how_to_look_and_what_the_run_read(self, mocker, monkeypatch):
+        """FP5: A by default, B when set, and the same input otherwise."""
+        monkeypatch.setattr(config, "FALSIFICATION_PASS", True)
+        assert config.FALSIFICATION_SEARCH == falsification.SOURCES_FIRST
+        for mode in (falsification.SOURCES_FIRST, falsification.EVERY_CLAIM):
+            monkeypatch.setattr(config, "FALSIFICATION_SEARCH", mode)
+            payloads = _clean_pipeline_payloads()
+            payloads["Pass 5b"] = json.dumps([])
+            _, _, inputs = _run(mocker, payloads)
+            text = inputs["Pass 5b"][0]
+            assert falsification.HOW_TO_LOOK[mode] in text
+            other = ({falsification.SOURCES_FIRST, falsification.EVERY_CLAIM} - {mode}).pop()
+            assert falsification.HOW_TO_LOOK[other] not in text
+            assert "Sources this run read:" in text
+
