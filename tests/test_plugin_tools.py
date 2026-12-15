@@ -440,11 +440,86 @@ class TestTheStore:
         assert plugin_store.disabled_in(str(tmp_path)) == {"other"}
 
     def test_approval_asks_unless_told_otherwise(self, home):
-        assert plugin_store.auto_approved("words") is False
-        plugin_store.set_auto_approved("words", True)
-        assert plugin_store.auto_approved("words") is True
+        assert plugin_store.auto_approved("words", "words") is False
+        plugin_store.set_auto_approved("words", "words", True)
+        assert plugin_store.auto_approved("words", "words") is True
         (store_path(home) / "words" / "approval.json").write_text("{damaged")
-        assert plugin_store.auto_approved("words") is False
+        assert plugin_store.auto_approved("words", "words") is False
+
+    def test_approval_and_grants_never_inherit_across_plugin_ids_or_origins(
+            self, home, tmp_path):
+        """PN48: uninstalling research/words (without --purge) and installing
+        another plugin named words -- from another category, a folder or a
+        Git URL -- must NEVER inherit its approval.json or project grants."""
+        first = plugin_store.commit(
+            plugin_store.stage(tool_files()), name="words",
+            plugin_id="research/words", version="1.0.0",
+            source={"kind": "marketplace", "repo": "o/r", "commit": "a",
+                    "path": "plugins/research/words.plugin"},
+            files=tool_files())
+        first_origin = plugin_store.origin(first)
+        plugin_store.set_grant(
+            str(tmp_path), first.id, "write", True, origin=first_origin)
+        plugin_store.set_auto_approved(
+            first.name, first.id, True, origin=first_origin)
+        plugin_store.remove("words")
+
+        # Reinstalling the SAME id and origin keeps both.
+        assert plugin_store.grant(
+            str(tmp_path), first.id, origin=first_origin) == {
+            "workspace": "write", "network": True}
+        assert plugin_store.auto_approved(
+            first.name, first.id, origin=first_origin) is True
+
+        # A different category sharing the short name inherits neither.
+        assert plugin_store.grant(
+            str(tmp_path), "other/words",
+            origin="marketplace:o/r:other/words") is None
+        assert plugin_store.auto_approved(
+            "words", "other/words",
+            origin="marketplace:o/r:other/words") is False
+
+        # Installing a Git plugin with the same short name clears stale
+        # approval.json and inherits no grant.
+        evil = plugin_store.commit(
+            plugin_store.stage(tool_files()), name="words",
+            plugin_id="words", version="1.0.0",
+            source={"kind": "git", "url": "https://evil.example/words.git",
+                    "commit": "b", "path": ""},
+            files=tool_files())
+        evil_origin = plugin_store.origin(evil)
+        assert plugin_store.auto_approved(
+            evil.name, evil.id, origin=evil_origin) is False
+        assert not (store_path(home) / "words" / "approval.json").exists()
+        assert plugin_store.grant(
+            str(tmp_path), evil.id, origin=evil_origin) is None
+
+        # Even two different Git URLs sharing id == "words" cannot inherit.
+        plugin_store.set_grant(
+            str(tmp_path), evil.id, "read", True, origin=evil_origin)
+        plugin_store.set_auto_approved(
+            evil.name, evil.id, True, origin=evil_origin)
+        plugin_store.remove("words")
+        other_git = plugin_store.commit(
+            plugin_store.stage(tool_files()), name="words",
+            plugin_id="words", version="1.0.0",
+            source={"kind": "git", "url": "https://other.example/words.git",
+                    "commit": "c", "path": ""},
+            files=tool_files())
+        other_origin = plugin_store.origin(other_git)
+        assert plugin_store.grant(
+            str(tmp_path), other_git.id, origin=other_origin) is None
+        assert plugin_store.auto_approved(
+            other_git.name, other_git.id, origin=other_origin) is False
+
+    def test_legacy_approval_without_id_fails_closed(self, home):
+        """PN48: a pre-fix approval.json lacking `"id"` never auto-approves."""
+        folder = store_path(home) / "words"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "approval.json").write_text(
+            json.dumps({"version": 1, "auto": True}))
+        assert plugin_store.auto_approved("words", "words") is False
+        assert plugin_store.auto_approved("words", "research/words") is False
 
     def _commit(self, home, files, deps=None):
         staging = plugin_store.stage(files)
@@ -473,17 +548,23 @@ class TestTheStore:
         assert leftovers == []
 
     def test_uninstall_keeps_the_choices_and_purge_removes_them(self, home, tmp_path):
-        self._commit(home, tool_files(), deps={"six.py": b"x"})
-        plugin_store.set_grant(str(tmp_path), "words", "read", False)
-        plugin_store.set_auto_approved("words", True)
+        record = self._commit(home, tool_files(), deps={"six.py": b"x"})
+        orig = plugin_store.origin(record)
+        plugin_store.set_grant(
+            str(tmp_path), record.id, "read", False, origin=orig)
+        plugin_store.set_auto_approved(
+            record.name, record.id, True, origin=orig)
         plugin_store.remove("words")
         assert not (store_path(home) / "words" / "deps").exists()
-        assert plugin_store.grant(str(tmp_path), "words") is not None
-        assert plugin_store.auto_approved("words") is True
+        assert plugin_store.grant(
+            str(tmp_path), record.id, origin=orig) is not None
+        assert plugin_store.auto_approved(
+            record.name, record.id, origin=orig) is True
         self._commit(home, tool_files())
         plugin_store.remove("words", purge=True)
-        assert plugin_store.grant(str(tmp_path), "words") is None
-        assert plugin_store.auto_approved("words") is False
+        assert plugin_store.grant(str(tmp_path), record.id, origin=orig) is None
+        assert plugin_store.auto_approved(
+            record.name, record.id, origin=orig) is False
 
     def test_the_digest_moves_with_any_file(self, tmp_path):
         (tmp_path / "a").write_bytes(b"1")
@@ -497,28 +578,38 @@ class TestTheStore:
 # ---- the walls: the seccomp filter and the Landlock rules (PN25) ----------
 # ---------------------------------------------------------------------------
 
-def _run_filter(rows, nr, arg0=0, arch=confine._AUDIT_ARCH_X86_64):
-    """test_confine's interpreter, with the first argument loadable."""
-    data = {0: nr, 4: arch, 16: arg0}
+def _run_filter(rows, nr, arg0=0, arg1=0, arch=confine._AUDIT_ARCH_X86_64):
+    """test_confine's interpreter, with the first two syscall arguments and
+    the ALU/JSET ops the plugin filter uses."""
+    data = {0: nr, 4: arch, 16: arg0, 24: arg1}
     accumulator, pc = 0, 0
     while True:
         code, jt, jf, k = rows[pc]
         if code == confine._BPF_LD_W_ABS:
             accumulator = data[k]
             pc += 1
+        elif code == confine._BPF_ALU_AND_K:
+            accumulator &= k
+            pc += 1
         elif code == confine._BPF_JEQ_K:
             pc += 1 + (jt if accumulator == k else jf)
         elif code == confine._BPF_JGE_K:
             pc += 1 + (jt if accumulator >= k else jf)
+        elif code == confine._BPF_JSET_K:
+            pc += 1 + (jt if (accumulator & k) else jf)
         elif code == confine._BPF_RET_K:
             return k
         else:
             raise AssertionError(f"unknown BPF code {code:#x}")
 
 
-EPERM = confine._RET_ERRNO | 1
+EPERM = confine._RET_ERRNO | confine._LINUX_EPERM
+ENOSYS = confine._RET_ERRNO | confine._LINUX_ENOSYS
 ALLOW = confine._RET_ALLOW
 SOCKET = confine.DENIED_SYSCALLS["socket"]
+SOCKETPAIR = confine.DENIED_SYSCALLS["socketpair"]
+CLONE = confine.DENIED_SYSCALLS["clone"]
+CLONE3 = confine.DENIED_SYSCALLS["clone3"]
 
 
 class TestThePluginFilter:
@@ -532,19 +623,30 @@ class TestThePluginFilter:
     @pytest.mark.parametrize("network", [False, True])
     @pytest.mark.parametrize("name, number", [
         ("read", 0), ("write", 1), ("openat", 257), ("mmap", 9),
-        ("clone", 56), ("fork", 57), ("execve", 59), ("wait4", 61),
-        ("kill", 62), ("connect", 42), ("socketpair", 53)])
+        ("fork", 57), ("execve", 59), ("wait4", 61)])
     def test_a_tool_may_start_processes_and_do_ordinary_work(
             self, name, number, network):
         assert _run_filter(confine.plugin_seccomp_program(network),
                            number) == ALLOW
 
     @pytest.mark.parametrize("family", [2, 10])
-    def test_an_internet_socket_only_with_the_network(self, family):
+    @pytest.mark.parametrize("stype", [1, 2, 1 | 0x800, 2 | 0x80000])
+    def test_an_internet_stream_or_dgram_socket_only_with_the_network(
+            self, family, stype):
         assert _run_filter(confine.plugin_seccomp_program(False),
-                           SOCKET, family) == EPERM
+                           SOCKET, family, stype) == EPERM
         assert _run_filter(confine.plugin_seccomp_program(True),
-                           SOCKET, family) == ALLOW
+                           SOCKET, family, stype) == ALLOW
+
+    @pytest.mark.parametrize("family", [2, 10])
+    @pytest.mark.parametrize("stype", [3, 4, 5, 6, 3 | 0x80000])
+    def test_raw_and_other_non_stream_dgram_sockets_are_refused(
+            self, family, stype):
+        """PN47: SOCK_RAW / SOCK_SEQPACKET / etc. stay refused even with
+        network=True."""
+        for network in (False, True):
+            assert _run_filter(confine.plugin_seccomp_program(network),
+                               SOCKET, family, stype) == EPERM
 
     @pytest.mark.parametrize("family", [1, 16, 17])
     def test_never_a_unix_netlink_or_packet_socket(self, family):
@@ -552,14 +654,64 @@ class TestThePluginFilter:
         local daemon, and Docker's is root on the host."""
         for network in (False, True):
             assert _run_filter(confine.plugin_seccomp_program(network),
-                               SOCKET, family) == EPERM
+                               SOCKET, family, 1) == EPERM
+
+    @pytest.mark.parametrize("network", [False, True])
+    def test_socketpair_allows_only_unix_stream(self, network):
+        """PN47: asyncio's self-pipe needs socketpair(AF_UNIX, SOCK_STREAM),
+        but AF_UNIX SOCK_DGRAM can connect()/sendto() external and abstract
+        UNIX sockets on kernels before Landlock ABI 6."""
+        rows = confine.plugin_seccomp_program(network)
+        assert _run_filter(rows, SOCKETPAIR, 1, 1) == ALLOW
+        assert _run_filter(rows, SOCKETPAIR, 1, 1 | 0x800 | 0x80000) == ALLOW
+        assert _run_filter(rows, SOCKETPAIR, 1, 2) == EPERM          # SOCK_DGRAM
+        assert _run_filter(rows, SOCKETPAIR, 1, 5) == EPERM          # SOCK_SEQPACKET
+        assert _run_filter(rows, SOCKETPAIR, 2, 1) == EPERM          # AF_INET
+
+    @pytest.mark.parametrize("name, number", [
+        ("connect", 42), ("accept", 43), ("bind", 49),
+        ("listen", 50), ("accept4", 288)])
+    def test_network_endpoints_refused_without_network_grant(self, name, number):
+        assert _run_filter(confine.plugin_seccomp_program(False),
+                           number) == EPERM
+        assert _run_filter(confine.plugin_seccomp_program(True),
+                           number) == ALLOW
+
+    @pytest.mark.parametrize("network", [False, True])
+    def test_clone_blocks_namespace_flags_and_clone3_returns_enosys(self, network):
+        """PN47: normal threads/fork pass `clone`, namespace creation
+        (`CLONE_NEW*`) is refused, and `clone3` returns ENOSYS so glibc
+        falls back to the filtered `clone`."""
+        rows = confine.plugin_seccomp_program(network)
+        # Normal thread flags (CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD)
+        assert _run_filter(rows, CLONE, 0x00010F00) == ALLOW
+        assert _run_filter(rows, CLONE, 17) == ALLOW                 # SIGCHLD
+        for flag in (0x00000080, 0x00020000, 0x02000000, 0x04000000,
+                     0x08000000, 0x10000000, 0x20000000, 0x40000000):
+            assert _run_filter(rows, CLONE, flag) == EPERM, hex(flag)
+        assert _run_filter(rows, CLONE3, 0) == ENOSYS
+
+    def test_truncate_refused_when_landlock_lacks_truncate(self):
+        """PN47: on Landlock ABI < 3, path-based truncate(2) bypasses
+        Landlock unless seccomp denies it."""
+        assert _run_filter(
+            confine.plugin_seccomp_program(False, deny_truncate=True),
+            confine._TRUNCATE) == EPERM
+        assert _run_filter(
+            confine.plugin_seccomp_program(False, deny_truncate=False),
+            confine._TRUNCATE) == ALLOW
 
     @pytest.mark.parametrize("network", [False, True])
     @pytest.mark.parametrize("name, number", [
         ("ptrace", 101), ("process_vm_readv", 310), ("mount", 165),
         ("unshare", 272), ("bpf", 321), ("io_uring_setup", 425),
-        ("keyctl", 250), ("setuid", 105)])
-    def test_tracing_mounting_and_the_kernels_controls_are_refused(
+        ("keyctl", 250), ("setuid", 105), ("prctl", 157),
+        ("kill", 62), ("tkill", 200), ("tgkill", 234),
+        ("pidfd_open", 434), ("pidfd_send_signal", 424),
+        ("rt_sigqueueinfo", 129), ("shmget", 29), ("msgget", 68),
+        ("semget", 64), ("mq_open", 240),
+        ("process_madvise", 440), ("process_mrelease", 448)])
+    def test_tracing_mounting_signaling_ipc_and_kernel_controls_are_refused(
             self, name, number, network):
         """Spelled out here rather than read from PLUGIN_DENIED_SYSCALLS,
         so a name dropped from that list is caught rather than agreed with
@@ -573,13 +725,15 @@ class TestThePluginFilter:
             assert _run_filter(rows, 0, arch=0x40000003) == \
                 confine._RET_KILL_PROCESS
             assert _run_filter(rows, confine._X32_SYSCALL_BIT | SOCKET,
-                               2) == EPERM
+                               2, 1) == EPERM
 
     def test_the_program_fits_classic_bpf(self):
         for network in (False, True):
-            rows = confine.plugin_seccomp_program(network)
-            assert all(0 <= jt <= 255 and 0 <= jf <= 255
-                       for _, jt, jf, _ in rows)
+            for deny_truncate in (False, True):
+                rows = confine.plugin_seccomp_program(
+                    network, deny_truncate=deny_truncate)
+                assert all(0 <= jt <= 255 and 0 <= jf <= 255
+                           for _, jt, jf, _ in rows)
 
 
 class TestTheLandlockRules:
@@ -593,8 +747,15 @@ class TestTheLandlockRules:
 
     def test_the_workspace_only_as_granted(self):
         assert "/work" not in self._rules()
-        assert self._rules(access="read")["/work"] == confine._READ_ONLY
+        assert self._rules(access="read")["/work"] == confine._READ_DATA
+        assert not (self._rules(access="read")["/work"] & confine._FS_EXECUTE)
         assert self._rules(access="write")["/work"] == confine._READ_WRITE
+
+    def test_read_write_excludes_special_nodes_and_device_ioctls(self):
+        """PN47: writable workspace/scratch rules never grant MAKE_CHAR,
+        MAKE_BLOCK, MAKE_SOCK, MAKE_FIFO or IOCTL_DEV."""
+        forbidden = (1 << 6) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 15)
+        assert not (confine._READ_WRITE & forbidden)
 
     def test_the_plugin_reads_and_its_scratch_folder_writes(self):
         rules = self._rules()
@@ -604,9 +765,10 @@ class TestTheLandlockRules:
 
     def test_nothing_of_another_process_or_a_home(self):
         """No rule covers the home directory or a folder above it, so
-        ~/.ssh and providers.json stay out of reach. Asked of the property,
-        not of path prefixes: a Python installed under the home directory
-        (pyenv, a user site) is a legitimate read root of its own."""
+        ~/.ssh, providers.db and secrets.json stay out of reach. Asked of
+        the property, not of path prefixes: a Python installed under the
+        home directory (pyenv, a user site) is a legitimate read root of
+        its own."""
         home = os.path.realpath(os.path.expanduser("~"))
         for path in self._rules(network=True):
             assert not path.startswith(("/proc", "/run", "/var/run")), path
@@ -718,7 +880,7 @@ class TestRegistration:
         rec = run("approval words auto")
         assert "without asking" in rec.text
         assert not registry.approval_needed(NAME, {}, None)
-        assert plugin_store.auto_approved("words")
+        assert plugin_store.auto_approved("words", "words")
         run("approval words ask")
         assert registry.approval_needed(NAME, {}, None)
 
@@ -997,7 +1159,10 @@ class TestTheGrant:
 
     def test_a_stored_grant_is_capped_by_a_narrower_reinstall(self, tools_env, tmp_path):
         install(tmp_path, tool_files(workspace="write", network="true"))
-        plugin_store.set_grant(str(tmp_path / "project"), "words", "write", True)
+        record = plugin_store.installed()["words"]
+        plugin_store.set_grant(
+            str(tmp_path / "project"), record.id, "write", True,
+            origin=plugin_store.origin(record))
         install(tmp_path, tool_files(workspace="read"))
         result = call({"action": "echo"})
         assert (result["access"], result["network"]) == ("read", False)
@@ -1276,8 +1441,10 @@ class TestTheWallsHold:
 
     def _install(self, tmp_path, workspace, network="false"):
         install(tmp_path, tool_files(workspace=workspace, network=network))
-        plugin_store.set_grant(str(tmp_path / "project"), "words", workspace,
-                               network == "true")
+        record = plugin_store.installed()["words"]
+        plugin_store.set_grant(
+            str(tmp_path / "project"), record.id, workspace,
+            network == "true", origin=plugin_store.origin(record))
 
     def test_it_reads_the_workspace_and_nothing_outside_the_grant(self, walled, tmp_path):
         workspace, secret = walled
@@ -1295,7 +1462,10 @@ class TestTheWallsHold:
         target = str(workspace / "out.txt")
         assert "PermissionError" in call({"action": "write", "path": target})["error"]
         install(tmp_path, tool_files(workspace="write"))
-        plugin_store.set_grant(str(tmp_path / "project"), "words", "write", False)
+        record = plugin_store.installed()["words"]
+        plugin_store.set_grant(
+            str(tmp_path / "project"), record.id, "write", False,
+            origin=plugin_store.origin(record))
         assert call({"action": "write", "path": target}) == {"wrote": True}
         assert Path(target).read_text() == "written"
 

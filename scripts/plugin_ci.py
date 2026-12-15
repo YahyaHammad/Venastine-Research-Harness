@@ -732,15 +732,78 @@ def version_problem(base: str, head: str) -> Optional[str]:
             f"plugin changes, so an install can tell the two apart")
 
 
+_STATE_LINE = re.compile(
+    r"\A" + re.escape(MARKER) + r" (\{[^\n]*\}) -->\Z")
+_REVIEW_HEADING = "### Plugin review"
+
+
+def _neutralize_comment(text: str) -> str:
+    """Break HTML comment delimiters so PR-controlled text rendered inside
+    the bot's comment can never forge a state marker (ROADMAP_v4 §153,
+    PN49)."""
+    return text.replace("<!--", "<! --").replace("-->", "-- >")
+
+
+def _state_match(comment_body: str):
+    """Match the state footer ONLY on the final non-empty line of a comment
+    body, rejecting any embedded comment delimiters inside the payload."""
+    stripped = (comment_body or "").rstrip()
+    if not stripped:
+        return None
+    last_line = stripped.rsplit("\n", 1)[-1]
+    match = _STATE_LINE.fullmatch(last_line)
+    if not match:
+        return None
+    payload = match.group(1)
+    if "-->" in payload or "<!--" in payload or MARKER in payload:
+        return None
+    return match
+
+
+def _is_bot_review_comment(comment_obj: dict) -> bool:
+    """Whether `comment_obj` is this workflow's own review comment (PN49):
+    authored by github-actions[bot], ending in a strictly anchored state
+    footer line, and (for any multi-line comment) starting with the review
+    heading so another workflow's bot comment quoting PR text cannot match."""
+    user = comment_obj.get("user") or {}
+    if user.get("login") != BOT:
+        return False
+    if "type" in user and user.get("type") != "Bot":
+        return False
+    body = comment_obj.get("body") or ""
+    if _state_match(body) is None:
+        return False
+    stripped = body.strip()
+    if "\n" in stripped and not stripped.startswith(_REVIEW_HEADING):
+        return False
+    return True
+
+
 def _state(comment_body: str) -> dict:
-    match = re.search(re.escape(MARKER) + r" (\{.*?\}) -->", comment_body or "")
+    """Read state ONLY from the comment's anchored trailing footer line,
+    never from earlier lines where PR-controlled text lives (PN49)."""
+    match = _state_match(comment_body)
     if not match:
         return {}
     try:
-        state = json.loads(match.group(1))
+        raw = json.loads(match.group(1))
     except ValueError:
         return {}
-    return state if isinstance(state, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    reviewed = raw.get("reviewed")
+    if isinstance(reviewed, str) and reviewed and not any(
+            ch.isspace() for ch in reviewed):
+        out["reviewed"] = reviewed
+    elif "reviewed" in raw:
+        out["reviewed"] = ""
+    requested = raw.get("requested")
+    if isinstance(requested, list):
+        out["requested"] = [m for m in requested if isinstance(m, str)]
+    if isinstance(raw.get("skip"), bool):
+        out["skip"] = raw["skip"]
+    return out
 
 
 def _state_of(result) -> dict:
@@ -792,8 +855,7 @@ def review(hub, number: int, *, action: str = "", label: str = "",
     result = Review(classify(paths), head=head,
                     too_many=len(listed) < int(pr.get("changed_files") or 0))
     existing = next((c for c in hub.comments(number)
-                     if (c.get("user") or {}).get("login") == BOT
-                     and MARKER in (c.get("body") or "")), None)
+                     if _is_bot_review_comment(c)), None)
     state = _state(existing["body"]) if existing else {}
 
     if result.changes.plugin:
@@ -882,6 +944,11 @@ def review(hub, number: int, *, action: str = "", label: str = "",
                                  f"request has changed since it was added, so "
                                  f"its review covered other code")
             reviewed = ""
+    else:
+        # PN49: whenever the label is absent, drop any remembered reviewed
+        # head so a missed `unlabeled` event can never let an unprivileged
+        # re-labeling inherit a prior review.
+        reviewed = ""
     result.reviewed_sha = reviewed
 
     # -- labels the bot keeps -----------------------------------------------
@@ -924,19 +991,20 @@ def review(hub, number: int, *, action: str = "", label: str = "",
 
 
 def _span(text: str, most: int = 200) -> str:
-    """A repository path as one inline code span: no line break, backtick
-    or character that draws nothing, so no heading, Markdown or mention
-    starts inside it (batch 275)."""
+    """A repository path as one inline code span: no line break, backtick,
+    HTML comment delimiter or character that draws nothing, so no heading,
+    Markdown, mention or state marker starts inside it (batch 275, PN49)."""
     from core import plugin_format
 
     safe = "".join("?" if ch == "`" or plugin_format.hidden_char(ch) else ch
-                   for ch in text)
+                   for ch in _neutralize_comment(text))
     return "`" + (safe if len(safe) <= most else safe[:most - 3] + "...") + "`"
 
 
 def _fenced(lines: list) -> list:
-    """Author-written text, where neither Markdown nor a mention works."""
-    safe = [line.replace("`", "'") for line in lines]
+    """Author-written text, where neither Markdown, a mention nor an HTML
+    comment state marker works (PN49)."""
+    safe = [_neutralize_comment(line.replace("`", "'")) for line in lines]
     return ["```", *safe, "```"]
 
 
@@ -1017,11 +1085,15 @@ def comment(result: Review, head: str) -> str:
         out += ["Maintainers: " + ", ".join(f"@{m}" for m in result.mentioned),
                 ""]
     state = _state_of(result)
-    out.append(f"{MARKER} {json.dumps(state)} -->")
-    body = "\n".join(out)
+    footer = f"{MARKER} {json.dumps(state)} -->"
+    # Neutralize any remaining HTML comment delimiters in the rendered body
+    # before appending the sole real state footer line (PN49).
+    body_text = _neutralize_comment("\n".join(out))
+    body = body_text + "\n" + footer
     if len(body) > MAX_COMMENT_CHARS:
-        body = (body[:MAX_COMMENT_CHARS - 200] + "\n```\n\n... cut; the run's "
-                "summary has the rest.\n\n" + f"{MARKER} {json.dumps(state)} -->")
+        tail = "\n```\n\n... cut; the run's summary has the rest.\n\n" + footer
+        keep = max(0, MAX_COMMENT_CHARS - len(tail))
+        body = body_text[:keep] + tail
     return body
 
 

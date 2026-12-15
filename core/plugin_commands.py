@@ -644,11 +644,14 @@ def _tools_here(record, manifest, project, shell: Shell) -> None:
                      else "starts on the first call of one of its tools")
             shell.out(f"  MCP server {server.name}: "
                       f"{_clean(server.command_line)} ({state}).")
+    orig = plugin_store.origin(record)
     shell.out("  Each call runs without asking (/plugin approval "
-              f"{record.id} ask)." if plugin_store.auto_approved(record.name)
+              f"{record.id} ask)."
+              if plugin_store.auto_approved(record.name, record.id, origin=orig)
               else f"  Each call asks you first (/plugin approval {record.id} "
                    f"auto stops that).")
-    granted = plugin_store.grant(project, record.name) if project else None
+    granted = (plugin_store.grant(project, record.id, origin=orig)
+               if project else None)
     declared = manifest.access
     if not declared.asks:
         shell.out("  They ask for no workspace and no network.")
@@ -691,7 +694,8 @@ def _access(rest: str, shell: Shell) -> None:
                     "anything.")
         return
     declared = manifest.access
-    stored = plugin_store.grant(project, record.name)
+    orig = plugin_store.origin(record)
+    stored = plugin_store.grant(project, record.id, origin=orig)
     current = plugin_tools.capped(stored, declared) if stored else None
     if len(words) == 1:
         shell.out(f"{record.id} asks for "
@@ -719,8 +723,8 @@ def _access(rest: str, shell: Shell) -> None:
         shell.error(f"{record.id} does not declare the network, so it cannot "
                     f"be granted it.")
         return
-    plugin_store.set_grant(project, record.name, new["workspace"],
-                           new["network"])
+    plugin_store.set_grant(project, record.id, new["workspace"],
+                           new["network"], origin=orig)
     plugin_tools.stop(record.name)
     shell.out(f"{record.id} in {project}: "
               f"{plugin_tools.access_phrase(new['workspace'], new['network'])}"
@@ -739,16 +743,18 @@ def _approval(rest: str, shell: Shell) -> None:
     if record is None:
         shell.error(f"{words[0]} is not installed. /plugin lists what is.")
         return
+    orig = plugin_store.origin(record)
     if len(words) == 1:
         shell.out(f"{record.id}'s tool calls "
                   + ("run without asking." if plugin_store.auto_approved(
-                      record.name) else "ask you first."))
+                      record.name, record.id, origin=orig) else "ask you first."))
         return
     if words[1] not in _APPROVAL_WORDS:
         shell.error("/plugin approval <id> [ask|auto]")
         return
     auto = words[1] == "auto"
-    plugin_tools.set_auto_approve(record.name, auto)
+    plugin_tools.set_auto_approve(
+        record.name, auto, plugin_id=record.id, origin=orig)
     if auto:
         shell.out(f"{record.id}'s tools now run without asking, in every "
                   f"project. What they may touch is still each project's "
@@ -850,7 +856,7 @@ def _uninstall(rest: str, shell: Shell) -> None:
         shell.error(f"{words[0]} is not installed. /plugin lists what is.")
         return
     plugin_tools.stop(record.name)
-    plugin_store.remove(record.name, purge=purge)
+    plugin_store.remove(record.name, purge=purge, plugin_id=record.id)
     _refresh()
     if purge:
         shell.out(f"Uninstalled {record.id}, with its settings, whether its "

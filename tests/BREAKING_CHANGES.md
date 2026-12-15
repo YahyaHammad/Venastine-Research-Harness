@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## Plugins: confinement, ID-keyed grants, CI state, junctions, and credential paths (batch 346, ROADMAP_v4 §153, PN47-PN51)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Plugin process-mode seccomp/Landlock restricts sockets, `clone`/`clone3`, IPC, signals, `prctl`, device ioctls, and ABI<3 `truncate`; runner confines before starting reader thread** | `test_an_internet_stream_or_dgram_socket_only_with_the_network`, `test_raw_and_other_non_stream_dgram_sockets_are_refused`, `test_socketpair_allows_only_unix_stream`, `test_network_endpoints_refused_without_network_grant`, `test_clone_blocks_namespace_flags_and_clone3_returns_enosys`, `test_truncate_refused_when_landlock_lacks_truncate`, `test_tracing_mounting_signaling_ipc_and_kernel_controls_are_refused`, `test_read_write_excludes_special_nodes_and_device_ioctls`, `test_scratch_dir_is_separate_from_serve_spec_and_stderr_log` | PN47. `plugin_seccomp_program()` accepts `deny_truncate=` and uses explicit Linux x86_64 errnos (`1`, `38`); MCP servers receive `tmp/scratch` as writable scratch while `serve.json` and `stderr.log` stay in `tmp/`. |
+| **Plugin approvals and per-project grants are keyed by full `plugin_id` and origin rather than short `name`** | `test_approval_and_grants_never_inherit_across_plugin_ids_or_origins`, `test_legacy_approval_without_id_fails_closed` | PN48. `grant()`, `set_grant()`, `auto_approved()`, and `set_auto_approved()` require matching `plugin_id` (and `origin` when provided); legacy `approval.json` files without `"id"` fail closed and `_commit()` moves stale mismatched files aside. |
+| **Plugin review bot comment state is strictly anchored to the trailing footer and PR text neutralizes HTML comment markers** | `test_forged_marker_in_core_filename_is_neutralized_and_ignored`, `test_state_reads_only_anchored_trailing_footer_line`, `test_other_bot_workflow_comment_is_not_treated_as_review_comment`, `test_absent_label_clears_remembered_reviewed_sha`, `test_truncated_comment_preserves_only_real_footer`, `test_workflow_does_not_cancel_in_progress_label_checks` | PN49. `_state()` rejects markers not on the final non-empty line, `_is_bot_review_comment()` requires `github-actions[bot]` and `### Plugin review` on multi-line comments, `review()` clears `reviewed` whenever `plugin:scan-reviewed` is absent, and `plugin-review.yml` sets `cancel-in-progress: false`. |
+| **`plugin_store.on_disk()` flags NTFS junctions/reparse surrogates, opens with `O_NOFOLLOW`, and verifies `fstat` inode parity** | `test_on_disk_flags_ntfs_junction_as_link`, `test_on_disk_flags_junction_root_as_link`, `test_on_disk_uses_o_nofollow_and_reports_eloop_as_link`, `test_on_disk_flags_inode_swap_between_lstat_and_open`, `test_on_disk_flags_reparse_surrogate_on_any_platform` | PN50. A fake `os.open` or `os.lstat` in a test that mocks `on_disk()`'s I/O must accept `O_NOFOLLOW` and preserve `(st_dev, st_ino)` across `lstat` and `fstat`. |
+| **`plugin_scan.py` flags `providers.db`, `secrets.json`, and `chatgpt_auth.json` as high-severity credential targets** | `test_code_reading_venastine_secret_files_is_high`, `test_skill_naming_or_exfiltrating_venastine_secret_files_is_high` | PN51. Added to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS` alongside `providers.json` and `.env`. |
+
 ## NUL is not a terminal (batch 345, ROADMAP_v3 §150)
 
 | Change | Test | Fix |

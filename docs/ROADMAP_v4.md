@@ -1,23 +1,23 @@
 # Roadmap v4 — Everything after §150
 
 **Purpose of this document:** the specification and locked decision record for work begun after
-ROADMAP_v3.md (owner decision, 2026-12-12: v4 is the record for the 0.4.x line).
+`ROADMAP_v3.md` (owner decision, 2026-12-12: v4 is the record for the 0.4.x line).
 
-**Section numbering continues after v3's last section**, so a §N still names one section across
-all four documents, as SS21 set for v3. v3's last section on main is §150, and open v4 branches
-drafted §151 (claude/prompt-caching) and §152 (claude/repeat-detector), so this branch places
+**Section numbering continues after v3's last section**, so a `§N` still names one section across
+all four documents, as SS21 set for v3. v3's last section on `main` is §150, and open v4 branches
+drafted §151 (`claude/prompt-caching`) and §152 (`claude/repeat-detector`), so this branch places
 plugins at §153 (shifted at merge if needed). Decision ids stay globally unique: the plugin family
-uses PN1–PN46 (renamed from PL on rebase because ROADMAP_v3.md §130 claimed PL1–PL7 on
-main). 	ests/test_docs_consistency.py reads this file as part of the record beside the other
+uses `PN1–PN51` (renamed from `PL` on rebase because `ROADMAP_v3.md §130` claimed `PL1–PL7` on
+`main`). `tests/test_docs_consistency.py` reads this file as part of the record beside the other
 three.
 
 **Batch numbers for v4 work are set at merge.** Earlier plugin batches kept their branch batch
 numbers while drafted against v3; final merge numbering is set when v4 branches land.
 
-**Relationship to the other roadmaps:** ROADMAP.md (§1–§12) and ROADMAP_v2.md (§13–§48) are
-fully built, and ROADMAP_v3.md is §49–§150. Conventions are unchanged: decisions are locked and
+**Relationship to the other roadmaps:** `ROADMAP.md` (§1–§12) and `ROADMAP_v2.md` (§13–§48) are
+fully built, and `ROADMAP_v3.md` is §49–§150. Conventions are unchanged: decisions are locked and
 not re-litigated without cause, a built section's decision record is append-only, and a deviation
-is recorded as an owner decision in DEVLOG.md.
+is recorded as an owner decision in `DEVLOG.md`.
 
 **Section numbers below are stable** — other documents cross-reference them by number.
 
@@ -25,7 +25,7 @@ is recorded as an owner decision in DEVLOG.md.
 
 ## Index
 
-- **§153. Plugins: skills, agents and settings from a reviewed marketplace** - **(NOT BUILT beyond slice 5: the format, the store, `/plugin` and its trust modal BUILT in batch 249, tools in a container per plugin, with locked dependencies, BUILT in batch 250, MCP servers written in Python BUILT in batch 251, and the marketplace's CI and the scanner BUILT in batch 252, and Git URLs BUILT in batch 253, and two reviews' findings fixed in batch 255, and the security round's scanner findings in batch 272 and its format, folder and modal findings in batch 273, and its MCP findings in batch 274, and its CI findings in batch 275; a first plugin to come)** (the owner asked for plugins that add tools, skills, agents, MCP servers and settings without touching a core file, pulled from this repository's nested `plugins/` folder behind a trust modal, tested only when they change, and kept out of any pull request that touches anything else. A `.plugin` folder is a plugin; its manifest is read by the strictest parser in the tree; everything it adds is prefixed with its name; installs come from one resolved commit with every file checked against git's hash, live outside the install, and stop loading if a file changes; PN1-PN46)
+- **§153. Plugins: skills, agents and settings from a reviewed marketplace** - **(NOT BUILT beyond slice 5: the format, the store, `/plugin` and its trust modal BUILT in batch 249, tools in a container per plugin, with locked dependencies, BUILT in batch 250, MCP servers written in Python BUILT in batch 251, and the marketplace's CI and the scanner BUILT in batch 252, and Git URLs BUILT in batch 253, and two reviews' findings fixed in batch 255, and the security round's scanner findings in batch 272 and its format, folder and modal findings in batch 273, and its MCP findings in batch 274, and its CI findings in batch 275, and the five post-rebase security fixes BUILT on branch `codex/plugin-integration`; a first plugin to come)** (the owner asked for plugins that add tools, skills, agents, MCP servers and settings without touching a core file, pulled from this repository's nested `plugins/` folder behind a trust modal, tested only when they change, and kept out of any pull request that touches anything else. A `.plugin` folder is a plugin; its manifest is read by the strictest parser in the tree; everything it adds is prefixed with its name; installs come from one resolved commit with every file checked against git's hash, live outside the install, and stop loading if a file changes; PN1-PN51)
 
 ---
 
@@ -263,7 +263,7 @@ recommendation on seven; the eighth began with a question of theirs.
   harness owns instead, and its own tests are optional, run under the same walls and never read
   as evidence of safety (PN35).
 
-### Decisions (PN1-PN46)
+### Decisions (PN1-PN51)
 
 | id | decision |
 |---|---|
@@ -313,6 +313,11 @@ recommendation on seven; the eighth began with a question of theirs.
 | **PN44** | **A list of findings shows every HIGH rule in every file before any repeats** (owner, batch 272: "each rule shown once, raise the cap too if necessary"). `plugin_scan.listed` serves the modal and the review comment alike: one line per HIGH rule per file, each rule's first file leading and code files first, then the rest in order, in at least 40 lines and at most 200. A cut ends with how many it left out and how many of those are HIGH, and a count row ("and N more like ...") names its lines and what its findings say that the rows above do not |
 | **PN45** | **A plugin's MCP server runs behind a relay of the harness's own** (owner, batch 274, over the harness's own copy of the SDK's stdio transport). The SDK's reader joins a server's output until a newline with no bound, and logs every line that is not JSON-RPC at ERROR, which the TUI shows: a plugin's server grew the harness's memory without end on the loop your own servers share, and one `print` loop added 5000 transcript entries. `core/plugin_relay.py`, standard library only and started by path, passes JSON-RPC lines through, stops the server at a line past 1.1 MB (the tool runner's bound), drops a line that is not a JSON object or array, naming the first three in the server's log, and stops the server at the hundredth. The SDK stops a server by its process tree, so the server goes with the relay. The cost is one small Python process per running server |
 | **PN46** | **A broken code is confirmed by a ping** (owner, batch 274). -32000 and -32001 are the SDK's codes for a closed connection and an unanswered request, and a server can send either; the SDK raises the same error for both, so a server's own -32000 stopped and restarted it. On either code the client now pings the session for up to 5 s: an answer, even a refusal, leaves it running, and only no answer marks it broken. It holds for every MCP client, your own servers' too. An MCP error's text is bounded at `max_read_chars`, as a result is (A79) |
+| **PN47** | **Process-mode Landlock and seccomp walls close socket, signal, namespace, thread and scratch-dir gaps.** In `security/confine.py`: `_READ_WRITE` excludes `MAKE_CHAR`, `MAKE_BLOCK`, `MAKE_SOCK`, `MAKE_FIFO` and `IOCTL_DEV`; read-only workspaces use `_READ_DATA` (no `EXECUTE`); `read_roots()` never admits `$HOME`, an ancestor of `$HOME`, or `~/.config/venastine`; `plugin_seccomp_program` adds `prctl`, cross-process signaling (`kill`/`tkill`/`tgkill`/`rt_sigqueueinfo`/`rt_tgsigqueueinfo`/`pidfd_open`/`pidfd_send_signal`/`process_madvise`/`process_mrelease`), and SysV/POSIX IPC; restricts `socket` (with `network=True`) to `AF_INET`/`AF_INET6` with `SOCK_STREAM`/`SOCK_DGRAM`; restricts `socketpair` to `(AF_UNIX, SOCK_STREAM)` so asyncio's self-pipe works without exposing `AF_UNIX` `SOCK_DGRAM` daemons; denies `connect`/`bind`/`listen`/`accept`/`accept4` when `network=False`; refuses `CLONE_NEW*` flags in `clone` and returns Linux `ENOSYS` (38) for `clone3`; and denies `truncate` on Landlock ABI < 3. `core/plugin_runner.py` reads `init` and confines before starting its reader thread; `core/plugin_tools.py` runs POSIX process-mode runners in their own session/process group and kills the group on stop; `core/plugin_mcp.py` puts the server's writable scratch folder in a subdirectory so `serve.json` and `stderr.log` stay outside Landlock write rights |
+| **PN48** | **Stored tool grants and auto-approval are keyed by full plugin id and source origin, never short name alone.** `projects.json`'s `grants` maps full `record.id` with a canonical `origin` string (marketplace repo + id, git URL + path, or real folder path), and `<name>/approval.json` records `"id"` and `"origin"` and fails closed on any missing or mismatched value (including legacy files lacking `"id"`). Committing a different plugin under `<name>` atomically moves any stale `approval.json` aside (restored on rollback, discarded on success), so uninstalling `research/words` without `--purge` and installing another plugin named `words` never inherits its grants or auto-approval |
+| **PN49** | **Bot review comment state in `scripts/plugin_ci.py` cannot be spoofed by PR content or another workflow.** All rendered PR/plugin text in `_span`, `_fenced` and `comment` neutralizes HTML comment delimiters (`<!--` / `-->`) before appending the single trailing footer line (including on truncation). `_state()` parses only a strictly anchored final line, `_is_bot_review_comment()` requires `github-actions[bot]` (and the `### Plugin review` heading on multi-line comments), `reviewed` is unconditionally cleared whenever `plugin:scan-reviewed` is absent from `labels`, and `.github/workflows/plugin-review.yml` sets `cancel-in-progress: false` so PR edits cannot cancel in-flight label checks or revocations |
+| **PN50** | **`plugin_store.on_disk()` enforces the same link, NTFS junction and TOCTOU checks as `plugin_source.read_folder()`.** It lstats `root` itself (and `changes()` checks `<store>/<name>`), flags symlinks and Windows `_NAME_SURROGATE` reparse points (NTFS junctions) without descending into them, opens files with `O_NOFOLLOW | O_NONBLOCK | O_BINARY` (mapping `ELOOP` to `"link"`), and verifies `fstat` `S_ISREG` and `(st_dev, st_ino)` match the walked entry before hashing |
+| **PN51** | **The plugin scanner (`core/plugin_scan.py`) detects Venastine's current credential files.** `providers.db` (covering `-wal`/`-shm`), `secrets.json` and `chatgpt_auth.json` join `providers.json` in `_CREDENTIAL_MARKERS` and in the `exfiltrate` instruction pattern |
 
 ### Built and measured (slice 1, batch 249, 2026-11-08)
 

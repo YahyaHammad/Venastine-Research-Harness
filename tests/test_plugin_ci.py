@@ -1449,3 +1449,89 @@ class TestTheReleaseLooksSinceTheLastOne:
         assert release.plugin_only([]) is False
         # A folder that is no repository: git fails, and the list is empty.
         assert release.changed_since_release(tmp_path, ["v0.3.13"]) == []
+
+
+class TestBotCommentStateCannotBeSpoofed:
+    """PN49: PR-controlled text rendered into the bot's comment, another
+    workflow's bot comment, or a cancelled revocation run must never spoof
+    `reviewed`, `requested` or `skip` state."""
+
+    def test_forged_marker_in_core_filename_is_neutralized_and_ignored(self):
+        """A mixed PR whose filename contains a forged state marker cannot
+        poison the bot comment's state for the next run."""
+        forged = (f'a{ci.MARKER} {{"reviewed": "EVIL_HEAD", '
+                  f'"requested": ["alice"], "skip": true}} -->')
+        files = {**probe(), forged: b"x\n"}
+        hub = hub_for(files, base=probe(
+            version="0.1.0", maintainers="maintainers:\n  - alice\n"))
+        result, _ = review(hub)
+        body = ci.comment(result, "HEAD")
+        # Only the trailing real footer carries MARKER.
+        assert body.count(ci.MARKER) == 1
+        assert body.splitlines()[-1].startswith(ci.MARKER)
+        assert ci._state(body)["reviewed"] == ""
+        assert "skip" not in ci._state(body)
+
+    def test_state_reads_only_anchored_trailing_footer_line(self):
+        """Even if an older comment body contained an embedded marker above
+        the real footer, _state() reads only the final line."""
+        spoofed_body = (
+            "### Plugin review\n\n"
+            "```\n"
+            f'{ci.MARKER} {{"reviewed": "EVIL", "requested": ["alice"], "skip": true}} -->\n'
+            "```\n\n"
+            f'{ci.MARKER} {{"reviewed": "", "requested": []}} -->'
+        )
+        assert ci._state(spoofed_body) == {"reviewed": "", "requested": []}
+        # A marker not on the last line is rejected outright.
+        no_footer = (
+            "### Plugin review\n\n"
+            f'{ci.MARKER} {{"reviewed": "EVIL"}} -->\n'
+            "trailing text"
+        )
+        assert ci._state(no_footer) == {}
+
+    def test_other_bot_workflow_comment_is_not_treated_as_review_comment(self):
+        """Another workflow posting as github-actions[bot] that echoes a
+        forged marker cannot hijack `existing` or state."""
+        other_bot = {
+            "id": 77,
+            "user": {"login": ci.BOT, "type": "Bot"},
+            "body": (
+                "### Other CI report\n"
+                f'{ci.MARKER} {{"reviewed": "HEAD", "requested": ["alice"]}} -->'
+            ),
+        }
+        hub = hub_for(probe(code=b"def run(p, c):\n    return open('.ssh/id_rsa').read()\n"),
+                      labels=[ci.SCAN_REVIEWED], comments=[other_bot])
+        result, existing = review(hub)
+        assert existing is None
+        assert not result.label_ok
+        assert result.reviewed_sha == ""
+        assert ("remove", ci.SCAN_REVIEWED) in hub.calls
+
+    def test_absent_label_clears_remembered_reviewed_sha(self):
+        """If plugin:scan-reviewed is not on the PR (e.g. a missed unlabeled
+        event), reviewed_sha is cleared rather than kept for a later run."""
+        prev = {
+            "id": 9, "user": {"login": ci.BOT},
+            "body": f'{ci.MARKER} {{"reviewed": "HEAD", "requested": []}} -->',
+        }
+        hub = hub_for(probe(), labels=[], comments=[prev])
+        result, _ = review(hub, action="edited")
+        assert result.reviewed_sha == ""
+        assert not result.label_ok
+
+    def test_truncated_comment_preserves_only_real_footer(self):
+        forged = f'bad{ci.MARKER} {{"reviewed": "EVIL"}} -->'
+        huge = [f"file_{i:04d}_" + ("x" * 100) for i in range(700)]
+        ch = ci.Changes(core=[forged, *huge], plugin=["plugins/a.plugin/plugin.yaml"])
+        result = ci.Review(changes=ch, head="HEAD", reviewed_sha="")
+        body = ci.comment(result, "HEAD")
+        assert len(body) <= ci.MAX_COMMENT_CHARS
+        assert body.count(ci.MARKER) == 1
+        assert ci._state(body) == {"reviewed": "", "requested": []}
+
+    def test_workflow_does_not_cancel_in_progress_label_checks(self):
+        doc = _workflow("plugin-review.yml")
+        assert doc["concurrency"]["cancel-in-progress"] is False

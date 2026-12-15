@@ -120,6 +120,7 @@ class Server:
         self.key = _key(record, grant, self.workspace, settings)
         self.label = f"{record.name}/{server.name}"
         self.tmp = None
+        self.scratch = None
         self.errlog = None
         self.client = None
         self.container = None
@@ -144,7 +145,7 @@ class Server:
             "plugin_dir": plugin_tools.PLUGIN_INSIDE if inside else record.root,
             "deps_dir": deps, "workspace": workspace,
             "access": grant["workspace"], "network": grant["network"],
-            "tmp_dir": "/tmp" if inside else self.tmp,  # nosec B108 - the container's own /tmp
+            "tmp_dir": "/tmp" if inside else (self.scratch or self.tmp),  # nosec B108 - the container's own /tmp
             "confine": ({"module": plugin_tools.CONFINE}
                         if not inside and plugin_tools.confined_here()
                         else None),
@@ -182,12 +183,15 @@ class Server:
             # rootless Podman's XDG_RUNTIME_DIR still reaches it. The
             # CONTAINER gets only what the argv names.
             return argv, None, dict(os.environ)
+        if grant["workspace"] != "none":
+            os.makedirs(self.workspace, exist_ok=True)
+        scratch = self.scratch or self.tmp
         argv = [sys.executable, "-I", "-S", "-B", plugin_tools.RUNNER,
                 "serve", spec_path]
         cwd = (os.path.realpath(self.workspace)
-               if grant["workspace"] != "none" else self.tmp)
+               if grant["workspace"] != "none" else scratch)
         env = sandbox._scrubbed_env()
-        env.update({"TMPDIR": self.tmp, "TEMP": self.tmp, "TMP": self.tmp,
+        env.update({"TMPDIR": scratch, "TEMP": scratch, "TMP": scratch,
                     "PYTHONIOENCODING": "utf-8"})
         return argv, cwd, env
 
@@ -196,6 +200,11 @@ class Server:
     def start(self) -> None:
         self.tmp = tempfile.mkdtemp(
             prefix=f"venastine-mcp-{self.record.name}-")
+        # Separate writable scratch subfolder (PN47): serve.json and
+        # stderr.log stay in self.tmp outside the server's Landlock write
+        # allowlist so a confined MCP server cannot alter or clobber them.
+        self.scratch = os.path.join(self.tmp, "scratch")
+        os.makedirs(self.scratch, exist_ok=True)
         try:
             spec_path = os.path.join(self.tmp, "serve.json")
             spec = self._spec()

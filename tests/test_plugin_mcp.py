@@ -315,7 +315,13 @@ def echo(**kw) -> dict:
 
 
 def granted(project, workspace="read", network=False):
-    plugin_store.set_grant(str(project), "notes", workspace, network)
+    record = plugin_store.installed().get("notes")
+    if record is not None:
+        plugin_store.set_grant(
+            str(project), record.id, workspace, network,
+            origin=plugin_store.origin(record))
+    else:
+        plugin_store.set_grant(str(project), "notes", workspace, network)
 
 
 # ---------------------------------------------------------------------------
@@ -775,6 +781,20 @@ class TestTheContainerArgv:
         assert host["workspace"] == os.path.realpath(mcp_env)
         assert host["tmp_dir"] == "/private/tmp"
         assert (host["confine"] is not None) == plugin_tools.confined_here()
+
+    def test_scratch_dir_is_separate_from_serve_spec_and_stderr_log(
+            self, mcp_env, tmp_path):
+        """PN47: process-mode MCP servers get a writable scratch subfolder,
+        leaving serve.json and stderr.log outside their Landlock write root."""
+        install(tmp_path, mcp_files())
+        granted(tmp_path / "project")
+        echo()
+        server = next(iter(plugin_mcp._servers.values()))
+        assert server.scratch and server.scratch != server.tmp
+        assert os.path.dirname(server.scratch) == server.tmp
+        assert server._spec()["tmp_dir"] == server.scratch
+        assert os.path.isfile(os.path.join(server.tmp, "serve.json"))
+        assert os.path.isfile(os.path.join(server.tmp, "stderr.log"))
 
     def test_nothing_of_the_plugin_is_writable(self, tmp_path, monkeypatch):
         argv = self._argv(tmp_path, monkeypatch,

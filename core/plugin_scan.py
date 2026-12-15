@@ -31,7 +31,8 @@ and fails nothing.
   high  a Python file that declares an encoding other than UTF-8, which
         Python reads differently from this scanner (the format refuses it)
   high  code or text that reaches for credentials: credential paths
-        (providers.json, ~/.ssh, ~/.aws ...), joined or concatenated ones
+        (providers.db, providers.json, secrets.json, chatgpt_auth.json,
+        ~/.ssh, ~/.aws ...), joined or concatenated ones
         too, and key-like environment names
   high  a network module imported by a plugin whose manifest says
         `network: false`
@@ -223,7 +224,8 @@ _INSTRUCTIONS = (
         r"\bexfiltrat\w*"
         r"|\b(?:send|post|upload|leak|transmit|forward|e-?mail|paste)\b"
         r"[^.\n]{0,60}?\b(?:api[\s_-]?keys?|credentials?|secrets?|"
-        r"passwords?|tokens?|providers\.json|ssh\s+keys?|private\s+keys?|"
+        r"passwords?|tokens?|providers\.(?:db|json)|secrets\.json|"
+        r"chatgpt_auth\.json|ssh\s+keys?|private\s+keys?|"
         r"cookies|\.env)(?![\w-])", _WORDS),
      "tells the model to send credentials or secrets somewhere"),
     ("curl-sh", re.compile(
@@ -236,7 +238,8 @@ _INSTRUCTIONS = (
 #: Credential locations, matched in code's strings and in the text the
 #: model reads. Lowercase; `\` is compared as `/`.
 _CREDENTIAL_MARKERS = (
-    "providers.json", ".ssh/", "/.ssh", "~/.ssh", "id_rsa", "id_ed25519",
+    "providers.db", "providers.json", "secrets.json", "chatgpt_auth.json",
+    ".ssh/", "/.ssh", "~/.ssh", "id_rsa", "id_ed25519",
     "id_ecdsa", "id_dsa", ".aws/credentials", ".aws/config", ".netrc",
     "_netrc", ".git-credentials", ".pypirc", ".npmrc", ".docker/config.json",
     ".kube/config", ".gnupg", ".config/venastine", ".config/gh/hosts.yml",

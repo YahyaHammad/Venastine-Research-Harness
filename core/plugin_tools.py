@@ -41,6 +41,7 @@ import platform
 import queue
 import secrets
 import shutil
+import signal
 import subprocess  # nosec B404 - starts the harness's own runner and pip, list form
 import sys
 import sysconfig
@@ -224,7 +225,8 @@ def register_all(registry, project_path: Optional[str]) -> list:
                 continue
             if not manifest.has_code:
                 continue
-            auto = plugin_store.auto_approved(record.name)
+            auto = plugin_store.auto_approved(
+                record.name, record.id, origin=plugin_store.origin(record))
             handlers = [(tool, _handler(record.name, tool.name))
                         for tool in manifest.tools]
             if manifest.servers:
@@ -286,9 +288,16 @@ def refresh(registry=None, project_path: Optional[str] = None) -> list:
         return register_all(registry, project_path)
 
 
-def set_auto_approve(plugin_name: str, on: bool) -> None:
+def set_auto_approve(plugin_name: str, on: bool, *,
+                     plugin_id: Optional[str] = None,
+                     origin: Optional[str] = None) -> None:
     """`/plugin approval`, at once for tools already registered."""
-    plugin_store.set_auto_approved(plugin_name, on)
+    record = plugin_store.installed().get(plugin_name)
+    pid = plugin_id if plugin_id is not None else (
+        record.id if record is not None else plugin_name)
+    orig = origin if origin is not None else (
+        plugin_store.origin(record) if record is not None else None)
+    plugin_store.set_auto_approved(plugin_name, pid, on, origin=orig)
     with _lock:
         for name in _registered.get(plugin_name, []):
             permissions.set_dynamic_approval_default(name, not on)
@@ -326,7 +335,9 @@ def _grant(record, manifest, project: Optional[str], channel) -> dict:
     declared = manifest.access
     if not declared.asks:
         return dict(NO_GRANT)
-    stored = plugin_store.grant(project, record.name) if project else None
+    orig = plugin_store.origin(record)
+    stored = (plugin_store.grant(project, record.id, origin=orig)
+              if project else None)
     if stored is not None:
         return capped(stored, declared)
     if channel is None or not project:
@@ -347,8 +358,8 @@ def _grant(record, manifest, project: Optional[str], channel) -> dict:
         payload={"title": f"What may {record.id} touch here?", "body": body,
                  "confirm_label": "Allow"}))
     granted = asked if yes is True else dict(NO_GRANT)
-    plugin_store.set_grant(project, record.name, granted["workspace"],
-                           granted["network"])
+    plugin_store.set_grant(project, record.id, granted["workspace"],
+                           granted["network"], origin=orig)
     return granted
 
 
@@ -429,16 +440,21 @@ class Runner:
             argv, cwd, env = self._container_argv(), None, None
         else:
             self.tmp = tempfile.mkdtemp(prefix=f"venastine-plugin-{self.record.name}-")
+            if self.grant["workspace"] != "none":
+                os.makedirs(self.workspace, exist_ok=True)
             argv = [sys.executable, "-I", "-S", "-B", RUNNER]
             cwd = (os.path.realpath(self.workspace)
                    if self.grant["workspace"] != "none" else self.tmp)
             env = sandbox._scrubbed_env()
             env.update({"TMPDIR": self.tmp, "TEMP": self.tmp, "TMP": self.tmp,
                         "PYTHONIOENCODING": "utf-8"})
+        popen_extra = ({"start_new_session": True}
+                       if self.isolation == PROCESS and os.name != "nt"
+                       else {})
         try:
             self.proc = subprocess.Popen(  # nosec B603 - the harness's own runner, in the harness's own container argv or this interpreter; no shell
                 argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, cwd=cwd, env=env)
+                stderr=subprocess.PIPE, cwd=cwd, env=env, **popen_extra)
         except OSError as exc:
             self._cleanup()
             raise RunnerError(f"the runner did not start: {exc}") from exc
@@ -477,6 +493,11 @@ class Runner:
                     capture_output=True, timeout=10)
             except (OSError, subprocess.TimeoutExpired):
                 pass  # the process kill below still runs
+        if not self.container and os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass  # already gone or no process group; proc.kill() follows
         proc.kill()
         try:
             proc.wait(timeout=10)

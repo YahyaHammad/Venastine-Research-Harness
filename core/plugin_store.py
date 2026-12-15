@@ -48,12 +48,14 @@ directory resolves here at call time, as security/protected_paths.py
 mirrors it.
 """
 
+import errno
 import hashlib
 import json
 import logging
 import os
 import secrets
 import shutil
+import stat
 import threading
 import time
 from contextlib import contextmanager
@@ -330,6 +332,29 @@ class Record:
         return row
 
 
+def origin(source_or_record, plugin_id: Optional[str] = None) -> str:
+    """Canonical source identity for a plugin, used to bind stored grants
+    and auto-approval so a different plugin that reuses the same short
+    name (or even the same local/git id from a different URL or path)
+    never inherits them (ROADMAP_v4 §153, PN48)."""
+    if isinstance(source_or_record, Record):
+        source = source_or_record.source
+        pid = source_or_record.id
+    else:
+        source = source_or_record if isinstance(source_or_record, dict) else {}
+        pid = plugin_id or ""
+    kind = str(source.get("kind") or "")
+    if kind == "marketplace":
+        return f"marketplace:{source.get('repo', '')}:{pid}"
+    if kind == "git":
+        return f"git:{source.get('url', '')}:{source.get('path', '')}"
+    if kind == "folder":
+        raw = str(source.get("path") or "")
+        norm = os.path.normcase(os.path.realpath(raw)) if raw else ""
+        return f"folder:{norm}"
+    return f"{kind}:{pid}"
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -440,9 +465,14 @@ def stage(files: dict) -> str:
 
 
 def discard(path: Optional[str]) -> None:
-    if path and os.path.isdir(path):
-        shutil.rmtree(path, ignore_errors=True)
     if path:
+        if os.path.islink(path) or os.path.isfile(path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        elif os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
         _let_go(path)
 
 
@@ -539,6 +569,19 @@ def _commit(staging, *, name, plugin_id, version, source, files, deps_dir,
             if source_dir:
                 os.rename(source_dir, target)
                 placed.append(target)
+        # PN48: drop a stale approval.json from a DIFFERENT plugin that
+        # previously occupied `<name>/` (moved aside so a failed commit puts
+        # it back atomically with the rest).
+        approval_path = _approval_path(name)
+        if os.path.exists(approval_path):
+            stored = read_versioned(approval_path, STORE_VERSION)
+            expected_origin = origin(source, plugin_id)
+            if (stored.get("id") != plugin_id
+                    or stored.get("origin") != expected_origin):
+                old_approval = os.path.join(
+                    plugin_dir, _OLD + secrets.token_hex(6))
+                os.rename(approval_path, old_approval)
+                aside.append((approval_path, old_approval))
         record = Record(name=name, id=plugin_id, version=version,
                         source=source,
                         files={path: sha256(data)
@@ -573,19 +616,31 @@ def _put_back(placed: list, aside: list) -> None:
                          "what was there is at %s.", target, old)
 
 
-def remove(name: str, *, purge: bool = False) -> None:
+def remove(name: str, *, purge: bool = False,
+           plugin_id: Optional[str] = None) -> None:
     """Uninstall: the files, the built dependencies and the registry
     entry. Your settings, whether its tools ask first, and the projects it
     was turned off in or granted access to stay unless `purge` (PN9), so a
-    reinstall finds them."""
+    reinstall of the SAME plugin id/origin finds them."""
     with _locked():
         records = installed()
-        records.pop(name, None)
+        record = records.pop(name, None)
         _write_registry(records)
         plugin_dir = os.path.join(store_dir(), name)
         discard(os.path.join(plugin_dir, FILES))
         discard(os.path.join(plugin_dir, DEPS))
         if purge:
+            drop_keys = {name}
+            if record is not None:
+                drop_keys.add(record.id)
+            if plugin_id:
+                drop_keys.add(plugin_id)
+            approval_path = _approval_path(name)
+            if os.path.exists(approval_path):
+                stored_id = read_versioned(approval_path, STORE_VERSION).get("id")
+                live_ids = {r.id for r in records.values()}
+                if isinstance(stored_id, str) and stored_id not in live_ids:
+                    drop_keys.add(stored_id)
             discard(plugin_dir)
             data = _projects_data()
             for project in list(data["disabled"]):
@@ -594,7 +649,8 @@ def remove(name: str, *, purge: bool = False) -> None:
                 if not data["disabled"][project]:
                     del data["disabled"][project]
             for project in list(data["grants"]):
-                data["grants"][project].pop(name, None)
+                for key in drop_keys:
+                    data["grants"][project].pop(key, None)
                 if not data["grants"][project]:
                     del data["grants"][project]
             _write_projects_data(data)
@@ -604,27 +660,87 @@ def remove(name: str, *, purge: bool = False) -> None:
 
 # ---- what still matches the trust modal ----------------------------------
 
+#: A reparse tag whose target is another name: a symbolic link or an NTFS
+#: junction (IO_REPARSE_TAG_SYMLINK, _MOUNT_POINT). Mirrors
+#: core/plugin_source.py so integrity checks reject junctions as installs do.
+_NAME_SURROGATE = 0x20000000
+
+
+def _linked(status) -> bool:
+    """Whether an lstat result is a symlink or NTFS junction (PN50)."""
+    return (stat.S_ISLNK(status.st_mode)
+            or bool(getattr(status, "st_reparse_tag", 0) & _NAME_SURROGATE))
+
+
 def on_disk(root: str) -> dict:
     """{path: sha256} for every regular file under `root`, posix paths.
-    A link or special file is reported with the hash "link", which never
-    matches a recorded one."""
+    A symlink, NTFS junction or special file is reported with the hash
+    "link", which never matches a recorded one; each file is opened with
+    O_NOFOLLOW/O_NONBLOCK and verified by fstat against the walked inode
+    (ROADMAP_v4 §153, PN50)."""
+    try:
+        root_st = os.lstat(root)
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return {".": "unreadable"}
+    if _linked(root_st) or not stat.S_ISDIR(root_st.st_mode):
+        return {".": "link"}
+    flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0)
+             | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     out = {}
     for dirpath, dirs, files in os.walk(root):
         dirs.sort()
         for entry in list(dirs):
-            if os.path.islink(os.path.join(dirpath, entry)):
-                rel = os.path.relpath(os.path.join(dirpath, entry), root)
-                out[rel.replace(os.sep, "/")] = "link"
+            full = os.path.join(dirpath, entry)
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            try:
+                st = os.lstat(full)
+            except OSError:
+                out[rel] = "unreadable"
+                dirs.remove(entry)
+                continue
+            if _linked(st) or not stat.S_ISDIR(st.st_mode):
+                out[rel] = "link"
                 dirs.remove(entry)
         for entry in sorted(files):
             path = os.path.join(dirpath, entry)
             rel = os.path.relpath(path, root).replace(os.sep, "/")
-            if os.path.islink(path) or not os.path.isfile(path):
+            try:
+                walked = os.lstat(path)
+            except OSError:
+                out[rel] = "unreadable"
+                continue
+            if _linked(walked) or not stat.S_ISREG(walked.st_mode):
                 out[rel] = "link"
                 continue
             try:
-                with open(path, "rb") as handle:
-                    out[rel] = sha256(handle.read())
+                fd = os.open(path, flags)
+            except OSError as exc:
+                out[rel] = ("link" if exc.errno == errno.ELOOP
+                            else "unreadable")
+                continue
+            try:
+                handle = os.fdopen(fd, "rb")
+            except OSError:
+                os.close(fd)
+                out[rel] = "unreadable"
+                continue
+            try:
+                with handle:
+                    now = os.fstat(handle.fileno())
+                    if (not stat.S_ISREG(now.st_mode)
+                            or (now.st_dev, now.st_ino)
+                            != (walked.st_dev, walked.st_ino)):
+                        out[rel] = "link"
+                        continue
+                    hasher = hashlib.sha256()
+                    while True:
+                        chunk = handle.read(65536)
+                        if not chunk:
+                            break
+                        hasher.update(chunk)
+                    out[rel] = hasher.hexdigest()
             except OSError:
                 out[rel] = "unreadable"
     return out
@@ -641,6 +757,13 @@ def digest(root: str) -> str:
 def changes(record: Record) -> list:
     """What differs between the plugin on disk and what was installed:
     one phrase per file, empty when it all matches."""
+    plugin_dir = os.path.dirname(record.root)
+    try:
+        parent_st = os.lstat(plugin_dir)
+        if _linked(parent_st) or not stat.S_ISDIR(parent_st.st_mode):
+            return [f"{record.name} is a link"]
+    except OSError:
+        pass  # missing parent reports every recorded file missing below
     found = on_disk(record.root)
     out = []
     for path in sorted(set(found) | set(record.files)):
@@ -748,48 +871,67 @@ def set_disabled(project_path: str, name: str, off: bool) -> None:
 WORKSPACE_LEVELS = ("none", "read", "write")
 
 
-def grant(project_path: str, name: str) -> Optional[dict]:
+def grant(project_path: str, plugin_id: str, *,
+          origin: Optional[str] = None) -> Optional[dict]:
     """{"workspace": none|read|write, "network": bool} granted to plugin
-    `name`'s tools in `project_path`, or None when nobody has been asked
-    there yet. A damaged row reads as None, so the question is put again
-    rather than a grant guessed."""
-    row = _projects_data()["grants"].get(_key(project_path), {}).get(name)
+    `plugin_id`'s tools in `project_path`, or None when nobody has been
+    asked there yet. Keyed by full plugin id (never short name alone), and
+    when `origin` is given the stored row must match it too, so a different
+    plugin reusing the name or id never inherits an earlier grant (PN48).
+    A damaged row reads as None, so the question is put again rather than
+    a grant guessed."""
+    row = _projects_data()["grants"].get(_key(project_path), {}).get(plugin_id)
     if (row is None or row.get("workspace") not in WORKSPACE_LEVELS
             or not isinstance(row.get("network"), bool)):
+        return None
+    if origin is not None and row.get("origin") != origin:
         return None
     return {"workspace": row["workspace"], "network": row["network"]}
 
 
-def set_grant(project_path: str, name: str, workspace: str,
-              network: bool) -> None:
+def set_grant(project_path: str, plugin_id: str, workspace: str,
+              network: bool, *, origin: Optional[str] = None) -> None:
     if workspace not in WORKSPACE_LEVELS:
         raise ValueError(f"workspace access is none, read or write, not "
                          f"{workspace!r}")
+    row = {"workspace": workspace, "network": bool(network)}
+    if origin is not None:
+        row["origin"] = origin
     with _locked():
         data = _projects_data()
-        data["grants"].setdefault(_key(project_path), {})[name] = {
-            "workspace": workspace, "network": bool(network)}
+        data["grants"].setdefault(_key(project_path), {})[plugin_id] = row
         _write_projects_data(data)
 
 
-# ---- whether its tool calls ask first (PN23) -----------------------------
+# ---- whether its tool calls ask first (PN23, PN48) -----------------------
 
 def _approval_path(name: str) -> str:
     return os.path.join(store_dir(), name, APPROVAL)
 
 
-def auto_approved(name: str) -> bool:
-    """True only when you ran `/plugin approval <name> auto`. Anything
-    else -- no file, a damaged one -- asks, which is the default the owner
-    chose."""
-    return read_versioned(_approval_path(name), STORE_VERSION).get(
-        "auto") is True
+def auto_approved(name: str, plugin_id: str, *,
+                  origin: Optional[str] = None) -> bool:
+    """True only when you ran `/plugin approval <id> auto` for THIS plugin
+    id (and origin when supplied). A missing file, a damaged one, a legacy
+    file lacking `"id"`, or one written for another plugin that used the
+    same short name all return False (fail-closed, PN48)."""
+    data = read_versioned(_approval_path(name), STORE_VERSION)
+    if data.get("auto") is not True:
+        return False
+    if data.get("id") != plugin_id:
+        return False
+    if origin is not None and data.get("origin") != origin:
+        return False
+    return True
 
 
-def set_auto_approved(name: str, on: bool) -> None:
+def set_auto_approved(name: str, plugin_id: str, on: bool, *,
+                      origin: Optional[str] = None) -> None:
     os.makedirs(os.path.join(store_dir(), name), exist_ok=True)
-    write_json_atomic(_approval_path(name), {
-        "version": STORE_VERSION, "auto": bool(on)})
+    payload = {"version": STORE_VERSION, "id": plugin_id, "auto": bool(on)}
+    if origin is not None:
+        payload["origin"] = origin
+    write_json_atomic(_approval_path(name), payload)
 
 
 # ---- settings ------------------------------------------------------------

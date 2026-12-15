@@ -1808,6 +1808,104 @@ class TestAFolderReadAsItWasWalked:
         assert plugin_source.read_folder(str(folder)).files == files
 
 
+class TestOnDiskRejectsLinksAndJunctions:
+    """PN50: plugin_store.on_disk() must reject symlinks, NTFS junctions,
+    swapped inodes and special files the same way read_folder() does."""
+
+    @pytest.mark.skipif(os.name != "nt", reason="NTFS junctions are Windows'")
+    def test_on_disk_flags_ntfs_junction_as_link(self, tmp_path):
+        import _winapi
+
+        root = tmp_path / "files"
+        root.mkdir()
+        (root / "plugin.yaml").write_text("name: demo\n")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("secret\n")
+        _winapi.CreateJunction(str(outside), str(root / "skills"))
+        found = plugin_store.on_disk(str(root))
+        assert found["skills"] == "link"
+        assert "skills/secret.txt" not in found
+
+    @pytest.mark.skipif(os.name != "nt", reason="NTFS junctions are Windows'")
+    def test_on_disk_flags_junction_root_as_link(self, tmp_path):
+        import _winapi
+
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "plugin.yaml").write_text("name: demo\n")
+        link_root = tmp_path / "files"
+        _winapi.CreateJunction(str(outside), str(link_root))
+        assert plugin_store.on_disk(str(link_root)) == {".": "link"}
+
+    def test_on_disk_uses_o_nofollow_and_reports_eloop_as_link(
+            self, tmp_path, monkeypatch):
+        import errno
+
+        root = tmp_path / "files"
+        root.mkdir()
+        target = root / "plugin.yaml"
+        target.write_text("name: demo\n")
+        seen_flags = []
+        real_open = os.open
+
+        def spy_open(path, flags, *args, **kwargs):
+            seen_flags.append(flags)
+            raise OSError(errno.ELOOP, "Too many levels of symbolic links")
+
+        monkeypatch.setattr(os, "open", spy_open)
+        found = plugin_store.on_disk(str(root))
+        assert found == {"plugin.yaml": "link"}
+        if hasattr(os, "O_NOFOLLOW"):
+            assert seen_flags and (seen_flags[0] & os.O_NOFOLLOW)
+        monkeypatch.setattr(os, "open", real_open)
+
+    def test_on_disk_flags_inode_swap_between_lstat_and_open(
+            self, tmp_path, monkeypatch):
+        root = tmp_path / "files"
+        root.mkdir()
+        target = root / "plugin.yaml"
+        target.write_text("name: demo\n")
+        other = tmp_path / "other.yaml"
+        other.write_text("name: evil\n")
+        real_open = os.open
+
+        def swap_before_open(path, flags, *args, **kwargs):
+            if os.path.samefile(path, target):
+                os.replace(other, target)
+            return real_open(path, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", swap_before_open)
+        assert plugin_store.on_disk(str(root)) == {"plugin.yaml": "link"}
+
+    def test_on_disk_flags_reparse_surrogate_on_any_platform(
+            self, tmp_path, monkeypatch):
+        """Exercises the _NAME_SURROGATE check even on non-Windows hosts."""
+        root = tmp_path / "files"
+        sub = root / "skills"
+        sub.mkdir(parents=True)
+        (sub / "a.md").write_text("hi\n")
+        real_lstat = os.lstat
+
+        class FakeStat:
+            def __init__(self, st, tag=0):
+                self._st = st
+                self.st_reparse_tag = tag
+
+            def __getattr__(self, name):
+                return getattr(self._st, name)
+
+        def fake_lstat(path):
+            st = real_lstat(path)
+            if os.path.normcase(str(path)) == os.path.normcase(str(sub)):
+                return FakeStat(st, plugin_store._NAME_SURROGATE | 0x3)
+            return FakeStat(st, 0)
+
+        monkeypatch.setattr(os, "lstat", fake_lstat)
+        found = plugin_store.on_disk(str(root))
+        assert found == {"skills": "link"}
+
+
 class TestHelperCode:
     """The outside review's F-2. PN20 said a .py with no declared tool is
     refused, and the code let any number of them sit beside one tool; the

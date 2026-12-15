@@ -38228,3 +38228,16 @@ plugin code.
   `tests/test_docs_consistency.py` and `tests/test_demo_bundle.py` pass; ruff is clean.
 - **Not run:** the bundle image test itself, which needs a Docker daemon. Its fix is main's,
   measured there in WSL by hiding 3.12 from PATH.
+
+## Batch 346 -- Plugins: rebase onto main (ROADMAP_v4 §153) and five security fixes (2026-12-15)
+
+Rebased PR #287 (`codex/plugin-integration`) from `5f695dd` (v0.3.13) onto `main` (`a9c9466`, v0.3.47),
+moved the plugin record to `docs/ROADMAP_v4.md` §153 (`PN1`-`PN51`, resolving the `PL1`-`PL7`
+collision with `ROADMAP_v3.md` §130), placed the three plugin config keys in
+`config_schema.OUTSIDE_PRESETS` (§141), and closed five security findings recorded as `PN47`-`PN51`:
+
+- **Process-mode confinement (`PN47`)**: `security/confine.py` drops `MAKE_CHAR`/`MAKE_BLOCK`/`MAKE_SOCK`/`MAKE_FIFO`/`IOCTL_DEV` from `_READ_WRITE`, uses `_READ_DATA` (no execute) on read-only workspaces, excludes `$HOME` and `~/.config/venastine` from `read_roots()`, blocks `prctl`, cross-process signals, SysV/POSIX IPC, non-INET or raw sockets, non-`AF_UNIX`/`SOCK_STREAM` `socketpair`, network endpoints when `network=False`, `CLONE_NEW*` flags on `clone` (with `ENOSYS` on `clone3`), and `truncate` when Landlock ABI < 3. `core/plugin_runner.py` applies `_confine(init)` before starting `_read_lines`. `core/plugin_tools.py` runs POSIX process runners in a new session (`start_new_session=True`) and kills the process group (`os.killpg`). `core/plugin_mcp.py` isolates writable scratch in `tmp/scratch` so `serve.json` and `stderr.log` sit outside the server's write root.
+- **ID- and origin-keyed approvals and grants (`PN48`)**: `core/plugin_store.py` keys `projects.json` grants by full `plugin_id` with origin checks, requires matching `id` (and `origin` when known) in `approval.json` (failing closed on legacy id-less files), atomically moves mismatched `approval.json` aside during `_commit()`, and purges every grant key (`record.id`, `plugin_id`, stored approval `id`, and legacy `name`) on `remove(..., purge=True)`.
+- **Bot comment state spoofing (`PN49`)**: `scripts/plugin_ci.py` neutralizes HTML comment delimiters (`<!--` / `-->`) in rendered body spans, fences, and full body text, fixes truncation budget to preserve the trailing footer, anchors `_state()` strictly to the final non-empty line, requires `github-actions[bot]` + `type == "Bot"` (when present) + `### Plugin review` header on multi-line comments, and clears `reviewed` unconditionally whenever `plugin:scan-reviewed` is absent. `.github/workflows/plugin-review.yml` sets `concurrency.cancel-in-progress: false`.
+- **`on_disk()` NTFS junctions and `O_NOFOLLOW` (`PN50`)**: `core/plugin_store.py` lstats `root` itself, treats Windows name-surrogate reparse points (`0x20000000`, including NTFS junctions) as `"link"` without descending, opens files with `O_RDONLY | O_BINARY | O_NOFOLLOW | O_NONBLOCK` (`ELOOP` -> `"link"`), verifies `os.fstat` `S_ISREG` and `(st_dev, st_ino)` match `lstat`, and checks `<store>/<name>` via `lstat` in `changes()`.
+- **Venastine credential-store scanner paths (`PN51`)**: `core/plugin_scan.py` adds `providers.db`, `secrets.json`, and `chatgpt_auth.json` to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS`.

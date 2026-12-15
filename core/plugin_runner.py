@@ -212,11 +212,12 @@ def main() -> int:
     os.dup2(null, 0)
     os.close(null)
     sys.stdout = sys.stderr
-    lines = queue.Queue()
-    threading.Thread(target=_read_lines, args=(protocol_in, lines),
-                     daemon=True).start()
-    first = lines.get()
-    if first is None:
+    # Read the init line on the main thread BEFORE starting the reader thread
+    # so `_confine(init)` runs while single-threaded: Landlock and prctl
+    # seccomp restrict the calling thread and every thread spawned after it
+    # (ROADMAP_v4 §153, PN47).
+    first = protocol_in.readline()
+    if not first:
         return 0
     try:
         init = json.loads(first)
@@ -230,6 +231,9 @@ def main() -> int:
         if reason:
             _write(out, {"type": "refused", "reason": reason})
             return 3
+    lines = queue.Queue()
+    threading.Thread(target=_read_lines, args=(protocol_in, lines),
+                     daemon=True).start()
     # AFTER the walls, so nothing the plugin ships is on the path while
     # they go up, and APPENDED, so the standard library always wins over a
     # module a plugin ships under the same name.
