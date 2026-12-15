@@ -37986,9 +37986,9 @@ every pass's input on every run.
 in a copy: the pass on by default, `every_claim` by default, routing on an unverified quote, routing on
 a falsifier not found, LOW claims tested, no cap on the listed sources, the 6a paragraph with the pass
 off, the settings recorded with it off, the search setting ignored, unverified or not-found evidence
-in 6a's feedback, and D1 ignoring a routed claim. FULL_SUITE_LINE ruff, bandit with its count check,
+in 6a's feedback, and D1 ignoring a routed claim. Full suite: 14,175 passed, 61 skipped, and the 12 host-only failures `main` has (10 Landlock in `test_confine`, 2 uv in `test_installers`). ruff, bandit with its count check,
 `version.py check` and `change_ledger.py check` pass; gitleaks finds only `hf_oauth_client_id`, as on
-`main`. CODEQL_LINE
+`main`. CodeQL reports 197 non-test alerts, the same set as `claude/forget-memory`.
 
 **Learned.** The rule that routes a claim has to be code the model cannot argue with, because a model
 asked for objections produces them; a verbatim quote from a page the run holds is the line between an
