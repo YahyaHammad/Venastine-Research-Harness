@@ -361,6 +361,9 @@ class HarnessConfig(_Model):
     # ROADMAP_v4 §152 (RF4). Off until a study shows what refusing a third
     # identical failing call does to a run.
     refuse_repeated_failures: StrictBool
+    # ROADMAP_v4 §161 (LS1). Off until a study shows what telling the model
+    # its remaining steps and spend does to a run.
+    show_limits_to_model: StrictBool
     # ROADMAP_v4 §153 (TE3). On by default, the owner's choice.
     check_tool_arguments: StrictBool
 

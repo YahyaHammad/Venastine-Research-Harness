@@ -48,6 +48,7 @@ import prompts.system_prompts as system_prompts
 from core import (
     agent_activity,
     interaction,
+    limits_line,
     live_runs,
     provider_errors,
     usage_view,
@@ -2545,6 +2546,19 @@ class RunAgentLoop:
                         if call.id not in refused:
                             repeats.record(call.name, call.input,
                                            outcome.result)
+
+                # ROADMAP_v4 §161 (LS3). Near a limit, the step's newest
+                # result says how much is left -- written before
+                # `_settle_one` persists it, so the stored row is the one
+                # the model read, and never into the system prompt, which
+                # heads the cached prefix (§151).
+                if config.SHOW_LIMITS_TO_MODEL:
+                    limits_line.attach(
+                        [outcome.result for _call, outcome in settled],
+                        limits_line.limits_line(
+                            steps_done=step + 1, max_steps=max_steps,
+                            tokens_used=total_tokens_used,
+                            token_cap=max_total_tokens))
 
                 # NA11. In the MODEL'S order, whatever order they finished in
                 # -- and EVERY row of the group recorded before ANY event is

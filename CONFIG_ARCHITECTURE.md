@@ -346,6 +346,23 @@ same way, and to change the arguments or take another approach.
 `false` by default (RF4): the owner wants it studied before it changes what a
 run does.
 
+### `show_limits_to_model`
+
+ROADMAP_v4 §161 (LS1-LS4). Whether the model is told how much of the turn's
+step limit (`max_steps`) and spend cap (settings.json `max_token_budget`) is
+left. Without it the turn simply stops at either, and a model that could not
+see the limit may spend its last steps starting work it cannot finish.
+
+- **Only near a limit** (LS2): from the step where a quarter or less of the
+  steps are left, or three quarters or more of the spend cap is used. The
+  spend part is shown only when a cap is set.
+- **In the newest tool result** (LS3), under the key `limits`, never in the
+  system prompt: the system prompt heads the cached prefix (`prompt_cache`),
+  and a count that changes every step written there would rewrite the cache.
+- **The limits still apply** (LS4): the line tells, the caps still stop.
+
+`false` by default (LS1), because it changes what the model is told.
+
 ### `check_tool_arguments`
 
 ROADMAP_v4 §153 (TE1-TE3). Whether a built-in tool's call is checked against
