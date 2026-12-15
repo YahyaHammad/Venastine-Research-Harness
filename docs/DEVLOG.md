@@ -37861,7 +37861,14 @@ stay in code. The two are compared once the benchmark runner (#333) lands (§163
   and so is readable, like every agent body. It was read first; it carries instructions to the
   general agent and no configuration or executable content.
 
-**Verification.** See the pull request: `tests/test_general_goals.py` (19) and the full suite.
+**Verification.** `tests/test_general_goals.py` (19) passes, and each of nine breakages made in a
+copy failed it: `goals` by default, the variant used for any agent or any tier, no fallback on an
+unreadable file, the prompt ignoring the setting, the variant restating the depth cap or dropping a
+leaf, the variant moved where it loads as an agent, and the schema taking any word. Full suite:
+14,076 passed, 61 skipped, and the same 12 host-only failures as `main`. ruff, bandit and its count
+check, `version.py check` and `change_ledger.py check` pass; gitleaks finds only the public
+`hf_oauth_client_id` that `main` has; CodeQL reports the same 195 non-test alerts as
+`claude/budget-signal`.
 
 **Learned.** A variant that changes the frontmatter too would measure two things at once. Keeping
 the second file to a body is what lets a comparison say the wording made the difference.
