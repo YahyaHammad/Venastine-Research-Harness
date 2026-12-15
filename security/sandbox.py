@@ -167,6 +167,10 @@ _LIMIT_CONTROLLERS = frozenset({"cpu", "memory", "pids"})
 # that SS24's check cannot be skipped by the name alone.
 _PODMAN_INFO_MARKER = "buildahVersion"
 
+# The line Docker's `info` prints under Server for a daemon that runs
+# Windows containers; Linux is the other value it prints there.
+_WINDOWS_DAEMON = re.compile(r"^\s*OSType:\s*windows\s*$", re.MULTILINE | re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class RuntimeProbe:
@@ -176,11 +180,16 @@ class RuntimeProbe:
     is None, for the unavailable message. `refused` marks the case worth a
     WARNING: a runtime WAS there and was turned away because it cannot
     enforce the limits, which a user can fix and would not otherwise learn.
+    `linux` is False only for a Docker whose `info` says it runs Windows
+    containers (ROADMAP_v4 §153): Docker Desktop on Windows can be switched
+    to them and still answers. The shell's sandbox does not read it yet;
+    plugin tools, whose image is a Linux one, do.
     """
 
     name: Optional[str]
     reason: str = ""
     refused: bool = False
+    linux: bool = True
 
 
 _runtime_probe: Optional[RuntimeProbe] = None
@@ -252,6 +261,9 @@ def _probe_container_runtime() -> RuntimeProbe:
             if why:
                 return RuntimeProbe(None, f"`docker` is Podman here, and "
                                           f"{why}", refused=True)
+        if (isinstance(docker.stdout, str)
+                and _WINDOWS_DAEMON.search(docker.stdout)):
+            return RuntimeProbe(DOCKER, linux=False)
         return RuntimeProbe(DOCKER)
 
     docker_why = ("Docker is not installed or did not answer"
@@ -353,6 +365,13 @@ def is_docker_available() -> bool:
     module docstring. The probe behind it runs once per process.
     """
     return container_runtime() is not None
+
+
+def runs_linux_containers() -> bool:
+    """Whether the runtime runs Linux containers: Podman always does, and
+    Docker unless its `info` says Windows. From the same one probe."""
+    probe = _probe()
+    return probe.name is not None and probe.linux
 
 
 # ---------------------------------------------------------------------------
@@ -3374,8 +3393,36 @@ def _docker_argv(
     *,
     session_timeout_s: Optional[int] = None,
     prompt_token: str = "",
+    workspace_access: str = "rw",
+    mounts: tuple = (),
+    keep_stdin: bool = False,
+    program: Optional[list] = None,
+    labels: tuple = (),
+    env: tuple = (),
+    user: Optional[str] = None,
 ) -> list[str]:
     """The container command line, for a one-shot run and for a session.
+
+    ROADMAP_v4 §153 (PN24) adds a plugin's tool runner and its dependency
+    build as callers, through the keyword arguments after *prompt_token*,
+    whose defaults are exactly what every shell path sent before them --
+    so a plugin's container is this function's container, with the
+    workspace mount narrowed and nothing widened:
+
+      workspace_access   "rw" (the shell's), "ro" for a read grant, or
+                         "none": no workspace mount at all, and so none of
+                         the read-only binds that protect paths inside it.
+      mounts             (host, container, "ro"|"rw") binds: the runner,
+                         the plugin's files and its dependencies, all
+                         read-only; only the build writes, into a fresh
+                         folder the store then moves into place.
+      keep_stdin         `-i`, the runner's JSON-lines pipe.
+      program            the argv after the image, in place of `bash -c`.
+      labels, env, user  which plugin a container is, its environment,
+                         and the build's `--user` on a rootful Docker.
+
+    The limits, the process label, `--network none` unless asked, the
+    image and PATH are not parameters, because no caller may change them.
 
     ONE builder (ROADMAP_v3 §49), so a background session cannot come to
     run in a laxer container than a one-shot command: a `--network none`
@@ -3427,7 +3474,17 @@ def _docker_argv(
                          always the one measured here rather than whatever
                          the text happened to start.
     """
+    if workspace_access not in ("rw", "ro", "none"):
+        raise ValueError(f"workspace_access is rw, ro or none, not "
+                         f"{workspace_access!r}")
     workspace_real = os.path.realpath(workspace_dir)
+    if workspace_access == "none":
+        workspace_mount = ["-w", "/tmp"]  # nosec B108 - the container's own /tmp, inside the container
+    else:
+        workspace_mount = [
+            "-v", f"{workspace_real}:{CONTAINER_WORKSPACE}"
+            + (":ro" if workspace_access == "ro" else ""),
+            "-w", CONTAINER_WORKSPACE]
 
     docker_args = [
         runtime, "run", "--rm",
@@ -3441,8 +3498,7 @@ def _docker_argv(
         # may run at once, so cleaning up "our" containers by the label
         # above would kill the other's sessions; this one scopes it.
         "--label", f"venastine.process={PROCESS_TOKEN}",
-        "-v", f"{workspace_real}:{CONTAINER_WORKSPACE}",
-        "-w", CONTAINER_WORKSPACE,
+        *workspace_mount,
         "--memory", f"{config.SANDBOX_MEMORY_MB}m",
         "--cpus", "1",
         "--pids-limit", str(config.SANDBOX_MAX_PIDS),
@@ -3453,9 +3509,13 @@ def _docker_argv(
     file_bytes = disk_guard.file_limit_bytes()
     if file_bytes:
         docker_args.extend(["--ulimit", f"fsize={file_bytes}"])
-    if session_timeout_s is not None:
+    for label in labels:
+        docker_args.extend(["--label", label])
+    if user:
+        docker_args.extend(["--user", user])
+    if session_timeout_s is not None or keep_stdin:
         docker_args.append("--sig-proxy=false")
-    if prompt_token:
+    if prompt_token or keep_stdin:
         docker_args.append("-i")
 
     if not network:
@@ -3465,32 +3525,46 @@ def _docker_argv(
     # ROADMAP_v3 §132 (CH1-CH5). The container's own flags, read through the
     # frozen posture like the .git mount below.
     docker_args.extend(_hardening_flags(runtime))
-    docker_args.extend(_venastine_hidden_mount(workspace_real))
-    # Kept separate from the line above because the two answer different
-    # questions: that one protects a PROJECT's `.venastine/`, this one
-    # protects the HARNESS -- its source, and the user-tier state that
-    # decides what it trusts and what it spawns. See
-    # security/protected_paths.py for the geometry and its limits.
-    docker_args.extend(protected_paths.readonly_mounts(workspace_real))
-    # ROADMAP_v3 §123 (WD3). The workspace's .git, which git runs hooks
-    # from on the HOST. Off only by `allow_git_writes`, read through the
-    # frozen posture like the backends are.
-    if not posture.current().allow_git_writes:
-        docker_args.extend(protected_paths.git_readonly_mounts(workspace_real))
-        # ROADMAP_v3 §140 (CD2). And every nested repository's, under the
-        # same switch, within the search's bounds.
-        nested = protected_paths.nested_git_dirs(workspace_real)
-        docker_args.extend(
-            protected_paths.nested_git_readonly_mounts(workspace_real, nested))
-        # ROADMAP_v3 §143 (HK4). And the files in those repositories' trees
-        # that git runs on the host -- the hooks path, `.husky`, pre-commit's
-        # and lefthook's configuration -- where they already exist, under
-        # the same switch and from the same search.
-        docker_args.extend(
-            git_hooks.hook_readonly_mounts(workspace_real, nested))
+    if workspace_access != "none":
+        docker_args.extend(_venastine_hidden_mount(workspace_real))
+        # Kept separate from the line above because the two answer different
+        # questions: that one protects a PROJECT's `.venastine/`, this one
+        # protects the HARNESS -- its source, and the user-tier state that
+        # decides what it trusts and what it spawns. See
+        # security/protected_paths.py for the geometry and its limits.
+        docker_args.extend(protected_paths.readonly_mounts(workspace_real))
+        # ROADMAP_v3 §123 (WD3). The workspace's .git, which git runs hooks
+        # from on the HOST. Off only by `allow_git_writes`, read through the
+        # frozen posture like the backends are.
+        if not posture.current().allow_git_writes:
+            docker_args.extend(
+                protected_paths.git_readonly_mounts(workspace_real))
+            # ROADMAP_v3 §140 (CD2). And every nested repository's, under the
+            # same switch, within the search's bounds.
+            nested = protected_paths.nested_git_dirs(workspace_real)
+            docker_args.extend(
+                protected_paths.nested_git_readonly_mounts(
+                    workspace_real, nested))
+            # ROADMAP_v3 §143 (HK4). And the files in those repositories' trees
+            # that git runs on the host -- the hooks path, `.husky`,
+            # pre-commit's and lefthook's configuration -- where they already
+            # exist, under the same switch and from the same search.
+            docker_args.extend(
+                git_hooks.hook_readonly_mounts(workspace_real, nested))
+    for host, inside, mode in mounts:
+        if mode not in ("ro", "rw"):
+            raise ValueError(f"a mount is ro or rw, not {mode!r}")
+        docker_args.extend(["-v", f"{os.path.realpath(host)}:{inside}"
+                            + (":ro" if mode == "ro" else "")])
 
     docker_args.extend(["-e", "PATH=/usr/bin:/bin:/usr/local/bin"])
+    for pair in env:
+        docker_args.extend(["-e", pair])
     docker_args.append(config.SANDBOX_DOCKER_IMAGE)
+    if program is not None:
+        # §153 (PN24). A plugin's argv is the harness's own runner or pip,
+        # never text a model wrote, so it takes no shell and no wrapper.
+        return docker_args + list(program)
     if session_timeout_s is not None:
         docker_args.extend(["timeout", "-k", "10", str(session_timeout_s)])
     if prompt_token:

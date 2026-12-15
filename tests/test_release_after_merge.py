@@ -430,8 +430,9 @@ class TestTheReleaseWorkflow:
         job = doc["jobs"]["release"]
         assert job["environment"] == "release"
         assert doc["permissions"] == {}
-        # pull-requests: read is for the labels of every merge a release
-        # covers (ROADMAP_v3 §122, RC1); it writes nothing.
+        # pull-requests: read is for covered merges' labels (ROADMAP_v3 §122,
+        # RC1) and the file list a plugin-only merge is judged by (ROADMAP_v4
+        # §153, PN38); it writes nothing.
         assert job["permissions"] == {"contents": "write",
                                       "pull-requests": "read"}
 
@@ -472,7 +473,9 @@ class TestTheReleaseWorkflow:
             "PR_LABELS": "${{ toJSON(github.event.pull_request.labels.*.name) }}",
             "PR_NUMBER": "${{ github.event.pull_request.number }}",
             "PR_MERGE_SHA": "${{ github.event.pull_request.merge_commit_sha }}",
-            "GH_TOKEN": "${{ github.token }}"}
+            "GH_TOKEN": "${{ github.token }}",
+            "PR_FILES": "${{ runner.temp }}/pr-files.txt",
+            "PR_CHANGED_FILES": "${{ github.event.pull_request.changed_files }}"}
         assert plan["run"] == "python scripts/release_after_merge.py plan"
 
     def test_one_release_at_a_time(self):

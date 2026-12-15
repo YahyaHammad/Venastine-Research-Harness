@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Optional, get_args
 
@@ -190,6 +191,26 @@ def _http_url_or_empty(value: Any) -> Any:
 
 #: `shell_classifier_url`: empty (not configured) or an http(s) base URL.
 ClassifierUrl = Annotated[str, BeforeValidator(_http_url_or_empty)]
+
+
+_GITHUB_REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
+
+
+def _github_repo(value: Any) -> Any:
+    """`owner/name`, the only shape the marketplace fetch builds URLs
+    from. Anything else -- a URL, a path, a stray space -- would be pasted
+    into an API path, so it is a startup failure instead."""
+    if isinstance(value, str) and not _GITHUB_REPO.fullmatch(value):
+        raise ValueError("must be a GitHub repository as owner/name")
+    return value
+
+
+#: `plugin_marketplace` (ROADMAP_v4 §153, PN11): a GitHub `owner/name`.
+GitHubRepo = Annotated[str, BeforeValidator(_github_repo)]
+
+#: `plugin_tool_isolation` (ROADMAP_v4 §153, PN24/PN25): where a plugin's
+#: tools run -- a container of their own, or a process of their own.
+PluginToolIsolation = Literal["container", "process"]
 
 #: "rederive" / "chain". Validated here AND in
 #: `config_loader.effective_compaction`, which checks the value a
@@ -458,6 +479,15 @@ class HarnessConfig(_Model):
 
     # -- MCP results -------------------------------------------------------
     mcp_max_event_bytes: PositiveInt
+
+    # -- Plugins (ROADMAP_v3 section 94) -----------------------------------
+    # All three are authority keys (PN10, PN11, PN25): one decides whether
+    # any third party's skills and agents reach a system prompt, one whose
+    # repository /plugin install calls reviewed, and one whether a plugin's
+    # code runs in a container or as a process on this computer.
+    plugins_enabled: StrictBool
+    plugin_marketplace: GitHubRepo
+    plugin_tool_isolation: PluginToolIsolation
 
     # -- Network limits (ROADMAP_v3 section 53) ----------------------------
     # One window for all three meters (IO8) and one ceiling each, in
@@ -801,6 +831,12 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "shell_classifier_max_risk",
     "shell_classifier_max_modification",
     "shell_classifier_max_network",
+    # ROADMAP_v4 §153 (PN10, PN11, PN25): whether plugins load at all,
+    # which repository's marketplace /plugin install reads, and whether a
+    # plugin's code runs in a container or as a process on this computer.
+    "plugins_enabled",
+    "plugin_marketplace",
+    "plugin_tool_isolation",
     "allow_insecure_sandbox_fallback",
     "auto_approve_sandbox_fallback",
     "allow_wsl_backend",
@@ -1262,6 +1298,16 @@ OUTSIDE_PRESETS = {
                         "PRESET_TOOL_LEAVES, and the rest ship on and stay",
     "tool_approvals": "a table; write and edit are PRESET_TOOL_LEAVES",
     "preset": "the base itself",
+    # ROADMAP_v4 §153 (PN10, PN11, PN25): plugin posture stays independent of
+    # shell/file presets so `permissive` never drops container isolation and
+    # `hardened` never erases the user's configured marketplace or plugins.
+    "plugins_enabled": "whether installed plugins load at all; a preset "
+                       "governs shell and file-tool posture, not plugins",
+    "plugin_marketplace": "which GitHub repository /plugin install fetches "
+                          "from: a choice of source, not of shell posture",
+    "plugin_tool_isolation": "where a plugin's tools run (container by "
+                             "default); kept out of presets so permissive "
+                             "never drops plugin container isolation",
 }
 
 #: The shipped values, which ARE the default preset: a test holds every one
