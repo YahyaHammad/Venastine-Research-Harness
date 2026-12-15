@@ -1,6 +1,6 @@
 """The reasoning effort a benchmark run asks for.
 
-ROADMAP_v4 §15x, the effort decision. `run --effort LEVEL` sets the effort for every
+ROADMAP_v4 §167, the effort decision. `run --effort LEVEL` sets the effort for every
 trial, and leaving it out means `high`, not "whatever the tested commit's
 config.yaml says". Two runs are compared to learn what a change in the
 code did; if each ran at its own commit's default, a branch that changed

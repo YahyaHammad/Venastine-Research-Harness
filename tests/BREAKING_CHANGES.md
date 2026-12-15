@@ -6811,7 +6811,7 @@ the only reason it lands now is that the review happened now.
 | ~~`test_critic_routing_sends_3a_3b_6c_to_critic_model`~~ | `test_critic_routing_sends_3a_3b_6b_to_critic_model` | Batch 285. Renamed for the passes it asserts: the critic runs 3a, 3b and 6b, and 6c makes no model call |
 | **The fake `models` endpoint records its options** | `test_a_window_retrieve`, `test_an_anthropic_effort_retrieve` | Batch 284 (MW2). `retrieve` and `list` take `**options` and `get` takes `config`; each call appends `(method, options)` to `.options` |
 
-## The benchmark runner (ROADMAP_v4 §15x, batch set at merge)
+## The benchmark runner (ROADMAP_v4 §167, batch set at merge)
 
 | Change | Test | Fix |
 |---|---|---|

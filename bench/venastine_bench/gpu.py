@@ -1,6 +1,6 @@
 """Tasks that ask for a GPU, so a run leaves them out unless told to.
 
-ROADMAP_v4 §15x, the GPU decision. A task asks for GPUs in its task.toml
+ROADMAP_v4 §167, the GPU decision. A task asks for GPUs in its task.toml
 (`[environment] gpus = N`). On a machine with no NVIDIA runtime Docker
 cannot start its container, and the trial ends as an infrastructure
 error that says nothing about the agent (the first smoke run on the VPS:

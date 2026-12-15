@@ -262,7 +262,7 @@ class TestTheCounts:
 
 
 class TestTheEffort:
-    """ROADMAP_v4 §15x BR11: Harbor's --effort reaches the harness."""
+    """ROADMAP_v4 §167 BR11: Harbor's --effort reaches the harness."""
 
     def test_a_level_becomes_the_harnesss_flag(self, tmp_path, monkeypatch, packed):
         agent = _agent(tmp_path, monkeypatch, reasoning_effort="max")
@@ -304,7 +304,7 @@ class TestTheSetupTime:
 
 
 class TestFindingGpuTasks:
-    """ROADMAP_v4 §15x BR12, against Harbor's own dataset and download
+    """ROADMAP_v4 §167 BR12, against Harbor's own dataset and download
     code: a local dataset goes through the same calls a registry suite
     does, without the network."""
 

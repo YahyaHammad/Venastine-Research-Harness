@@ -412,7 +412,7 @@ class TestTheRunCommand:
 
 
 class TestTheEffort:
-    """ROADMAP_v4 §15x BR11: one effort for every trial, high by default,
+    """ROADMAP_v4 §167 BR11: one effort for every trial, high by default,
     through Harbor's own option so both arms get it."""
 
     @pytest.fixture(autouse=True)
@@ -459,7 +459,7 @@ class TestTheEffort:
 
 
 class TestGpuTasks:
-    """ROADMAP_v4 §15x BR12: GPU tasks are left out unless --gpu, on any
+    """ROADMAP_v4 §167 BR12: GPU tasks are left out unless --gpu, on any
     machine, and the run says which."""
 
     def test_a_task_asking_for_a_gpu_is_found(self):
