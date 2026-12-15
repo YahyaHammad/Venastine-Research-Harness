@@ -93,6 +93,14 @@ refuse_repeated_failures: false
 # limits still end the turn where they did. Off until it has been studied.
 show_limits_to_model: false
 
+# Whether a research pass is offered report_problem, to tell whoever reads the
+# report what got in its way: a failing tool, a source it may not read,
+# instructions that disagree. Each report is a line in the run's trace and in
+# problems.md, which report.md links from its first line. Research pipeline
+# passes only. Off until it has been studied, because it changes what the
+# model in a pass is offered.
+report_problems: false
+
 # Whether a built-in tool's call is checked against the tool's own schema
 # before it runs: a missing required argument, or a value that is not one of
 # the values the argument lists. A call that fails the check is not run, and
@@ -1434,6 +1442,8 @@ hf_oauth_client_id: "3a823316-767d-4abe-8e55-6c0354ce2c27"
 # providers.json before it is offered at all (ROADMAP_v3 §81, IM6).
 # read_source pages through the files you supplied for a research run, and
 # is offered only in a run that has some (ROADMAP_v3 §113, WT3).
+# report_problem is offered only when `report_problems` is on, and then only
+# to a research pass (ROADMAP_v4 §164, PB1-PB2).
 # Every registered tool must appear in BOTH tables or the harness refuses
 # to start (D24).
 tool_permissions:
@@ -1470,6 +1480,7 @@ tool_permissions:
   ask_user: true
   todo_write: true
   read_source: true
+  report_problem: true
 
 # AUTHORITY -- whether each tool needs a human yes before it runs. Approval ORs
 # across every layer, so a true here is a one-way ratchet that can only
@@ -1514,3 +1525,4 @@ tool_approvals:
   ask_user: false
   todo_write: false
   read_source: false
+  report_problem: false

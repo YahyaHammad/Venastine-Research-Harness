@@ -69,6 +69,7 @@ from tools.builtin import (
     propose_skill,
     read_source,
     remember,
+    report_problem,
     shell,
     shell_sessions,
     symbolic_math,
@@ -172,7 +173,8 @@ class ToolRegistry:
         self._injectable.pop(tool_name, None)
 
     def _advertised(self, name: str, spec, context,
-                    images: bool = False, *, supplied: bool = False) -> bool:
+                    images: bool = False, *, supplied: bool = False,
+                    problems: bool = False) -> bool:
         """The two §15 filters, shared by schemas() and
         headless_hidden(): policy allowability plus the tool's own
         "nothing to act on" signal -- and, since ROADMAP_v3 §81 (IM6), a
@@ -192,6 +194,10 @@ class ToolRegistry:
         # ROADMAP_v3 §113 (WT3): read_source, where the run has supplied
         # files for it to read. DEFAULTS FALSE for images' reason above.
         if spec.reads_supplied and not supplied:
+            return False
+        # ROADMAP_v4 §164 (PB1): report_problem, where the run keeps a
+        # problem log. DEFAULTS FALSE for the same reason.
+        if spec.reports_problems and not problems:
             return False
         return True
 
@@ -255,6 +261,7 @@ class ToolRegistry:
         images: bool = False,
         *,
         supplied: bool = False,
+        problems: bool = False,
     ) -> bool:
         """Whether schemas() would advertise this tool right now.
 
@@ -283,7 +290,7 @@ class ToolRegistry:
         if spec is None:
             return False
         if not self._advertised(tool_name, spec, context, images,
-                                supplied=supplied):
+                                supplied=supplied, problems=problems):
             return False
         return not (callable_only
                     and self.approval_needed(tool_name, {}, context)
@@ -296,6 +303,7 @@ class ToolRegistry:
         images: bool = False,
         *,
         supplied: bool = False,
+        problems: bool = False,
     ) -> list[dict]:
         """What gets sent to the LLM's `tools` parameter each call.
 
@@ -328,6 +336,9 @@ class ToolRegistry:
           * supplied (ROADMAP_v3 §113, WT3) -- whether this run holds files
             the user supplied. A tool that declares `reads_supplied` is
             dropped when it does not.
+          * problems (ROADMAP_v4 §164, PB1) -- whether this run keeps a
+            problem log, which only a research pass does. A tool that
+            declares `reports_problems` is dropped when it does not.
 
         WHAT callable_only GUARANTEES, stated because the converse does not
         hold and #158 is what assuming it costs: it means SOME call shape
@@ -342,7 +353,8 @@ class ToolRegistry:
         """
         return [spec.schema for name, spec in self._tools.items()
                 if self.is_advertised(name, context, callable_only,
-                                      granted, images, supplied=supplied)]
+                                      granted, images, supplied=supplied,
+                                      problems=problems)]
 
     def mcp_approvals(self) -> dict[str, bool]:
         """Approval requirements for connected MCP tools allowed by global policy."""
@@ -1118,6 +1130,12 @@ registry.register(ToolSpec("view_image", file_ops.VIEW_IMAGE_TOOL_SCHEMA, file_o
 # opens nothing itself. `reads_supplied` keeps it off every run that holds
 # none. Ungated: it can reach only what the user put in that run's folder.
 registry.register(ToolSpec("read_source", read_source.TOOL_SCHEMA, read_source.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, reads_supplied=True))
+# ROADMAP_v4 §164 (PB1, PB2). Keeps a report in the research run's problem
+# log, which only a research pass has; `reports_problems` keeps it off every
+# other thread. Ungated: it changes nothing but that log. Offered only when
+# `report_problems` is on, because it changes what the model in a pass is
+# offered.
+registry.register(ToolSpec("report_problem", report_problem.TOOL_SCHEMA, report_problem.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, reports_problems=True, available_check=report_problem.available))
 registry.register(ToolSpec("write", file_ops.WRITE_TOOL_SCHEMA, file_ops.write_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("write"), approval_notice=file_ops.approval_notice_for("write"), request_payload=file_ops.request_payload_for("write"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
 registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("edit"), approval_notice=file_ops.approval_notice_for("edit"), request_payload=file_ops.request_payload_for("edit"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
 # §28: approval_notice carries the capability profile into the prompt.

@@ -45,6 +45,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§161. Near the end of a turn, the model is told how much of its limits is left** - **(BUILT on branch `claude/budget-signal`; batch number set at merge)** (the loop stopped a turn at `max_steps` and at the spend cap without the model ever seeing either, so a model near the end could start work it had no steps left to finish)
 - **§162. The general agent can run with goal-based instructions, picked in config** - **(BUILT on branch `claude/general-goals`; batch number set at merge)** (`general.md` spells out each step of delegating, and an article on agent harnesses advises stating the goal and leaving the steps to a capable model; there was no way to try the other wording)
 - **§163. Three comparisons are planned before anything changes, and each minor release is audited first** - **(WRITTEN on branch `claude/study-plans`; plans and a checklist line, no code; batch number set at merge)** (an article on agent harnesses questioned fixed multi-stage pipelines and overlapping tools; the owner chose to measure both before changing either, to compare §162's two general agent instructions once the benchmark runner lands, and to audit the prompts and the harness for dated text before each minor version)
+- **§164. A research pass can report a problem with what it was given, and the report links them** - **(BUILT on branch `claude/report-problem`; off by default; batch number set at merge)** (a pass that could not read a source, found its instructions contradicting each other or was missing a tool had nowhere to say so but its own answer, where it reads as part of the research)
 
 ---
 
@@ -606,3 +607,49 @@ builds up in prompts and in harness code, and the `claude-api` skill's `prompt-a
 - **SP2's counts need study runs with real models**; mock runs call whatever the mock says.
 - **The audits are not run by CI.** They need a model and judgement, so the line is a checklist item,
   and nothing checks that it was done.
+
+---
+
+## §164. A research pass can report a problem with what it was given, and the report links them
+
+**From a review of Venastine against an article on agent harnesses, decided with the owner and
+built on branch `claude/report-problem`** (2026-12-15). The article suggests giving the model a way
+to say that something about its own setup is wrong: an instruction it cannot follow, a source it
+cannot reach, a tool it needs and does not have. In Venastine a research pass could only write that
+into its answer, where it reads as part of the research, and the person reading the report found
+it, if at all, inside the prose. Nothing kept such a remark apart or counted it.
+
+### Decisions (PB1-PB5)
+
+| # | Decision |
+|---|---|
+| **PB1** | **`report_problem` is offered to research pipeline passes only** (the owner's choice, A). The orchestrator gives the run's authorization bundle a problem log, `_pass_problems` hands each research pass its own view of it, and a tool marked `reports_problems` is advertised only where a log is present. A conversation turn, a study's agent arm and a subagent get none, so the tool is never offered where nothing would read what it records |
+| **PB2** | **Off by default, through its own key, `report_problems: false`** (the owner's choice, A, of three). Off is the rule for a change to what the model sees. The tool ships allowed in `tool_permissions`, as `propose_skill` does beside `propose_skills` (§156), because every tool that ships off there is a security posture the presets decide (ROADMAP_v3 §141), and this one reads, writes and runs nothing; the other two options were making it a preset leaf, or exempting it from that check. With the key off the orchestrator keeps no log and the tool's `available_check` hides it. `tool_approvals.report_problem` is `false` because the tool writes only to the run's own trace. Turned on, the pass is told to report each problem once and carry on, and not to use it for doubts about the research question |
+| **PB3** | **The run's trace is the record, with no database column** (the owner's choice, A). Each problem kept is one `Problem reported by <pass>[ (blocking)]: <text>` line in `run.trace`, and the log is the in-memory list beside it. A resumed run rebuilds the list from those lines, so a pass that already reported something is not asked to again |
+| **PB4** | **One line of at most 600 characters, at most 20 a run, and a pass's repeat of its own report is refused.** A longer report is cut with an ellipsis and the tool says so; a repeat or a full log answers `recorded: false` with the reason, so a loop on the tool costs a step, not the trace |
+| **PB5** | **`problems.md`, linked from the first line of `report.md`** (the owner's choice, B). The page lists each problem in the model's words with its pass and says to check them against `trace.md`. `report.md`, its PDF and the scout report open with one line saying how many problems were reported, how many blocking, and linking the page; a run with none writes neither |
+
+### Built (branch `claude/report-problem`)
+
+- **`tools/builtin/report_problem.py`** (new): the tool, its schema and its `available_check`
+  (PB1, PB2, PB4).
+- **`core/problem_log.py`** (new): `ProblemLog`, the trace lines, `problems_page` and `report_link`.
+  A leaf with no project imports (PB3-PB5).
+- **`tools/base.py`, `tools/context.py`, `tools/registry.py`**: `ToolSpec.reports_problems`,
+  `RunInfo.problems`, and the `problems` argument that `schemas()` and `is_advertised()` take (PB1).
+- **`core/approval.py`, `core/loop.py`, `core/reasoning/orchestrator.py`**: the log on
+  `RunAuthorization`, built by the orchestrator and handed to each research pass (PB1).
+- **`core/reasoning/output_writer.py`**: `problems.md` and the opening line (PB5).
+- **`config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`**: `report_problems` (PB2), and
+  `report_problem` in both tool tables.
+- **`docs/changes/report-problem.jsonl`**: the change ledger's prediction (§154).
+- **Tests**: `tests/test_report_problem.py` (31).
+
+### Gap register (§164)
+
+- **Not compared on real models.** Whether models use the tool for problems with their setup, or
+  for doubts about the question it tells them to leave out, needs runs with it on.
+- **A study's agent arms get no log.** With the tool on, the pipeline arm can report problems and
+  the agent arms cannot, so a study run with it on compares more than the arms.
+- **A conversation turn cannot report one.** The owner chose research passes only; a chat that
+  hits the same problems still says so in its answer.

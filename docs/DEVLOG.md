@@ -37894,3 +37894,32 @@ need the whole suite; ruff, `version.py check` and `change_ledger.py check` pass
 
 **Learned.** Two of the six proposals were questions, not changes, and writing them down as plans
 with a measure keeps them from being decided by taste later.
+
+## Batch (number set at merge) -- A research pass can report a problem with what it was given, and the report links them (ROADMAP_v4 §164, PB1-PB5) (2026-12-15)
+
+**Found.** A research pass that could not read a source, met instructions that contradicted each
+other or lacked a tool could only say so in its answer, where it reads as part of the research. The
+person reading the report had no list of such remarks and no count.
+
+**Decided with the owner.** A `report_problem` tool for research pipeline passes only (PB1), off by
+default through its own key, `report_problems` (PB2). Each problem is a line in the run's trace plus an in-memory list, with no database
+column (PB3), and the report links a separate `problems.md` from its first line (PB5). One line of
+600 characters, 20 a run, no repeats from the same pass (PB4).
+
+**Built.** `tools/builtin/report_problem.py` and `core/problem_log.py`; the log on the run's
+authorization bundle, handed to each research pass; `problems.md` and the opening line in the output
+writer; `report_problems` and the two tool-table keys.
+
+**Verification.** `tests/test_report_problem.py` (31) passes. Nine breakages each failed it when made
+in a copy: the setting on by default, the tool or the orchestrator ignoring it, the tool offered
+without a log, a pass not handed its log, no trace line, no repeat check, no cap, and no link in
+`report.md`. Full suite: 14,107 passed, 61 skipped, and the 12 host-only failures `main` has (10
+Landlock in `test_confine`, 2 uv in `test_installers`). ruff, bandit with its count check, `version.py
+check` and `change_ledger.py check` pass; gitleaks finds only `hf_oauth_client_id`, as on `main`;
+CodeQL reports the same 195 non-test alerts as `claude/study-plans`.
+
+**Learned.** A tool that ships off in `tool_permissions` is, by the presets' check, a security
+posture; one that is off only until it is studied needs its own key, as `propose_skills` already
+showed. The full suite found this, not the targeted run. The trace already survives a resume, so keeping the problems as trace lines gave
+resume for nothing: the list is rebuilt from the lines rather than stored twice.
+
