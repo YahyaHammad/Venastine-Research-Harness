@@ -529,7 +529,7 @@ said how many steps or tokens were left.
 - **Elapsed time is not shown.** The loop has no wall-clock limit to show; a study run's own time
   limit, where one is set, is outside the loop.
 - **A pipeline pass's single call** never reaches a tool step, so it never carries the line.
-- **Not studied yet.** The key is off until a study compares runs with it on and off (§164).
+- **Not studied yet.** The key is off until a study compares runs with it on and off.
 
 ---
 
@@ -568,7 +568,8 @@ question for a measurement, and there was no second wording to measure.
 
 - **Not compared yet.** The setting stays `process` until a comparison shows which wording does
   better. Studies (§115) run the pipeline and the baseline prompt, not the general agent, so no
-  study arm can compare the two yet; how to compare them is the owner's open choice.
+  study arm can compare the two yet. The owner chose to ship both now and compare them once the
+  benchmark runner (#333) lands; the plan is with the other study plans that follow this section.
 - **The agent's description is shared.** The catalog line other agents read is `general.md`'s,
   which describes the process; it is accurate for both, but it is not written for the variant.
 

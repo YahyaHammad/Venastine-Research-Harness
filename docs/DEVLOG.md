@@ -37834,7 +37834,7 @@ line appears once a quarter or less of the steps are left or three quarters of t
   its CONFIG_ARCHITECTURE section.
 - **`docs/changes/limits-line.jsonl`**, the prediction and how it will be measured.
 
-**Verification.** See the pull request: `tests/test_limits_line.py` (15) and the full suite.
+**Verification.** `tests/test_limits_line.py` (15) passes. The full suite gives 14057 passed and 61 skipped, with the same 12 host-only failures `main` has here (10 in `test_confine`, which needs Landlock, and 2 in `test_installers`, which needs `uv`). Six deliberate breakages were each caught by a test: the key on by default, the threshold at 0.5, the line on the first result instead of the newest, the key ignored, spend ignored, and the line never written. ruff, bandit and its count check, `version.py check` and `change_ledger.py check` pass; gitleaks finds only the public `hf_oauth_client_id` that `main` has too, and CodeQL's security-and-quality suite adds no alert in a file this change touches.
 
 **Learned.** Where a line goes matters as much as what it says. In the system prompt this one would
 have cost the whole cached prefix on every step; at the end of the newest result it costs a sentence.
@@ -37849,7 +37849,7 @@ never spawn `general`) that the code already enforces.
 **Decided with the owner.** A second, goal-based body picked in config, `process` by default (GG1);
 only the harness `general` agent is affected (GG2); a missing variant file falls back with a warning
 (GG3); the variant sits outside `agents/builtin/` so it is never an agent of its own (GG4). The caps
-stay in code. How the two are compared is still open with the owner.
+stay in code. The two are compared once the benchmark runner (#333) lands.
 
 **Built.**
 - **`agents/variants/general-goals.md`** (new) and **`agents/manager.instructions_for()`**, the
