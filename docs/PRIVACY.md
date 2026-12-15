@@ -48,7 +48,7 @@ Only explicit external calls you configured or the model chose:
 * **LLM provider** — the prompt + tool results are sent to the provider your session uses (an entry such as `ANTHROPIC`, `OPENAI`, or your OpenAI-compatible endpoint at `API_URL`). Anything key-shaped in a tool result is redacted first; an object's key is a name and is not rewritten, so a credential a tool or MCP server returned *as* a key is sent with the result (ROADMAP_v3 §131).
 * **Tool fetches** — `web_search` (via `ddgs` → DuckDuckGo/Brave/etc.), `fetch_url` (direct HTTP GET), `arxiv_search`, and any **MCP server** you listed in `mcp.json` (stdio `command` or http `url`/`headers`). Each is a real HTTP/process call; the target site/server sees the request.
 * **The other models you choose** (ROADMAP_v3 §136). Each of these is a further provider seeing research content, and each is chosen by you -- by a command or in `config.yaml`, never by a project's `settings.json`:
-  * the **critic** (`/critic`, or `critic_model`): Passes 3a, 3b and 6b of every research run, which is each claim, the sources it cites and what those passes fetch while checking it;
+  * the **critic** (`/critic`, or `critic_model`): Passes 3a, 3b and 6b of every research run, and Pass 5b when `falsification_pass` is on, which is each claim, the sources it cites and what those passes fetch while checking it;
   * the **subagent model** (`/submodel`): the task a spawned subagent is given and everything its tools return;
   * an **ensemble** (`ensemble_mode` with `ensemble_models`): Pass 1's prompt, once for each provider in the roster;
   * the **decision model** of the `classified` shell mode (`shell_classifier_*`): the command and the project path, never the agent's stated reason;

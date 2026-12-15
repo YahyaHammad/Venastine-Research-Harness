@@ -60,6 +60,8 @@ def test_the_other_ways_content_reaches_another_model_are_named():
     assert "ensemble_models" in leaves
     assert "shell_classifier_" in leaves and "classified" in leaves
     assert "Passes 3a, 3b and 6b" in leaves
+    # ROADMAP_v4 §168: Pass 5b runs on the critic too, when it runs at all.
+    assert "Pass 5b when `falsification_pass` is on" in leaves
 
 
 def test_the_critic_passes_named_are_the_ones_the_critic_runs():
@@ -70,7 +72,7 @@ def test_the_critic_passes_named_are_the_ones_the_critic_runs():
     routed = set(re.findall(
         r'_run_pass_with_json_retry\("(Pass \w+)", [^,]+, critic_model, '
         r'critic_provider', source))
-    assert routed == {"Pass 3a", "Pass 3b", "Pass 6b"}
+    assert routed == {"Pass 3a", "Pass 3b", "Pass 5b", "Pass 6b"}
 
 
 def test_routers_are_said_to_pass_requests_on():

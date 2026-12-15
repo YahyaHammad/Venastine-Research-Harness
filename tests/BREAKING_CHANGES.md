@@ -21,6 +21,7 @@ other name.
 |---|---|---|
 | **A sixth JSON pass checks claim ids: Pass 5b** | `test_every_id_checking_pass_is_handed_the_ids` | FP1. The list of id-checking passes gains `Pass 5b` between `Pass 4` and `Pass 6a`; a pass mock that answers by pass id needs a `Pass 5b` answer only with `falsification_pass` on |
 | **`PipelineRun` carries `falsification`, and a resume point saves it** | `test_a_routed_claim_is_revised_once_and_keeps_its_tier` | FP2. A test that compares a run's fields or a resume point exactly expects the `falsification` key, `{}` when the pass is off |
+| **The critic runs Pass 5b too, and nine passes answer in JSON** | `test_the_critic_passes_named_are_the_ones_the_critic_runs`, `test_the_other_ways_content_reaches_another_model_are_named`, `test_the_json_passes_it_lists_are_the_pipelines`, `test_the_critic_passes_it_names_are_the_pipelines` | FP1. PRIVACY.md, ASKING.md, README.md and `/critic`'s lines name Pass 5b "when `falsification_pass` is on"; a new pass routed to the critic adds itself to all four |
 | **The settable scalar count is 208** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | FP4 and FP5 added `falsification_pass` and `falsification_search`. A later key moves the figure and ARCHITECTURE.md's "all N settable scalars" |
 
 ## A conversation can forget one of its own memories (batch number set at merge, ROADMAP_v4 §165)

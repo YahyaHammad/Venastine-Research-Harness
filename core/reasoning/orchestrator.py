@@ -2471,7 +2471,9 @@ def stream_deep_research_pipeline(
         if config.FALSIFICATION_PASS and not done("Pass 5b"):
             tested = falsification.select(run.claims)
             if tested:
-                answer = _parse_json_response((yield from _run_pass_with_json_retry("Pass 5b", falsification.pass_input(user_query, tested, corpus, config.FALSIFICATION_SEARCH), critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in tested], effort=effort, activity=activity, **via("Pass 5b"))))
+                falsify_input = falsification.pass_input(
+                    user_query, tested, corpus, config.FALSIFICATION_SEARCH)
+                answer = _parse_json_response((yield from _run_pass_with_json_retry("Pass 5b", falsify_input, critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in tested], effort=effort, activity=activity, **via("Pass 5b"))))
                 run.falsification = falsification.apply(tested, answer, corpus)
                 _note_entries_outside_the_batch(
                     run, tested, answer, pass_id=falsification.PASS_ID,

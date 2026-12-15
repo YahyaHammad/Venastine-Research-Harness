@@ -2097,8 +2097,8 @@ D27 made the compaction section's values defaults that `settings.json` and
 `/compact --strength N` can override. **THIS KEY IS NOT ONE OF THEM.** A
 `settings.json` `compaction` block accepts seven keys
 (`core/config_loader._KNOWN_COMPACTION`, listed in `README.md`'s compaction
-table), and an unknown nested key RAISES, so `compaction: {trigger_fraction:
-0.9}` is a startup error rather than an override.
+table), not `trigger_fraction`, and an unknown nested key RAISES, so
+`compaction: {trigger_fraction: 0.9}` is a startup error rather than an override.
 
 How much of the model's context window a thread may fill before
 compaction folds it. `thresholds()` reaches it through

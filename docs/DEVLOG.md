@@ -37956,3 +37956,45 @@ of `memories.manager`, the pattern `remember.py` already uses and CodeQL already
 grows with the list, so the harness lengthens every label together until none match twice. Refusing
 an unknown or ambiguous label before the approval prompt keeps the user from being asked about a
 memory nobody can name.
+
+## Batch (number set at merge) -- A claim is tested by looking for what would show it false (ROADMAP_v4 §168, FP1-FP5) (2026-12-15)
+
+**Found.** Every pass looked for support: Pass 4 checks that a claim's sources say what it says and
+Pass 5 scores how strong they are, but none asked what would be true if the claim were false. ROADMAP_v3
+§114 designed the pass on 2026-12-05 (FP1-FP4) and nothing had built it: no open PR or pushed branch
+held it, and two docs lines listed it as still to do.
+
+**Decided with the owner.** §114's four decisions stand: a pass after Pass 5 on factual and synthesis
+claims (FP1), disconfirming evidence routing a claim to Pass 6a and deducting nothing (FP2), the
+prompt naming inference from absence, near-equivalent terms and overreach (FP3), off by default and
+kept only if a §115 study shows it helps (FP4). On 2026-12-15 the owner picked where it looks (FP5):
+the run's own sources first and the web only where they settle nothing, with the web for every
+observation as a setting; and took the defaults for the rest -- MEDIUM and HIGH claims only, the critic
+model, the name Pass 5b after the tiers, routing only on a found falsifier with a verbatim-verified
+quote, and a §115 arm to measure it.
+
+**Built.** `core/reasoning/falsification.py` (selection, input, the routing rule, Pass 6a's feedback);
+`prompts/falsification.md` and `prompts/revise_falsification.md`; Pass 5b in `orchestrator.py`, with
+D1 flagging a routed claim; the payload's shape, the resume point, the settings record (only when on)
+and `05b_falsification.json`; `falsification_pass` and `falsification_search`. Pass 5b runs on the
+critic model, so PRIVACY.md, ASKING.md, README.md and `/critic`'s messages name it among the passes the
+critic receives, when the pass is on. The records live on
+`PipelineRun`, not the claim, because every pass is shown `vars(claim)` and a field there would change
+every pass's input on every run.
+
+**Verification.** `tests/test_falsification.py` (33) passes. Thirteen breakages each failed it when made
+in a copy: the pass on by default, `every_claim` by default, routing on an unverified quote, routing on
+a falsifier not found, LOW claims tested, no cap on the listed sources, the 6a paragraph with the pass
+off, the settings recorded with it off, the search setting ignored, unverified or not-found evidence
+in 6a's feedback, and D1 ignoring a routed claim. FULL_SUITE_LINE ruff, bandit with its count check,
+`version.py check` and `change_ledger.py check` pass; gitleaks finds only `hf_oauth_client_id`, as on
+`main`. CODEQL_LINE
+
+**Learned.** The rule that routes a claim has to be code the model cannot argue with, because a model
+asked for objections produces them; a verbatim quote from a page the run holds is the line between an
+objection and a finding. `CONFIG_ARCHITECTURE.md` sat 95 bytes under its cap, so the new section came
+with a trim of `compaction_trigger_fraction`'s introduction rather than a higher cap. The privacy
+test that reads the critic's passes off the orchestrator matched only a call whose input had no comma
+in it, so the first version of Pass 5b, called with its input built inline, reached the critic without
+PRIVACY.md naming it and without the test noticing; `test_question_guide`'s looser pattern caught it.
+The input is now built on its own line, which the privacy test reads.
