@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## Plugins: confinement, ID-keyed grants, CI state, junctions, and credential paths (batch 346, ROADMAP_v4 §166, PN47-PN51)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Plugin process-mode seccomp/Landlock restricts sockets, `clone`/`clone3`, IPC, signals, `prctl`, device ioctls, and ABI<3 `truncate`; runner confines before starting reader thread** | `test_an_internet_stream_or_dgram_socket_only_with_the_network`, `test_raw_and_other_non_stream_dgram_sockets_are_refused`, `test_socketpair_allows_only_unix_stream`, `test_network_endpoints_refused_without_network_grant`, `test_clone_blocks_namespace_flags_and_clone3_returns_enosys`, `test_truncate_refused_when_landlock_lacks_truncate`, `test_tracing_mounting_signaling_ipc_and_kernel_controls_are_refused`, `test_read_write_excludes_special_nodes_and_device_ioctls`, `test_scratch_dir_is_separate_from_serve_spec_and_stderr_log` | PN47. `plugin_seccomp_program()` accepts `deny_truncate=` and uses explicit Linux x86_64 errnos (`1`, `38`); MCP servers receive `tmp/scratch` as writable scratch while `serve.json` and `stderr.log` stay in `tmp/`. |
+| **Plugin approvals and per-project grants are keyed by full `plugin_id` and origin rather than short `name`** | `test_approval_and_grants_never_inherit_across_plugin_ids_or_origins`, `test_legacy_approval_without_id_fails_closed` | PN48. `grant()`, `set_grant()`, `auto_approved()`, and `set_auto_approved()` require matching `plugin_id` (and `origin` when provided); legacy `approval.json` files without `"id"` fail closed and `_commit()` moves stale mismatched files aside. |
+| **Plugin review bot comment state is strictly anchored to the trailing footer and PR text neutralizes HTML comment markers** | `test_forged_marker_in_core_filename_is_neutralized_and_ignored`, `test_state_reads_only_anchored_trailing_footer_line`, `test_other_bot_workflow_comment_is_not_treated_as_review_comment`, `test_absent_label_clears_remembered_reviewed_sha`, `test_truncated_comment_preserves_only_real_footer`, `test_workflow_does_not_cancel_in_progress_label_checks` | PN49. `_state()` rejects markers not on the final non-empty line, `_is_bot_review_comment()` requires `github-actions[bot]` and `### Plugin review` on multi-line comments, `review()` clears `reviewed` whenever `plugin:scan-reviewed` is absent, and `plugin-review.yml` sets `cancel-in-progress: false`. |
+| **`plugin_store.on_disk()` flags NTFS junctions/reparse surrogates, opens with `O_NOFOLLOW`, and verifies `fstat` inode parity** | `test_on_disk_flags_ntfs_junction_as_link`, `test_on_disk_flags_junction_root_as_link`, `test_on_disk_uses_o_nofollow_and_reports_eloop_as_link`, `test_on_disk_flags_inode_swap_between_lstat_and_open`, `test_on_disk_flags_reparse_surrogate_on_any_platform` | PN50. A fake `os.open` or `os.lstat` in a test that mocks `on_disk()`'s I/O must accept `O_NOFOLLOW` and preserve `(st_dev, st_ino)` across `lstat` and `fstat`. |
+| **`plugin_scan.py` flags `providers.db`, `secrets.json`, and `chatgpt_auth.json` as high-severity credential targets** | `test_code_reading_venastine_secret_files_is_high`, `test_skill_naming_or_exfiltrating_venastine_secret_files_is_high` | PN51. Added to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS` alongside `providers.json` and `.env`. |
+
 ## NUL is not a terminal (batch 345, ROADMAP_v3 §150)
 
 | Change | Test | Fix |
@@ -560,6 +570,136 @@ other name.
 | ~~Take the `_` out of that test's long run~~ | `test_the_stateless_shape_is_linear_on_a_megabyte` | **Breaks nothing since batch 268.** Until then it took about 441 s, because the input side's URL scan was quadratic on one alphanumeric run (TECHNICAL_DEBT 117); `test_the_scan_is_linear_on_a_long_run` times that scan now |
 
 ---
+
+## Plugins, the security round: CI and releases (batch 275)
+
+| Change | Test | Fix |
+|---|---|---|
+| Accept `plugin:scan-reviewed` for whatever head is live, or call `plugin_ci.review` without the event's head | `TestTheHeadALabelWasAddedOn` | `review(event_head=)`, read by `cmd_review` from GITHUB_EVENT_PATH; the test helper passes the fake's head |
+| Leave the bot's own release:skip on a pull request that now changes the harness | `TestTheBotsOwnReleaseSkip` | the comment's state records `skip`; `Review.skip_added`, `skip_note` |
+| Validate a plugin's folder name and not its category folders, or put a folder in the comment raw | `TestACategoryFolder` | `plugin_format.parse_id`; `plugin_ci._span` |
+| Decide a plugin-only release skip on the merge's own files | `TestTheReleaseLooksSinceTheLastOne`, `test_the_plan_reads_the_file_list` | `release_after_merge.changed_since_release`; the test fakes git with `fake_git` |
+| Run plugin-review.yml for any branch, or install its PyYAML unhashed | `TestWhereTheReviewRuns` | `branches: [main]`; `scripts/plugin-review-requirements.txt` |
+
+## Plugins, the security round: MCP servers (batch 274)
+
+| Change | Test | Fix |
+|---|---|---|
+| Start a plugin's MCP server straight from the SDK's stdio transport | `TestTheRelay`, `test_lines_that_are_not_json_rpc_reach_no_log`, `test_a_flood_of_them_stops_it`, `test_a_line_that_never_ends_stops_it` | PN45: `plugin_mcp._PluginClient` starts `core/plugin_relay.py`, which starts the server |
+| Mark a server broken on -32000 or -32001 without asking it | `test_its_own_broken_code_leaves_it_running`, `test_a_ping_decides` | PN46: `MCPClient._answers`; a refused ping is an answer |
+| Return an MCP error's text unbounded | `test_its_error_is_bounded_as_a_result_is` | `mcp_client.client._bounded_error` |
+| Accept a standard-library module as a plugin's server, or leave a server's arguments unread | `TestWhatAServerMayRun` | `plugin_format._code_files`; `plugin_scan._server_args` |
+| Add a tool to the test server without listing it | `test_a_valid_plugin_of_servers_validates` | `SERVED` and `LISTED` name the four new hostile tools |
+
+## Plugins, the security round: the format, the folder and the modal (batch 273)
+
+| Change | Test | Fix |
+|---|---|---|
+| Follow an NTFS junction in a `--from` folder, or read a walked file by its path again | `test_a_junction_is_refused_like_a_link`, `test_a_file_swapped_after_the_walk_is_not_read`, `test_a_fifo_swapped_in_does_not_hang_the_read` | `plugin_source._linked`, `_read_walked`: identity and size checked on the open file |
+| Read a plugin's frontmatter with `yaml.safe_load` | `test_a_key_written_twice_refuses_the_install`, `test_the_other_tiers_read_as_they_always_have` | `_parse_frontmatter(strict=True)` for the plugin tier: PN2's loader |
+| Stage a plugin whose store path passes 259 characters on a Windows without long paths | `test_it_is_refused_before_anything_is_staged`, `test_long_paths_or_another_system_take_it` | `plugin_store.path_problem`, before `stage` |
+| Let a number JSON cannot hold exactly reach `math.isfinite` or `str()` | `TestANumberJSONCannotHold` | `plugin_format._whole`, `MAX_EXACT_INT` |
+| Treat only Cc, Cf, Cs, Zl and Zp as hidden | `TestCharactersThatDrawNothing` | `ansi.BLANK` and `ansi.selector_run`, read by the format, the modal's reveal and the scanner |
+| Leave a `tools/` helper module unnamed in the modal | `TestHelperCode` | PN20 amended; `_tool_lines` takes the files |
+| Pass `min_harness` when the version cannot be read | `TestAVersionThisInstallCannotRead` | PN18: it refuses |
+| Answer no for the TUI's `/plugin` on the UI thread | `TestTheOnlyCommandThatAsks` | `tui.app._plugin_confirm_on_the_ui_thread` raises by name |
+
+## Plugins, the security round: the scanner (batch 272)
+
+| Change | Test | Fix |
+|---|---|---|
+| Accept a plugin `.py` that declares an encoding other than UTF-8, or scan one as UTF-8 text | `test_python_reads_different_code_from_the_scanner`, `test_the_format_refuses_any_encoding_but_utf8`, `test_an_install_refuses_it_before_any_modal`, `test_the_scanner_says_so_on_its_own` | PN43: `plugin_format.python_encoding_problem`, by `tokenize.detect_encoding` |
+| Cut a modal's or a review comment's findings by position, so later rules or files drop off | `test_the_tools_exec_is_listed_however_many_skills_lead_it`, `test_every_high_rule_in_every_file_gets_a_line`, `test_the_list_grows_no_further_than_its_ceiling`, `test_the_modal_lists_it`, `test_the_review_comment_lists_it` | PN44: `plugin_scan.listed`, used by both |
+| Fold findings into "and N more like ..." without saying what differs | `test_a_count_row_names_what_it_folds` | `_Collector.close` names lines and the different details; `Finding.count` marks the row |
+| Resolve only imports when naming what code calls | `TestCodeThatSpellsWhatItReaches` | `_const` folds constant strings; `_qualified` follows importers, getattr, namespaces and simple assignments |
+| Match plugin.yaml and mcp.json as raw lines only, or a phrase line by line | `TestTheTextTheModelReads` | `plugin_format.yaml_strings`; `_WRAP` joins wrapped lines |
+| Judge a lock's age or wheels by every file of a release | `TestTheFilesTheLockPins` | the pinned files, by sha256; a hash PyPI does not list is `unknown-hash` |
+| Let a PyPI or OSV answer in the wrong shape raise, or read an unreadable upload time as old | `TestAnAnswerInTheWrongShape` | `_release_files`, `_Shape`: listed as unchecked |
+| Answer a test's PyPI lookup without the file's `digests` | every lock test | the fake answers in PyPI's shape; conftest's `plugin_scan_lookups` lists a wheel for each pinned hash |
+
+## Plugins, the review fixes (batch 255)
+
+| Change | Test | Fix |
+|---|---|---|
+| Delete a `.staging-*` folder without asking whether a live process holds its lock | `test_a_staging_folder_in_use_is_not_swept`, `test_another_processs_staging_survives_until_it_ends`, `test_an_interrupted_install_is_swept` | PN42: `sweep_leftovers()` and `_take_abandoned`. A test that wants a folder swept releases its lock first, as a dead process does |
+| Read, change and write `registry.json` or `projects.json` outside `plugin_store._locked()`, or let a read fail for want of it | `test_a_change_waits_for_another_process_holding_the_store` | PN42: a change raises `StoreBusy` after `LOCK_WAIT_S`; a read reads anyway |
+| Write the registry after a commit's old folders are deleted, or leave its failure out of the rollback | `test_a_replacement_whose_registry_cannot_be_written_keeps_the_old`, `test_a_first_install_whose_registry_cannot_be_written_leaves_nothing`, `test_install_over_a_registry_held_open_says_so_and_keeps_the_old` | PN42: the registry is the commit's last step |
+| Iterate a registry or project map without checking it is a mapping, or use a registry key as a path | `test_a_malformed_registry_reads_as_nothing_installed`, `test_malformed_project_choices_read_as_none` | `plugin_store._plain_name` |
+| Run a plugin tool or server tool another session turned off here | `test_a_plugin_turned_off_by_another_session_does_not_run`, `test_a_server_tool_turned_off_by_another_session_does_not_run` | PN9: `plugin_tools.disabled_here`, at every call |
+| Tell a plugin from Git or a folder to reinstall by its id | `test_a_stale_build_names_the_install_that_rebuilds_it`, `test_a_build_for_somewhere_else_is_refused` | `plugin_tools.reinstall_command` |
+| Offer plugin tools on a Docker that runs Windows containers | `test_docker_running_windows_containers_runs_no_plugin_tool`, `test_docker_running_windows_containers_is_known` | `RuntimeProbe.linux`, default True, so `RuntimeProbe("docker")` still runs Linux containers |
+| Compare a plugin's paths whole rather than folder by folder, case-folded, or accept a device name as a plugin name | `test_folders_a_case_folding_disk_cannot_hold_are_refused`, `test_one_folder_may_hold_many_files`, `test_a_windows_device_name_is_no_plugin_name` | PN1, PN3 |
+| Let a YAML error that is not a YAMLError leave the manifest or frontmatter parser | `test_yaml_the_loader_cannot_build_is_a_format_error`, `test_frontmatter_the_parser_cannot_build_is_a_problem` | `RecursionError` and `ValueError` are format problems |
+| Take the shared MCP loop apart from holding it | `test_a_held_loop_is_never_stopped_under_its_holder`, `test_connect_takes_the_loop_only_by_holding_it` | `mcp_client.client._hold` returns the loop it registered against |
+| Return from `plugin_ci.check_plugin` before the loader reads the plugin's skills and agents | `test_a_skill_every_install_refuses_fails_the_check` | the install's own `config_loader.preview_plugin` |
+| Skip `read_project_doc` inside a `.plugin` folder opened as the project itself | `test_a_plugin_opened_as_the_project_is_readable` | PN37, the owner's call: the rule guards a copy inside a project |
+
+## Plugins, slice 4: the marketplace's CI (batch 252)
+
+| Change | Test | Fix |
+|---|---|---|
+| Filter a core workflow's trigger by path | `test_no_trigger_filters_by_path`, `test_every_other_job_needs_the_decision` | PN32: a `changes` job decides; deploy_gate.py refuses a path-filtered push trigger |
+| Check out, import or run the pull request's code in plugin-review.yml | `test_nothing_refers_to_the_head`, `test_every_checkout_is_the_base_without_credentials`, `test_code_that_would_leave_a_mark_leaves_none` | PN34: files fetched as data, read with `ast` |
+| Put an event value inside a `run:` line of plugin-review.yml | `test_event_values_reach_the_script_through_env_only` | PN34: through `env:` |
+| Import `plugin_source`, or anything that reaches `config`, from the review | `test_the_review_needs_only_the_format_and_the_scanner` | `plugin_ci.blob_sha`; the workflow installs PyYAML alone |
+| Let `plugin:scan-reviewed` survive a new commit, count from someone without write access, or trust a record anyone else wrote | `test_a_new_commit_removes_it`, `test_one_without_write_access_is_removed`, `test_a_record_anyone_else_wrote_counts_for_nothing` | PN34 |
+| Mention or ask maintainers from the pull request's own manifest | `test_those_of_record_are_mentioned_and_writers_asked`, `test_a_new_plugin_has_none_of_record` | PN34: the base branch's manifest |
+| Put author-written text in the comment outside a code fence | `test_author_text_is_fenced_where_mentions_and_markdown_do_nothing` | PN34 |
+| Read a plugin's own tests as its review, or require them | `test_its_own_tests_wait_for_a_container`, `test_none_are_required` | PN35: the harness's checks count; the author's tests are optional |
+| Drop the runner's `check` message or the listing comparison | `test_each_tool_module_imports_and_defines_run`, `test_each_server_serves_what_its_listing_says`, `test_a_schema_the_listing_changed_fails` | PN35 |
+| Install into the store of whoever runs `plugin_ci.py test` | `test_the_command_installs_into_a_home_of_its_own` | PN35: a throwaway HOME |
+| Pass a lookup that did not answer | `test_a_lookup_that_fails_is_unchecked_not_passed`, `test_a_lookup_that_did_not_answer_fails`, `test_an_unanswered_lookup_is_said_to_say_nothing` | PN33, PN36 |
+| Let `/plugin install --from` reach PyPI or OSV from the suite | `test_a_folders_lock_is_looked_up_and_said_to_be`, and the offline guard on any `--from` test with a lock | Keep conftest's autouse `plugin_scan_lookups`; a test of the lookups passes its own `fetcher` |
+| Let `read_project_doc` read inside a `.plugin` folder | `test_a_plugins_files_are_not_readable`, `test_the_documented_doc_read_bound_is_not_understated` | PN37 |
+| Release or redeploy for a plugin-only merge | `test_no_label_is_skip`, `test_a_part_label_still_asks_for_one`, `test_against_the_live_build`, `test_nothing_is_sent` | PN38 |
+| Hold plugins/ to the harness's lint, bandit, CodeQL or docs gates | `test_ruff_bandit_and_codeql_leave_it_alone`, `test_the_docs_gates_walk_skips_plugins_but_not_the_template` | PN40 |
+| Give release.yml more than the file list | `test_the_key_lives_in_the_release_environment` | Its permissions are `contents: write` and `pull-requests: read` since batch 252 |
+
+## Plugins, slice 3: MCP servers (batch 251)
+
+| Change | Test | Fix |
+|---|---|---|
+| Read a plugin's mcp.json with `mcp_client.config` or a plain `json.loads` | `test_the_reader_is_strict`, `test_every_problem_is_reported` | PN27: `plugin_format.parse_mcp_json` |
+| Accept `url`, `headers`, another `type`, or a command but `python` | `test_a_remote_server_is_deferred_not_refused_for_good`, `test_a_server_is_python_and_other_commands_are_deferred` | PN29. Deferred by the owner, so the slice that adds them replaces the refusal; until then keep the sentence that says deferred |
+| Advertise what a server says about its tools, or a tool its listing leaves out | `test_tools_register_from_the_listing_and_nothing_starts` | PN28: the model reads the listing |
+| Let a server tool take a name another tool of the plugin has, case aside | `test_tool_names_are_one_namespace` | PN28 |
+| Leave a server running once its grant is taken back or its plugin turned off | `test_an_access_change_starts_it_again_with_the_new_grant`, `test_turning_the_plugin_off_unregisters_and_stops_its_servers` | PN30: `plugin_tools.stop` and `stop_all` stop servers too |
+| Stop the MCP loop while another client is connected | `test_one_client_leaving_keeps_the_loop_for_another` | PN30: `_hold` and `_release` around `_shutdown_loop` |
+| Restart a server over an error it sent | `test_broken_means_below_the_servers_own_answer`, `test_the_servers_own_errors_leave_it_running` | PN30: only `_BROKEN_CODES` and the transport mark it |
+| Let a server's descriptor 0 or 1 be the pipe | `test_descriptor_1_and_a_child_are_not_the_wire` | PN29: the launcher swaps both, as the tool runner does |
+| Read `1e6` in plugin.yaml as text, or keep half of a surrogate pair | `test_a_number_reads_as_json_reads_it`, `test_a_half_pair_in_any_field_is_refused` | PN31 |
+| Add a module-level table to `core/plugin_mcp.py` | `tests/test_process_memos.py` | Reset it in `plugin_mcp.reset()`, which `PROCESS_MEMOS` calls |
+
+## Plugins, slice 2: tools (batch 250)
+
+| Change | Test | Fix |
+|---|---|---|
+| Run a plugin's code to learn its tools | `test_a_tool_is_read_without_running_its_code` | PN20: the manifest declares every tool |
+| Name a plugin tool anything but `plugin__<plugin>__<tool>`, or past 64 characters | `test_the_whole_name_is_held_to_the_providers_64`, `test_the_prefix_comes_apart_one_way` | PN20 |
+| Accept a requirements line that is not an exact pin with a hash | `test_anything_but_a_hashed_pin_is_refused` | PN22: a full lock, installed with `--require-hashes --only-binary=:all:` |
+| Build dependencies before the yes, or commit after pip refused | `test_the_build_comes_after_the_yes`, `test_a_failed_build_installs_nothing` | PN22 |
+| Mount the workspace or open the network past the project's grant, or the grant past the manifest | `test_a_read_grant_mounts_it_read_only`, `test_a_stored_grant_is_capped_by_a_narrower_reinstall`, `test_access_cannot_pass_the_declaration` | PN21 |
+| Let a plugin tool run unasked without `/plugin approval auto` | `test_a_plugin_tool_is_allowed_and_asks_by_default`, `test_auto_approval_is_per_plugin_and_at_once` | PN23 |
+| Change the shell's container argv while adding a plugin path | `test_the_shells_argv_is_unchanged_by_default`, and the argv tests in `tests/test_shell.py` | PN24: each new `_docker_argv` keyword defaults to what the shell sent |
+| Let a child of the runner inherit the protocol's pipe | `test_a_tool_may_start_a_process` | PN24: the runner reads a private copy and points descriptor 0 at the null device; on Windows a child inheriting the pipe hangs |
+| Run `process` isolation on Linux without its walls, or let a UNIX socket through | `TestTheWallsHold`, `test_never_a_unix_netlink_or_packet_socket` | PN25: enforce, else refuse |
+| Keep a runner across a reinstall, an access change or an uninstall | `test_reinstalling_replaces_the_runner`, `test_access_changes_the_grant_and_restarts_the_runner`, `test_uninstall_and_disable_remove_the_tool` | PN26 |
+| Add a module-level table to `core/plugin_tools.py` | `tests/test_process_memos.py` | Reset it in `plugin_tools.reset()`, which `PROCESS_MEMOS` calls |
+| Add a key under the Plugins block of `config.yaml` | `test_the_key_is_an_authority_key_with_a_sentence`, `test_the_config_command_gates_every_posture_key` | As slice 1's row below; the counts are 24 authority keys and 171 settable scalars |
+
+## Plugins, slice 1 (batch 249)
+
+| Change | Test | Fix |
+|---|---|---|
+| Load a manifest with `yaml.safe_load`, or let an alias, a repeated key or an unknown field through | `test_aliases_are_refused`, `test_a_repeated_key_is_refused`, `test_an_unknown_key_is_refused_not_ignored` | The manifest parser is part of the boundary (PN2); keep `plugin_format.load_yaml` |
+| Load a plugin whose files changed since install | `test_a_changed_plugin_does_not_load` | `plugin_store.loadable` checks every recorded hash (PN8) |
+| Load a plugin's skill or agent under its bare name | `test_skills_and_agents_load_under_the_plugin_name`, `test_a_plugin_cannot_shadow_a_builtin` | Everything a plugin adds is prefixed (PN4); `_plugin_definition` renames |
+| ~~Install a plugin that ships MCP servers before slice 3~~ | ~~`test_a_plugin_with_mcp_servers_is_refused_before_the_modal`~~, ~~`test_mcp_servers_are_held_back_before_any_download`~~ | Gone with PN5's list in slice 3 (batch 251); `test_an_invalid_mcp_json_is_refused_before_the_modal` and `test_a_server_outside_the_format_is_refused_before_any_download` took their places. Slice 2 (batch 250) took tools and dependencies off the list |
+| Download a file before the tree is checked, or skip the blob hash | `test_a_link_in_the_tree_is_refused_before_any_download`, `test_a_byte_that_differs_from_the_commit_is_refused` | PN12 |
+| Build the modal from the files rather than the staged parse | `test_the_modal_lists_what_will_load`, `test_a_broken_skill_refuses_the_install` | PN15: `config_loader.preview_plugin` |
+| Write anything before the yes | `test_no_writes_nothing`, `test_an_interrupted_cli_question_is_a_no` | Stage, ask, then commit (PN15) |
+| Add or rename a `/plugin` subcommand | `test_it_offers_subcommands_then_ids_then_keys_then_values`, `test_only_list_info_and_install_need_the_network` | `plugin_commands.SUBCOMMANDS` and `_NETWORK` together |
+| Add a key under the Plugins block of `config.yaml` | `test_both_are_authority_keys_with_a_sentence`, `test_the_config_command_gates_every_posture_key` | Mark it `AUTHORITY --`, add it to `HARNESS_AUTHORITY_KEYS` and `AUTHORITY_EFFECT`, and move the counts |
 
 ## The `classified` shell approval mode (batch 248)
 

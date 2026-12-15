@@ -135,6 +135,14 @@ _SPECS = (
     # with its name, inside the slash panel's 50 at 80x24.
     CommandSpec("network", "network data used against its limits"),
     CommandSpec("new", "start a new thread"),
+    # ROADMAP_v4 §166 (PN15-PN19). Both shells: installing is a trust
+    # decision, and a line terminal makes it as much as the TUI does.
+    CommandSpec("plugin", "install and manage plugins from the marketplace, "
+                          "a folder or a Git URL",
+                "[list [category] | info <id> | install <id> | "
+                "install --from <folder-or-git-url> [--path <name.plugin>] | "
+                "uninstall <id> [--purge] | "
+                "disable <id> | enable <id> | config <id> [<key> <value>]]"),
     # ROADMAP_v3 §125. TUI only, /connect's reason: the editor is a form.
     CommandSpec("providers", "add, edit or remove a model provider",
                 absent={CLI: _IN_THE_TUI}),

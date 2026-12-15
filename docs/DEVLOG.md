@@ -37351,3 +37351,893 @@ capped at half the budget, does not shrink with its inputs. Reading the factor o
 constants keeps the claim true if they change.
 
 The branch keeps `main`'s 0.3.46, and the pull request is labelled `release:skip`.
+
+## Batch 249 -- Plugins, slice 1: the format, the store, `/plugin` and its trust modal (2026-11-08)
+
+**Asked.** The owner asked for a plugin system and described it before any design. A plugin adds
+tools (with their own dependencies), skills, agents, MCP servers and settings of its own. It never
+touches a core file and cannot alter the core runtime. It is pulled from GitHub, since there is no
+serving infrastructure, and the marketplace is this repository's `plugins/` folder, nested to any
+depth. `/plugin install` and `/plugin uninstall` sit behind a trust modal. CI tests only changed
+plugins. A bot flags a pull request that touches `plugins/` and anything else. A plugin-only merge
+is `release:skip`. A scan flags suspicious plugins. External plugins can be installed. There is a
+standard format and a guide. The owner then asked for slice 1 of the six-slice plan they approved.
+ROADMAP_v4 §166 records the whole design.
+
+**Measured first.**
+
+- **Separate containers against one shared container, for plugin tools.** Measured under rootless
+  Podman 5.7 in WSL, then, at the owner's request, under Docker Desktop 29.7.2 once its daemon was
+  up. Each plugin was one idle Python process, which is what a tool runner is between calls.
+  - Podman, separate vs shared: 17 vs 17 MB for three plugins, 38 vs 33 MB for eight.
+  - Docker, separate vs shared: 31 vs 23 MB for three plugins, 72 vs 41 MB for eight. Each
+    container adds a `containerd-shim` of 4.6-7 MB, against Podman's 0.44 MB `conmon`.
+  - A container starts in 0.3-1.0 s; eight start in parallel in about a second.
+  - A kept-alive runner's call through `docker run -i` took 0.6 ms (median).
+  - The owner's rule was separate containers if the difference is minimal, and it is.
+- **Tools load from a static import list** in `tools/registry.py`, so a plugin's tool can only
+  join by a route the harness builds; slice 2's runner is that route.
+- **Skills and agents are discovered once,** in `config_loader.initialize`, and every consumer
+  reads the cached dicts through getters. A refresh that replaces those two dicts is therefore
+  enough for an install to take effect at once.
+- **`~/.config/venastine` is already a protected path**: the shell sandbox mounts it read-only
+  and the file tools refuse to write it unasked. So the store inherits that protection by living
+  there.
+- **GitHub's raw host and its trees API are all the installer needs.** One commit, the root tree
+  and the recursive `plugins` subtree, then each file at that commit, checked against its git
+  blob hash.
+
+**The owner's decisions.** Through the question tool, over four rounds on 2026-11-08:
+
+- tools in a container per plugin by default, from the shell's own image and argv builder, never
+  an image a plugin names, with an authority key to fall back to own process and venv (warned in
+  the modal: no Landlock off Linux);
+- workspace access declared and granted per project; tool calls ask, with a per-plugin opt-out;
+- the `.plugin` suffix, `plugin.yaml`, names prefixed by the plugin;
+- a failing boundary check with a label and a comment, never a closed pull request;
+- high-severity scanner findings fail, and a `plugin:scan-reviewed` label clears a false
+  positive;
+- all plugins tested when the runtime changes and weekly;
+- on everywhere, with `/plugin disable` per project;
+- settings through `/plugin config <id>`, never in `config.yaml`;
+- external plugins in the first version;
+- and for slice 1:
+  - refuse a plugin that ships tools, MCP servers or dependencies;
+  - `plugins_enabled` on by default;
+  - the marketplace as a key;
+  - a reinstall replaces after the modal.
+
+**Built.** Decisions PN1-PN19 in §166.
+
+- **The format module,** `core/plugin_format.py`, pure, so slice 4's scanner can import it:
+  - the id and folder rules;
+  - the manifest, read by a safe YAML loader with aliases and duplicate keys refused;
+  - the file set and its limits;
+  - the settings schema and its parser.
+- **The store,** `core/plugin_store.py`, in `~/.config/venastine/plugins/`:
+  - the registry with every file's SHA-256, so a changed plugin stops loading (PN8);
+  - staging, and a replacement that puts the old files back if the move in fails;
+  - per-project switches and settings.
+- **The fetch,** `core/plugin_source.py`:
+  - the marketplace at one resolved commit, with the tree checked before any download and each
+    file checked against its blob hash;
+  - a folder install, which skips and names `.git/` and `__pycache__/`.
+- **The command,** `core/plugin_commands.py`: `/plugin` with list, info, install, uninstall,
+  disable, enable and config, its trust modal text, and its panel offers.
+- **The loader,** `core/config_loader.py`:
+  - a plugin tier between user and project, with names prefixed;
+  - `refresh_plugins()`;
+  - `preview_plugin()`, which reports a definition the parser would skip with the parser's own
+    sentence.
+- **Two authority keys,** `plugins_enabled` and `plugin_marketplace`.
+- **`/plugin` in both shells.** In the TUI, `list`, `info` and `install` run in a worker and ask
+  through `ConfirmScreen`, with No focused. The CLI prints the modal's text and asks y/N.
+- **The guide,** `docs/PLUGINS.md`, the template `docs/plugin-template/example.plugin`, and
+  `plugins/README.md`.
+
+**Found by running it.** The first run of the settings tests refused a setting named `on`, which
+YAML 1.1 reads as `true`. The refusal was right, and its sentence now says why.
+
+**Not changed.** No tool, MCP or workflow code. Nothing reads a plugin's settings yet. The
+marketplace holds no plugin.
+
+**Verification.**
+
+- **Full suite:**
+  - Run on Windows, in a venv built from `main`'s requirements, with `AGENT_WORKSPACE` unset,
+    after the same setup as tests.yml's checkout (`providers.json` from its template,
+    `config.yaml` with LF endings).
+  - Result: 9383 passed, 89 skipped, none failed. That is 9472, the stated count.
+- **The first full run failed 8 tests,** none a behaviour break:
+  - the settable-scalar count (168 to 170) and the authority-key count (21 to 23);
+  - the decision ids PN1-PN19, before §166 was written;
+  - the ARCHITECTURE tree and the stated test counts;
+  - `plugin_source._trees`, a process-lifetime memo that no fixture reset. It is now in
+    `PROCESS_MEMOS`.
+  - Then `read_project_doc`'s counted bound: 68 documents, not 65. The three new ones (the
+    guide, the marketplace page and the template's README) were read before the number moved,
+    as that paragraph asks. A merged plugin will move the count again; that is in §166's gap
+    register for slice 4.
+- **The new tests:** 162. One skips here: the link test, since this Windows machine cannot make a
+  symbolic link. CI's Linux runs it.
+- **Breakages:** 24 of 24 deliberate breakages each turned a named test red. Two of the test's
+  first answers were wrong and were fixed before the pass:
+  - the first run of the settings tests used a setting named `on`, which the strict reader
+    rightly refused;
+  - drafting the mutation table showed the panel test could not tell a half-typed number. Its
+    input never prefixed the current value, so offering the value anyway would have passed. It
+    now asserts that typing `3` against a current `3` offers nothing.
+- **Other gates:**
+  - ruff is clean on the whole tree.
+  - bandit has 0 new findings against the rewritten baseline, with the new files scanned, and
+    its count check is green.
+  - gitleaks is clean on an export of the tracked and staged files, with CI's config.
+  - pip-audit was not run, since no dependency moved.
+- **End to end, outside the suite:** the template plugin was installed from its folder into a
+  throwaway HOME, declined, accepted, configured, disabled, enabled, replaced and uninstalled.
+  The modal text, the settings carry-over and the store left behind were read rather than
+  assumed.
+- **Not done here:**
+  - no install from the real marketplace, which holds no plugin yet (slice 6);
+  - no Linux run, which CI does;
+  - no TUI screenshot of the modal, which `ConfirmScreen` draws as for `/init` and `/forget`.
+
+## Batch 250 -- Plugins, slice 2: tools, in a container per plugin (2026-11-09)
+
+**Asked.** The owner asked to start slice 2 of the plugin system, a plugin's tools, from the
+record ROADMAP_v4 §166 kept so a later slice needs no transcript.
+
+**Four answers first.** Through the question tool, before anything was built. The owner took the
+recommendation each time:
+
+- a tool's name, description and schema live in `plugin.yaml`, not in its Python module, so
+  nothing of a plugin runs to describe it;
+- `requirements.txt` is a full lock with hashes, installed with `--require-hashes
+  --only-binary=:all:`;
+- `process` isolation on Linux enforces the grant with Landlock and seccomp, or refuses the call;
+- the opt-out from asking is `/plugin approval <id> ask|auto`, kept in the store.
+
+**Measured first.**
+
+- Killing `docker run -i`'s client ended the container within a second under Docker Desktop
+  29.7.2 and rootless Podman 5.7, and closing its stdin ended it at once. So the runner needs no
+  `timeout` wrapper; it has an idle exit as a backstop.
+- pip's `--target` install into a bind mount works under both, from Windows too, with no links in
+  what it writes, and imports back from a read-only mount under `python -I -S`.
+- WSL's 6.6 kernel has Landlock ABI 3, which has no TCP rules, so the network wall there has to
+  be seccomp's.
+
+**Built.** Decisions PN20-PN26 in §166.
+
+- **The format:** `tools:` and `access:` in the manifest, read by the same strict parser, and the
+  lock's parser (PN20-PN22). Tools and `requirements.txt` leave PN5's list; `mcp.json` stays on
+  it.
+- **The runner,** `core/plugin_runner.py`: the one program that runs a plugin's code, standard
+  library only, mounted read-only in the container (PN24).
+- **The host side,** `core/plugin_tools.py`:
+  - registration as `plugin__<plugin>__<tool>`, asking by default;
+  - the grant asked on a plugin's first call in a project;
+  - one runner per plugin per session, in a container from the shell's own `_docker_argv` or a
+    process of its own;
+  - the dependency build after the yes, and the record of what it was built for (PN21-PN26).
+- **The walls,** `security/confine.py`'s plugin profile: Landlock to the grant, and a seccomp
+  filter that admits only internet sockets, only with the network (PN25).
+- **The store:** grants per project, the approval choice, and the build's folder beside the
+  files.
+- **`/plugin`:** the modal lists tools, access and the lock; `access` and `approval` are new.
+- **One authority key,** `plugin_tool_isolation`. `plugin__` joins `mcp__` as a dynamic prefix in
+  `security/permissions.py`.
+- **The guide** covers tools, access and the lock, and the template gains a tool.
+
+**Found by running it.**
+
+- A tool that started a child process hung for a minute on Windows. The child inherited the
+  runner's stdin, the pipe its reader thread was blocked on, and Windows serialises synchronous
+  I/O on one pipe handle. The runner now reads the protocol from a private copy and points
+  descriptor 0 at the null device.
+- The first Landlock-rules test asked for no path under `/home`, and on WSL a user site-packages
+  is one. The rule that matters is that no rule covers the home directory or anything above it,
+  which is what the test now asks.
+
+**Not changed.** No workflow file. No MCP code: `mcp.json` in a plugin is still refused. The
+marketplace holds no plugin.
+
+**Verification.**
+
+- **Full suite:**
+  - Run on Windows with `AGENT_WORKSPACE` unset, after the same setup as tests.yml's checkout. The
+    venv the last batches used had lost its `python.exe`, so a fresh one was built from
+    `requirements.txt` and `requirements-test.txt`.
+  - Result: 9668 passed, 94 skipped, none failed. That is 9762, the stated count.
+- **The first full run failed 3 tests,** none a behaviour break: the stated test count, the
+  settable-scalar count (170 to 171), and the production-module tree. That last one was the
+  template's `tools/outline.py`, the first `.py` file in a plugin. Slice 1's gap register
+  predicted it; the tree names it now.
+- **The new tests:** 290 in `tests/test_plugin_tools.py`, and one more marked `integration`.
+  - On Windows, 5 skip: the walls tests, which need Landlock.
+  - On WSL the file passes whole, the walls included, and so do `tests/test_plugins.py` and
+    `tests/test_confine.py` beside it: 554 passed there before the last 16 cases were added.
+  - The `integration` test passed against Docker Desktop: a plugin tool in a real container, with
+    `six` built by pip in the image, read-only then read-write, and no container left after.
+- **Breakages:** 33 of 33 deliberate breakages each turned a named test red, 32 on Windows and
+  the one only Linux can catch (confinement switched off) on WSL. Two of the first answers were
+  wrong and were fixed before the pass:
+  - turning off `ptrace`'s denial survived, because the test read the denied calls from the list
+    it was checking. A test now spells out eight of them by number.
+  - removing the runner's `dup2` of descriptor 1 survived, because the probe tool only called
+    `print()`, which the runner's `sys.stdout` swap already redirects. The tool now writes to
+    descriptor 1 directly, as C code would.
+- **Other gates:**
+  - ruff is clean on the whole tree.
+  - bandit has 0 new findings against the rewritten baseline, with the new files scanned, and its
+    count check is green. The first run found two LOW findings in the new test file, an import
+    of `subprocess` and the integration test's `ps`, now annotated as the other tests are.
+  - gitleaks is clean on an export of the tracked and new files, with CI's config.
+  - pip-audit was not run, since no dependency of the harness moved.
+- **End to end, outside the suite:** a tool plugin was installed from a folder into a throwaway
+  HOME and called through `/plugin`'s own path three times: `process` on Windows, `process` on
+  WSL, and in a Docker container. The second showed the write and the socket refused and the
+  read granted; the third built `six` with pip in the image.
+- **Not done here:**
+  - no Linux Docker run, which CI's `integration` job does; that is where `--user` on a rootful
+    Docker is exercised;
+  - no Podman run of the whole tool path, only of the measurements;
+  - no TUI screenshot of the grant question, which is the `ConfirmScreen` the other CONFIRM
+    questions use.
+
+## Batch 251 -- Plugins, slice 3: MCP servers, written in Python (2026-11-09)
+
+**Asked.** The owner asked to start slice 3 of the plugin system, a plugin's MCP servers.
+
+**Answers first.** Four questions through the question tool before anything was built. The owner
+took the recommendation on three:
+
+- a server runs Python: a module the plugin ships, or one its hashed lock installs;
+- remote (`http` or SSE) servers are not in this version;
+- tools are named `plugin__<plugin>__<tool>`, one namespace with the plugin's own tools.
+
+On the first, where a server and its tools are declared, the owner turned down `plugin.yaml` and
+asked to discuss it. In `plugin.yaml` a server would be declared differently from everywhere
+else, and YAML might not keep JSON as written. That second worry was measured before answering.
+Of 19 JSON forms pasted into the manifest through its strict loader, 14 came back the same, and a
+tab between tokens was refused loudly. Four silent changes made the case:
+
+- `1e6`, `1E+6` and `1.5e3` became text, and only `1.5e-3` stayed a number;
+- an escaped emoji became two broken halves, which no UTF-8 encoder will write.
+
+Each passed every check the manifest had, in slice 2's tool schemas too. The owner then chose a
+strict `mcp.json` in the plugin, in the user file's own shape, with each server listing its tools
+pasted from its own `tools/list` answer. For `plugin.yaml` they chose `1e6` as a number and an
+escaped half of a pair refused. Mid-batch the owner added that npx/uvx and remote servers are
+deferred rather than scrapped, and the refusals say so.
+
+**Built.** Decisions PN27-PN31 in §166.
+
+- **The format** (PN27, PN28, PN31), `core/plugin_format.py`:
+  - `parse_mcp_json`, as strict as the manifest's parser;
+  - `McpServer` and `McpTool`;
+  - one namespace across tools and servers, compared ignoring case, at most 32 tools together;
+  - `servers/` beside `tools/`;
+  - the YAML loader's JSON-number rule, and lone surrogates refused in every field;
+  - PN5's list, emptied, gone with its code.
+- **The launcher** (PN29): `core/plugin_runner.py serve <spec>`. It runs a server's module as
+  `__main__` behind the same walls as a tool, on private copies of the pipes, with descriptors 0
+  and 1 pointed away from them.
+- **The lifecycle** (PN30), `core/plugin_mcp.py`, new:
+  - a server starts on the first call of one of its tools, in a container of its own or a
+    process behind the walls;
+  - it is spoken to by the harness's own MCP client, so A79's bound applies;
+  - it is started again on a changed grant, setting or install, and after a failure below the
+    server's own answer, and stopped at once when access is taken back.
+- **The MCP client,** `mcp_client/client.py`:
+  - the loop is shared, so it stops only when the last client lets go;
+  - a call can be cancelled;
+  - `broken` names a server whose last call failed below its own answer.
+- **Registration and the shells:**
+  - `core/plugin_tools.py` registers a server's tools from the listing and stops servers with
+    runners;
+  - `core/plugin_commands.py`'s modal and `/plugin info` show each server, its command line,
+    its environment and the tools the model will see.
+- **The prompt:** `PLUGIN_PROVENANCE`, A76's sentence for `[plugin: <id>]` descriptions. Without
+  it, moving a server from your `mcp.json` into a plugin would have dropped the sentence for the
+  same text.
+- **The guide:** MCP servers, how to take a listing, and a server written with the SDK.
+
+**Found by running it.**
+
+- Taking access back with `/plugin access` left a running server on the old grant until its next
+  call, and a server is a process that can act between calls. It now stops at once, and a test
+  holds that.
+- The first test server read stdin on its main thread, so it could not show the Windows pipe hang
+  slice 2 found, which an SDK server, reading on a thread, would. It reads on a thread now.
+- Two of the first mutation rows proved nothing: one changed a line after the refusal was already
+  recorded, and the args test had no case with a real module after something other than `-m`.
+
+**Not changed.** No workflow file. The marketplace holds no plugin. The template keeps its one
+tool: an SDK server needs a 28-package lock the offline suite cannot build.
+
+**Verification.**
+
+- **Full suite:**
+  - Run on Windows in the pinned venv with `AGENT_WORKSPACE` unset, after tests.yml's checkout
+    setup.
+  - Result: 9776 passed, 98 skipped, none failed. That is 9874, the
+    stated count.
+- **The first full run failed 3 tests,** all docs gates and none a behaviour break: the stated
+  count, the tree's entry for the new file and the catalog file's count, and AGENTS.md's PL range.
+- **One flake, not this batch's.** The second full run failed
+  `test_a_long_line_uses_the_panel_not_the_floor` with "the viewer painted nothing at all": one
+  `pilot.pause()` was not enough under the full suite's load. It passed three times alone and in
+  the runs either side, and the batch changes no TUI code. It is the pump-race kind of TUI flake,
+  recorded here because nothing recorded it before.
+- **The new tests:** 109 in `tests/test_plugin_mcp.py`, 3 in `tests/test_catalog_advertisement.py`,
+  and one more marked `integration`.
+  - On Windows, 4 skip: the walls tests, which need Landlock.
+  - On WSL the plugin, confinement and MCP-client files passed whole, the walls included, but
+    for 2 HTTP-transport tests this batch does not touch. They fail the same way on slice 2's
+    tree, because WSL's system Python has MCP SDK 2.2.0, which lacks a keyword 2.3.0's
+    streamable client takes.
+  - The `integration` test passed against Docker Desktop 29.7.2: a server in a real container,
+    the workspace read-only then read-write, no network, and no container left after.
+- **Breakages:** 46 of 46 deliberate breakages each turned a named test red, 45 on Windows and
+  one only Linux can catch (a server's walls switched off) on WSL. Three of the first 45 survived:
+  - one was a bad mutation that changed nothing observable, now replaced;
+  - one was a missing test case, now added (a module after something other than `-m`);
+  - one showed that the spec a server can read was never tested. A workspace path written into it
+    without a grant passed, because the launcher checks the grant again. A test of the spec
+    itself now holds it.
+- **Other gates:**
+  - ruff is clean on the whole tree.
+  - bandit has 0 new findings against the rewritten baseline, with the new files scanned, and
+    its count check is green. The first run found one Medium B108 in the new test file, the
+    container's own `/tmp`, now annotated as the code's is.
+  - gitleaks is clean on an export of the tracked and new files, with CI's config.
+  - pip-audit was not run, since no dependency of the harness moved.
+- **End to end, outside the suite:**
+  - a plugin with a standard-library server, installed from a folder and called through
+    `/plugin`'s path under `process` on Windows, `process` on WSL and in a Docker container;
+  - a server written with the SDK's `MCPServer`, its listing taken as the guide says and its
+    28-package lock built by pip, in a container and under the walls on WSL.
+- **Not done here:**
+  - no Linux Docker run, which CI's `integration` job does;
+  - no Podman run of a server;
+  - no TUI screenshot of the modal's server lines, which are the same `ConfirmScreen` text.
+
+## Batch 252 -- Plugins, slice 4: the marketplace's CI and the scanner (2026-11-09)
+
+**Asked.** The owner asked to start the next slice of the plugin system: slice 4, the
+marketplace's CI.
+
+**Answers first.** Eight questions through the question tool, in three rounds, before anything
+was built. Four facts measured beforehand shaped them:
+
+- `deploy_gate.py` refuses a workflow whose push trigger filters by path;
+- npm's `files` ships no `scripts/`, so the scanner the harness runs cannot live there;
+- GitHub refuses (422) a review request for anyone who is not a collaborator;
+- every merged plugin's README would move `read_project_doc`'s gated bound.
+
+The owner took the recommendation on seven: a first job that decides, in each core workflow;
+plugin tests in the sandbox image; the scanner in a trusted workflow on files read as data; every
+check, online too, for a `--from` install, shown in the modal; the high/note split; no reading
+inside a `.plugin` folder; and mention every maintainer while asking only those who can review.
+On the eighth, whether a plugin with code must have tests, the owner asked whether a plugin's
+own tests could be malicious. They can: they are its author's code, and a pass proves only what
+the author chose to check. So the checks that count are the harness's own, and the author's
+tests became optional.
+
+**Built.** Decisions PN32-PN40 in §166.
+
+- **The scanner** (PN33), `core/plugin_scan.py`, new. It reads and never runs: Python through
+  `ast` with names resolved through the file's own imports, text line by line, the lock on PyPI
+  and OSV when asked. High and note findings as the owner split them, and a lookup that does
+  not answer is unchecked, never a pass.
+- **The modal** (PN36): every install is scanned before it, offline from the marketplace and
+  with the lookups for `--from`, and the findings are listed with the high ones said in capitals.
+- **Which side a change touches** (PN32): `scripts/plugin_ci.py changes`, the first job of
+  tests, compat, lint, bandit and codeql, whose other jobs now `needs` it.
+- **The review** (PN34): `plugin-review.yml` on `pull_request_target` and `plugin_ci.py review`
+  -- the `plugin-boundary` and `plugin-scan` checks, the version and name checks (PN39), the
+  `plugin:scan-reviewed` label's rules, maintainers of record, `release:skip` on a plugin-only
+  pull request's first review, and one comment with the author's text fenced.
+- **The checks a plugin's code gets** (PN35): `plugins.yml` and `plugin_ci.py test`. The lock
+  builds in the image, a new runner `check` message asks each tool's module whether it defines
+  `run`, each server is started and compared with its listing (`Server.drift`), pip-audit reads
+  the lock, and the author's tests run with a hashed pytest
+  (`scripts/plugin-ci-requirements.txt`) under the plugin's own walls.
+- **Releases and the demo** (PN38): `release.yml` reads the pull request's files and a
+  plugin-only merge releases nothing without a part label; `deploy_demo.py` compares the live
+  build with the commit and sends nothing when only `plugins/` moved.
+- **What the core leaves alone** (PN37, PN40): `read_project_doc` reads nothing inside a
+  `.plugin` folder, so the worked example's README left AGENTS.md's bound, and the new lock,
+  a tracked `.txt`, joined it: 68 files still; ruff, bandit, CodeQL and the docs gates'
+  walk leave `plugins/` out.
+
+**Found while building.**
+
+- The first run of the plugin tests after the scan was wired in looked up pypi.org and
+  api.osv.dev through the real resolver, and the suite's offline guard failed it by name. An
+  autouse stand-in in conftest answers for both now, clean, and records what was asked.
+- The review's first version imported `plugin_source` for its blob hash. That module pulls in
+  `config` and then pydantic, which `plugin-review.yml` does not install, so the workflow would
+  have failed on its first run. The review hashes blobs itself, and a test holds its imports.
+- The doc-read bound's gate passed the first full run at 67 and failed the last at 68. The
+  difference was `git add -N` on the new files before bandit: the gate counts tracked files,
+  and `scripts/plugin-ci-requirements.txt` is a `.txt` that `read_project_doc` reads. The
+  first green was green for a reason that would not ship. It was read, and is counted.
+- pytest 9.2.0, the newest, was 13 days old, under this repository's two-week rule; the lock
+  takes 9.1.1, and the scanner would have flagged the newer one the same way.
+
+**Verification.**
+
+- **Full suite:**
+  - Run on Windows in the pinned venv with `AGENT_WORKSPACE` unset, after tests.yml's checkout
+    setup.
+  - Result: 10046 passed, 98 skipped, none failed. That is 10144, the stated count.
+  - The run before it failed one test, the doc-read bound's gate, at 68 against the 67 then
+    stated, for the reason under "Found while building"; the first run had passed it at 67.
+- **The new tests:** 129 in `tests/test_plugin_scan.py`, 141 in `tests/test_plugin_ci.py`, and one
+  more marked `integration`.
+  - On WSL the plugin files passed whole, the Landlock and seccomp walls included, with the
+    harness's checks run behind them under `process`. The whole suite there failed 22 and
+    errored 1, none of them this batch's. 20 fail the same way on slice 3's tree: WSL's
+    system Python has older SDKs than the pins and lacks a package one audit test walks to,
+    and git under WSL reads no files from a worktree made on Windows, which the bundle and
+    push-channel tests ask it for.
+    The error is `tests/test_page_text.py` failing to collect without `pypdf`. The last two
+    are the docs gate's count checks, which then collect 87 fewer tests than the 10144 stated.
+  - The `integration` test passed against Docker Desktop 29.7.2: the tool modules checked by the
+    runner in a container, the server in one, and the author's three tests in the sandbox image
+    with pytest from the new lock, the network closed, no workspace and no token, in 40 s.
+- **Breakages:** 81 of 81 deliberate breakages each turned a named test red. Two rows were
+  rewritten before the run, because reading them showed they could not be caught: the
+  not-a-merge test ran in a one-commit repository, where `HEAD^1` fails anyway, and the
+  hash-mismatch test changed the file's length, which an earlier check catches. Both tests now
+  isolate the property. Two more were dropped as equivalent: a zero `before` already fails the
+  fetch, and a file named `x.plugin` is no document.
+- **Other gates:**
+  - ruff is clean on the whole tree.
+  - bandit has 0 new findings against the rewritten baseline, with the new files scanned and
+    `plugins/` left out as the workflow now leaves it. Its count check first found one B311 in
+    the new scanner tests, a seeded `random` making an encoded blob; the blob is now made from
+    hashes.
+  - gitleaks is clean on an export of the tracked and new files, with CI's config.
+  - pip-audit was not run on the harness's locks, since none moved; the new
+    `scripts/plugin-ci-requirements.txt` is audited by `plugins.yml`.
+- **Measured against the real services:** PyPI's JSON API and OSV's batch API, through the
+  scanner, for four pins: 1.2 s, two packages with advisories, one name not on PyPI and one
+  typosquat, as expected.
+- **Not done here:**
+  - the workflows have not run on GitHub; the owner pushes this branch, since the agent's token
+    cannot push `.github/workflows/`. The first real pull request is the first test of
+    `plugin-review.yml`'s token reading a collaborator's permission, and of `plugins.yml` on a
+    runner's rootful Docker;
+  - no Podman run of `plugin_ci.py test`;
+  - no TUI screenshot of the modal's scanner lines, which are the same `ConfirmScreen` text.
+
+## Batch 253 — Plugins, slice 5: install from Git (2026-11-09)
+
+The owner chose the remote's default branch and the option to select a plugin subfolder.
+`/plugin install --from <git-url> [--path <name.plugin>]` and the corresponding `info`
+command accept HTTPS and SSH clone URLs. Git uses the user's configured authentication.
+The harness rejects inline credentials and does not display Git's diagnostics.
+
+`core/plugin_source.py` reads the selected tree from a temporary bare shallow clone and
+reads the blobs without checking out the repository. The format checks names, sizes and
+file types before the blobs reach the scanner. The existing unreviewed prompt shows the
+remote, folder and full commit ID, and the registry saves that provenance on acceptance.
+
+The offline tests use real Git repositories to check default-branch selection, root and
+subfolder installs, refusal, and the exact installed bytes. They also check that symlinks,
+submodules and a Git URL rewrite to the local file transport are refused. Live private
+repository authentication was not exercised.
+
+The pinned Windows environment ran the full offline suite: 10058 passed and 98 skipped.
+Ruff, Bandit and Gitleaks passed.
+
+## Batch 254 — Plugin integration before the first marketplace entry (2026-11-09)
+
+The owner deferred the first marketplace plugin while slices 1–5 are prepared to merge.
+The three plugin container tests now check Docker's mode on Windows, using the same probe as
+the demo bundle test. A Windows Docker daemon can answer successfully while serving only
+Windows images. The hosted Windows job accepts these Linux container skips; the Linux
+job still requires the tests to run. All three passed on Docker Desktop in Linux mode.
+With the daemon probe returning Windows mode, all three skipped with the expected reason.
+The full offline suite passed again: 10058 passed, 98 skipped.
+
+## Batch 255 -- Plugins: the two reviews' findings, reproduced and fixed (2026-11-12)
+
+Two review agents read draft PR #287 at `4083b6f`, which carries slices 1-5 and the
+integration commit. They reported eleven findings between them. Each was reproduced at that
+commit with a probe that asserted the right behaviour, and none was false. Neither review
+covered security; the next round is scoped for it. ROADMAP_v4 §166's "Review fixes
+(batch 255)" table lists each finding, how it was reproduced and the fix.
+
+**The owner's answers (AskUserQuestion, 2026-11-12):**
+- **An active plugin agent after `/plugin disable`:** PN9's rule, said. It stays until you
+  switch away, as after an uninstall, and the command now says so. Its tools stop at once.
+- **Telling live staging from leftovers:** OS locks (PN42), over a sweep by age.
+- **`read_project_doc` on a `.plugin` folder opened as the project itself:** left readable,
+  and recorded as intended in PN37. The rule guards a copy inside a project.
+
+**What changed:**
+- **The store (PN42):**
+  - Every read-modify-write of `registry.json` and `projects.json` holds `.lock`, the
+    operating system's lock and CG4's pattern. So does every commit, uninstall and sweep.
+  - A change that waits 30 s raises `StoreBusy`. A read waits and then reads anyway.
+  - Each staging folder's process holds `.staging-<hex>.lock` from before the folder exists,
+    so a sweep removes only folders no live process holds.
+  - The registry write is inside the commit's rollback, and `/plugin install` reports a failed
+    commit instead of raising it.
+  - A nested value that is not a mapping, or a registry key that is a path, reads as nothing.
+- **Disable reaches every session:** `run_tool` and `plugin_mcp.call` check the store's choice
+  for the project at every call, and stop the plugin's runner or servers when it is off.
+- **The reinstall hint:** `plugin_tools.reinstall_command` names the folder, or the Git URL
+  and `--path`, so a plugin from Git is no longer told to install the marketplace's plugin of
+  its name.
+- **Docker in Windows-container mode:** `RuntimeProbe.linux` is read from the `docker info` the
+  probe already runs. Plugin tools, dependency builds and servers refuse that mode by name, and
+  the integration fixture skips by the same reading. The shell is unchanged, and the gap
+  register says so.
+- **The format:**
+  - Every case-folded folder on a path is compared, so `skills/Folder/` beside
+    `skills/folder/`, or a file beside a folder of its name, is refused.
+  - No plugin name or id folder is a Windows device name.
+  - YAML that PyYAML cannot build (an impossible date is a ValueError, and nesting past the
+    stack a RecursionError) is a format problem. The same applies to a skill's frontmatter,
+    which the probes found raising RecursionError out of the install.
+- **The shared MCP loop:** `mcp_client.client._hold` starts the loop and registers its holder
+  in one step under the loop's lock, and `connect_all` gets its loop only from it.
+- **CI's checks:** `plugin_ci.check_plugin` runs the install's own `config_loader.preview_plugin`
+  before its early return for a plugin with no code. CI used to pass a skill without
+  frontmatter that every install refused.
+
+**Found while building:**
+- The test `test_an_interrupted_install_is_swept` was asserting the defect itself: it swept a
+  folder its own process still held. It now releases the lock first, as a dead process does.
+- A read under the store's lock had to be allowed to go ahead without it. Otherwise a process
+  holding the lock past the wait would have stopped another session's discovery at startup.
+- Windows releases a dead process's locks "depending on available system resources", not at
+  exit (LockFileEx's documentation). The cross-process test therefore sweeps until the
+  folder goes, and the gap register says so.
+
+**Verification:**
+- **Full suite:** 10104 passed and 98 skipped on Windows, with none failed, in the
+  pinned venv with `AGENT_WORKSPACE` unset. That is 10202 tests, 46 more than 10156.
+- **Breakages:** 41 of 41 deliberate breakages, each one reverting a fix, turned a named test
+  red (`scratchpad/mutate255.py`).
+- **Gates:** ruff is clean. bandit's exit is 0 with the rewritten baseline, and its count check
+  is green. gitleaks found nothing in an export of the working tree.
+- **Not run:**
+  - WSL;
+  - Docker integration;
+  - any GitHub workflow;
+  - a live marketplace;
+  - a real Windows-containers daemon. The probe's reading of `OSType: windows` was tested
+    against Docker's text output, not a switched Docker Desktop.
+
+## Batch 272 -- Plugins: the security round's scanner findings (2026-11-18)
+
+**What happened before it.** A security round read draft PR #287 at `43a1e1a` in nine sections,
+one reviewer each, and a second agent tried to reproduce every finding from its text alone. Usage
+limits cut the round twice, and four sections finished: the format, MCP servers, CI and the
+scanner. Two leads came from the fetch section, and an outside review of `4083b6f` added five
+more. Deduplicated and re-run against `43a1e1a`, that came to 27 open findings, with one S2 and
+no S1. Two of the outside review's five were wrong. This batch fixes the scanner's seven.
+
+**The owner's answers (2026-11-18):**
+- **An encoding declaration:** refused, not followed (PN43).
+- **What a list of findings shows:** "each rule shown once, raise the cap too if necessary" (PN44).
+- **Helper modules under `tools/`:** allowed, with PN20's wording amended (batch 273).
+- **A server's own -32000 error:** confirmed by a ping before the server counts as broken
+  (batch 274).
+
+**What changed:**
+- **PN43, the S2.** An ASCII `.py` declaring `# coding: utf-7` decoded cleanly as UTF-8, which
+  is how the scanner and the modal read it. `ast.parse` of text ignores PEP 263, while Python
+  decodes the bytes by the declaration. The probe's file read as a comment and ran
+  `import socket` under `network: false`, and the modal said "nothing to point out".
+  `plugin_format.python_encoding_problem` now finds the declaration by Python's own rule,
+  `tokenize.detect_encoding`, and the format refuses anything but UTF-8. The scanner names it
+  HIGH as well, for a scan run on its own.
+- **PN44: what a list shows.** The modal and the review comment cut the findings at 40, sorted
+  by path, so forty findings in skills pushed a `tools/` exec off the end, and
+  `plugin:scan-reviewed` then cleared it unseen. `plugin_scan.listed` now serves both:
+  - every HIGH rule in every file gets one line, each rule's first file leading and code files
+    first;
+  - the rest follow in order;
+  - the list is at least 40 lines and grows to 200 when the rule lines need it;
+  - a cut says how many findings it left out, and how many of those are HIGH.
+- **Count rows.** "and N more like the X finding above" now names its lines, and up to three
+  details the rows above do not show: the code point, the path, the variable or the phrase.
+  `Finding.count` marks the row.
+- **Code that spells what it reaches.** None of these gave a finding, or gave only a note:
+  - `operator.attrgetter('exec')`;
+  - `importlib.import_module('builtins').exec`;
+  - `vars(builtins)['exec']`, `globals()['__builtins__']['exec']`, or `g = getattr` and then
+    `g(builtins, ...)`;
+  - `types.FunctionType` or `CodeType`, and `__globals__` or `__subclasses__`;
+  - `'~/.s' + 'sh'`, `Path.home() / '.ssh'` and `os.path.join(home, '.ssh', ...)`;
+  - `os.environ['OPENAI_' + 'API_KEY']`;
+  - `__import__('so' + 'cket')`.
+
+  `_const` folds strings that constants build, and `_qualified` now follows importers, getattr,
+  namespace subscripts and one-line assignments. A key named at run time is a note.
+- **The text the model reads.** plugin.yaml and mcp.json are read as their parsed strings as
+  well as line by line, through `plugin_format.yaml_strings` and `json`. To the model, a
+  "providers" and "json" joined by an escaped dot (backslash, u002e) is `providers.json`, and a
+  folded line is one line. A sentence wrapped
+  over lines is now read as one sentence; a blank line still ends it, and two YAML fields stay
+  two.
+- **The lock.** The fresh-release rule aged a release's oldest file, and the wheel rule asked
+  about any file. Both now judge the files the lock pins, by sha256:
+  - a wheel uploaded yesterday beside an old sdist is fresh;
+  - a pinned sdist beside an unpinned wheel is sdist-only;
+  - a pinned hash PyPI does not list is HIGH `unknown-hash`.
+- **Answers in the wrong shape.** A PyPI or OSV answer that was JSON in another shape raised
+  `AttributeError` out of the scan, so `/plugin install` crashed before its modal. It is now
+  listed as unchecked, as an unreadable upload time is: an age the scanner cannot read is not
+  a pass.
+- **The test fakes.** They now answer in PyPI's own shape, with `digests`. Conftest's
+  `plugin_scan_lookups` lists a wheel for every hash a lock parsed in the test pins.
+
+**Found while building:**
+- The round's exec probe still had three forms past the first fix, all through a local name
+  (`b = __builtins__`, `b = globals()['__builtins__']`, `g = getattr`). They are why one-line
+  assignments are now followed.
+- The first mutation run left three reverts alive, and each was a real gap:
+  - The modal and comment tests were not listed for the cut-by-position revert. Once findings
+    sort code first, a position cut also shows a `tools/` exec, so the tests now use helper
+    modules that sort before it.
+  - The `os.path.join` cases were also caught by plain constants like `id_rsa`, which hid that
+    `Path.home().joinpath('.ssh', ...)` was not read at all.
+  - `_Shape` subclasses `ValueError`, so reverting its `except` fell through to "was not JSON"
+    and the test, which asked only for a prefix, passed.
+
+**Verification:**
+- **Full suite:** 10176 passed and 98 skipped on Windows, none failed (10274 tests, 72 more
+  than 10202), in a fresh venv built from the commit's pins, with `AGENT_WORKSPACE` unset.
+- **Breakages:** 30 of 30 reverted fixes each turned a named test red
+  (`scratchpad/mutate272.py`).
+- **The round's own probes,** re-run on the fix:
+  - the cookie probe's plugin is refused by the format;
+  - the listing probe shows the exec first, in the modal and the comment;
+  - every exec, credential and environment case is HIGH;
+  - all eight escape and wrap cases are found;
+  - the six lock cases give the right findings, and every malformed answer is unchecked.
+- **Gates:** ruff is clean. bandit's exit is 0 with the rewritten baseline, and its count check
+  is green (62 pairs).
+- **Not run:** WSL, Docker, any GitHub workflow, and a live PyPI.
+
+## Batch 273 -- Plugins: the security round's format, folder and modal findings (2026-11-18)
+
+The second of the round's fix batches, after batch 272's scanner. It covers:
+- the format's four findings (s1-1 to s1-4);
+- the fetch section's two leads (s2-1, s2-2);
+- the outside review's three that held (F-2, F-3, F-4).
+
+The owner kept helper modules under `tools/`, with PN20's wording amended.
+
+**What changed:**
+- **A `--from` folder is read as it was walked** (s2-1, s2-2, both S3).
+  - `os.path.islink` is False for an NTFS junction, and `os.walk` went through one, so a fake
+    `~/.ssh` key outside the folder was installed as `tests/id_ed25519`. The modal's 40-line
+    file list did not name it.
+  - A link of any kind is now refused: a symbolic link, or a reparse tag with the
+    name-surrogate bit, which a junction has and a cloud placeholder does not.
+  - Each file the walk checked used to be opened again by its path. It is now opened without
+    following a link where the system can say so, and with `O_NONBLOCK`. It is refused unless
+    it is still a regular file with the walk's device, inode and size. A link, a FIFO or a new
+    file put at the path between the two is refused, and a FIFO no longer hangs the install.
+- **A plugin's frontmatter is read strictly** (s1-3, S3). Skill and agent frontmatter went
+  through `yaml.safe_load`, which keeps the last of two keys, so a reviewer reading
+  `allowed_tools: [read]` saw a policy the agent did not get. The plugin tier now reads it with
+  PN2's strict loader, and a key written twice refuses the install. The user and project tiers
+  read as they did.
+- **A Windows path the store cannot hold** (s1-4, S3). The format bounds a path inside a plugin
+  at 200 characters, and the store puts its own folder in front. Without long paths, an install
+  past 259 characters wrote its files and then could not read them back, so it never loaded.
+  `plugin_store.path_problem` now refuses it before staging, naming the setting that would take
+  it.
+- **A number JSON holds exactly** (s1-1, S3). A 400-digit integer reached `math.isfinite` and
+  raised OverflowError. A 4000-digit hex one passed every check and raised ValueError when
+  printed. A whole number is now within 2^53, which is what a double keeps exactly; past it,
+  it is a format problem.
+- **Characters that draw nothing** (s1-2, S3). The format refused only Cc, Cf, Cs, Zl and Zp,
+  and the modal's reveal and the scanner missed a Hangul filler, a braille blank, a combining
+  grapheme joiner and others. `ansi.BLANK` holds them, and `ansi.selector_run` finds two
+  variation selectors in a row. The format, the modal's reveal and the scanner all read both.
+  One selector after an emoji is still text.
+- **Helper code** (F-2, S4). PN20 said a `.py` with no declared tool is refused, and the code
+  took any number of them beside one tool. The owner kept them, so PN20 is amended, and the
+  trust modal names each helper under `tools/`.
+- **An unreadable version** (F-4, S4). `min_harness` was skipped when the install's
+  package.json could not be read. It now refuses (PN18).
+- **The TUI's confirm with no network** (F-3, S4). The UI thread's confirm always said no, so a
+  command that started asking would have been refused silently. It now raises by name. A test
+  holds `install` as the only command that asks, and another holds the TUI to lending the
+  raising confirm.
+
+**Found while building:**
+- The bandit count check caught `lent.update(shell=shell)` in a test as B604. The key is
+  renamed rather than suppressed.
+
+**Verification:**
+- **Full suite:** 10227 passed and 99 skipped (10330 tests, 56 more than 10274). Four failed,
+  all in `test_tool_budgets.py`: the math child's 20 s clock ran out on a machine loaded
+  enough to stretch a 3.5-minute suite to 25 minutes. The file passes alone (32 passed), and
+  the next batch's full run covers it again.
+- **Breakages:** 20 of 20 reverted fixes each turned a named test red
+  (`scratchpad/mutate273.py`).
+- **The round's own probes,** re-run on the fix:
+  - every huge integer is a format problem;
+  - the strict loader refuses both duplicate keys;
+  - a long path is refused with long paths off and shown with them on;
+  - the junction is refused.
+  A same-size rewrite in place is still read, as the same file, and the gap register says so.
+- **Gates:** ruff is clean. bandit's exit is 0, and its count check is green (62 pairs).
+- **Not run:** WSL (the FIFO test is POSIX's, and skips here), Docker, and any GitHub
+  workflow.
+
+## Batch 274 -- Plugins: the security round's MCP findings (2026-11-18)
+
+The third fix batch: the MCP section's five findings (s5-1 to s5-5, all S3).
+
+**The owner's answers (2026-11-18):**
+- **A broken code:** a server's own -32000 is confirmed by a ping before it counts as broken
+  (PN46).
+- **Bounding a server's output:** a relay of the harness's own between the SDK and the server,
+  over a copy of the SDK's stdio transport (PN45).
+
+**What changed:**
+- **PN45, the relay.** The MCP SDK's stdio reader joins a server's output until it meets a
+  newline, with no bound (s5-3), and it logs every line that is not JSON-RPC at ERROR, one TUI
+  transcript entry per line (s5-4). The round's probes measured both: a stream with no newline
+  grew in the harness's memory, on the loop your own servers share, and one `print` loop added
+  5000 entries. `core/plugin_relay.py` now sits in between. It uses the standard library only
+  and is started by path, like the runner. It:
+  - passes JSON-RPC lines through unchanged;
+  - stops the server at a line past 1.1 MB, the tool runner's bound;
+  - drops a line that is not a JSON object or array, naming the first three in the server's
+    log;
+  - stops the server at the hundredth such line.
+
+  The SDK stops a server by its process tree, so the server goes with the relay.
+- **PN46, the ping.** -32000 and -32001 are the SDK's codes for a closed connection and an
+  unanswered request. A server can send either, and the SDK raises the same error for both, so
+  a server's own "quota exceeded" under -32000 was stopped and restarted (s5-2). On either code,
+  `MCPClient._answers` now pings the session for up to 5 s. An answer, a refusal included,
+  leaves the server running; no answer marks it broken. This holds for your own servers too.
+- **An error's length** (s5-1). An MCP error's text went to the model whole, where A79 bounds
+  a result: 300,000 characters reached `registry.dispatch` in the probe. It is now cut at
+  `max_read_chars`, with a note saying how long it was.
+- **What a server may run** (s5-5). A module outside `servers/` needed only a lock to exist, so
+  `python -m timeit '<code>'` ran code that no file of the plugin holds, and the scanner read
+  none of it. A standard-library module is now refused, whether or not the plugin ships one of
+  that name, because the standard library comes first on a server's path. The scanner also
+  reads each of a server's arguments as code, so an exec or a socket in one is a HIGH finding
+  against `mcp.json`.
+
+**Found while building:**
+- The first relay exited through `sys.exit` while its stdin thread was still blocked in a
+  read. Python's finalization then printed "Fatal Python error: could not acquire lock" into
+  the server's log, over the server's own last words, and the existing
+  `test_a_server_that_will_not_start_says_why` caught it. The relay now flushes its output and
+  leaves with `os._exit`.
+- The test server answers `ping` with "no such method", which is still an answer. The first
+  `_answers` read that refusal as no answer and marked the server broken; only the SDK's own
+  two codes or a timeout mean no answer now.
+
+**Verification:**
+- **Full suite:** 10249 passed and 99 skipped (10349 tests, 19 more than 10330). One TUI
+  width test failed in a run that took 18 minutes on a loaded machine; its file passes alone
+  (84 passed). The batch 273 tool-budget tests passed this time.
+- **Breakages:** 11 of 11 reverted fixes each turned a named test red
+  (`scratchpad/mutate274.py`).
+- **The round's own probes,** re-run on the fix:
+  - a 300,000-character error is now about 50,000;
+  - every server-sent code leaves the server answering, unbroken;
+  - the flood probe adds 0 transcript entries (it was 5000), and the relay names what it
+    dropped;
+  - `timeit` is refused, with a decoy `servers/timeit.py` too.
+- **Gates:** ruff is clean. bandit's exit is 0, and its count check is green (62 pairs).
+- **Not run:** Docker, WSL, Podman (the no-newline probe's container half), and any GitHub
+  workflow.
+
+## Batch 275 -- Plugins: the security round's CI findings (2026-11-18)
+
+The fourth and last fix batch of the round: the CI section's six findings (s7-1 to s7-6). It
+changes `.github/workflows/plugin-review.yml`, which the gh token cannot push, so the owner
+pushes this branch.
+
+**What changed:**
+- **A category folder** (s7-6, S3). The review validated a plugin's own folder name and
+  never the category folders above it. A folder name carried a line break and an @mention into
+  the bot's comment, outside any fence; the probe's comment had an unfenced "**Approved by the
+  maintainers.** @victim-user" line, and no install could have read that plugin. Every folder
+  of the id now goes through `plugin_format.parse_id`, so a bad one is a hard problem. The
+  comment's heading is one code span with no line break, backtick or hidden character, so no
+  heading, Markdown or mention starts inside it.
+- **The head a label was added on** (s7-3, S3). The labelled run read the head live, after
+  checkout, setup and install, and recorded it. A push landing in between kept
+  `plugin:scan-reviewed` on code nobody had read. A label now counts only for the head its
+  event saw. The script reads that head from the runner's own event file, `GITHUB_EVENT_PATH`,
+  because the workflow is held to name nothing of the head, so a tripwire test still finds no
+  `head.sha` in it. A missing head is no review.
+- **The bot's own release:skip** (s7-2, S3). Added for a plugin-only pull request, it stayed on
+  once the pull request began changing the harness, and that merge skipped its release. The
+  bot's comment now records that the label is the bot's own, and the bot takes it off again
+  when the pull request changes the harness, saying so. A release:skip a person added stays.
+- **The release since the last one** (s7-1, S3). A plugin-only merge's skip was decided on its
+  own file list, so a core merge whose release run made nothing was not released by the next
+  plugin-only merge either. `release_after_merge` now needs every file changed since the
+  newest release tag to be under `plugins/`. With no tag, or no answer from git, it releases.
+- **Where the review runs** (s7-4, S4): `plugin-review.yml` now runs for pull requests into
+  `main` only. Before, it took another branch's maintainers of record and version baseline.
+- **Its dependency** (s7-5, S4). The job holding a token that writes labels and comments
+  installed PyYAML without hashes. It now installs `scripts/plugin-review-requirements.txt`, at
+  requirements.txt's pin with every file's hash, with `--require-hashes --only-binary=:all:
+  --no-deps`.
+
+**Found while building:**
+- The first version of the install line was a plain YAML value holding `:all: `, which YAML
+  reads as a mapping, so GitHub would have refused the whole workflow file. The shape tests
+  caught it when they parsed the file, and the value is now quoted.
+
+**Verification:**
+- **Full suite:** 10268 passed and 99 skipped, none failed (10367 tests, 18 more than
+  10349).
+- **Breakages:** 11 of 11 reverted fixes each turned a named test red, the two workflow lines
+  included (`scratchpad/mutate275.py`).
+- **The round's own probes,** re-run on the fix:
+  - the release probe's plugin-only merge now releases the pending core change (0.3.14);
+  - the stale release:skip is removed, and the merge releases;
+  - the label race does not reproduce;
+  - both bad category folders are hard problems.
+- **Gates:** ruff is clean. bandit's exit is 0, and its count check is green (62 pairs).
+- **Not run:** GitHub Actions itself; the workflow change is checked by its tests, which parse
+  it.
+
+## Batch 276 -- PR #287's first CI run on the security round's fixes (2026-11-18)
+
+The owner pushed batches 272-275, and four jobs failed: `pytest`, `py313-info` and
+`docs-consistency` on one test, and `integration` on another. Two causes, neither in the
+plugin code.
+
+**What failed, and why:**
+- **`test_the_documented_doc_read_bound_is_not_understated`** (three jobs). Batch 275 added
+  `scripts/plugin-review-requirements.txt`, a tracked `.txt`, so `read_project_doc` reaches
+  69 files on a clean checkout and AGENTS.md said 68. The file was read before it was counted:
+  PyYAML's pin and the hash of every file it ships, no configuration or executable content.
+  AGENTS.md now says 69 and names it as the 69th, and PN37's row carries the figure's history
+  one step further.
+- **Why batch 275's own full run was green:** the gate counts tracked files only (`git
+  ls-files`), and that run ran before the new file was added to git. It was untracked, so it
+  was not counted. A gate that asks git what ships has to run on what will ship: staged, or
+  better, committed.
+- **`integration`: an error at the teardown of `test_the_image_holds_exactly_the_bundles_files`**,
+  which itself passed. The suite's home guard found uv's managed Python under
+  `~/.local/share/uv/python`. This is the failure main fixed in `a0de145` (batch 256):
+  `ubuntu-latest` is 26.04, with no Python 3.12, and the bundle's locks are compiled for 3.12,
+  so uv downloads one into the home. This branch starts at 0.3.13, before that fix. The fix is
+  carried over word for word, `UV_PYTHON_INSTALL_DIR` sent to `tmp_path`, so a later merge of
+  main meets the same text on both sides. `scripts/build_demo_bundle.py` is identical to the
+  one `a0de145` was measured against.
+
+**Verification:**
+- The docs gate fails before the change (69 against 68) and passes after it.
+  `tests/test_docs_consistency.py` and `tests/test_demo_bundle.py` pass; ruff is clean.
+- **Not run:** the bundle image test itself, which needs a Docker daemon. Its fix is main's,
+  measured there in WSL by hiding 3.12 from PATH.
+
+## Batch 346 -- Plugins: rebase onto main (ROADMAP_v4 §166) and five security fixes (2026-12-15)
+
+Rebased PR #287 (`codex/plugin-integration`) from `5f695dd` (v0.3.13) onto `main` (`a9c9466`, v0.3.47),
+moved the plugin record to `docs/ROADMAP_v4.md` §166 (`PN1`-`PN51`, resolving the `PL1`-`PL7`
+collision with `ROADMAP_v3.md` §130), placed the three plugin config keys in
+`config_schema.OUTSIDE_PRESETS` (§141), and closed five security findings recorded as `PN47`-`PN51`:
+
+- **Process-mode confinement (`PN47`)**: `security/confine.py` drops `MAKE_CHAR`/`MAKE_BLOCK`/`MAKE_SOCK`/`MAKE_FIFO`/`IOCTL_DEV` from `_READ_WRITE`, uses `_READ_DATA` (no execute) on read-only workspaces, excludes `$HOME` and `~/.config/venastine` from `read_roots()`, blocks `prctl`, cross-process signals, SysV/POSIX IPC, non-INET or raw sockets, non-`AF_UNIX`/`SOCK_STREAM` `socketpair`, network endpoints when `network=False`, `CLONE_NEW*` flags on `clone` (with `ENOSYS` on `clone3`), and `truncate` when Landlock ABI < 3. `core/plugin_runner.py` applies `_confine(init)` before starting `_read_lines`. `core/plugin_tools.py` runs POSIX process runners in a new session (`start_new_session=True`) and kills the process group (`os.killpg`). `core/plugin_mcp.py` isolates writable scratch in `tmp/scratch` so `serve.json` and `stderr.log` sit outside the server's write root.
+- **ID- and origin-keyed approvals and grants (`PN48`)**: `core/plugin_store.py` keys `projects.json` grants by full `plugin_id` with origin checks, requires matching `id` (and `origin` when known) in `approval.json` (failing closed on legacy id-less files), atomically moves mismatched `approval.json` aside during `_commit()`, and purges every grant key (`record.id`, `plugin_id`, stored approval `id`, and legacy `name`) on `remove(..., purge=True)`.
+- **Bot comment state spoofing (`PN49`)**: `scripts/plugin_ci.py` neutralizes HTML comment delimiters (`<!--` / `-->`) in rendered body spans, fences, and full body text, fixes truncation budget to preserve the trailing footer, anchors `_state()` strictly to the final non-empty line, requires `github-actions[bot]` + `type == "Bot"` (when present) + `### Plugin review` header on multi-line comments, and clears `reviewed` unconditionally whenever `plugin:scan-reviewed` is absent. `.github/workflows/plugin-review.yml` sets `concurrency.cancel-in-progress: false`.
+- **`on_disk()` NTFS junctions and `O_NOFOLLOW` (`PN50`)**: `core/plugin_store.py` lstats `root` itself, treats Windows name-surrogate reparse points (`0x20000000`, including NTFS junctions) as `"link"` without descending, opens files with `O_RDONLY | O_BINARY | O_NOFOLLOW | O_NONBLOCK` (`ELOOP` -> `"link"`), verifies `os.fstat` `S_ISREG` and `(st_dev, st_ino)` match `lstat`, and checks `<store>/<name>` via `lstat` in `changes()`.
+- **Venastine credential-store scanner paths (`PN51`)**: `core/plugin_scan.py` adds `providers.db`, `secrets.json`, and `chatgpt_auth.json` to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS`.

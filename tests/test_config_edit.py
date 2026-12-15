@@ -337,7 +337,9 @@ class TestTheRoundTripIsLossless:
         # 190 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 191 since batch 331:
         # `file_hook_write` (ROADMAP_v3 §143, HK2).
-        assert touched == 191, f"{touched} settable scalars, expected 191"
+        # 194 with ROADMAP_v4 §166's `plugins_enabled`, `plugin_marketplace`
+        # and `plugin_tool_isolation` (PN10, PN11, PN25).
+        assert touched == 194, f"{touched} settable scalars, expected 194"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -1431,10 +1433,17 @@ class TestWhatAPersonReadsNamesConfigYaml:
                         and id(node) not in docstrings):
                     yield rel, node.lineno, node.value
 
+    # Exact path-table entries (not reader-facing prose) that legitimately
+    # name the repository file `config.py`.
+    _PATH_ENTRIES = frozenset({
+        ("scripts/plugin_ci.py", "config.py"),
+    })
+
     def test_no_message_sends_a_reader_to_config_py(self):
         named = [f"{rel}:{line}: {text[:70]!r}"
                  for rel, line, text in self._literals()
-                 if re.search(r"\bconfig\.py\b", text)]
+                 if re.search(r"\bconfig\.py\b", text)
+                 and (rel, text) not in self._PATH_ENTRIES]
         assert not named, (
             "these strings name config.py, which is the loader and not a "
             "file to edit -- name config.yaml:\n  " + "\n  ".join(named))
