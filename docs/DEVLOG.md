@@ -37910,7 +37910,13 @@ column (PB3), and the report links a separate `problems.md` from its first line 
 authorization bundle, handed to each research pass; `problems.md` and the opening line in the output
 writer; `report_problems` and the two tool-table keys.
 
-**Verification.** See the pull request: `tests/test_report_problem.py` (30) and the full suite.
+**Verification.** `tests/test_report_problem.py` (31) passes. Nine breakages each failed it when made
+in a copy: the setting on by default, the tool or the orchestrator ignoring it, the tool offered
+without a log, a pass not handed its log, no trace line, no repeat check, no cap, and no link in
+`report.md`. Full suite: 14,107 passed, 61 skipped, and the 12 host-only failures `main` has (10
+Landlock in `test_confine`, 2 uv in `test_installers`). ruff, bandit with its count check, `version.py
+check` and `change_ledger.py check` pass; gitleaks finds only `hf_oauth_client_id`, as on `main`;
+CodeQL reports the same 195 non-test alerts as `claude/study-plans`.
 
 **Learned.** A tool that ships off in `tool_permissions` is, by the presets' check, a security
 posture; one that is off only until it is studied needs its own key, as `propose_skills` already
