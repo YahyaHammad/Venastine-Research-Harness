@@ -37887,8 +37887,10 @@ benchmark runner's tasks once it lands, since no study arm runs the general agen
 
 **Built.** The release line in AGENTS.md, and §163's plans. No code.
 
-**Verification.** The documentation checks (`tests/test_docs_consistency.py`,
-`tests/test_doc_references.py`) and the full suite; see the pull request.
+**Verification.** Documentation only: AGENTS.md, ROADMAP_v4 and this log. The documentation checks
+(`tests/test_docs_consistency.py`, `tests/test_doc_references.py`) pass, 134 with 4 skipped that
+need the whole suite; ruff, `version.py check` and `change_ledger.py check` pass. The code is
+`claude/general-goals`'s, whose full suite is recorded in its batch.
 
 **Learned.** Two of the six proposals were questions, not changes, and writing them down as plans
 with a measure keeps them from being decided by taste later.
