@@ -567,6 +567,7 @@ question for a measurement, and there was no second wording to measure.
 
 - **Not compared yet.** The setting stays `process` until a comparison shows which wording does
   better. Studies (§115) run the pipeline and the baseline prompt, not the general agent, so no
-  study arm can compare the two yet; how to compare them is the owner's open choice.
+  study arm can compare the two yet. The owner chose to ship both now and compare them once the
+  benchmark runner (#333) lands; the plan is with the other study plans that follow this section.
 - **The agent's description is shared.** The catalog line other agents read is `general.md`'s,
   which describes the process; it is accurate for both, but it is not written for the variant.

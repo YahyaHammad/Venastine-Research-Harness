@@ -37849,7 +37849,7 @@ never spawn `general`) that the code already enforces.
 **Decided with the owner.** A second, goal-based body picked in config, `process` by default (GG1);
 only the harness `general` agent is affected (GG2); a missing variant file falls back with a warning
 (GG3); the variant sits outside `agents/builtin/` so it is never an agent of its own (GG4). The caps
-stay in code. How the two are compared is still open with the owner.
+stay in code. The two are compared once the benchmark runner (#333) lands.
 
 **Built.**
 - **`agents/variants/general-goals.md`** (new) and **`agents/manager.instructions_for()`**, the
