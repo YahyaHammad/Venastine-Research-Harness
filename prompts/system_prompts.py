@@ -2,7 +2,8 @@ import os
 
 # passes_source_files maps pass_id -> the .md file holding its system
 # prompt. Dict order = execution order (Python dicts preserve insertion
-# order): 0 -> 1 -> 2 -> 3a -> 3b -> 3c -> 4 -> 6a -> 6b -> final_synthesis.
+# order): 0 -> 1 -> 2 -> 3a -> 3b -> 3c -> 4 -> [5b] -> 6a -> 6b -> final_synthesis.
+# Pass 5b runs only when `falsification_pass` is on (ROADMAP_v4 §168).
 #
 # Pass 5 and Pass 6c are DELIBERATELY ABSENT from this dict -- neither
 # makes an LLM call in this implementation. Pass 5 is pure Python (see
@@ -17,6 +18,7 @@ passes_source_files = {
     "Pass 3b": "critic_pass.md",           # Checking for fallacies and contradictions, severity-weighted by grounding
     "Pass 3c": "completeness.md",          # Checking for expectation coverage relative to the ORIGINAL query, independent of Pass 1
     "Pass 4": "assumption_audit.md",       # Hidden premises, framing issues, domain gaps (assumption audit)
+    "Pass 5b": "falsification.md",         # ROADMAP_v4 §168: what would make a claim false, and whether it was found (off by default)
     "Pass 6a": "revise.md",                # Batched rewrite of every currently-flagged claim in one call
     "Pass 6b": "revalidate.md",            # Batched re-grounding + re-critique of the revised claim subset only
     "Final synthesis": "final_synthesis.md",  # Reads the merged, annotated claim set -- writes the human-facing report
@@ -35,6 +37,7 @@ PASS_LABELS: dict[str, str] = {
     "Pass 3c": "Completeness",
     "Pass 4": "Assumptions",
     "Pass 5": "Tier",
+    "Pass 5b": "Falsify",
     "Pass 6a": "Revise",
     "Pass 6b": "Re-validate",
     "Pass 6c": "Annotate",
@@ -158,6 +161,18 @@ def get_system_prompts() -> dict:
 
 passes_prompts = get_system_prompts()
 BASELINE_PUSH = _prompt_text(BASELINE_PUSH_FILE)
+#: ROADMAP_v4 §168. What Pass 6a is told about `falsification_feedback`,
+#: added to its prompt only while `falsification_pass` is on, so a run
+#: without Pass 5b sends 6a the system prompt it always did.
+REVISE_FALSIFICATION = _prompt_text("revise_falsification.md")
+
+
+def _with_falsification(pass_id: str, prompt: str) -> str:
+    import config
+
+    if pass_id == "Pass 6a" and config.FALSIFICATION_PASS:
+        return f"{prompt}\n\n{REVISE_FALSIFICATION}"
+    return prompt
 
 
 def with_skill_catalog(base_prompt: str, active=None) -> str:
@@ -342,5 +357,5 @@ def pass_prompt(pass_id: str, callable_only: bool = False,
     cannot diverge between an original attempt and its retry -- and
     since #68 that includes the two facts, or a retry would see a
     different tool set than the attempt it is correcting."""
-    return with_catalogs(passes_prompts[pass_id],
+    return with_catalogs(_with_falsification(pass_id, passes_prompts[pass_id]),
                          callable_only=callable_only, granted=granted)

@@ -111,7 +111,7 @@ Venastine Research Harness/
 │   └── change_ledger.py            # ROADMAP_v4 §154 (CL1-CL5, branch `claude/change-ledger`): `check` validates every `docs/changes/<slug>.jsonl`
 │   └── prepublish-check.mjs        # package.json's `prepublishOnly` gate, so a non-zero exit aborts the publish
 │
-├── tests/                          # 14215 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
+├── tests/                          # 14248 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
 │   ├── test_suite_isolation.py     # 23 tests -- the root conftest's throwaway home in force…
 │   ├── test_json_store.py          # 9 tests -- `read_regular_text` refuses a FIFO without blocking and a link to /dev/zero without reading it, each in a child capped at 1 GiB and 20 s so a regression fails instead of hanging, plus every reader of cloned content end to end (#214)
 │   ├── test_installers.py          # 62 tests -- install.sh, install.ps1 and the shared installer: ref resolution, archive checks, the runtime build (uv when present), one launch at a time, and the command put on PATH
@@ -162,6 +162,7 @@ Venastine Research Harness/
 │   ├── test_constant_sweep.py      # 31 tests -- §115 ME2: each confidence constant moved alone over stored claims scored by score_claim, the tiers the review set or the fields no longer reproduce left out, the recorded baseline, steps a user could…
 │   ├── test_planted_sources.py     # 87 tests -- ROADMAP_v4 §158 (MS1-MS7): the served name refused by name, the create-only write that accepts only the same bytes, the start note, the case file's `planted` key refused outside its folder, through a…
 │   ├── test_citation_check.py      # 89 tests -- ROADMAP_v4 §159 (CC1-CC8): the citation forms read and those passed over (an organisation, "the Transformer (2017)", a year outside 1900-2099), names compared as words with accents, particles and…
+│   ├── test_falsification.py      # 33 tests -- ROADMAP_v4 §168 (FP1-FP4): off by default and then nothing the model sees changes; MEDIUM/HIGH factual and synthesis claims tested; a claim routed to Pass 6a only on a found falsifier with a verbatim-verified quote, never deducted; the pass on the critic model
 │   ├── test_unfinished.py          # 30 tests -- ROADMAP_v4 §157 (UR1-UR5): the cutoff at its edges (3 of 29 over, 3 of 30 not, two never), factual claims and the UNVERIFIED tier only, a coverage gap counting alone, a live run and its stored form…
 │   ├── test_run_totals.py          # 83 tests -- ROADMAP_v3 §108, PW5: a research run's and each pass's calls, tokens and time
 │   ├── test_stalled_calls.py       # 75 tests -- ROADMAP_v3 §102, MW1-MW4: a model call that never answers
@@ -182,7 +183,7 @@ Venastine Research Harness/
 │   ├── test_workspace_default.py   # 62 tests -- ROADMAP_v3 §123 (WD1-WD5): the shipped workspace is `.` and an unchanged install moves with it
 │   ├── test_workspace_trust.py     # 26 tests -- ROADMAP_v2 §14 AC1/AC2 + hash-control properties (path-in-hash, determinism)
 │   ├── test_config_presets.py      # 62 tests -- the config presets and ROADMAP_v3 §141's drift guard over every authority key
-│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 206 settable scalars set to their own values in one document
+│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 208 settable scalars set to their own values in one document
 │   ├── test_config_update.py     # 49 tests -- the three-way merge that carries an edited config.yaml across an npm update, including keys a release adds
 │   ├── test_config_loader.py       # 143 tests -- core/config_loader.py: frontmatter parsing, the three tiers, settings.json keys, and the config.yaml defaults the loader relies on
 │   ├── test_load_skill.py          # 8 tests -- load_skill view-only retrieval, D24 permission declaration, catalog prompt injection
@@ -401,6 +402,7 @@ Venastine Research Harness/
 │       ├── study_grading.py       # §115 ME3: the blind packet (shuffled answers under random codes, the key kept in the record, the harness's own marks removed), the grades read back, and the results by arm with the held-out half shown only when asked and each showing recorded
 │       ├── planted_sources.py     # ROADMAP_v4 §158 (MS1-MS3, MS6): a study's planted file -- the served-name rule, the create-only write into the run's supplied/, the start note, and the claims citing it with the highest tier they got
 │       ├── citation_check.py      # ROADMAP_v4 §159 (CC1-CC7): each cited paper with a DOI or arXiv id checked against the claim that names it
+│       ├── falsification.py       # ROADMAP_v4 §168 (FP1-FP5): Pass 5b, the falsification pass -- which claims it tests, the routing rule in code, and Pass 6a's feedback. Off by default
 │       ├── unfinished.py          # ROADMAP_v4 §157 (UR1-UR4): whether a finished run's report shipped unfinished
 │       ├── pipeline_storage.py    # ROADMAP §5: PipelineRunRecord table + create/update/load_pipeline_run. §27: pass_threads_json + classify_legacy_pass_threads (raw SQL, the ensure_columns seam)
 │       ├── resume.py              # ROADMAP_v3 §98: a failed or abandoned run picked up where it stopped. prepare() rebuilds it from its resume point (RS2), or for a run recorded before §98 from its trace (RS9), and refuses with a reason before anything is written

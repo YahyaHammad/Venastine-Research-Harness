@@ -101,6 +101,21 @@ show_limits_to_model: false
 # model in a pass is offered.
 report_problems: false
 
+# Whether a research run adds a falsification pass after the confidence tiers
+# are set. For each factual or synthesis claim it tests, the pass names what
+# would make the claim false, looks for it and says what it found. A claim
+# goes back for revision only when a quote showing it false is found verbatim
+# in a source the run read; nothing is deducted from any score. Research
+# pipeline only. Off until it has been studied, because it adds a pass with
+# tools and changes what the revision pass is told.
+falsification_pass: false
+
+# How that pass looks for what would make a claim false: `sources_first`
+# reads the sources the run already read and searches the web only for an
+# observation they do not settle; `every_claim` searches the web for every
+# observation. Read only when falsification_pass is true.
+falsification_search: sources_first
+
 # Whether the model may forget its own memories. On, each memory in the prompt's
 # Remembered list carries a label the harness makes from the memory's id, the
 # `forget` tool deletes one by that label (you are asked first, as for

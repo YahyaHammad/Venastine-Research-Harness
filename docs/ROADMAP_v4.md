@@ -53,6 +53,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§163. Three comparisons are planned before anything changes, and each minor release is audited first** - **(WRITTEN on branch `claude/study-plans`; plans and a checklist line, no code; batch number set at merge)** (an article on agent harnesses questioned fixed multi-stage pipelines and overlapping tools; the owner chose to measure both before changing either, to compare §162's two general agent instructions once the benchmark runner lands, and to audit the prompts and the harness for dated text before each minor version)
 - **§164. A research pass can report a problem with what it was given, and the report links them** - **(BUILT on branch `claude/report-problem`; off by default; batch number set at merge)** (a pass that could not read a source, found its instructions contradicting each other or was missing a tool had nowhere to say so but its own answer, where it reads as part of the research)
 - **§165. A conversation can forget one of its own memories, and a memory can say when it stops applying** - **(BUILT on branch `claude/forget-memory`; off by default; batch number set at merge)** (the model could add a memory with `remember` and never remove one, and the memory list it is shown carried no way to name a single memory, so a stale fact stayed until the user ran `/forget`)
+- **§168. A claim is tested by looking for what would show it false** - **(BUILT on branch `claude/falsification-pass`; off by default; batch number set at merge)** (ROADMAP_v3 §114, the owner's FP1-FP4 of 2026-12-05: nothing in the pipeline looked for evidence against a claim, so a claim stated past what its sources show could reach HIGH unchallenged)
 
 ---
 
@@ -705,3 +706,47 @@ so a memory about a deadline or a branch stays until someone notices it.
   the model reads the note and asks. Enforcing dates (option C for FM3) is deferred.
 - **A label lasts as long as the list.** A memory added or removed can lengthen the labels; `find()`
   refuses a label that no longer names one memory, and the model reads the list again.
+
+
+## §168. A claim is tested by looking for what would show it false
+
+**From ROADMAP_v3 §114, decided by the owner on 2026-12-05 and 2026-12-15, and built on branch
+`claude/falsification-pass`** (2026-12-15). Every pass before this one looks for support. Pass 4
+checks that a claim's sources say what it says, and Pass 5 scores how strong they are, but no pass
+asks what would be true if the claim were false and looks for that. The report's P4 proposal adds
+that the rule deciding what a finding does should live in code, written before the run.
+
+### Decisions (FP1-FP4, the owner's, carried from §114; FP5, the owner's, 2026-12-15)
+
+| # | Decision |
+|---|---|
+| **FP1** | **A falsification pass, Pass 5b, runs after Pass 5**, on factual and synthesis claims. The critic model names up to five concrete observations that would show a claim false and looks for each, as FP5 says |
+| **FP2** | **Disconfirming evidence routes a claim to Pass 6a and deducts nothing.** The rule is code: a claim is routed only when a falsifier was found and its quote is verified verbatim against the source it names. An objection with no verified quote is recorded and does nothing |
+| **FP3** | **The prompt names the failure classes**: inference from absence, near-equivalent terms, and overreach, beside a plain contrary observation. Each falsifier carries its class, `other` when it names none of them |
+| **FP4** | **Off by default, through one key, `falsification_pass: false`**, and kept only if a §115 study shows it helps. Off, the run, its settings record and every pass's input are what they were |
+| **FP5** | **The run's own sources first, the web only where they settle nothing** (the owner's A), with the web for every observation (B) as a setting: `falsification_search: sources_first` or `every_claim`. The pass's input says which, and lists the sources the run read (at most 100, with titles); `fetch_url` reads a listed page from the run's copy without downloading it (§106, SO3). The pass is told, not restricted: it keeps the tools every pass has, so `sources_first` is an instruction the trace can check, not a gate. Tested claims are MEDIUM and HIGH factual and synthesis claims, the ones D1 does not already flag; the critic model runs it; a claim is routed only on a found falsifier with a verified quote; FP4's study is a §115 arm with the pass on (the owner's defaults, the same day) |
+
+### Built (branch `claude/falsification-pass`)
+
+- **`core/reasoning/falsification.py`** (new): which claims are tested, the pass's input, the
+  routing rule, Pass 6a's feedback and the trace line (FP1-FP3).
+- **`prompts/falsification.md`, `prompts/revise_falsification.md`** (new): the pass, and the
+  paragraph Pass 6a gets only with the key on.
+- **`core/reasoning/orchestrator.py`**: Pass 5b after Pass 5, D1 flagging a routed claim, the
+  feedback in 6a's input. **`payload_validation.py`, `resume.py`, `run_settings.py`,
+  `output_writer.py`, `base.py`**: the payload's shape, the resume point, the settings record (only
+  when on), `05b_falsification.json`, and the records on `PipelineRun`, not on the claim, so no
+  other pass sees them.
+- **`config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`**: `falsification_pass` (FP4) and
+  `falsification_search` (FP5).
+- **`docs/changes/falsification-pass.jsonl`**: the change ledger's prediction (§154).
+- **Tests**: `tests/test_falsification.py` (33).
+
+### Gap register (§168)
+
+- **`sources_first` is an instruction, not a gate.** A pass that searches the web anyway is not
+  stopped; its tool calls are in the trace. Restricting a pass's tools would be a new mechanism, and
+  the owner asked for the instruction.
+- **The source list is cut at 100.** A run that read more lists the first 100 in sorted order;
+  `fetch_url` still reads any page the run holds.
+- **Not compared on real models.** FP4 needs the §115 arm with the key on.

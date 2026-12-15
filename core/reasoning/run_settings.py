@@ -139,6 +139,14 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         "artifacts": {"report_style": config.REPORT_STYLE,
                       "persist_source_text": config.PERSIST_SOURCE_TEXT},
     }
+    # ROADMAP_v4 §168. Recorded ONLY when on: run_variance compares the
+    # top-level keys of two runs' settings and refuses any that differ, so
+    # a key written on every run would make every run from this build
+    # incomparable with every run before it, the ones that cannot have had
+    # the pass among them.
+    if config.FALSIFICATION_PASS:
+        settings["passes"] = {"falsification": True,
+                              "falsification_search": config.FALSIFICATION_SEARCH}
     return {
         "id": str(uuid4()),
         "kind": "start" if resume_point is None else "resume",

@@ -7962,7 +7962,8 @@ def _cmd_critic(app: VenastineApp, args: str) -> None:
                 f"{current['model']} ({source}).")
         else:
             app._transcript.write_system(
-                f"No critic model set — passes 3a, 3b and 6b run on "
+                f"No critic model set — passes 3a, 3b and 6b (and 5b, with "
+                f"falsification_pass on) run on "
                 f"{app.provider_name} | {app.model}, the same model that "
                 f"generated the claims.")
         app._transcript.write_system(
@@ -7984,7 +7985,7 @@ def _cmd_critic(app: VenastineApp, args: str) -> None:
 
     app._transcript.write_system(
         f"Critic model set to {provider} | {model}. Passes 3a, 3b and 6b "
-        f"will use it from the next research run.")
+        f"(and 5b, with falsification_pass on) will use it from the next research run.")
     if provider == app.provider_name and model == app.model:
         # Said, not refused. A single-model setup is a legitimate thing to
         # want; silently accepting it while §11's rationale says the

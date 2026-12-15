@@ -389,6 +389,12 @@ def _verify_quote(quote: str, url: str, corpus):
     return False if document.whole() else None
 
 
+#: The public name of the check, for a module that verifies a quote it did
+#: not score (ROADMAP_v4 §168's falsification pass). One check, so a quote
+#: the grounding pass would call fabricated is never called verified there.
+verify_quote = _verify_quote
+
+
 @functools.lru_cache(maxsize=64)
 def _comparable_document(text: str) -> str:
     """A held text as `_verify_quote` compares it, once per text.

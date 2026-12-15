@@ -88,6 +88,7 @@ from core.problem_log import ProblemLog
 from core.reasoning import (
     citation_check,
     claim_graph,
+    falsification,
     planted_sources,
     run_settings,
     thin_evidence,
@@ -1803,13 +1804,16 @@ def _apply_fallback(claim: Claim, weights: dict | None = None) -> None:
     claim.final_text = claim.revision_text or claim.text
 
 
-def _revision_request(claim: Claim) -> dict:
+def _revision_request(claim: Claim, falsified: dict | None = None) -> dict:
     """One claim's entry in Pass 6a's batch: the claim and the feedback
     that put it there.
 
     `disagreement_feedback` only on a contested claim (ROADMAP_v3 §90),
     because D1 may have flagged it for that alone, and 6a cannot address a
-    reason it is not given. `revise.md` says what to do with one."""
+    reason it is not given. `revise.md` says what to do with one.
+    `falsification_feedback` only on a claim Pass 5b routed (ROADMAP_v4
+    §168), for the same reason; `revise_falsification.md` says what to do
+    with one, and is in 6a's prompt only while the pass is on."""
     entry = {
         "claim": vars(claim),
         "critic_feedback": {"fallacies": claim.fallacies, "contradictions": claim.contradictions},
@@ -1822,6 +1826,9 @@ def _revision_request(claim: Claim) -> dict:
             "asserted_by": len(set(claim.asserted_by_candidates)),
             "of": claim.score_breakdown["consistency_denominator"],
         }
+    feedback = falsification.revision_feedback(falsified, claim)
+    if feedback is not None:
+        entry["falsification_feedback"] = feedback
     return entry
 
 
@@ -2456,6 +2463,29 @@ def stream_deep_research_pipeline(
             yield from _tier_events(run)
             yield from progress.checkpoint("Pass 5: confidence tiers assigned (pure code, zero LLM calls).", done=mark("Pass 5"))
 
+        # --- Pass 5b: falsification (ROADMAP_v4 §168), off by default ---
+        # After Pass 5 because the claims it tests are chosen by tier, and
+        # before D1 because what it finds is a reason to revise. The
+        # critic model, like 3b and 6b: it argues against the answer.
+        # Nothing it finds moves a score (FP2); D1 reads `routed`.
+        if config.FALSIFICATION_PASS and not done("Pass 5b"):
+            tested = falsification.select(run.claims)
+            if tested:
+                falsify_input = falsification.pass_input(
+                    user_query, tested, corpus, config.FALSIFICATION_SEARCH)
+                answer = _parse_json_response((yield from _run_pass_with_json_retry("Pass 5b", falsify_input, critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in tested], effort=effort, activity=activity, **via("Pass 5b"))))
+                run.falsification = falsification.apply(tested, answer, corpus)
+                _note_entries_outside_the_batch(
+                    run, tested, answer, pass_id=falsification.PASS_ID,
+                    scope="the claims it tested", asked="claim(s) to test",
+                    why="a finding on a claim it was not asked about would "
+                        "send that claim to revision untested.")
+                line = falsification.summary(run.falsification, len(tested))
+            else:
+                yield from _stage(falsification.PASS_ID)
+                line = "Pass 5b: skipped -- no claim to test."
+            yield from progress.checkpoint(line, done=mark(falsification.PASS_ID))
+
         # --- D1 + the 6a/6b/D2 retry loop ---
         # ROADMAP_v3 §90 (A85). D1 also takes the claims most ensemble
         # candidates did not assert, whatever they scored: disagreement is
@@ -2468,12 +2498,18 @@ def stream_deep_research_pipeline(
         # §105 it would be published as having run out of rounds).
         if not done("D1"):
             flagged = [c for c in run.claims
-                       if c.confidence_tier in FLAGGED_TIERS or is_contested(c)]
+                       if c.confidence_tier in FLAGGED_TIERS or is_contested(c)
+                       or falsification.routed(run.falsification, c)]
             contested = sum(1 for c in flagged if is_contested(c))
+            # ROADMAP_v4 §168. Entry only, like a contested claim: once in
+            # the loop it leaves on its tier.
+            falsified = sum(1 for c in flagged
+                            if falsification.routed(run.falsification, c))
             yield from _stage("D1")
             yield from progress.checkpoint(
                 f"D1: {len(flagged)} claim(s) flagged for revision"
                 + (f" ({contested} contested by the ensemble)" if contested else "")
+                + (f" ({falsified} with disconfirming evidence)" if falsified else "")
                 + f", {len(run.claims) - len(flagged)} already clean.",
                 done=mark("D1", batch=flagged))
         elif done("Pass 6c"):
@@ -2494,7 +2530,7 @@ def stream_deep_research_pipeline(
             round_no += 1
             if not done("Pass 6a", round_no):
                 # --- Pass 6a: ONE batched call across every currently-flagged claim ---
-                pass6a_input = json.dumps([_revision_request(c) for c in flagged])
+                pass6a_input = json.dumps([_revision_request(c, run.falsification) for c in flagged])
                 revisions = _parse_json_response((yield from _run_pass_with_json_retry("Pass 6a", pass6a_input, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in flagged], effort=effort, activity=activity, **via("Pass 6a"))))
 
                 # COUNT THE ROUND, NOT THE REVISION. The increment used to live

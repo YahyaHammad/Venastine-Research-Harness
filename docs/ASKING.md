@@ -112,17 +112,18 @@ What the passes ask of a model, so you know what the figures are measuring:
 - **Pass 1 uses tools.** It searches, fetches pages and reads through long sources. A model that
   does not call tools well writes a draft from memory, and a claim recalled from memory is the kind
   the grounding pass cannot check.
-- **Eight passes answer in JSON** (0, 2, 3a, 3b, 3c, 4, 6a and 6b). An answer that does not parse
-  is sent a correction and asked again, up to `max_json_retries` times (shipped 2), and the run
-  stops if the last answer fails too. That is the table's "JSON corrections" figure.
+- **Nine passes answer in JSON** (0, 2, 3a, 3b, 3c, 4, 5b, 6a and 6b), Pass 5b only with
+  `falsification_pass` on. An answer that does not parse is sent a correction and asked again, up
+  to `max_json_retries` times (shipped 2), and the run stops if the last answer fails too. That is
+  the table's "JSON corrections" figure.
 - **Pass 3a answers for every factual claim in one reply.** `max_tokens` (shipped 32,000) bounds
   that reply, and on some providers it bounds thinking and text together, so a high effort leaves
   less room for the answer. A reply cut by the ceiling is used if it still parses; otherwise the run
   stops and names the setting, and resuming asks for the whole answer once. A question with many
   parts makes many claims.
 - **A different model can check the first.** `critic_model` in `config.yaml`, or `/critic` in the
-  TUI, runs Passes 3a, 3b and 6b on another model, so the answer is not checked by the model that
-  wrote it.
+  TUI, runs Passes 3a, 3b and 6b, and Pass 5b when `falsification_pass` is on, on another model, so
+  the answer is not checked by the model that wrote it.
 
 ## Effort
 

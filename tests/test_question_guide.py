@@ -238,17 +238,18 @@ class TestTheGuide:
         labels = sorted(set(re.findall(
             r'_run_pass_with_json_retry\("Pass (\w+)"', source)),
             key=lambda label: (int(label[0]), label))
-        assert labels == ["0", "2", "3a", "3b", "3c", "4", "6a", "6b"]
+        assert labels == ["0", "2", "3a", "3b", "3c", "4", "5b", "6a", "6b"]
         written = ", ".join(labels[:-1]) + f" and {labels[-1]}"
-        assert f"**Eight passes answer in JSON** ({written})" in GUIDE_TEXT
+        assert f"**Nine passes answer in JSON** ({written})" in GUIDE_TEXT
 
     def test_the_critic_passes_it_names_are_the_pipelines(self):
         source = (ROOT / "core" / "reasoning" / "orchestrator.py").read_text(
             encoding="utf-8")
         critic = sorted(set(re.findall(
             r'_run_pass_with_json_retry\("Pass (\w+)", [^\n]*?critic_model', source)))
-        assert critic == ["3a", "3b", "6b"]
-        assert "runs Passes 3a, 3b and 6b on another model" in GUIDE_TEXT
+        assert critic == ["3a", "3b", "5b", "6b"]
+        assert ("runs Passes 3a, 3b and 6b, and Pass 5b when `falsification_pass` is on, "
+                "on another model") in " ".join(GUIDE_TEXT.split())
 
     def test_the_shipped_values_it_states_are_the_configs(self):
         config = _config()

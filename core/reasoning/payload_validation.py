@@ -89,7 +89,11 @@ from typing import Any, Optional
 
 # Re-exported, not re-derived: base.py defines these beside the Literals
 # they come from, and the scorer reads the same two names (§30, B9).
-from core.reasoning.base import CLAIM_TYPES, GROUNDING_STATUSES  # noqa: F401
+from core.reasoning.base import (  # noqa: F401
+    CLAIM_TYPES,
+    FALSIFICATION_VERDICTS,
+    GROUNDING_STATUSES,
+)
 
 # A BOOLEAN IS NOT A NUMBER, which Python disagrees with: `isinstance(
 # True, int)` is True, so `"severity": true` satisfied this tuple and
@@ -316,6 +320,21 @@ SPECS = {
         # rule B4 states.
         key_member_types={"per_claim_flags": list},
         ids_in_keys="per_claim_flags",
+    ),
+
+    # ROADMAP_v4 §168. Each FALSIFIER is a dict, typed here because the
+    # apply step reads its keys; what is inside one is read defensively by
+    # falsification._falsifier, which drops a falsifier it cannot use
+    # rather than costing the run another call (B5). The verdict is an
+    # enum because the checkpoint line counts by it.
+    "Pass 5b": Spec(
+        top="array",
+        entry_required=frozenset({"claim_id", "verdict"}),
+        entry_types={"claim_id": str, "verdict": str, "falsifiers": list,
+                     "reason": str},
+        entry_member_types={"falsifiers": dict},
+        enums={"verdict": FALSIFICATION_VERDICTS},
+        ids="claim_id",
     ),
 
     "Pass 6a": Spec(

@@ -68,13 +68,14 @@ RESUME_VERSION = 1
 #: runs them. Gate D0, Pass 5, gate D1, Pass 6c and Merge make no model call,
 #: and they are stages here because a resume must not run them twice.
 STAGES_BEFORE_LOOP = ("Pass 0", "Pass 1", "Pass 2", "D0", "Pass 3a",
-                      "Pass 3b", "Pass 3c", "Pass 4", "Pass 5", "D1")
+                      "Pass 3b", "Pass 3c", "Pass 4", "Pass 5", "Pass 5b",
+                      "D1")
 LOOP_STAGES = ("Pass 6a", "Pass 6b")
 STAGES_AFTER_LOOP = ("Pass 6c", "Merge", "Final synthesis")
 
 #: The passes that make model calls and so own a thread a resume can continue.
 LLM_PASSES = frozenset({"Pass 0", "Pass 1", "Pass 2", "Pass 3a", "Pass 3b",
-                        "Pass 3c", "Pass 4", "Pass 6a", "Pass 6b",
+                        "Pass 3c", "Pass 4", "Pass 5b", "Pass 6a", "Pass 6b",
                         "Final synthesis"})
 
 #: RS9. The checkpoint line each stage ends on, as the orchestrator writes it,
@@ -197,6 +198,8 @@ def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
         "plan": run.plan,
         "completeness": run.completeness,
         "assumptions": run.assumptions,
+        # ROADMAP_v4 §168. Absent from a point an older build wrote.
+        "falsification": run.falsification,
         "claims": [vars(c) for c in run.claims],
         "coverage_gaps": run.coverage_gaps,
         "granted_calls": list(run.granted_calls),
@@ -418,6 +421,7 @@ def _from_point(record: dict, point: dict) -> ResumePoint:
     run.plan = point.get("plan") or {}
     run.completeness = point.get("completeness") or {}
     run.assumptions = point.get("assumptions") or {}
+    run.falsification = point.get("falsification") or {}
     run.coverage_gaps = point.get("coverage_gaps") or []
     run.granted_calls = list(point.get("granted_calls") or [])
     run.source_asks = list(point.get("source_asks") or [])
