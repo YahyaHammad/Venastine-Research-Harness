@@ -111,7 +111,7 @@ Venastine Research Harness/
 │   └── change_ledger.py            # ROADMAP_v4 §154 (CL1-CL5, branch `claude/change-ledger`): `check` validates every `docs/changes/<slug>.jsonl`
 │   └── prepublish-check.mjs        # package.json's `prepublishOnly` gate, so a non-zero exit aborts the publish
 │
-├── tests/                          # 14115 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
+├── tests/                          # 14130 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
 │   ├── test_suite_isolation.py     # 23 tests -- the root conftest's throwaway home in force…
 │   ├── test_json_store.py          # 9 tests -- `read_regular_text` refuses a FIFO without blocking and a link to /dev/zero without reading it, each in a child capped at 1 GiB and 20 s so a regression fails instead of hanging, plus every reader of cloned content end to end (#214)
 │   ├── test_installers.py          # 62 tests -- install.sh, install.ps1 and the shared installer: ref resolution, archive checks, the runtime build (uv when present), one launch at a time, and the command put on PATH
@@ -182,7 +182,7 @@ Venastine Research Harness/
 │   ├── test_workspace_default.py   # 62 tests -- ROADMAP_v3 §123 (WD1-WD5): the shipped workspace is `.` and an unchanged install moves with it
 │   ├── test_workspace_trust.py     # 26 tests -- ROADMAP_v2 §14 AC1/AC2 + hash-control properties (path-in-hash, determinism)
 │   ├── test_config_presets.py      # 62 tests -- the config presets and ROADMAP_v3 §141's drift guard over every authority key
-│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 198 settable scalars set to their own values in one document
+│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 199 settable scalars set to their own values in one document
 │   ├── test_config_update.py     # 49 tests -- the three-way merge that carries an edited config.yaml across an npm update, including keys a release adds
 │   ├── test_config_loader.py       # 143 tests -- core/config_loader.py: frontmatter parsing, the three tiers, settings.json keys, and the config.yaml defaults the loader relies on
 │   ├── test_load_skill.py          # 8 tests -- load_skill view-only retrieval, D24 permission declaration, catalog prompt injection
@@ -273,6 +273,7 @@ Venastine Research Harness/
 │   ├── test_sdk_conformance.py     # 46 tests -- batch 301 asks the pins for every word `core/client.py` reads as a withheld reply…
 │   ├── test_prompt_cache.py        # 19 tests -- ROADMAP_v4 §151 (PC1-PC4): an Anthropic request marks the last tool, the end of the stable system base and the newest message's last markable block
 │   ├── test_repeat_failures.py     # 11 tests -- ROADMAP_v4 §152 (RF1-RF4): only a result with an `error` key is a failure
+│   ├── test_limits_line.py         # 15 tests -- ROADMAP_v4 §161 (LS1-LS4): off by default, shown only from a quarter of a limit left, on the newest tool result and never the system prompt, the caps still stop
 │   ├── test_tool_error_templates.py # 18 tests -- ROADMAP_v4 §153 (TE1-TE5): a missing required argument and a value outside an enum (also in anyOf or $ref) are named, the value sent never is
 │   ├── test_prompt_tier_boundary.py # 19 tests -- ROADMAP_v4 §151 (PC2): the stable base is the cached prefix of every assembly, the agent-built one included
 │   ├── test_fake_storage_mirror.py # 68 tests -- batch 216 adds the pinned span's indices and the turn opener compared against production over every cut of six thread shapes (#231)
@@ -359,6 +360,7 @@ Venastine Research Harness/
 │   ├── usage_view.py              # ROADMAP_v3 §97 (UF4-UF9): what `/usage` shows in either shell
 │   ├── replay.py                  # ROADMAP_v2 §27: a stored thread as display entries
 │   ├── repeat_failures.py         # ROADMAP_v4 §152 (RF1-RF4): refuses a tool call that already failed twice in this turn with exactly the same arguments
+│   ├── limits_line.py             # ROADMAP_v4 §161 (LS1-LS4): near the end of a turn, one line in the newest tool result says how many steps and how much of the spend cap are left; off by default
 │   ├── call_view.py               # ROADMAP_v3 §55 (TR6-TR15): what ONE tool call's view shows
 │   ├── session_view.py            # ROADMAP_v3 §49 (SS14, SS18) + §65 (A23): what ONE session's view shows, as the same (role, text) entries core/replay.py produces
 │   ├── session_wake.py            # ROADMAP_v3 §49 (SS5, SS6) + §65 (A23): the text and harness record of the row a finished background session starts a turn with

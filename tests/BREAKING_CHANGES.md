@@ -15,6 +15,15 @@ other name.
 
 ---
 
+## The model is told its limits near the end of a turn (batch number set at merge, ROADMAP_v4 §161)
+
+| Change | Test | Fix |
+|---|---|---|
+| **With `show_limits_to_model` on, a step's last dict result gains a `limits` key** | `test_only_the_steps_near_the_limit_carry_it`, `test_a_parallel_group_puts_it_on_the_last_result_only` | LS3. A test that turns the key on and compares a stored tool result exactly sees the extra key from the step where a quarter or less of the steps are left. Compare without it, or keep the key off |
+| **The settable scalar count is 199** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | LS1 added `show_limits_to_model`. A later key moves both figures and ARCHITECTURE.md's "all N settable scalars" |
+
+---
+
 ## The documents checked against the code (batch number set at merge, ROADMAP_v4 §160)
 
 | Change | Test | Fix |

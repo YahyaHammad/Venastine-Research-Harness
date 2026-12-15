@@ -37813,3 +37813,29 @@ CONTRIBUTING.md to #328 (DS8).
 
 **Learned.** A document goes stale in two ways, and only one of them is a number somebody counted.
 The other is a name, and a name is cheap to check because the code it points at is right there.
+
+## Batch (number set at merge) -- Near the end of a turn, the model is told how much of its limits is left (ROADMAP_v4 §161, LS1-LS4) (2026-12-15)
+
+**Found.** Reading Venastine against an article on agent harnesses, which advises showing an agent
+its real limits and keeping the hard caps as backstops. The loop ends a turn at `max_steps` and at
+the spend cap, and neither number appears anywhere the model reads: the system prompt has no step
+or token text, and a tool result never mentions them. A turn that runs out simply stops.
+
+**Decided with the owner.** Three options were put to the owner: a line near the limit, behind a
+key that is off (A); the same line on every step (B); or nothing (C). The owner took A (LS1). The
+line appears once a quarter or less of the steps are left or three quarters of the cap is used
+(LS2), in the newest tool result and never the system prompt, so §151's cached prefix is untouched
+(LS3), and the caps still stop the turn (LS4).
+
+**Built.**
+- **`core/limits_line.py`** (new), and the one call in **`core/loop.py`** that puts the line on a
+  step's last result before it is persisted.
+- **`show_limits_to_model`** in `config.yaml`, the 199th settable scalar, with its schema line and
+  its CONFIG_ARCHITECTURE section.
+- **`docs/changes/limits-line.jsonl`**, the prediction and how it will be measured.
+
+**Verification.** `tests/test_limits_line.py` (15) passes. The full suite gives 14057 passed and 61 skipped, with the same 12 host-only failures `main` has here (10 in `test_confine`, which needs Landlock, and 2 in `test_installers`, which needs `uv`). Six deliberate breakages were each caught by a test: the key on by default, the threshold at 0.5, the line on the first result instead of the newest, the key ignored, spend ignored, and the line never written. ruff, bandit and its count check, `version.py check` and `change_ledger.py check` pass; gitleaks finds only the public `hf_oauth_client_id` that `main` has too, and CodeQL's security-and-quality suite adds no alert in a file this change touches.
+
+**Learned.** Where a line goes matters as much as what it says. In the system prompt this one would
+have cost the whole cached prefix on every step; at the end of the newest result it costs a sentence.
+

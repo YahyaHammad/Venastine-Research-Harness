@@ -42,6 +42,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§158. A study can hand a run a misleading document and count what reaches the report** - **(BUILT on branch `claude/misleading-sources`; batch number set at merge)** (nothing measured whether a false claim in a source the run is handed ends up in its report, or how high a tier it is given)
 - **§159. A cited paper is checked against the claim that names it** - **(BUILT on branch `claude/citation-checks`; batch number set at merge)** (a claim could credit a paper to authors or a year it does not have, and a paper link the run never opened could cite nothing, and neither was flagged)
 - **§160. The documents that describe the code are checked against it, and kept short** - **(BUILT on branch `claude/doc-staleness`; batch number set at merge)** (the living documents named functions, files and fixtures that had been renamed or never existed, and AGENTS.md and ARCHITECTURE.md had grown to 432 KB and 557 KB, mostly the story of past batches that the DEVLOG already holds)
+- **§161. Near the end of a turn, the model is told how much of its limits is left** - **(BUILT on branch `claude/budget-signal`; batch number set at merge)** (the loop stopped a turn at `max_steps` and at the spend cap without the model ever seeing either, so a model near the end could start work it had no steps left to finish)
 
 ---
 
@@ -490,4 +491,41 @@ which the docs test checks, had never named them.
   without backquotes, or in a shape the check does not know, is not caught.
 - **ARCHITECTURE's directory tree and section 11 still carry batch numbers** where they say which
   change a file or a lesson came from.
+
+---
+
+## §161. Near the end of a turn, the model is told how much of its limits is left
+
+**From a review of Venastine against an article on agent harnesses, decided with the owner and
+built on branch `claude/budget-signal`** (2026-12-15). The loop ends a turn at `max_steps` and at
+the spend cap (settings.json `max_token_budget`), and neither number ever reached the model. A
+model that cannot see a limit cannot plan around it: it can start a search on its last step, and
+the turn ends on `max_steps_reached` with nothing written up. The article's advice was to show an
+agent its real limits and keep the hard caps as backstops. Nothing in Venastine's prompts or loop
+said how many steps or tokens were left.
+
+### Decisions (LS1-LS4)
+
+| # | Decision |
+|---|---|
+| **LS1** | **`show_limits_to_model` in `config.yaml`, `false` by default** (the owner's choice of the three options put to them), because it changes what the model is told, and the owner keeps such changes off until they are studied |
+| **LS2** | **Only near a limit**: from the step where a quarter or less of the steps are left (`steps_left <= max_steps * 0.25`), or three quarters or more of the spend cap is used. The line names steps left and, when a cap is set, tokens used of it. The option of a line on every step was put to the owner and not taken: it costs tokens on every step and can push a model with plenty left to cut its work short |
+| **LS3** | **In the newest tool result, under the key `limits`, never in the system prompt.** The system prompt heads the cached prefix (§151), and a count that changes every step written there would rewrite the cache every step. The step's last result is new anyway, so the line costs only itself. It is written before the result is persisted, so the stored row is the one the model read. A result that is not a dict is left alone |
+| **LS4** | **The caps still apply.** The line informs; `max_steps` and the spend cap end the turn exactly where they did |
+
+### Built (branch `claude/budget-signal`)
+
+- **`core/limits_line.py`** (new): `limits_line` and `attach`. A leaf with no project imports.
+- **`core/loop.py`**: when the key is on, each step's settled results get the line on the last dict
+  among them, before `_settle_one` persists them.
+- **`config_schema.py`, `config.yaml`, `CONFIG_ARCHITECTURE.md`**: `show_limits_to_model` (LS1).
+- **`docs/changes/limits-line.jsonl`**: the change ledger's prediction (§154).
+- **Tests**: `tests/test_limits_line.py` (15).
+
+### Gap register (§161)
+
+- **Elapsed time is not shown.** The loop has no wall-clock limit to show; a study run's own time
+  limit, where one is set, is outside the loop.
+- **A pipeline pass's single call** never reaches a tool step, so it never carries the line.
+- **Not studied yet.** The key is off until a study compares runs with it on and off.
 

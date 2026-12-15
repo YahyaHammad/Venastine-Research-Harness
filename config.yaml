@@ -87,6 +87,12 @@ model_call_read_timeout_s: 600
 # succeeds in between clears the count. Off until it has been studied.
 refuse_repeated_failures: false
 
+# Whether the model is told how much of this turn's step limit and spend cap is
+# left, once a quarter or less of either remains. The line goes into the newest
+# tool result, never the system prompt, so the cached prompt is unchanged. The
+# limits still end the turn where they did. Off until it has been studied.
+show_limits_to_model: false
+
 # Whether a built-in tool's call is checked against the tool's own schema
 # before it runs: a missing required argument, or a value that is not one of
 # the values the argument lists. A call that fails the check is not run, and
