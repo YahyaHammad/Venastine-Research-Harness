@@ -17,6 +17,7 @@ the trace (PB3) and an entry on problems.md (PB5).
 
 from pydantic import BaseModel, Field
 
+import config
 from core.problem_log import MAX_CHARS, MAX_PROBLEMS, clean
 
 
@@ -64,3 +65,9 @@ def run(params: dict, parent_run=None) -> dict:
             " ".join(parsed.problem.split())) > MAX_CHARS:
         result["note"] += f" Only the first {MAX_CHARS} characters were kept."
     return result
+
+
+def available() -> bool:
+    """ToolSpec.available_check: offered only when `report_problems` is on
+    (ROADMAP_v4 §164, PB2)."""
+    return bool(config.REPORT_PROBLEMS)

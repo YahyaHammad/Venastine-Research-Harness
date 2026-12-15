@@ -37902,16 +37902,18 @@ other or lacked a tool could only say so in its answer, where it reads as part o
 person reading the report had no list of such remarks and no count.
 
 **Decided with the owner.** A `report_problem` tool for research pipeline passes only (PB1), off by
-default (PB2). Each problem is a line in the run's trace plus an in-memory list, with no database
+default through its own key, `report_problems` (PB2). Each problem is a line in the run's trace plus an in-memory list, with no database
 column (PB3), and the report links a separate `problems.md` from its first line (PB5). One line of
 600 characters, 20 a run, no repeats from the same pass (PB4).
 
 **Built.** `tools/builtin/report_problem.py` and `core/problem_log.py`; the log on the run's
 authorization bundle, handed to each research pass; `problems.md` and the opening line in the output
-writer; the two tool-table keys.
+writer; `report_problems` and the two tool-table keys.
 
 **Verification.** See the pull request: `tests/test_report_problem.py` (30) and the full suite.
 
-**Learned.** The trace already survives a resume, so keeping the problems as trace lines gave
+**Learned.** A tool that ships off in `tool_permissions` is, by the presets' check, a security
+posture; one that is off only until it is studied needs its own key, as `propose_skills` already
+showed. The full suite found this, not the targeted run. The trace already survives a resume, so keeping the problems as trace lines gave
 resume for nothing: the list is rebuilt from the lines rather than stored twice.
 

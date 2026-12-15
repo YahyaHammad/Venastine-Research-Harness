@@ -624,14 +624,15 @@ it, if at all, inside the prose. Nothing kept such a remark apart or counted it.
 | # | Decision |
 |---|---|
 | **PB1** | **`report_problem` is offered to research pipeline passes only** (the owner's choice, A). The orchestrator gives the run's authorization bundle a problem log, `_pass_problems` hands each research pass its own view of it, and a tool marked `reports_problems` is advertised only where a log is present. A conversation turn, a study's agent arm and a subagent get none, so the tool is never offered where nothing would read what it records |
-| **PB2** | **Off by default**: `tool_permissions.report_problem` ships `false`, the rule for a change to what the model sees, and `tool_approvals.report_problem` is `false` because the tool writes only to the run's own trace. Turned on, the pass is told to report each problem once and carry on, and not to use it for doubts about the research question |
+| **PB2** | **Off by default, through its own key, `report_problems: false`** (the owner's choice, A, of three). Off is the rule for a change to what the model sees. The tool ships allowed in `tool_permissions`, as `propose_skill` does beside `propose_skills` (§156), because every tool that ships off there is a security posture the presets decide (ROADMAP_v3 §141), and this one reads, writes and runs nothing; the other two options were making it a preset leaf, or exempting it from that check. With the key off the orchestrator keeps no log and the tool's `available_check` hides it. `tool_approvals.report_problem` is `false` because the tool writes only to the run's own trace. Turned on, the pass is told to report each problem once and carry on, and not to use it for doubts about the research question |
 | **PB3** | **The run's trace is the record, with no database column** (the owner's choice, A). Each problem kept is one `Problem reported by <pass>[ (blocking)]: <text>` line in `run.trace`, and the log is the in-memory list beside it. A resumed run rebuilds the list from those lines, so a pass that already reported something is not asked to again |
 | **PB4** | **One line of at most 600 characters, at most 20 a run, and a pass's repeat of its own report is refused.** A longer report is cut with an ellipsis and the tool says so; a repeat or a full log answers `recorded: false` with the reason, so a loop on the tool costs a step, not the trace |
 | **PB5** | **`problems.md`, linked from the first line of `report.md`** (the owner's choice, B). The page lists each problem in the model's words with its pass and says to check them against `trace.md`. `report.md`, its PDF and the scout report open with one line saying how many problems were reported, how many blocking, and linking the page; a run with none writes neither |
 
 ### Built (branch `claude/report-problem`)
 
-- **`tools/builtin/report_problem.py`** (new): the tool and its schema (PB1, PB2, PB4).
+- **`tools/builtin/report_problem.py`** (new): the tool, its schema and its `available_check`
+  (PB1, PB2, PB4).
 - **`core/problem_log.py`** (new): `ProblemLog`, the trace lines, `problems_page` and `report_link`.
   A leaf with no project imports (PB3-PB5).
 - **`tools/base.py`, `tools/context.py`, `tools/registry.py`**: `ToolSpec.reports_problems`,
@@ -639,9 +640,10 @@ it, if at all, inside the prose. Nothing kept such a remark apart or counted it.
 - **`core/approval.py`, `core/loop.py`, `core/reasoning/orchestrator.py`**: the log on
   `RunAuthorization`, built by the orchestrator and handed to each research pass (PB1).
 - **`core/reasoning/output_writer.py`**: `problems.md` and the opening line (PB5).
-- **`config.yaml`, `config_schema.py`**: `report_problem` in both tool tables (PB2).
+- **`config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`**: `report_problems` (PB2), and
+  `report_problem` in both tool tables.
 - **`docs/changes/report-problem.jsonl`**: the change ledger's prediction (§154).
-- **Tests**: `tests/test_report_problem.py` (30).
+- **Tests**: `tests/test_report_problem.py` (31).
 
 ### Gap register (§164)
 

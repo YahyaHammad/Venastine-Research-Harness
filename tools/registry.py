@@ -1132,10 +1132,10 @@ registry.register(ToolSpec("view_image", file_ops.VIEW_IMAGE_TOOL_SCHEMA, file_o
 registry.register(ToolSpec("read_source", read_source.TOOL_SCHEMA, read_source.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, reads_supplied=True))
 # ROADMAP_v4 §164 (PB1, PB2). Keeps a report in the research run's problem
 # log, which only a research pass has; `reports_problems` keeps it off every
-# other thread. Ungated: it changes nothing but that log. Off until
-# `tool_permissions.report_problem` is turned on, because it changes what
-# the model in a pass is offered.
-registry.register(ToolSpec("report_problem", report_problem.TOOL_SCHEMA, report_problem.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, reports_problems=True))
+# other thread. Ungated: it changes nothing but that log. Offered only when
+# `report_problems` is on, because it changes what the model in a pass is
+# offered.
+registry.register(ToolSpec("report_problem", report_problem.TOOL_SCHEMA, report_problem.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, reports_problems=True, available_check=report_problem.available))
 registry.register(ToolSpec("write", file_ops.WRITE_TOOL_SCHEMA, file_ops.write_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("write"), approval_notice=file_ops.approval_notice_for("write"), request_payload=file_ops.request_payload_for("write"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
 registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("edit"), approval_notice=file_ops.approval_notice_for("edit"), request_payload=file_ops.request_payload_for("edit"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
 # §28: approval_notice carries the capability profile into the prompt.

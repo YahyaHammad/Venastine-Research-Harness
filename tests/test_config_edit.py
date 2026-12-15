@@ -345,10 +345,10 @@ class TestTheRoundTripIsLossless:
         # `propose_skill` in both tool tables (ROADMAP_v4 §156, SC7). 199
         # since the limits-line batch: `show_limits_to_model` (ROADMAP_v4
         # §161, LS1). 200 since the general-goals batch:
-        # `general_agent_instructions` (ROADMAP_v4 §162, GG1). 202 since
-        # the report-problem batch: `report_problem` in both tool tables
-        # (ROADMAP_v4 §164, PB2).
-        assert touched == 202, f"{touched} settable scalars, expected 202"
+        # `general_agent_instructions` (ROADMAP_v4 §162, GG1). 203 since
+        # the report-problem batch: `report_problems` and `report_problem`
+        # in both tool tables (ROADMAP_v4 §164, PB2).
+        assert touched == 203, f"{touched} settable scalars, expected 203"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

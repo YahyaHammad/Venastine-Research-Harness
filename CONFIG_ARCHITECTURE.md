@@ -363,6 +363,27 @@ see the limit may spend its last steps starting work it cannot finish.
 
 `false` by default (LS1), because it changes what the model is told.
 
+
+### `report_problems`
+
+ROADMAP_v4 §164 (PB1-PB5). Whether a research pipeline pass is offered
+`report_problem`, to tell whoever reads the report what got in its way: a
+tool that keeps failing, a source it may not read, instructions that
+disagree. Each report is a line in the run's trace, `Problem reported by
+<pass>: <text>`, and the run's `problems.md` lists them, linked from the
+first line of `report.md`.
+
+- **Research passes only** (PB1). A conversation turn, a subagent and a
+  study's agent arm are never offered it.
+- **The trace is the record** (PB3): a resumed run rebuilds its list from
+  those lines.
+- **One line of at most 600 characters, 20 a run, no repeat from the same
+  pass** (PB4).
+
+`false` by default (PB2): it changes what a pass is offered. The tool ships
+allowed in `tool_permissions`, like `propose_skill`, so this key is the switch.
+
+
 ### `check_tool_arguments`
 
 ROADMAP_v4 §153 (TE1-TE3). Whether a built-in tool's call is checked against
@@ -2629,14 +2650,11 @@ answered the run's question; it opens nothing and takes no path. It is
 offered only in a run that holds such files (`reads_supplied`), so
 shipping it on puts it in front of no model that has nothing to read.
 
-#### `tool_permissions.report_problem`  -- ships `false`
+#### `tool_permissions.report_problem`  -- ships `true`
 
-ROADMAP_v4 §164 (PB1-PB2). Lets a research pass note a problem with what
-it was given or could reach (an instruction it cannot follow, a source it
-cannot open, a tool it lacks) as a trace line and in `problems.md`, linked
-from the top of `report.md`. Off because it changes what the model sees.
-Turned on, it is still offered only to a research pipeline pass, which is
-the only place the run holds a problem log.
+ROADMAP_v4 §164 (PB1-PB2). Allowed, like `propose_skill`; whether it is
+offered at all is `report_problems` (off by default), and then only to a
+research pipeline pass, the only place a run holds a problem log.
 
 ### `tool_approvals`
 

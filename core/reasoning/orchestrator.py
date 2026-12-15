@@ -1998,8 +1998,11 @@ def stream_deep_research_pipeline(
     authorization.corpus = corpus
     # ROADMAP_v4 §164 (PB1, PB3). The run's problem log, writing into the
     # run's own trace, which a checkpoint saves and a resume restores; a
-    # resumed run's earlier reports are read back from those lines.
-    authorization.problems = ProblemLog(run.trace)
+    # resumed run's earlier reports are read back from those lines. Built
+    # only when `report_problems` is on (PB2), so with it off nothing is
+    # offered and nothing is written.
+    if config.REPORT_PROBLEMS:
+        authorization.problems = ProblemLog(run.trace)
 
     # §45 (SQ2). Resolved ONCE, before Pass 0, so the warning about
     # running without one is the first thing the trace says rather than

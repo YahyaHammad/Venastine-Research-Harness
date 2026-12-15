@@ -370,6 +370,9 @@ class HarnessConfig(_Model):
     # ROADMAP_v4 §161 (LS1). Off until a study shows what telling the model
     # its remaining steps and spend does to a run.
     show_limits_to_model: StrictBool
+    # ROADMAP_v4 §164 (PB2). Off until a study shows what offering a research
+    # pass `report_problem` does to a run.
+    report_problems: StrictBool
     # ROADMAP_v4 §153 (TE3). On by default, the owner's choice.
     check_tool_arguments: StrictBool
 

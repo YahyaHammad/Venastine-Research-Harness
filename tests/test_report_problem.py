@@ -2,7 +2,7 @@
 ROADMAP_v4 §164 (PB1-PB5): a research pass can report what got in its way.
 
   PB1 -- offered in research passes only, where the run keeps a problem log
-  PB2 -- off until `tool_permissions.report_problem` is turned on
+  PB2 -- off until `report_problems` is turned on
   PB3 -- each report is one line of the run's trace, which a resume restores
   PB4 -- one line, at most MAX_CHARS, at most MAX_PROBLEMS a run, no repeats
   PB5 -- problems.md, linked from the top of report.md, when there are any
@@ -35,9 +35,7 @@ from tools.registry import registry
 
 
 def _allow(monkeypatch):
-    permissions = config.ToolPermissions()
-    permissions.report_problem = True
-    monkeypatch.setattr(config, "ToolPermissions", lambda: permissions)
+    monkeypatch.setattr(config, "REPORT_PROBLEMS", True)
 
 
 def _names(**kwargs):
@@ -151,7 +149,10 @@ class TestTheTool:
 class TestWhereItIsOffered:
 
     def test_off_by_default(self):
-        assert config.ToolPermissions().report_problem is False
+        assert config.REPORT_PROBLEMS is False
+        # The switch is the key, not the permission (PB2): the tool ships
+        # allowed, as propose_skill does beside propose_skills.
+        assert config.ToolPermissions().report_problem is True
         assert config.ToolApprovals().report_problem is False
         assert "report_problem" not in _names(problems=True)
         assert not registry.is_advertised("report_problem", problems=True)
@@ -172,10 +173,13 @@ class TestWhereItIsOffered:
                                              problems=log.for_pass("Pass 2")))
         assert log.problems == [Problem("Pass 2", "no key", False)]
 
-    def test_off_a_call_is_refused(self):
-        from tools.registry import ToolCallDenied
-        with pytest.raises(ToolCallDenied):
-            registry.dispatch("report_problem", {"problem": "x"})
+    def test_off_a_call_keeps_nothing(self):
+        """`available_check` hides the tool; it does not stop a call to it.
+        With the key off no run holds a log (PB2), so a call the model makes
+        anyway keeps nothing and is told to say it in its answer."""
+        result = registry.dispatch("report_problem", {"problem": "x"},
+                                   parent_run=RunInfo(model="m", provider_name="p"))
+        assert "answer" in result["error"]
 
 
 class TestOnlyAResearchPassGetsTheLog:
@@ -239,6 +243,10 @@ def out(tmp_path, monkeypatch):
 
 class TestInThePipeline:
 
+    @pytest.fixture(autouse=True)
+    def _on(self, monkeypatch):
+        _allow(monkeypatch)
+
     def _go(self, mocker, reports):
         from tests.test_wanted_sources import _empty_run_payloads, _go, _Passes
         return _go(mocker, _Reporting(_Passes(_empty_run_payloads()), reports))
@@ -285,6 +293,21 @@ class TestInThePipeline:
         from tests.test_wanted_sources import _empty_run_payloads, _go, _Passes
         run = _go(mocker, Keep(_Passes(_empty_run_payloads()), {}))
         assert held["log"].trace is run.trace
+
+    def test_off_the_run_keeps_no_log(self, mocker, out, monkeypatch):
+        """PB2: with the key off nothing is offered and nothing written."""
+        monkeypatch.setattr(config, "REPORT_PROBLEMS", False)
+        held = {}
+
+        class Keep(_Reporting):
+            def __call__(self, **kwargs):
+                held.setdefault("logs", []).append(kwargs["authorization"].problems)
+                return self.passes(**kwargs)
+
+        from tests.test_wanted_sources import _empty_run_payloads, _go, _Passes
+        run = _go(mocker, Keep(_Passes(_empty_run_payloads()), {}))
+        assert held["logs"] and set(held["logs"]) == {None}
+        assert not (self._written(run) / problem_log.FILENAME).exists()
 
 
 class TestThePage:
