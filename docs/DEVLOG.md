@@ -37862,3 +37862,22 @@ stay in code. How the two are compared is still open with the owner.
 
 **Learned.** A variant that changes the frontmatter too would measure two things at once. Keeping
 the second file to a body is what lets a comparison say the wording made the difference.
+
+## Batch (number set at merge) -- Two comparisons are planned before anything changes, and each minor release is audited first (ROADMAP_v4 §163, SP1-SP3) (2026-12-15)
+
+**Found.** The same harness review raised two questions that only a measurement can answer: whether
+the multi-pass research pipeline beats one agent loop with a completion check (SP1), and whether the
+six math tools and the shell, which overlap, confuse the model (SP2). It also found no step that
+looks for text written for older models before a release.
+
+**Decided with the owner.** Measure both before changing either: SP1 once the benchmark runner and a
+real key exist, SP2 from the tool calls of study runs. And run `prompt-audit` and `harness-audit`
+before each minor or major version (SP3).
+
+**Built.** The release line in AGENTS.md, and §163's plans. No code.
+
+**Verification.** The documentation checks (`tests/test_docs_consistency.py`,
+`tests/test_doc_references.py`) and the full suite; see the pull request.
+
+**Learned.** Two of the six proposals were questions, not changes, and writing them down as plans
+with a measure keeps them from being decided by taste later.
