@@ -96,6 +96,10 @@ def write_run_artifacts(run: PipelineRun) -> str:
       03_completeness.json    Pass 3c completeness findings
       04_assumptions.json     Pass 4 assumption audit
       05_confidence.json      Pass 5 tier + score breakdown per claim
+      05b_falsification.json  §168 Pass 5b per tested claim: its verdict,
+                              falsifiers, quotes and whether each was
+                              verified, and whether the claim was routed
+                              (only if the pass ran)
       06_revisions.json       6a/6b revisions (only if any claim was revised)
       07_review.json          §20 review findings + decisions (only if reviewed)
       wanted_sources.json     §113 sources the run could not read in full,
@@ -185,6 +189,15 @@ def write_run_artifacts(run: PipelineRun) -> str:
          for c in run.claims],
         indent=2,
     ))
+
+    # ROADMAP_v4 §168: only when Pass 5b ran and answered, §25's rule --
+    # its presence says the run argued against its own claims.
+    if run.falsification:
+        write("05b_falsification.json", json.dumps(
+            [{"claim_id": claim_id, **record}
+             for claim_id, record in run.falsification.items()],
+            indent=2,
+        ))
 
     revised = [c for c in run.claims if c.revision_text is not None]
     if revised:

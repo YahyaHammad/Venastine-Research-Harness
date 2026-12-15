@@ -31,6 +31,12 @@ GroundingStatus = Literal["grounded", "partial", "ungrounded"]
 # step. Derived from the Literal, beside the Literal.
 CLAIM_TYPES = frozenset(get_args(ClaimType))
 GROUNDING_STATUSES = frozenset(get_args(GroundingStatus))
+# ROADMAP_v4 §168 (ROADMAP_v3 §114): Pass 5b's verdict on one claim. Here,
+# beside the other enums payload_validation checks, because the module that
+# reads the pass imports the quote check, which imports payload_validation.
+FalsificationVerdict = Literal["disconfirming evidence found",
+                               "searched, none found", "not testable as stated"]
+FALSIFICATION_VERDICTS = frozenset(get_args(FalsificationVerdict))
 
 
 @dataclass
@@ -178,6 +184,10 @@ class PipelineRun:
     completeness: dict = field(default_factory=dict)           # Pass 3c: {"gaps": [...], "coverage_score": ...}
     coverage_gaps: list[dict] = field(default_factory=list)    # Pass 5-derived: gaps tagged UNVERIFIED_COVERAGE
     assumptions: dict = field(default_factory=dict)            # Pass 4
+    # ROADMAP_v4 §168: Pass 5b's record per tested claim, by claim id. On
+    # the run and not the claim, so a run without the pass shows every
+    # pass the claims it always did (falsification.py says why).
+    falsification: dict = field(default_factory=dict)
     trace: list[str] = field(default_factory=list)
     # §25: tool calls that ran on a PRE-FLIGHT grant rather than a live
     # approval, one dict per call ({"pass", "tool", "params"}). Empty for

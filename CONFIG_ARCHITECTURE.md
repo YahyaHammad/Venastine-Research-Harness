@@ -384,6 +384,20 @@ first line of `report.md`.
 allowed in `tool_permissions`, like `propose_skill`, so this key is the switch.
 
 
+### `falsification_pass`
+
+ROADMAP_v4 §168 (FP1-FP4). Whether the research pipeline runs Pass 5b after
+Pass 5: for each MEDIUM or HIGH factual or synthesis claim, the critic model
+names observations that would show it false and looks for them.
+
+- **Routed, never deducted** (FP2): a claim goes back to Pass 6a only when a
+  falsifier it found has a quote verified verbatim against the source.
+- **`not testable as stated` is recorded**, in `05b_falsification.json`, and
+  not scored.
+
+`false` by default (FP4): it adds a pass and changes what Pass 6a is shown.
+
+
 ### `forget_memories`
 
 ROADMAP_v4 §165 (FM1-FM5). Whether a conversation is offered `forget`, to
@@ -2076,23 +2090,12 @@ same point, which is when the honest answer is to reject it.
 
 ### `compaction_trigger_fraction`
 
-D27: these are DEFAULTS, not settings. Every value is a starting point
-chosen to be reasonable and explicitly not claimed to be right, and the
-compaction block as a whole is overridable through the existing settings
-mechanism -- `config.yaml` default -> user
-~/.config/venastine/settings.json -> trusted project
-.venastine/settings.json -> a per-invocation `/compact --strength N`.
-The architecture is what's locked; the numbers are expected to move once
-there are real long threads to look at.
-
-**THIS KEY IS NOT ONE OF THE OVERRIDABLE ONES.** The paragraph above is
-D27's about the compaction SECTION, and the seven keys a `settings.json`
-`compaction` block actually accepts are `strength`, `keep_recent_tokens`,
-`trigger_tokens`, `warning_margin_tokens`, `keep_recent_turns`,
-`strategy` and `max_retries` -- `core/config_loader._KNOWN_COMPACTION`.
-`trigger_fraction` is not among them and unknown nested keys RAISE, so
-writing `compaction: {trigger_fraction: 0.9}` is a startup error rather
-than an override. `README.md`'s compaction table lists the seven.
+D27 made the compaction section's values defaults that `settings.json` and
+`/compact --strength N` can override. **THIS KEY IS NOT ONE OF THEM.** A
+`settings.json` `compaction` block accepts seven keys
+(`core/config_loader._KNOWN_COMPACTION`, listed in `README.md`'s compaction
+table), and an unknown nested key RAISES, so `compaction: {trigger_fraction:
+0.9}` is a startup error rather than an override.
 
 How much of the model's context window a thread may fill before
 compaction folds it. `thresholds()` reaches it through

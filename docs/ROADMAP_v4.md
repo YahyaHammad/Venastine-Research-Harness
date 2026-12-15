@@ -53,6 +53,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§163. Three comparisons are planned before anything changes, and each minor release is audited first** - **(WRITTEN on branch `claude/study-plans`; plans and a checklist line, no code; batch number set at merge)** (an article on agent harnesses questioned fixed multi-stage pipelines and overlapping tools; the owner chose to measure both before changing either, to compare §162's two general agent instructions once the benchmark runner lands, and to audit the prompts and the harness for dated text before each minor version)
 - **§164. A research pass can report a problem with what it was given, and the report links them** - **(BUILT on branch `claude/report-problem`; off by default; batch number set at merge)** (a pass that could not read a source, found its instructions contradicting each other or was missing a tool had nowhere to say so but its own answer, where it reads as part of the research)
 - **§165. A conversation can forget one of its own memories, and a memory can say when it stops applying** - **(BUILT on branch `claude/forget-memory`; off by default; batch number set at merge)** (the model could add a memory with `remember` and never remove one, and the memory list it is shown carried no way to name a single memory, so a stale fact stayed until the user ran `/forget`)
+- **§168. A claim is tested by looking for what would show it false** - **(PARTLY BUILT on branch `claude/falsification-pass`; off by default; how it searches waits on the owner's pick; batch number set at merge)** (ROADMAP_v3 §114, the owner's FP1-FP4 of 2026-12-05: nothing in the pipeline looked for evidence against a claim, so a claim stated past what its sources show could reach HIGH unchallenged)
 
 ---
 
@@ -705,3 +706,44 @@ so a memory about a deadline or a branch stays until someone notices it.
   the model reads the note and asks. Enforcing dates (option C for FM3) is deferred.
 - **A label lasts as long as the list.** A memory added or removed can lengthen the labels; `find()`
   refuses a label that no longer names one memory, and the model reads the list again.
+
+
+## §168. A claim is tested by looking for what would show it false
+
+**From ROADMAP_v3 §114, decided by the owner on 2026-12-05, and partly built on branch
+`claude/falsification-pass`** (2026-12-15). Every pass before this one looks for support. Pass 4
+checks that a claim's sources say what it says, and Pass 5 scores how strong they are, but no pass
+asks what would be true if the claim were false and looks for that. The report's P4 proposal adds
+that the rule deciding what a finding does should live in code, written before the run.
+
+### Decisions (FP1-FP4, the owner's, carried from §114)
+
+| # | Decision |
+|---|---|
+| **FP1** | **A falsification pass, Pass 5b, runs after Pass 5**, on factual and synthesis claims. The critic model names up to five concrete observations that would show a claim false and looks for each. Which claims it takes and where it looks are open (see the gap register) |
+| **FP2** | **Disconfirming evidence routes a claim to Pass 6a and deducts nothing.** The rule is code: a claim is routed only when a falsifier was found and its quote is verified verbatim against the source it names. An objection with no verified quote is recorded and does nothing |
+| **FP3** | **The prompt names the failure classes**: inference from absence, near-equivalent terms, and overreach, beside a plain contrary observation. Each falsifier carries its class, `other` when it names none of them |
+| **FP4** | **Off by default, through one key, `falsification_pass: false`**, and kept only if a §115 study shows it helps. Off, the run, its settings record and every pass's input are what they were |
+
+### Built so far (branch `claude/falsification-pass`, not pushed)
+
+- **`core/reasoning/falsification.py`** (new): which claims are tested, the pass's input, the
+  routing rule, Pass 6a's feedback and the trace line (FP1-FP3).
+- **`prompts/falsification.md`, `prompts/revise_falsification.md`** (new): the pass, and the
+  paragraph Pass 6a gets only with the key on.
+- **`core/reasoning/orchestrator.py`**: Pass 5b after Pass 5, D1 flagging a routed claim, the
+  feedback in 6a's input. **`payload_validation.py`, `resume.py`, `run_settings.py`,
+  `output_writer.py`, `base.py`**: the payload's shape, the resume point, the settings record (only
+  when on), `05b_falsification.json`, and the records on `PipelineRun`, not on the claim, so no
+  other pass sees them.
+- **`config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`**: `falsification_pass` (FP4).
+- **Tests**: `tests/test_falsification.py` (28).
+
+### Gap register (§168)
+
+- **How it searches is not decided.** The prompt says to look with the tools the pass has; whether
+  it searches the web for every claim, only after the run's own sources come up empty, or not at
+  all, is the owner's pick and is not built.
+- **Which claims, and the routing rule's edge, wait on the owner too**: MEDIUM and HIGH claims only
+  (the ones D1 does not already flag) is what is built.
+- **Not compared on real models.** FP4 needs a study arm with the key on.

@@ -375,6 +375,9 @@ class HarnessConfig(_Model):
     # ROADMAP_v4 §164 (PB2). Off until a study shows what offering a research
     # pass `report_problem` does to a run.
     report_problems: StrictBool
+    # ROADMAP_v4 §168 (ROADMAP_v3 §114, FP4). Off until a study shows what a
+    # falsification pass does to a run.
+    falsification_pass: StrictBool
     # ROADMAP_v4 §165 (FM4). Off until a study shows what letting the model
     # forget its own memories does to a conversation.
     forget_memories: StrictBool

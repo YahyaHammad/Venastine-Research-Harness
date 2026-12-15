@@ -88,7 +88,8 @@ class TestEveryJsonPassHasASpec:
             if spec.ids or spec.ids_in_keys
             or any(n.ids for n in spec.nested.values())
         )
-        assert needs_ids == ["Pass 3a", "Pass 3b", "Pass 4", "Pass 6a", "Pass 6b"]
+        assert needs_ids == ["Pass 3a", "Pass 3b", "Pass 4", "Pass 5b", "Pass 6a",
+                            "Pass 6b"]
         for pass_id in needs_ids:
             call = re.search(
                 r'_run_pass_with_json_retry\(\s*"' + re.escape(pass_id)
