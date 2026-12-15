@@ -528,7 +528,7 @@ said how many steps or tokens were left.
 - **Elapsed time is not shown.** The loop has no wall-clock limit to show; a study run's own time
   limit, where one is set, is outside the loop.
 - **A pipeline pass's single call** never reaches a tool step, so it never carries the line.
-- **Not studied yet.** The key is off until a study compares runs with it on and off (§164).
+- **Not studied yet.** The key is off until a study compares runs with it on and off.
 
 ---
 
