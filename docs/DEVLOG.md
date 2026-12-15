@@ -37941,7 +37941,16 @@ notes in the list; the `forget_when` note in `remember` and `storage.py`; `ToolS
 `remember` offers its old schema with the key off; the note in `/memories` and `--memories`;
 `forget_memories` and the two tool-table keys.
 
-**Verification.** (filled in after the full run)
+**Verification.** `tests/test_forget_memory.py` (35) passes. Twelve breakages each failed it when made
+in a copy: the setting on by default, labels of a fixed length, labels from a memory's place in the
+list rather than its id, no refusal before asking, an ambiguous label taking the first match, a label
+matching a memory the list does not show, a note stored or offered with the setting off, the tool
+offered or run with it off, a grant policy other than never, and no approval. Full suite: 14,142
+passed, 61 skipped, and the 12 host-only failures `main` has (10 Landlock in `test_confine`, 2 uv in
+`test_installers`). ruff, bandit with its count check, `version.py check` and `change_ledger.py check`
+pass; gitleaks finds only `hf_oauth_client_id`, as on `main`. CodeQL reports 197 non-test alerts
+against `claude/report-problem`'s 195: two cyclic-import notes for `forget.py`'s function-level import
+of `memories.manager`, the pattern `remember.py` already uses and CodeQL already notes there.
 
 **Learned.** A label the model writes can collide; one made from the id cannot, as long as the label
 grows with the list, so the harness lengthens every label together until none match twice. Refusing
