@@ -384,6 +384,20 @@ first line of `report.md`.
 allowed in `tool_permissions`, like `propose_skill`, so this key is the switch.
 
 
+### `forget_memories`
+
+ROADMAP_v4 §165 (FM1-FM5). Whether a conversation is offered `forget`, to
+delete one of its own memories when it stops being true, and `remember`
+takes a `forget_when` note saying when that will be.
+
+- **The harness labels each memory** (FM2), from its id, so no two match.
+  A label the list does not show is refused before anyone is asked.
+- **Approval every time** (FM1), never granted ahead (FM5), chat only.
+- **A note of at most 200 characters**, shown in the list (FM3).
+
+`false` by default (FM4): it changes what the model is told.
+
+
 ### `check_tool_arguments`
 
 ROADMAP_v4 §153 (TE1-TE3). Whether a built-in tool's call is checked against
@@ -2471,17 +2485,10 @@ is how they give it; this table is what answers before they do.
 
 1M IS THE ORDINARY WINDOW ON THESE, not a beta.
 
-This block used to carry the opposite claim -- that 1M was gated
-behind a `context-1m-2025-08-07` header this harness does not send,
-so an ordinary account got 200_000 and these entries "want to be
-200_000". That was true of the Sonnet 4 era and was never true of
-the models listed here; checked against the current model reference
-in batch 44, the whole 4.6-and-later family is 1M and Haiku 4.5 is
-200K. The values were right and the comment was stale, which is the
-dangerous combination now that the trigger reads them: a reader
-following the old note would have "corrected" five entries by a
-factor of five and compacted every Claude thread at a fifth of the
-window.
+The `context-1m-2025-08-07` header gated 1M in the Sonnet 4 era only;
+the whole 4.6-and-later family is 1M and Haiku 4.5 is 200K (checked in
+batch 44). Do not "correct" these entries to 200_000: the trigger reads
+them, and every Claude thread would compact at a fifth of its window.
 Dateless, per the normalization note above: this was keyed
 "claude-haiku-4-5-20251001" while its five siblings were dateless,
 which is the inconsistency that exposed the exact-match bug.
@@ -2602,15 +2609,18 @@ else.
 
 #### `tool_permissions.unpin`  -- ships `true`
 
-§21/D26, restored by batch 16 (#89). D26's premise called a pin
-reversible while nothing anywhere unpinned one; unpin is the other
-half of making the premise true rather than aspirational. Same axis,
-same gating posture, same reasons.
+§21/D26: the other half of a pin, which D26 calls reversible. Same
+axis, same gating posture, same reasons.
 
 #### `tool_permissions.remember`  -- ships `true`
 
 §21b. Allowed everywhere; whether it can actually RUN is decided
 by the approval gate below plus §13's headless rule.
+
+#### `tool_permissions.forget`  -- ships `true`
+
+ROADMAP_v4 §165. Allowed, like `remember`; offered only when
+`forget_memories` is on.
 
 #### `tool_permissions.propose_skill`  -- ships `true`
 
@@ -2758,6 +2768,11 @@ research pass. That is deliberate (§21's consequence 1) and is
 reinforced by the tool's GRANT_NEVER policy (M17, carried by R13),
 because a grant would otherwise route around it.
 
+#### `tool_approvals.forget`  -- ships `true`
+
+ROADMAP_v4 §165 (FM1): `remember`'s argument, for a deletion that cannot
+be undone. The prompt shows the memory and the reason.
+
 #### `tool_approvals.propose_skill`  -- ships `true`
 
 ROADMAP_v4 §156 (SC1), `remember`'s D26 argument with a longer reach: a
@@ -2776,23 +2791,17 @@ through. The confinement in project_docs.py is the control.
 
 #### `tool_approvals.write_project_doc`  -- ships `true`
 
-§24 (I1): gated, on the same axis that separates `read` from `write`.
-This writes a file into the user's project that is then injected into
-future prompts, and it invalidates the D17 trust hash as it goes.
-/init supplies the approval itself, as the yes to a rendered diff --
-so the gate is what makes "no silent overwrite" (§24 AC2) structural
-rather than a promise the command makes about itself.
+§24 (I1): gated, on the axis that separates `read` from `write`. It
+writes a file into the project that later prompts read, and invalidates
+the D17 trust hash. /init's yes to a rendered diff is the approval, so
+"no silent overwrite" (§24 AC2) is structural.
 
 #### `tool_approvals.ask_user`  -- ships `false`
 
-§23 slice 2 (J12): UNGATED. Two reasons, and the second is the one
-that decides it. Gating would mean approving a prompt in order to be
-shown a prompt -- but worse, §13 does not merely deny a gated tool
-where nothing can ask, it stops ADVERTISING it. Gated, this tool would
-be invisible in every headless run; §24 AC2 requires it be visible,
-called, and answered with a denial the model can work around. Asking
-a person is not an action that needs authorising -- it is the least
-unilateral thing a run can do.
+§23 slice 2 (J12): UNGATED. §13 stops advertising a gated tool where
+nothing can ask, and §24 AC2 needs this one visible in headless runs,
+answered with a denial the model can work around. Asking a person is
+the least unilateral thing a run can do.
 
 #### `tool_approvals.todo_write`  -- ships `false`
 

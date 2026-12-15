@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## A conversation can forget one of its own memories (batch number set at merge, ROADMAP_v4 §165)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`storage.save_memory()` takes `forget_when`, and `list_memories()` rows carry it** | `test_off_remember_stores_no_note_even_if_one_is_sent`, `test_on_the_note_is_stored_beside_the_fact` | FM3. A fake or spy standing in for `save_memory` takes the keyword (`FakeStorage` in `conftest.py` does); a test comparing a memory dict exactly expects the `forget_when` key, `None` when no note was given |
+| **`registry.schemas()` reads a tool's `current_schema()` where it declares one** | `test_off_remember_is_offered_exactly_what_it_was`, `test_on_remember_offers_it` | FM3. A test that reads `spec.schema` for `remember` sees the schema without the note; read `schema_now(spec)` for what is offered |
+| **`tool_permissions` holds 35 tools and the settable scalar count is 206** | `test_the_two_tool_tables_are_expanded_AND_listed`, `test_the_authority_rows_are_the_authority_keys`, `test_a_table_is_found_and_explained`, `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | FM4 added `forget_memories` and `forget` in both tool tables. A later tool moves the figures and ARCHITECTURE.md's "all N settable scalars" and "15 of N registered tools" |
+
 ## A research pass can report a problem with what it was given (batch number set at merge, ROADMAP_v4 §164)
 
 | Change | Test | Fix |

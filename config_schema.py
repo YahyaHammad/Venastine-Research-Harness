@@ -275,6 +275,7 @@ class ToolPermissionsModel(_Model):
     pin: StrictBool
     unpin: StrictBool
     remember: StrictBool
+    forget: StrictBool
     propose_skill: StrictBool
     read_project_doc: StrictBool
     write_project_doc: StrictBool
@@ -321,6 +322,7 @@ class ToolApprovalsModel(_Model):
     pin: StrictBool
     unpin: StrictBool
     remember: StrictBool
+    forget: StrictBool
     propose_skill: StrictBool
     read_project_doc: StrictBool
     write_project_doc: StrictBool
@@ -373,6 +375,9 @@ class HarnessConfig(_Model):
     # ROADMAP_v4 §164 (PB2). Off until a study shows what offering a research
     # pass `report_problem` does to a run.
     report_problems: StrictBool
+    # ROADMAP_v4 §165 (FM4). Off until a study shows what letting the model
+    # forget its own memories does to a conversation.
+    forget_memories: StrictBool
     # ROADMAP_v4 §153 (TE3). On by default, the owner's choice.
     check_tool_arguments: StrictBool
 

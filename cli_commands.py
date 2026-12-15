@@ -728,7 +728,10 @@ def print_memories() -> None:
     for row in rows:
         marker = "global " if row["scope"] == "global" else "project"
         category = f" [{row['category']}]" if row.get("category") else ""
-        _out(f"{row['id']}  {marker}{category}  {row['content']}")
+        # ROADMAP_v4 §165 (FM3): the note on when the fact stops applying.
+        note = (f"  (forget when: {row['forget_when']})"
+                if row.get("forget_when") else "")
+        _out(f"{row['id']}  {marker}{category}  {row['content']}{note}")
 
 
 def forget_memory(raw: str, listing: str) -> bool:

@@ -14,6 +14,9 @@ WHAT THIS OWNS
   scope resolution -- which rows this session may see (D25/M12)
   the injection cap -- how many of them reach a prompt (M14)
   prompt_fragment() -- the text, assembled once
+  labels() and find() -- the label each listed memory shows, made from its
+    id, and the one row a label names, when `forget_memories` is on
+    (ROADMAP_v4 §165, FM2)
 
 WHAT IT DOES NOT OWN
   Persistence (storage.py), the decision to write one (the `remember`
@@ -29,12 +32,37 @@ trap §19 recorded as K6 for skill bodies, and this is its second instance.
 """
 
 import logging
+import re
 from typing import Optional
 
 import config
 from core import config_loader
 
 logger = logging.getLogger(__name__)
+
+#: ROADMAP_v4 §165 (FM2). The fewest hex digits of a memory's id that make
+#: up its label. Four keeps a label short; more are used when four would
+#: give two listed memories the same one.
+LABEL_MIN_DIGITS = 4
+_LABEL = re.compile(r"^m([0-9a-f]{%d,32})$" % LABEL_MIN_DIGITS)
+
+
+def labels(rows) -> dict:
+    """id -> label for every row, made by the harness (§165 FM2).
+
+    A label is "m" and the first digits of the memory's id, as few as
+    keep every label in `rows` distinct and never fewer than
+    LABEL_MIN_DIGITS. Made here, from the id, and never written by the
+    model, so two memories cannot share one (the owner's condition). From
+    the id rather than a counter so a memory keeps its label across
+    launches and a resumed conversation's old label still means the same
+    memory. All labels in one list take the same length.
+    """
+    hexes = {row["id"]: row["id"].hex for row in rows}
+    digits = LABEL_MIN_DIGITS
+    while len({h[:digits] for h in hexes.values()}) < len(hexes):
+        digits += 1
+    return {row_id: "m" + h[:digits] for row_id, h in hexes.items()}
 
 
 class MemoryManager:
@@ -128,6 +156,7 @@ class MemoryManager:
             return ""
         shown, total = rows[:cap], len(rows)
         header = "## Remembered"
+        forgetting = bool(config.FORGET_MEMORIES)
         if total > cap:
             logger.warning(
                 "Injecting %s of %s memories; the oldest %s are not in this "
@@ -135,13 +164,49 @@ class MemoryManager:
                 "/forget.", cap, total, total - cap)
             header = (f"{header}\n\nShowing the {cap} most recent of {total}. "
                       f"Older ones exist and are not listed here.")
+        if forgetting:
+            # §165 (FM1, FM2). Only while `forget_memories` is on, so with
+            # it off this fragment is the text it was before.
+            header = (f"{header}\n\nEach memory starts with its label. When "
+                      f"one is no longer true, or its forget-when has come, "
+                      f"call `forget` with that label.")
+        tags = labels(rows) if forgetting else {}
 
         lines = [header, ""]
         for row in shown:
             marker = "global" if row["scope"] == "global" else "this project"
             category = f" [{row['category']}]" if row.get("category") else ""
-            lines.append(f"- ({marker}){category} {row['content']}")
+            label = f"{tags[row['id']]} " if forgetting else ""
+            note = (f" (forget when: {row['forget_when']})"
+                    if forgetting and row.get("forget_when") else "")
+            lines.append(f"- {label}({marker}){category} {row['content']}{note}")
         return "\n".join(lines)
+
+    def find(self, label) -> tuple:
+        """(row, None) for the listed memory `label` names, or (None, why).
+
+        ROADMAP_v4 §165 (FM2). Looked up among the memories the prompt
+        lists -- the newest `max_injected_memories` -- because those are
+        the labels the model was shown. Two matches is refused rather than
+        guessed: a memory saved since the list was made can lengthen every
+        label, and a delete must name one memory exactly (M15's rule, which
+        is why removal was never by text).
+        """
+        match = _LABEL.match(str(label or "").strip().lower())
+        if match is None:
+            return None, (f"{label!r} is not a memory label. Use the label "
+                          f"the Remembered list shows, such as m3f2a.")
+        cap = config.MAX_INJECTED_MEMORIES
+        listed = self.visible()[:cap] if cap > 0 else []
+        found = [row for row in listed
+                 if row["id"].hex.startswith(match.group(1))]
+        if not found:
+            return None, (f"No listed memory has the label {label!r}. It may "
+                          f"have been forgotten already.")
+        if len(found) > 1:
+            return None, (f"{label!r} matches {len(found)} memories now. The "
+                          f"list has changed; use the label it shows now.")
+        return found[0], None
 
 
 manager = MemoryManager()

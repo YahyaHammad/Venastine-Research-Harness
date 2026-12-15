@@ -2169,7 +2169,7 @@ class FakeStorage:
     # -- ROADMAP_v2 §21b durable memory ------------------------------------
 
     def save_memory(self, content, source_thread_id, scope="project",
-                    category=None, project_path=None):
+                    category=None, project_path=None, forget_when=None):
         from datetime import datetime
         from uuid import uuid4 as _u
         row = {
@@ -2178,6 +2178,7 @@ class FakeStorage:
             "project_path": project_path if scope == "project" else None,
             "source_thread_id": source_thread_id,
             "created_at": datetime.now(UTC),
+            "forget_when": forget_when or None,
         }
         self._memories.append(row)
         return row["id"]

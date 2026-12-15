@@ -269,6 +269,14 @@ class UserMemory(SQLModel, table=True):
     project_path: Optional[str] = Field(default=None, index=True)
     source_thread_id: UUID = Field(foreign_key="conversationthread.id")
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    # ROADMAP_v4 §165 (FM3). When the fact stops applying, in the model's
+    # words ("once PR #12 merges"), or None for a fact meant to last, which
+    # a preference is. Kept apart from `content` so the list and /memories
+    # can show it as a note on the fact rather than part of it. A condition,
+    # not a date: the harness enforces nothing, the model and the user read
+    # it. Nullable, so ensure_columns() adds it to an existing database and
+    # every older row reads as a lasting fact.
+    forget_when: Optional[str] = None
 
 
 #: ROADMAP_v2 §27 (T1). The three things a thread can be. Not an Enum:
@@ -1322,6 +1330,7 @@ def save_thread_summary(
 def save_memory(
     content: str, source_thread_id: UUID, scope: str = "project",
     category: Optional[str] = None, project_path: Optional[str] = None,
+    forget_when: Optional[str] = None,
 ) -> UUID:
     """Record one durable fact. Returns its id.
 
@@ -1337,6 +1346,7 @@ def save_memory(
             scope=scope,
             project_path=project_path if scope == "project" else None,
             source_thread_id=source_thread_id,
+            forget_when=forget_when or None,
         )
         session.add(row)
         session.commit()
@@ -1388,6 +1398,7 @@ def list_memories(
                 "project_path": row.project_path,
                 "source_thread_id": row.source_thread_id,
                 "created_at": row.created_at,
+                "forget_when": getattr(row, "forget_when", None),
             }
             for row in session.exec(statement).all()
         ]
