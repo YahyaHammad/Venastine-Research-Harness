@@ -1821,7 +1821,7 @@ join.
   run, plain chat and all ten research passes included. `.venastine/`, `.env*` and
   `providers.json` are denied outright and source files are out of scope. The tool
   admits `.md`/`.markdown`/`.rst`/`.txt` plus ten named build files anywhere under
-  the project, which on a clean checkout of this repository is **71 files
+  the project, which on a clean checkout of this repository is **72 files
   and under 16 MB at depths 0-3**, including every agent and skill body and the
   whole of `docs/`. Each new readable document is read before it is counted; it
   must carry no configuration or executable content. A study's case file is the
