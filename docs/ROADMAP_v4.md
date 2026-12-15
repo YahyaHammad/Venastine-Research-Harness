@@ -560,6 +560,8 @@ question for a measurement, and there was no second wording to measure.
 - **`config_schema.py`, `config.yaml`, `CONFIG_ARCHITECTURE.md`**: `general_agent_instructions`
   (GG1).
 - **`docs/changes/general-goals.jsonl`**: the change ledger's prediction (§154).
+- **`AGENTS.md`**: `read_project_doc` reaches 72 files on a clean checkout, one more for the
+  variant, which `read_project_doc` can read like every agent body.
 - **Tests**: `tests/test_general_goals.py` (19).
 
 ### Gap register (§162)

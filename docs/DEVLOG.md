@@ -37857,6 +37857,9 @@ stay in code. How the two are compared is still open with the owner.
 - **`general_agent_instructions`** in `config.yaml`, the 200th settable scalar, with its schema
   line and its CONFIG_ARCHITECTURE section.
 - **`docs/changes/general-goals.jsonl`**, the prediction and how it will be measured.
+- **AGENTS.md's `read_project_doc` count moves from 71 to 72 files**: the variant is a `.md` file
+  and so is readable, like every agent body. It was read first; it carries instructions to the
+  general agent and no configuration or executable content.
 
 **Verification.** See the pull request: `tests/test_general_goals.py` (19) and the full suite.
 
