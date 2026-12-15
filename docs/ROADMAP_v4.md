@@ -21,6 +21,12 @@ these merge, v4's numbers shift up by that many; the owner preferred that possib
 takes the next free batch number on `main` and the rest are renumbered when they rebase (owner
 decision, 2026-12-12). Until then a section says which branch built it.
 
+**Sections drafted on other branches** (owner decisions, 2026-12-15). Two more v4 sections are
+written on their own pull requests and join this file when they merge: **§166**, plugins, on
+`codex/plugin-integration` (#287; it held §153 until it was moved past these), and **§167**, the
+benchmark runner, on `bench-runner` (#333). They are named here, not indexed, because an index row
+needs its section in this file.
+
 **Relationship to the other roadmaps:** `ROADMAP.md` (§1–§12) and `ROADMAP_v2.md` (§13–§48) are fully
 built, and `ROADMAP_v3.md` is §49–§150. Conventions are unchanged: decisions are locked and not
 re-litigated without cause, a built section's decision record is append-only, and a deviation is
