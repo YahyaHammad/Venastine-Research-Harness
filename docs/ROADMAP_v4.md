@@ -44,7 +44,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§160. The documents that describe the code are checked against it, and kept short** - **(BUILT on branch `claude/doc-staleness`; batch number set at merge)** (the living documents named functions, files and fixtures that had been renamed or never existed, and AGENTS.md and ARCHITECTURE.md had grown to 432 KB and 557 KB, mostly the story of past batches that the DEVLOG already holds)
 - **§161. Near the end of a turn, the model is told how much of its limits is left** - **(BUILT on branch `claude/budget-signal`; batch number set at merge)** (the loop stopped a turn at `max_steps` and at the spend cap without the model ever seeing either, so a model near the end could start work it had no steps left to finish)
 - **§162. The general agent can run with goal-based instructions, picked in config** - **(BUILT on branch `claude/general-goals`; batch number set at merge)** (`general.md` spells out each step of delegating, and an article on agent harnesses advises stating the goal and leaving the steps to a capable model; there was no way to try the other wording)
-- **§163. Two comparisons are planned before anything changes, and each minor release is audited first** - **(WRITTEN on branch `claude/study-plans`; plans and a checklist line, no code; batch number set at merge)** (an article on agent harnesses questioned fixed multi-stage pipelines and overlapping tools; the owner chose to measure both before changing either, and to audit the prompts and the harness for dated text before each minor version)
+- **§163. Three comparisons are planned before anything changes, and each minor release is audited first** - **(WRITTEN on branch `claude/study-plans`; plans and a checklist line, no code; batch number set at merge)** (an article on agent harnesses questioned fixed multi-stage pipelines and overlapping tools; the owner chose to measure both before changing either, to compare §162's two general agent instructions once the benchmark runner lands, and to audit the prompts and the harness for dated text before each minor version)
 
 ---
 
@@ -569,28 +569,30 @@ question for a measurement, and there was no second wording to measure.
 - **Not compared yet.** The setting stays `process` until a comparison shows which wording does
   better. Studies (§115) run the pipeline and the baseline prompt, not the general agent, so no
   study arm can compare the two yet. The owner chose to ship both now and compare them once the
-  benchmark runner (#333) lands; the plan is with the other study plans that follow this section.
+  benchmark runner (#333) lands (§163, SP4).
 - **The agent's description is shared.** The catalog line other agents read is `general.md`'s,
   which describes the process; it is accurate for both, but it is not written for the variant.
 
 ---
 
-## §163. Two comparisons are planned before anything changes, and each minor release is audited first
+## §163. Three comparisons are planned before anything changes, and each minor release is audited first
 
 **From a review of Venastine against an article on agent harnesses, decided with the owner**
-(2026-12-15). Three of the review's six proposals change nothing yet. The article questions fixed
+(2026-12-15). Three of the review's six proposals change nothing yet, and a fourth shipped behind
+a setting with its comparison still to run (§162). The article questions fixed
 multi-stage pipelines for capable models, and tool sets whose tools overlap; for both, the owner
 chose to measure before changing anything. The third is a habit: text written for older models
 builds up in prompts and in harness code, and the `claude-api` skill's `prompt-audit` and
 `harness-audit` exist to find it.
 
-### Decisions (SP1-SP3)
+### Decisions (SP1-SP4)
 
 | # | Decision |
 |---|---|
 | **SP1** | **The research pipeline is compared with a single pass plus one completion check, and nothing changes until it is.** The comparison is a study arm that runs one agent loop on the case and then asks it once whether the answer is complete and to fix what is not, matched to the pipeline's spend like the `agent` arm. It waits for the benchmark runner (#333) and a real model key, because a comparison of this size on mocks says nothing. The pipeline stays as it is meanwhile |
 | **SP2** | **The math tools and the shell are left as they are, and study runs count how they are used first.** The six math tools (`symbolic_math`, `linear_algebra`, `probability_stats`, `discrete_math`, `geometry`, `logic`) overlap with computing the same thing in `shell`. From the stored tool calls of study runs: how often each is called, how often a call fails and the same computation is then tried with the other, and how often a run calls neither where a computation was needed. Merging or dropping tools is decided from those counts |
 | **SP3** | **Before each minor version, run `prompt-audit` and `harness-audit`** over the repository and act on or record what they find. The line is in AGENTS.md's release notes, beside the rule that a `release:minor` label asks for a minor version |
+| **SP4** | **§162's two general agent instructions are compared once the benchmark runner (#333) lands**, on its tasks, with `general_agent_instructions` set to `process` for one run and `goals` for the other and everything else the same. Studies (§115) cannot do it, because no study arm runs the general agent; the owner chose this over adding two study arms now or running a study twice by hand. `process` stays the default until then |
 
 ### Built (branch `claude/study-plans`)
 
@@ -600,6 +602,7 @@ builds up in prompts and in harness code, and the `claude-api` skill's `prompt-a
 ### Gap register (§163)
 
 - **SP1 waits on #333 and a key**, and its arm is not written yet.
+- **SP4 waits on #333 too**, and on a key, for SP1's reason.
 - **SP2's counts need study runs with real models**; mock runs call whatever the mock says.
 - **The audits are not run by CI.** They need a model and judgement, so the line is a checklist item,
   and nothing checks that it was done.
