@@ -18,15 +18,56 @@ composition that §18 owns and that §20 (subagent review) will call:
     spawn_subagent cannot drift apart.
 """
 
+import logging
+import os
 from typing import Optional
 
+import config
 from core import config_loader
 from core.config_loader import AgentDef
+from json_store import read_regular_text
 from memories.manager import manager as memory_manager
 from tools.context import ToolContext
 
 #: What /grill-me asks, in either shell (§18; shared since ROADMAP_v3 §89).
 GRILL_ME_TASK = "Grill this thread: surface what still needs a decision."
+
+logger = logging.getLogger(__name__)
+
+#: ROADMAP_v4 §162 (GG1-GG3). The second set of instructions for the shipped
+#: `general` agent, picked by `general_agent_instructions: goals`. It lives
+#: outside agents/builtin/ because that folder is discovered: a file there
+#: would load as an agent of its own. It is a body with no frontmatter, so
+#: the tools, the step limit and every other field still come from
+#: general.md, and a comparison of the two measures the wording alone.
+GENERAL_GOALS_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "variants", "general-goals.md")
+
+
+def instructions_for(agent: AgentDef) -> str:
+    """The body this agent runs with: its own, except the harness `general`
+    agent under `general_agent_instructions: goals` (GG1).
+
+    Harness tier only (GG2): a user or project agent that names itself
+    `general` cannot be one, since a harness builtin wins every name
+    collision (D18), but the check costs nothing and keeps the setting from
+    ever reaching a file the harness did not ship.
+
+    An unreadable variant file falls back to the shipped body with a
+    warning (GG3), the posture this module's loader takes with a broken
+    definition: a missing file costs the run its setting, not its turn."""
+    if (agent.name != "general" or agent.tier != "harness"
+            or getattr(config, "GENERAL_AGENT_INSTRUCTIONS",
+                       "process") != "goals"):
+        return agent.body
+    try:
+        return read_regular_text(GENERAL_GOALS_PATH).strip()
+    except OSError as e:
+        logger.warning(
+            "general_agent_instructions is goals, but %s could not be read "
+            "(%s); the general agent runs with general.md's instructions.",
+            GENERAL_GOALS_PATH, e)
+        return agent.body
 
 
 class AgentManager:
@@ -242,7 +283,8 @@ class AgentManager:
         prompt = system_prompts.with_catalogs(
             base_prompt, active_skills, context,
             callable_only=callable_only, granted=granted)
-        prompt = f"{prompt}\n\n## Agent: {agent.name}\n\n{agent.body}"
+        prompt = (f"{prompt}\n\n## Agent: {agent.name}\n\n"
+                  f"{instructions_for(agent)}")
         context = config_loader.context_for_agent(agent)
         if context:
             prompt = f"{prompt}\n\n## Project context\n\n{context}"

@@ -37839,3 +37839,26 @@ line appears once a quarter or less of the steps are left or three quarters of t
 **Learned.** Where a line goes matters as much as what it says. In the system prompt this one would
 have cost the whole cached prefix on every step; at the end of the newest result it costs a sentence.
 
+## Batch (number set at merge) -- The general agent can run with goal-based instructions, picked in config (ROADMAP_v4 §162, GG1-GG4) (2026-12-15)
+
+**Found.** Reading Venastine against an article on agent harnesses, which advises giving a capable
+model the goal and the constraints rather than a procedure, and keeping hard limits in code.
+`general.md` is a procedure: four steps, each with its rules, and two limits (three spawns at once,
+never spawn `general`) that the code already enforces.
+
+**Decided with the owner.** A second, goal-based body picked in config, `process` by default (GG1);
+only the harness `general` agent is affected (GG2); a missing variant file falls back with a warning
+(GG3); the variant sits outside `agents/builtin/` so it is never an agent of its own (GG4). The caps
+stay in code. How the two are compared is still open with the owner.
+
+**Built.**
+- **`agents/variants/general-goals.md`** (new) and **`agents/manager.instructions_for()`**, the
+  one place `system_prompt_for()` now takes an agent's body from.
+- **`general_agent_instructions`** in `config.yaml`, the 200th settable scalar, with its schema
+  line and its CONFIG_ARCHITECTURE section.
+- **`docs/changes/general-goals.jsonl`**, the prediction and how it will be measured.
+
+**Verification.** See the pull request: `tests/test_general_goals.py` (19) and the full suite.
+
+**Learned.** A variant that changes the frontmatter too would measure two things at once. Keeping
+the second file to a body is what lets a comparison say the wording made the difference.

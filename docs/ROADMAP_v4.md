@@ -43,6 +43,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§159. A cited paper is checked against the claim that names it** - **(BUILT on branch `claude/citation-checks`; batch number set at merge)** (a claim could credit a paper to authors or a year it does not have, and a paper link the run never opened could cite nothing, and neither was flagged)
 - **§160. The documents that describe the code are checked against it, and kept short** - **(BUILT on branch `claude/doc-staleness`; batch number set at merge)** (the living documents named functions, files and fixtures that had been renamed or never existed, and AGENTS.md and ARCHITECTURE.md had grown to 432 KB and 557 KB, mostly the story of past batches that the DEVLOG already holds)
 - **§161. Near the end of a turn, the model is told how much of its limits is left** - **(BUILT on branch `claude/budget-signal`; batch number set at merge)** (the loop stopped a turn at `max_steps` and at the spend cap without the model ever seeing either, so a model near the end could start work it had no steps left to finish)
+- **§162. The general agent can run with goal-based instructions, picked in config** - **(BUILT on branch `claude/general-goals`; batch number set at merge)** (`general.md` spells out each step of delegating, and an article on agent harnesses advises stating the goal and leaving the steps to a capable model; there was no way to try the other wording)
 
 ---
 
@@ -529,3 +530,41 @@ said how many steps or tokens were left.
 - **A pipeline pass's single call** never reaches a tool step, so it never carries the line.
 - **Not studied yet.** The key is off until a study compares runs with it on and off (§164).
 
+---
+
+## §162. The general agent can run with goal-based instructions, picked in config
+
+**From a review of Venastine against an article on agent harnesses, decided with the owner and
+built on branch `claude/general-goals`** (2026-12-15). `agents/builtin/general.md`, the only
+agent that hands work to other agents, tells the model how to do it step by step: scope the intent,
+split into sub-tasks, keep a checklist, spawn leaves in parallel, never spawn `general`, synthesize.
+The article advises stating the goal and the constraints and leaving the steps to a capable model,
+and keeping hard limits in code rather than in the prompt. Whether that does better here is a
+question for a measurement, and there was no second wording to measure.
+
+### Decisions (GG1-GG4)
+
+| # | Decision |
+|---|---|
+| **GG1** | **A second set of instructions, picked by `general_agent_instructions` in `config.yaml`: `process` (default) or `goals`** (the owner's choice of the options put to them). `process` is `general.md` as it is. `goals` is `agents/variants/general-goals.md`: what the result has to be, when handing a part to a leaf is worth it (self-contained, above all when parts can run at once) and when to do it directly, and what the answer must reconcile. Only the body changes: the tools, the step limit and every other field come from `general.md`'s frontmatter, and the caps on subagents running at once (`subagent_max_parallel`) and on nesting (`subagent_max_depth`) stay code limits the variant does not restate |
+| **GG2** | **The harness `general` agent only.** A user or project agent keeps its own body; D18 already stops either from taking the name |
+| **GG3** | **An unreadable variant file falls back to `general.md`'s body with a warning**, the loader's posture for a broken definition: the run loses the setting, not the turn |
+| **GG4** | **The variant is a body with no frontmatter, in `agents/variants/`**, outside the discovered `agents/builtin/`, so it never loads as an agent of its own |
+
+### Built (branch `claude/general-goals`)
+
+- **`agents/variants/general-goals.md`** (new): the goal-based instructions.
+- **`agents/manager.py`**: `instructions_for()`, which `system_prompt_for()` now calls for the body,
+  so the `/agent` switch, a spawned subagent and every other caller get the same choice.
+- **`config_schema.py`, `config.yaml`, `CONFIG_ARCHITECTURE.md`**: `general_agent_instructions`
+  (GG1).
+- **`docs/changes/general-goals.jsonl`**: the change ledger's prediction (§154).
+- **Tests**: `tests/test_general_goals.py` (19).
+
+### Gap register (§162)
+
+- **Not compared yet.** The setting stays `process` until a comparison shows which wording does
+  better. Studies (§115) run the pipeline and the baseline prompt, not the general agent, so no
+  study arm can compare the two yet; how to compare them is the owner's open choice.
+- **The agent's description is shared.** The catalog line other agents read is `general.md`'s,
+  which describes the process; it is accurate for both, but it is not written for the variant.

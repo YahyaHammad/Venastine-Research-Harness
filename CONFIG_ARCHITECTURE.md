@@ -403,6 +403,27 @@ spawning `explore` three times -- and because three children at depth 1,
 each able to nest to SUBAGENT_MAX_DEPTH, is a bounded worst case for the
 serialised approval queue and for the SQLite writers.
 
+### `general_agent_instructions`
+
+ROADMAP_v4 §162 (GG1-GG4). Which instructions the shipped `general` agent
+runs with. `process` is the step-by-step text in `agents/builtin/general.md`:
+scope the intent, split into sub-tasks, spawn leaves in parallel, synthesize,
+with the rules for each step. `goals` is the shorter text in
+`agents/variants/general-goals.md`, which states what the result has to be and
+when handing a part to a leaf is worth it, and leaves the steps to the model.
+
+- **Only the instructions change** (GG1). The tools, the step limit and every
+  other field come from `general.md`'s frontmatter either way, and
+  `subagent_max_parallel` and `subagent_max_depth` stay code limits, so a
+  comparison of the two measures the wording alone.
+- **The harness `general` agent only** (GG2). A user or project agent keeps
+  its own body.
+- **A missing file is a warning** (GG3): the agent runs with `general.md`'s
+  body, and the log says the setting could not be honoured.
+
+`process` by default, the owner's choice, until a comparison shows which does
+better.
+
 ## The active agent (ROADMAP_v3 §59)
 
 ### `agent_cycle`
