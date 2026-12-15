@@ -19,7 +19,7 @@ other name.
 
 | Change | Test | Fix |
 |---|---|---|
-| **`registry.schemas()` and `is_advertised()` take `problems`; a tool marked `reports_problems` is advertised only with it** | `test_on_it_is_offered_only_where_the_run_keeps_a_log` | PB1. A caller that builds the tool list by hand for a research pass passes `problems=True` where the run holds a log |
+| **`registry.schemas()` and `is_advertised()` take `problems`; a tool marked `reports_problems` is advertised only with it** | `test_on_it_is_offered_only_where_the_run_keeps_a_log`, `test_a_gated_tool_is_hidden_with_no_way_to_ask`, `test_a_provider_means_the_tools_are_advertised` | PB1. A caller that builds the tool list by hand for a research pass passes `problems=True` where the run holds a log, and a spy that stands in for `schemas()` takes the new argument |
 | **`report.md` opens with a line linking `problems.md` when the trace holds a reported problem** | `test_a_report_is_in_the_trace_and_on_a_linked_page` | PB5. A test that compares `report.md` from its first line, for a run whose trace holds a `Problem reported by` line, expects the link first |
 | **`tool_permissions` holds 34 tools and the settable scalar count is 202** | `test_the_two_tool_tables_are_expanded_AND_listed`, `test_the_authority_rows_are_the_authority_keys`, `test_a_table_is_found_and_explained`, `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | PB2 added `report_problem` to both tool tables. A later tool moves the figures and ARCHITECTURE.md's "all N settable scalars" and "15 of N registered tools" |
 

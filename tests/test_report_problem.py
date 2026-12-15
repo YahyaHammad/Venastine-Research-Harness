@@ -107,8 +107,8 @@ class TestTheLog:
 
 class TestTheTool:
 
-    def _run(self, params, log=None, pass_id="Pass 1"):
-        problems = log.for_pass(pass_id) if log is not None else None
+    def _run(self, params, log=None):
+        problems = log.for_pass("Pass 1") if log is not None else None
         return report_problem.run(params, parent_run=RunInfo(
             model="m", provider_name="p", problems=problems))
 
