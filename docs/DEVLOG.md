@@ -37849,7 +37849,7 @@ never spawn `general`) that the code already enforces.
 **Decided with the owner.** A second, goal-based body picked in config, `process` by default (GG1);
 only the harness `general` agent is affected (GG2); a missing variant file falls back with a warning
 (GG3); the variant sits outside `agents/builtin/` so it is never an agent of its own (GG4). The caps
-stay in code. The two are compared once the benchmark runner (#333) lands.
+stay in code. The two are compared once the benchmark runner (#333) lands (§163, SP4).
 
 **Built.**
 - **`agents/variants/general-goals.md`** (new) and **`agents/manager.instructions_for()`**, the
@@ -37872,3 +37872,25 @@ check, `version.py check` and `change_ledger.py check` pass; gitleaks finds only
 
 **Learned.** A variant that changes the frontmatter too would measure two things at once. Keeping
 the second file to a body is what lets a comparison say the wording made the difference.
+
+## Batch (number set at merge) -- Three comparisons are planned before anything changes, and each minor release is audited first (ROADMAP_v4 §163, SP1-SP4) (2026-12-15)
+
+**Found.** The same harness review raised two questions that only a measurement can answer: whether
+the multi-pass research pipeline beats one agent loop with a completion check (SP1), and whether the
+six math tools and the shell, which overlap, confuse the model (SP2). It also found no step that
+looks for text written for older models before a release.
+
+**Decided with the owner.** Measure both before changing either: SP1 once the benchmark runner and a
+real key exist, SP2 from the tool calls of study runs. And run `prompt-audit` and `harness-audit`
+before each minor or major version (SP3). §162's two general agent instructions are compared on the
+benchmark runner's tasks once it lands, since no study arm runs the general agent (SP4).
+
+**Built.** The release line in AGENTS.md, and §163's plans. No code.
+
+**Verification.** Documentation only: AGENTS.md, ROADMAP_v4 and this log. The documentation checks
+(`tests/test_docs_consistency.py`, `tests/test_doc_references.py`) pass, 134 with 4 skipped that
+need the whole suite; ruff, `version.py check` and `change_ledger.py check` pass. The code is
+`claude/general-goals`'s, whose full suite is recorded in its batch.
+
+**Learned.** Two of the six proposals were questions, not changes, and writing them down as plans
+with a measure keeps them from being decided by taste later.
