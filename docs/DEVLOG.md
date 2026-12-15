@@ -37362,7 +37362,7 @@ depth. `/plugin install` and `/plugin uninstall` sit behind a trust modal. CI te
 plugins. A bot flags a pull request that touches `plugins/` and anything else. A plugin-only merge
 is `release:skip`. A scan flags suspicious plugins. External plugins can be installed. There is a
 standard format and a guide. The owner then asked for slice 1 of the six-slice plan they approved.
-ROADMAP_v4 §153 records the whole design.
+ROADMAP_v4 §166 records the whole design.
 
 **Measured first.**
 
@@ -37407,7 +37407,7 @@ ROADMAP_v4 §153 records the whole design.
   - the marketplace as a key;
   - a reinstall replaces after the modal.
 
-**Built.** Decisions PN1-PN19 in §153.
+**Built.** Decisions PN1-PN19 in §166.
 
 - **The format module,** `core/plugin_format.py`, pure, so slice 4's scanner can import it:
   - the id and folder rules;
@@ -37450,13 +37450,13 @@ marketplace holds no plugin.
   - Result: 9383 passed, 89 skipped, none failed. That is 9472, the stated count.
 - **The first full run failed 8 tests,** none a behaviour break:
   - the settable-scalar count (168 to 170) and the authority-key count (21 to 23);
-  - the decision ids PN1-PN19, before §153 was written;
+  - the decision ids PN1-PN19, before §166 was written;
   - the ARCHITECTURE tree and the stated test counts;
   - `plugin_source._trees`, a process-lifetime memo that no fixture reset. It is now in
     `PROCESS_MEMOS`.
   - Then `read_project_doc`'s counted bound: 68 documents, not 65. The three new ones (the
     guide, the marketplace page and the template's README) were read before the number moved,
-    as that paragraph asks. A merged plugin will move the count again; that is in §153's gap
+    as that paragraph asks. A merged plugin will move the count again; that is in §166's gap
     register for slice 4.
 - **The new tests:** 162. One skips here: the link test, since this Windows machine cannot make a
   symbolic link. CI's Linux runs it.
@@ -37485,7 +37485,7 @@ marketplace holds no plugin.
 ## Batch 250 -- Plugins, slice 2: tools, in a container per plugin (2026-11-09)
 
 **Asked.** The owner asked to start slice 2 of the plugin system, a plugin's tools, from the
-record ROADMAP_v4 §153 kept so a later slice needs no transcript.
+record ROADMAP_v4 §166 kept so a later slice needs no transcript.
 
 **Four answers first.** Through the question tool, before anything was built. The owner took the
 recommendation each time:
@@ -37507,7 +37507,7 @@ recommendation each time:
 - WSL's 6.6 kernel has Landlock ABI 3, which has no TCP rules, so the network wall there has to
   be seccomp's.
 
-**Built.** Decisions PN20-PN26 in §153.
+**Built.** Decisions PN20-PN26 in §166.
 
 - **The format:** `tools:` and `access:` in the manifest, read by the same strict parser, and the
   lock's parser (PN20-PN22). Tools and `requirements.txt` leave PN5's list; `mcp.json` stays on
@@ -37611,7 +37611,7 @@ pasted from its own `tools/list` answer. For `plugin.yaml` they chose `1e6` as a
 escaped half of a pair refused. Mid-batch the owner added that npx/uvx and remote servers are
 deferred rather than scrapped, and the refusals say so.
 
-**Built.** Decisions PN27-PN31 in §153.
+**Built.** Decisions PN27-PN31 in §166.
 
 - **The format** (PN27, PN28, PN31), `core/plugin_format.py`:
   - `parse_mcp_json`, as strict as the manifest's parser;
@@ -37725,7 +37725,7 @@ own tests could be malicious. They can: they are its author's code, and a pass p
 the author chose to check. So the checks that count are the harness's own, and the author's
 tests became optional.
 
-**Built.** Decisions PN32-PN40 in §153.
+**Built.** Decisions PN32-PN40 in §166.
 
 - **The scanner** (PN33), `core/plugin_scan.py`, new. It reads and never runs: Python through
   `ast` with names resolved through the file's own imports, text line by line, the lock on PyPI
@@ -37849,7 +37849,7 @@ The full offline suite passed again: 10058 passed, 98 skipped.
 Two review agents read draft PR #287 at `4083b6f`, which carries slices 1-5 and the
 integration commit. They reported eleven findings between them. Each was reproduced at that
 commit with a probe that asserted the right behaviour, and none was false. Neither review
-covered security; the next round is scoped for it. ROADMAP_v4 §153's "Review fixes
+covered security; the next round is scoped for it. ROADMAP_v4 §166's "Review fixes
 (batch 255)" table lists each finding, how it was reproduced and the fix.
 
 **The owner's answers (AskUserQuestion, 2026-11-12):**
@@ -38229,10 +38229,10 @@ plugin code.
 - **Not run:** the bundle image test itself, which needs a Docker daemon. Its fix is main's,
   measured there in WSL by hiding 3.12 from PATH.
 
-## Batch 346 -- Plugins: rebase onto main (ROADMAP_v4 §153) and five security fixes (2026-12-15)
+## Batch 346 -- Plugins: rebase onto main (ROADMAP_v4 §166) and five security fixes (2026-12-15)
 
 Rebased PR #287 (`codex/plugin-integration`) from `5f695dd` (v0.3.13) onto `main` (`a9c9466`, v0.3.47),
-moved the plugin record to `docs/ROADMAP_v4.md` §153 (`PN1`-`PN51`, resolving the `PL1`-`PL7`
+moved the plugin record to `docs/ROADMAP_v4.md` §166 (`PN1`-`PN51`, resolving the `PL1`-`PL7`
 collision with `ROADMAP_v3.md` §130), placed the three plugin config keys in
 `config_schema.OUTSIDE_PRESETS` (§141), and closed five security findings recorded as `PN47`-`PN51`:
 

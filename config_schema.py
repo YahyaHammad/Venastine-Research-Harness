@@ -205,10 +205,10 @@ def _github_repo(value: Any) -> Any:
     return value
 
 
-#: `plugin_marketplace` (ROADMAP_v4 §153, PN11): a GitHub `owner/name`.
+#: `plugin_marketplace` (ROADMAP_v4 §166, PN11): a GitHub `owner/name`.
 GitHubRepo = Annotated[str, BeforeValidator(_github_repo)]
 
-#: `plugin_tool_isolation` (ROADMAP_v4 §153, PN24/PN25): where a plugin's
+#: `plugin_tool_isolation` (ROADMAP_v4 §166, PN24/PN25): where a plugin's
 #: tools run -- a container of their own, or a process of their own.
 PluginToolIsolation = Literal["container", "process"]
 
@@ -831,7 +831,7 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "shell_classifier_max_risk",
     "shell_classifier_max_modification",
     "shell_classifier_max_network",
-    # ROADMAP_v4 §153 (PN10, PN11, PN25): whether plugins load at all,
+    # ROADMAP_v4 §166 (PN10, PN11, PN25): whether plugins load at all,
     # which repository's marketplace /plugin install reads, and whether a
     # plugin's code runs in a container or as a process on this computer.
     "plugins_enabled",
@@ -1298,7 +1298,7 @@ OUTSIDE_PRESETS = {
                         "PRESET_TOOL_LEAVES, and the rest ship on and stay",
     "tool_approvals": "a table; write and edit are PRESET_TOOL_LEAVES",
     "preset": "the base itself",
-    # ROADMAP_v4 §153 (PN10, PN11, PN25): plugin posture stays independent of
+    # ROADMAP_v4 §166 (PN10, PN11, PN25): plugin posture stays independent of
     # shell/file presets so `permissive` never drops container isolation and
     # `hardened` never erases the user's configured marketplace or plugins.
     "plugins_enabled": "whether installed plugins load at all; a preset "

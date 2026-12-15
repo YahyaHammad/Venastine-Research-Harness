@@ -432,7 +432,7 @@ class TestTheReleaseWorkflow:
         assert doc["permissions"] == {}
         # pull-requests: read is for covered merges' labels (ROADMAP_v3 §122,
         # RC1) and the file list a plugin-only merge is judged by (ROADMAP_v4
-        # §153, PN38); it writes nothing.
+        # §166, PN38); it writes nothing.
         assert job["permissions"] == {"contents": "write",
                                       "pull-requests": "read"}
 

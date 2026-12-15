@@ -15,7 +15,7 @@ writes `action`, `version` and `allocate` to GITHUB_OUTPUT when that is set:
                already carries a release tag: a re-run after the release,
                or a run that found an earlier merge's release already there.
                Or every file it changed is under plugins/ and no
-               release:* label asks for a part (ROADMAP_v4 §153, PN38): the
+               release:* label asks for a part (ROADMAP_v4 §166, PN38): the
                harness did not change. PR_FILES names the list, one path a
                line, and PR_CHANGED_FILES GitHub's count of them.
   * refuse  -- an unknown release:* label, two parts asked for at once, or

@@ -7389,7 +7389,7 @@ def _plugin_confirm_on_the_ui_thread(title: str, body: str) -> bool:
 
 
 def _cmd_plugin(app: VenastineApp, args: str) -> None:
-    """ROADMAP_v4 §153: install and manage plugins. `core.plugin_commands`
+    """ROADMAP_v4 §166: install and manage plugins. `core.plugin_commands`
     owns the logic and every word, which the CLI prints too; this lends it
     the transcript and ConfirmScreen. `list`, `info` and `install` can
     reach GitHub, so they run in a worker, and the trust modal is asked
@@ -7428,7 +7428,7 @@ def _cmd_plugin(app: VenastineApp, args: str) -> None:
 
 
 def _plugin_rows(argument: str) -> list:
-    """The panel's offers after `/plugin ` (ROADMAP_v4 §153, PN19): the
+    """The panel's offers after `/plugin ` (ROADMAP_v4 §166, PN19): the
     subcommands, then installed plugins, then a plugin's own settings and
     their values -- `/config`'s picker over what a plugin declares."""
     from core import plugin_commands

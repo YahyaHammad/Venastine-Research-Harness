@@ -1,7 +1,7 @@
 """
 core/plugin_mcp.py
 
-ROADMAP_v4 §153, slice 3 (PN27-PN31). A plugin's MCP servers: declared in
+ROADMAP_v4 §166, slice 3 (PN27-PN31). A plugin's MCP servers: declared in
 its `mcp.json`, in the `mcpServers` shape your own file has, each listing
 the tools it serves; started on the first call of one of those tools; and
 spoken to by the harness's own MCP client, the code your servers go

@@ -15,7 +15,7 @@ other name.
 
 ---
 
-## Plugins: confinement, ID-keyed grants, CI state, junctions, and credential paths (batch 346, ROADMAP_v4 §153, PN47-PN51)
+## Plugins: confinement, ID-keyed grants, CI state, junctions, and credential paths (batch 346, ROADMAP_v4 §166, PN47-PN51)
 
 | Change | Test | Fix |
 |---|---|---|

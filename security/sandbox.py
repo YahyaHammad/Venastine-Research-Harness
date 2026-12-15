@@ -181,7 +181,7 @@ class RuntimeProbe:
     WARNING: a runtime WAS there and was turned away because it cannot
     enforce the limits, which a user can fix and would not otherwise learn.
     `linux` is False only for a Docker whose `info` says it runs Windows
-    containers (ROADMAP_v4 §153): Docker Desktop on Windows can be switched
+    containers (ROADMAP_v4 §166): Docker Desktop on Windows can be switched
     to them and still answers. The shell's sandbox does not read it yet;
     plugin tools, whose image is a Linux one, do.
     """
@@ -3403,7 +3403,7 @@ def _docker_argv(
 ) -> list[str]:
     """The container command line, for a one-shot run and for a session.
 
-    ROADMAP_v4 §153 (PN24) adds a plugin's tool runner and its dependency
+    ROADMAP_v4 §166 (PN24) adds a plugin's tool runner and its dependency
     build as callers, through the keyword arguments after *prompt_token*,
     whose defaults are exactly what every shell path sent before them --
     so a plugin's container is this function's container, with the
@@ -3562,7 +3562,7 @@ def _docker_argv(
         docker_args.extend(["-e", pair])
     docker_args.append(config.SANDBOX_DOCKER_IMAGE)
     if program is not None:
-        # §153 (PN24). A plugin's argv is the harness's own runner or pip,
+        # §166 (PN24). A plugin's argv is the harness's own runner or pip,
         # never text a model wrote, so it takes no shell and no wrapper.
         return docker_args + list(program)
     if session_timeout_s is not None:

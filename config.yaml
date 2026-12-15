@@ -668,7 +668,7 @@ teardown_budget_s: 10.0
 mcp_max_event_bytes: 16777216
 
 # ======================================================================
-# Plugins (ROADMAP_v4 §153)
+# Plugins (ROADMAP_v4 §166)
 # ======================================================================
 
 # AUTHORITY -- whether installed plugins load at all. A plugin's skills

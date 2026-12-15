@@ -1,7 +1,7 @@
 """
 core/plugin_runner.py
 
-ROADMAP_v4 §153, slice 2 (PN24). The one program that runs a plugin's code.
+ROADMAP_v4 §166, slice 2 (PN24). The one program that runs a plugin's code.
 The harness starts it once per plugin per session, on that plugin's first
 tool call, and talks to it in JSON lines over its stdin and stdout until
 the session ends or it has been idle for `idle_exit_s`.
@@ -215,7 +215,7 @@ def main() -> int:
     # Read the init line on the main thread BEFORE starting the reader thread
     # so `_confine(init)` runs while single-threaded: Landlock and prctl
     # seccomp restrict the calling thread and every thread spawned after it
-    # (ROADMAP_v4 §153, PN47).
+    # (ROADMAP_v4 §166, PN47).
     first = protocol_in.readline()
     if not first:
         return 0

@@ -192,7 +192,7 @@ list which is a decision rather than an omission.
 - [File-ops workspace (ROADMAP §6)](#file-ops-workspace-roadmap-6)
 - [/init (ROADMAP_v2 §24)](#init-roadmap_v2-24)
 - [MCP teardown (ROADMAP_v2 §37 F6, #64)](#mcp-teardown-roadmap_v2-37-f6-64)
-- [Plugins (ROADMAP_v4 §153)](#plugins-roadmap_v3-94)
+- [Plugins (ROADMAP_v4 §166)](#plugins-roadmap_v3-94)
 - [Network limits (ROADMAP_v3 §53)](#network-limits-roadmap_v3-53)
 - [Reading web pages and PDFs (ROADMAP_v3 §92)](#reading-web-pages-and-pdfs-roadmap_v3-92)
 - [Presets (ROADMAP_v3 §141)](#presets-roadmap_v3-141)
@@ -1093,7 +1093,7 @@ legacy "sse" transport keeps the SDK's fixed 1 MiB: `sse_client` takes no
 size. An ordinary key rather than harness authority, like
 `max_read_chars`: it is a resource bound, not a permission.
 
-## Plugins (ROADMAP_v4 §153)
+## Plugins (ROADMAP_v4 §166)
 
 Three keys, all harness authority (PN10, PN11, PN25): one decides whether any third party's
 skills and agents reach a system prompt, one whose repository `/plugin install` calls reviewed,

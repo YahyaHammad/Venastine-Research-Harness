@@ -1,4 +1,4 @@
-"""ROADMAP_v4 §153, slice 3: a plugin's MCP servers (PN27-PN31).
+"""ROADMAP_v4 §166, slice 3: a plugin's MCP servers (PN27-PN31).
 
 The strict mcp.json; the YAML loader keeping pasted JSON's numbers and
 refusing an escaped half of a pair; the MCP client's shared loop and its

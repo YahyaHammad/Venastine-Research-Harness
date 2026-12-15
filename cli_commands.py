@@ -763,7 +763,7 @@ def _cmd_classifier(session: ChatSession, args: str) -> None:
 
 
 def _cmd_plugin(session: ChatSession, args: str) -> None:
-    """ROADMAP_v4 §153. The TUI's /plugin, line for line: both run
+    """ROADMAP_v4 §166. The TUI's /plugin, line for line: both run
     `core.plugin_commands`. The trust modal is its text printed whole and
     a yes/no at the prompt, where anything but yes is no."""
     from core import plugin_commands

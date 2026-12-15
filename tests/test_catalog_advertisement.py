@@ -543,7 +543,7 @@ class TestAnMcpToolsDescriptionIsSaidToBeTheServers:
 
 
 class TestAPluginToolsDescriptionIsSaidToBeThePlugins:
-    """ROADMAP_v4 §153 (PN28). A76's rule for the same text arriving through
+    """ROADMAP_v4 §166 (PN28). A76's rule for the same text arriving through
     a plugin: an MCP server moved from your mcp.json into a plugin keeps
     the sentence its descriptions had, under the plugin's own prefix."""
 

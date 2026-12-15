@@ -21,7 +21,7 @@
 # one's from the event, the others' from the API, which is what
 # pull-requests: read is for. The largest part any of them asks for wins.
 #
-# A PLUGIN-ONLY MERGE RELEASES NOTHING (ROADMAP_v4 §153, PN38): when every
+# A PLUGIN-ONLY MERGE RELEASES NOTHING (ROADMAP_v4 §166, PN38): when every
 # file the pull request changed is under plugins/, the harness did not
 # change, so no label is the same as release:skip. The file list is
 # GitHub's, read in the step below, so this does not rest on the

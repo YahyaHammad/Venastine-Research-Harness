@@ -784,7 +784,7 @@ def isolate_model_windows(tmp_path_factory, monkeypatch):
 @pytest.fixture(autouse=True)
 def plugin_scan_lookups(monkeypatch):
     """Stand in for PyPI and OSV, which `/plugin install --from` asks
-    about a plugin's lock (ROADMAP_v4 §153, PN36), and keep what was asked.
+    about a plugin's lock (ROADMAP_v4 §166, PN36), and keep what was asked.
 
     Batch 252. The scanner's online half runs on every folder install with
     a requirements.txt, and the first run of the plugin tests after it was
@@ -1269,17 +1269,17 @@ PROCESS_MEMOS = (
             "_reasoning_only_warned")),
     # What register_all() recorded so unregister_all() removes exactly that.
     ("mcp_client.registration", ("_registered",), _clear("_registered")),
-    # ROADMAP_v4 §153 (PN11): the marketplace listing, reused for five
+    # ROADMAP_v4 §166 (PN11): the marketplace listing, reused for five
     # minutes. A leftover would answer the next test from another server.
     ("core.plugin_source", ("_trees",),
      lambda module: module.clear_cache()),
-    # §153 slice 2 (PN20, PN24): the tools a plugin registered, and the
+    # §166 slice 2 (PN20, PN24): the tools a plugin registered, and the
     # runner processes this one started. A leftover would be a live
     # process another test calls into, and a tool in the global registry
     # that no installed plugin backs.
     ("core.plugin_tools", ("_registered", "_runners"),
      lambda module: module.reset()),
-    # §153 slice 3 (PN30): the MCP servers this process started for
+    # §166 slice 3 (PN30): the MCP servers this process started for
     # plugins. A leftover is a live server another test calls into.
     ("core.plugin_mcp", ("_servers",), lambda module: module.reset()),
     # Batch 255 (PN42): the staging folders this process owns, each an open

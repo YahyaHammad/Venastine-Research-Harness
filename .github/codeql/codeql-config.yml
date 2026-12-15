@@ -26,7 +26,7 @@
 # the first eight), not ignored here.
 
 # `plugins/` is skipped for the same reason -- npm ships none of it -- and
-# because a plugin's code is its author's (ROADMAP_v4 §153, PN40): reviewed
+# because a plugin's code is its author's (ROADMAP_v4 §166, PN40): reviewed
 # by plugin-review.yml's scanner and tested by plugins.yml, never part of
 # the harness this scan describes. An alert in one would also hold the
 # hosted demo's deploy, which runs no plugin.

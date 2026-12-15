@@ -5125,7 +5125,7 @@ def main(argv=None) -> int:
         startup_notices.append(f"[workspace] {workspace_notice}")
 
     mcp = setup_mcp(project_path)
-    # ROADMAP_v4 §153, slice 2 (PN20). A plugin's tools, beside MCP's and for
+    # ROADMAP_v4 §166, slice 2 (PN20). A plugin's tools, beside MCP's and for
     # the same reason as there: before any grant is asked for, so the tools
     # a research grant can cover are already named. Registering starts no
     # runner; each plugin's starts on its first call.
@@ -5269,7 +5269,7 @@ def main(argv=None) -> int:
         _close_sessions()
         from tools.registry import registry
         teardown_mcp(mcp, registry)
-        # The plugins' runners (§153 PN24). Their containers carry this
+        # The plugins' runners (§166 PN24). Their containers carry this
         # process's label, so _close_sessions' sweep above has already
         # ended them; this reaps the processes and removes their temporary
         # folders.

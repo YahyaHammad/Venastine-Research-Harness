@@ -1,7 +1,7 @@
 """
 core/plugin_relay.py
 
-ROADMAP_v4 §153 (PN45, the owner's answer in batch 274). The harness's own
+ROADMAP_v4 §166 (PN45, the owner's answer in batch 274). The harness's own
 process between the MCP SDK's stdio reader and a plugin's MCP server,
 whose code the plugin's author wrote. The SDK's reader joins output until
 it sees a newline, with no bound, so a server that never writes one grows

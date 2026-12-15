@@ -148,7 +148,7 @@ AUTHORITY_EFFECT = {
         "classifier's judgement, and still run without asking you. Higher "
         "lets more through; at 1, a command the harness knows uses the "
         "network may run on the model's word."),
-    # ROADMAP_v4 §153 (PN10, PN11, PN25).
+    # ROADMAP_v4 §166 (PN10, PN11, PN25).
     "plugins_enabled": (
         "whether the plugins you installed load. Their skills and agents "
         "become part of the model's instructions in every project you have "

@@ -858,7 +858,7 @@ def _project_root():
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-#: The marketplace, at the root only. ROADMAP_v4 §153 (PN40): a plugin's code
+#: The marketplace, at the root only. ROADMAP_v4 §166 (PN40): a plugin's code
 #: is its author's -- scanned by plugin-review.yml and tested by plugins.yml
 #: -- and never the harness's own, so no gate here reads it, the way ruff,
 #: bandit and CodeQL leave it alone. The guide's worked example lives in

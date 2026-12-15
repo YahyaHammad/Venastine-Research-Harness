@@ -411,7 +411,7 @@ class TestNothingReachableChangesIt:
         # 33 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 34 since batch 331:
         # `file_hook_write` (ROADMAP_v3 §143, HK2).
-        # 37 with ROADMAP_v4 §153's `plugins_enabled`, `plugin_marketplace`
+        # 37 with ROADMAP_v4 §166's `plugins_enabled`, `plugin_marketplace`
         # and `plugin_tool_isolation` (PN10, PN11, PN25).
         assert len(keys) == 37
         for key in keys:

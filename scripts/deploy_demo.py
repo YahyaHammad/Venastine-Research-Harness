@@ -337,7 +337,7 @@ class HfSpace:
 
 def only_plugins_since(live, commit: str, compare) -> bool:
     """Whether every file changed from the live build `live` to `commit` is
-    under plugins/, which the bundle never ships (ROADMAP_v4 §153, PN38), so
+    under plugins/, which the bundle never ships (ROADMAP_v4 §166, PN38), so
     a plugin-only merge does not rebuild the demo. Against the LIVE build,
     not the commit's parent, so a core merge that was superseded before it
     deployed is still deployed by the plugin-only merge after it.

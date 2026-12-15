@@ -1,4 +1,4 @@
-# ROADMAP_v4 §153 slice 4 (PN34): every pull request's plugin review -- the
+# ROADMAP_v4 §166 slice 4 (PN34): every pull request's plugin review -- the
 # boundary, the scan and the one comment -- from main's code, on files
 # read as data.
 #
@@ -43,7 +43,7 @@ on:
 permissions: {}
 
 # Serialize runs per PR without cancelling in-flight label checks or
-# revocations (ROADMAP_v4 §153, PN49): an unprivileged PR author editing the
+# revocations (ROADMAP_v4 §166, PN49): an unprivileged PR author editing the
 # title/body must not be able to cancel a `labeled` or `unlabeled` run.
 concurrency:
   group: plugin-review-${{ github.event.pull_request.number }}

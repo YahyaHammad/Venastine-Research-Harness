@@ -1,7 +1,7 @@
 """
 core/plugin_tools.py
 
-ROADMAP_v4 §153, slice 2 (PN20-PN26). A plugin's tools: named
+ROADMAP_v4 §166, slice 2 (PN20-PN26). A plugin's tools: named
 `plugin__<plugin>__<tool>`, declared in its manifest, and run by the
 harness's own runner (core/plugin_runner.py) in a container of the plugin's
 own -- or, under `plugin_tool_isolation: process`, as a process of its own.

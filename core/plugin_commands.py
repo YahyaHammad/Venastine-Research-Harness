@@ -1,7 +1,7 @@
 """
 core/plugin_commands.py
 
-ROADMAP_v4 §153 (PN15-PN19). `/plugin`, as both shells run it. The TUI and
+ROADMAP_v4 §166 (PN15-PN19). `/plugin`, as both shells run it. The TUI and
 the CLI each supply three callables -- a line of answer, an error, and a
 yes/no over a block of text -- and everything else is here, so the trust
 modal says the same thing in a terminal as in the app.

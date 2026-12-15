@@ -5,8 +5,8 @@
 
 **Section numbering continues after v3's last section**, so a `§N` still names one section across
 all four documents, as SS21 set for v3. v3's last section on `main` is §150, and open v4 branches
-drafted §151 (`claude/prompt-caching`) and §152 (`claude/repeat-detector`), so this branch places
-plugins at §153 (shifted at merge if needed). Decision ids stay globally unique: the plugin family
+drafted §151 to §165 (`claude/prompt-caching` to `claude/forget-memory`, #329 to #347), so this
+branch places plugins at §166 (the owner's choice, 2026-12-15; shifted at merge if needed). Decision ids stay globally unique: the plugin family
 uses `PN1–PN51` (renamed from `PL` on rebase because `ROADMAP_v3.md §130` claimed `PL1–PL7` on
 `main`). `tests/test_docs_consistency.py` reads this file as part of the record beside the other
 three.
@@ -25,11 +25,11 @@ is recorded as an owner decision in `DEVLOG.md`.
 
 ## Index
 
-- **§153. Plugins: skills, agents and settings from a reviewed marketplace** - **(NOT BUILT beyond slice 5: the format, the store, `/plugin` and its trust modal BUILT in batch 249, tools in a container per plugin, with locked dependencies, BUILT in batch 250, MCP servers written in Python BUILT in batch 251, and the marketplace's CI and the scanner BUILT in batch 252, and Git URLs BUILT in batch 253, and two reviews' findings fixed in batch 255, and the security round's scanner findings in batch 272 and its format, folder and modal findings in batch 273, and its MCP findings in batch 274, and its CI findings in batch 275, and the five post-rebase security fixes BUILT on branch `codex/plugin-integration`; a first plugin to come)** (the owner asked for plugins that add tools, skills, agents, MCP servers and settings without touching a core file, pulled from this repository's nested `plugins/` folder behind a trust modal, tested only when they change, and kept out of any pull request that touches anything else. A `.plugin` folder is a plugin; its manifest is read by the strictest parser in the tree; everything it adds is prefixed with its name; installs come from one resolved commit with every file checked against git's hash, live outside the install, and stop loading if a file changes; PN1-PN51)
+- **§166. Plugins: skills, agents and settings from a reviewed marketplace** - **(NOT BUILT beyond slice 5: the format, the store, `/plugin` and its trust modal BUILT in batch 249, tools in a container per plugin, with locked dependencies, BUILT in batch 250, MCP servers written in Python BUILT in batch 251, and the marketplace's CI and the scanner BUILT in batch 252, and Git URLs BUILT in batch 253, and two reviews' findings fixed in batch 255, and the security round's scanner findings in batch 272 and its format, folder and modal findings in batch 273, and its MCP findings in batch 274, and its CI findings in batch 275, and the five post-rebase security fixes BUILT on branch `codex/plugin-integration`; a first plugin to come)** (the owner asked for plugins that add tools, skills, agents, MCP servers and settings without touching a core file, pulled from this repository's nested `plugins/` folder behind a trust modal, tested only when they change, and kept out of any pull request that touches anything else. A `.plugin` folder is a plugin; its manifest is read by the strictest parser in the tree; everything it adds is prefixed with its name; installs come from one resolved commit with every file checked against git's hash, live outside the install, and stop loading if a file changes; PN1-PN51)
 
 ---
 
-## §153. Plugins: skills, agents and settings from a reviewed marketplace
+## §166. Plugins: skills, agents and settings from a reviewed marketplace
 
 **Added in batch 249, from the owner's request; slice 1 BUILT in batch 249, slice 2 BUILT in
 batch 250, slice 3 BUILT in batch 251, slice 4 BUILT in batch 252, slice 5 BUILT in batch 253,

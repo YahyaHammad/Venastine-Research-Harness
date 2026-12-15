@@ -1,7 +1,7 @@
 """
 core/plugin_format.py
 
-ROADMAP_v4 §153 (PN1-PN6). What a plugin IS: the folder convention, the
+ROADMAP_v4 §166 (PN1-PN6). What a plugin IS: the folder convention, the
 manifest, the files a plugin may hold, and the settings it declares. One
 copy of the format, so the installer, the loader and the scanner the
 plugins workflow will run (slice 4) cannot come to disagree about what is

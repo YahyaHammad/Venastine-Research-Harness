@@ -1,4 +1,4 @@
-"""ROADMAP_v4 §153, slice 2: a plugin's tools (PN20-PN26).
+"""ROADMAP_v4 §166, slice 2: a plugin's tools (PN20-PN26).
 
 The format's tools, access and lock; the store's grants and approval
 choice; the container argv; registration; the runner; the grant asked on

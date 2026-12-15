@@ -1,5 +1,5 @@
 # What scripts/plugin_ci.py installs into the sandbox image to run a
-# plugin's own tests (ROADMAP_v4 §153, PN35): pytest and what it needs,
+# plugin's own tests (ROADMAP_v4 §166, PN35): pytest and what it needs,
 # every package a release at least two weeks old, hashes for every file.
 # Regenerate from a file holding the one line pytest==9.1.1, with:
 #   uv pip compile pytest.in --generate-hashes --python-version 3.13

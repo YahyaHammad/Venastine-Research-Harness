@@ -1,4 +1,4 @@
-"""ROADMAP_v4 §153, slice 1: the plugin format, the store, the loader's
+"""ROADMAP_v4 §166, slice 1: the plugin format, the store, the loader's
 plugin tier, the marketplace fetch, and `/plugin` in both shells.
 
 The marketplace is a real local HTTP server speaking the three GitHub

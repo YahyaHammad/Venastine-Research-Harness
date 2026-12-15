@@ -1,7 +1,7 @@
 """
 core/plugin_store.py
 
-ROADMAP_v4 §153 (PN7-PN10). Where installed plugins live and what is
+ROADMAP_v4 §166 (PN7-PN10). Where installed plugins live and what is
 recorded about each: `~/.config/venastine/plugins/`.
 
 OUTSIDE THE INSTALL DIRECTORY (PN7), so an npm update or a reinstall of the
@@ -336,7 +336,7 @@ def origin(source_or_record, plugin_id: Optional[str] = None) -> str:
     """Canonical source identity for a plugin, used to bind stored grants
     and auto-approval so a different plugin that reuses the same short
     name (or even the same local/git id from a different URL or path)
-    never inherits them (ROADMAP_v4 §153, PN48)."""
+    never inherits them (ROADMAP_v4 §166, PN48)."""
     if isinstance(source_or_record, Record):
         source = source_or_record.source
         pid = source_or_record.id
@@ -677,7 +677,7 @@ def on_disk(root: str) -> dict:
     A symlink, NTFS junction or special file is reported with the hash
     "link", which never matches a recorded one; each file is opened with
     O_NOFOLLOW/O_NONBLOCK and verified by fstat against the walked inode
-    (ROADMAP_v4 §153, PN50)."""
+    (ROADMAP_v4 §166, PN50)."""
     try:
         root_st = os.lstat(root)
     except FileNotFoundError:

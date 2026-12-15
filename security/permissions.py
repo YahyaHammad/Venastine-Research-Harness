@@ -53,7 +53,7 @@ APPROVAL_BY_SHELL_MODE = frozenset({"shell", "shell_background",
 
 
 #: The names that exist only once something third-party is connected or
-#: installed: an MCP server's tools (§17) and, since ROADMAP_v4 §153 slice
+#: installed: an MCP server's tools (§17) and, since ROADMAP_v4 §166 slice
 #: 2, a plugin's (PN20). Neither can ever have a declared field, and both
 #: are allowed but asked about by default, for the same reasons.
 DYNAMIC_PREFIXES = ("mcp__", "plugin__")
@@ -74,7 +74,7 @@ def _default_for_unknown_tool(tool_name: str) -> bool:
     should be unreachable for them.
 
     A plugin's `plugin__<plugin>__<tool>` is allowed for the MCP reason:
-    its control point is the plugin's own trust modal (§153 PN15), and
+    its control point is the plugin's own trust modal (§166 PN15), and
     `plugins_enabled` and `/plugin disable` are the switches over it.
     """
     return tool_name.startswith(DYNAMIC_PREFIXES)
@@ -93,7 +93,7 @@ def _default_for_unknown_approval(tool_name: str) -> bool:
     Everything else unknown defaults to not requiring approval, matching
     the previous getattr fallback. A plugin's tools ask for the same
     reason an MCP server's do, and because the owner decided they should
-    (§153 PN23); `/plugin approval <id> auto` is the per-plugin opt-out,
+    (§166 PN23); `/plugin approval <id> auto` is the per-plugin opt-out,
     set through set_dynamic_approval_default below.
     """
     return tool_name.startswith(DYNAMIC_PREFIXES)

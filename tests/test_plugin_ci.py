@@ -1,4 +1,4 @@
-"""ROADMAP_v4 §153, slice 4: the marketplace's CI (PN32, PN34, PN35, PN37-PN40).
+"""ROADMAP_v4 §166, slice 4: the marketplace's CI (PN32, PN34, PN35, PN37-PN40).
 
 Which side a change touches, read from a real git repository; a pull
 request's review against a GitHub of the test's own, labels, comment and

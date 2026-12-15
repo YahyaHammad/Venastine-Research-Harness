@@ -1,7 +1,7 @@
 """
 core/plugin_source.py
 
-ROADMAP_v4 §153 (PN11-PN14). Where a plugin comes from: the marketplace,
+ROADMAP_v4 §166 (PN11-PN14). Where a plugin comes from: the marketplace,
 which is the `plugins/` folder of a GitHub repository (`plugin_marketplace`,
 this one by default), a folder on this computer, or a Git repository (PN41).
 Each hands back the plugin's files in memory for validation and the trust

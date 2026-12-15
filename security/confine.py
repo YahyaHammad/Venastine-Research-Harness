@@ -110,7 +110,7 @@ _FILE_RIGHTS = (_FS_EXECUTE | _FS_WRITE_FILE | _FS_READ_FILE | _FS_TRUNCATE
                 | _FS_IOCTL_DEV)
 # Regular filesystem writes for a plugin's workspace or private scratch
 # folder: deliberately excludes MAKE_CHAR, MAKE_BLOCK, MAKE_SOCK, MAKE_FIFO
-# and IOCTL_DEV (ROADMAP_v4 §153, PN47).
+# and IOCTL_DEV (ROADMAP_v4 §166, PN47).
 _READ_WRITE = (
     _FS_EXECUTE | _FS_WRITE_FILE | _FS_READ_FILE | _FS_READ_DIR
     | _FS_REMOVE_DIR | _FS_REMOVE_FILE | _FS_MAKE_DIR | _FS_MAKE_REG
@@ -416,7 +416,7 @@ def lock_down(roots: Optional[list] = None) -> Optional[str]:
     return None
 
 
-# --- a plugin's tool runner (ROADMAP_v4 §153, PN25) ------------------------------
+# --- a plugin's tool runner (ROADMAP_v4 §166, PN25) ------------------------------
 #
 # `plugin_tool_isolation: process` runs a plugin's tools as a process on the
 # host. On Linux the owner's rule is "enforce, else refuse": before the runner
@@ -447,7 +447,7 @@ def lock_down(roots: Optional[list] = None) -> Optional[str]:
 #               SysV/POSIX IPC, tracing, mounting and kernel control
 #               surfaces are refused; `truncate` is refused on Landlock
 #               ABI < 3 where the kernel lacks LANDLOCK_ACCESS_FS_TRUNCATE
-#               (ROADMAP_v4 §153, PN47).
+#               (ROADMAP_v4 §166, PN47).
 
 #: Extra x86_64 syscall numbers denied for plugins beyond DENIED_SYSCALLS.
 _PLUGIN_EXTRA_DENIED = {

@@ -1,4 +1,4 @@
-# ROADMAP_v4 §153 slice 4 (PN35): the plugins a change touches, run where
+# ROADMAP_v4 §166 slice 4 (PN35): the plugins a change touches, run where
 # the harness runs them.
 #
 # WHICH PLUGINS. A pull request's changed plugins; EVERY plugin -- and the

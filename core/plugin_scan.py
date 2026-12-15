@@ -1,7 +1,7 @@
 """
 core/plugin_scan.py
 
-ROADMAP_v4 §153, slice 4 (PN33, PN36). What a reviewer should look at in a
+ROADMAP_v4 §166, slice 4 (PN33, PN36). What a reviewer should look at in a
 plugin, found by reading its files and never by running them. The
 marketplace's review workflow runs it on every pull request that touches
 `plugins/`, and the harness runs it on every install, so a plugin from

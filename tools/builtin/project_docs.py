@@ -122,7 +122,7 @@ _DENIED_SEGMENTS = (protected_paths.PROTECTED_SEGMENTS
 _DENIED_FOLDED = protected_paths.folded_segments(_DENIED_SEGMENTS)
 _DENIED_FILENAMES = frozenset({"providers.json"})
 
-#: ROADMAP_v4 §153 (PN37). A folder with this suffix is a plugin, and a
+#: ROADMAP_v4 §166 (PN37). A folder with this suffix is a plugin, and a
 #: plugin's files are its author's text: they reach a prompt only through
 #: the plugin's own trust modal and its prefixed loader, never because a
 #: project happens to hold a copy. So this tool reads none of them -- the

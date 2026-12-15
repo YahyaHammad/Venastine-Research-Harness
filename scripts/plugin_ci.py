@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""scripts/plugin_ci.py -- the marketplace's CI (ROADMAP_v4 §153, slice 4).
+r"""scripts/plugin_ci.py -- the marketplace's CI (ROADMAP_v4 §166, slice 4).
 
     python scripts/plugin_ci.py changes            which side a change touches
     python scripts/plugin_ci.py test FOLDER...     the checks a plugin's code gets
@@ -254,7 +254,7 @@ def cmd_changes(args) -> int:
           f"{decided['reason']}")
     if decided["core"] == "false":
         _summary(["Every changed file is under `plugins/`, so this "
-                  "workflow's other jobs are skipped (ROADMAP_v4 §153, "
+                  "workflow's other jobs are skipped (ROADMAP_v4 §166, "
                   "PN32). plugins.yml tests the plugins."])
     return 0
 
@@ -739,7 +739,7 @@ _REVIEW_HEADING = "### Plugin review"
 
 def _neutralize_comment(text: str) -> str:
     """Break HTML comment delimiters so PR-controlled text rendered inside
-    the bot's comment can never forge a state marker (ROADMAP_v4 §153,
+    the bot's comment can never forge a state marker (ROADMAP_v4 §166,
     PN49)."""
     return text.replace("<!--", "<! --").replace("-->", "-- >")
 

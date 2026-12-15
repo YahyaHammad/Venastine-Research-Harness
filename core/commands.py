@@ -135,7 +135,7 @@ _SPECS = (
     # with its name, inside the slash panel's 50 at 80x24.
     CommandSpec("network", "network data used against its limits"),
     CommandSpec("new", "start a new thread"),
-    # ROADMAP_v4 §153 (PN15-PN19). Both shells: installing is a trust
+    # ROADMAP_v4 §166 (PN15-PN19). Both shells: installing is a trust
     # decision, and a line terminal makes it as much as the TUI does.
     CommandSpec("plugin", "install and manage plugins from the marketplace, "
                           "a folder or a Git URL",

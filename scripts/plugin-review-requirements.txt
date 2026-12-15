@@ -1,4 +1,4 @@
-# plugin-review.yml's one dependency (ROADMAP_v4 §153, batch 275): PyYAML at
+# plugin-review.yml's one dependency (ROADMAP_v4 §166, batch 275): PyYAML at
 # requirements.txt's pin, with a hash for every file, installed
 # --require-hashes --only-binary=:all: in the job that holds a token that
 # writes labels and comments. Regenerate from a file holding the one line

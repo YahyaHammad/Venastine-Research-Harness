@@ -1,4 +1,4 @@
-"""ROADMAP_v4 §153, slice 4: the plugin scanner (PN33) and the install
+"""ROADMAP_v4 §166, slice 4: the plugin scanner (PN33) and the install
 modal's account of it (PN36).
 
 Each rule is driven by the smallest plugin that should trip it, beside the

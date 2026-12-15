@@ -374,7 +374,7 @@ def _parse_frontmatter(text: str, strict: bool = False) -> tuple[dict, str]:
     inside the body itself (a very common convention in longer
     instructional content, which is exactly what agent/skill bodies are).
 
-    `strict` is a plugin's (batch 273, ROADMAP_v4 §153 PN2): its
+    `strict` is a plugin's (batch 273, ROADMAP_v4 §166 PN2): its
     frontmatter is read by the manifest's strict loader, which refuses a
     key written twice and an alias. `yaml.safe_load` kept the LAST of two
     `allowed_tools:` keys, so a reviewer reading the first saw a policy
@@ -720,7 +720,7 @@ def _md_files(directory: str, recursive: bool):
 
 
 def _plugin_definition(defn, plugin_name: str, plugin_id: str, category: str):
-    """ROADMAP_v4 §153 (PN4): a plugin's skill or agent, under its plugin's
+    """ROADMAP_v4 §166 (PN4): a plugin's skill or agent, under its plugin's
     name. `math:review`, never `review`, so no plugin can shadow a builtin,
     a file you wrote, or another plugin -- the collision rule below never
     has two plugins to choose between. Skills are grouped in the catalog
@@ -1366,7 +1366,7 @@ def assert_spawnable_declared(agents: dict) -> None:
 
 def refresh_plugins() -> None:
     """Discover agents and skills again, after `/plugin` installed,
-    removed, or turned one on or off (ROADMAP_v4 §153, PN9).
+    removed, or turned one on or off (ROADMAP_v4 §166, PN9).
 
     Only the two definition dicts, and in place of the startup ones, so
     every getter answers from the new set at once; the project, its trust
@@ -1393,7 +1393,7 @@ def preview_plugin(root: str, plugin_name: str, plugin_id: str) -> tuple:
     """({name: SkillDef}, {name: AgentDef}, [problems]) for a plugin
     staged at `root`, read exactly as discovery will read it once
     installed -- the trust modal describes what will load, not what the
-    files claim (ROADMAP_v4 §153, PN15).
+    files claim (ROADMAP_v4 §166, PN15).
 
     A definition the parser would skip is a PROBLEM here, with the
     parser's own sentence: discovery's answer to a broken file is a

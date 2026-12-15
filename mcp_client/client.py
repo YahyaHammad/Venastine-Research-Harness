@@ -185,7 +185,7 @@ class _TrackClose:
 _loop: Optional[asyncio.AbstractEventLoop] = None
 _thread: Optional[threading.Thread] = None
 _loop_lock = threading.Lock()
-#: The clients whose manager runs on the loop (ROADMAP_v4 §153, PN30). Your
+#: The clients whose manager runs on the loop (ROADMAP_v4 §166, PN30). Your
 #: mcp.json's servers share it with each plugin server's own client, and a
 #: plugin server stops when its plugin is removed or turned off; the loop
 #: stops when the last of them lets go, never under a client still
@@ -916,7 +916,7 @@ class MCPClient:
         try:
             return _normalize(_result(future, timeout, cancel), tool_name)
         except _Cancelled:
-            # ROADMAP_v4 §153 (PN30): a plugin tool's call is cancellable, as
+            # ROADMAP_v4 §166 (PN30): a plugin tool's call is cancellable, as
             # its own tools' calls are. Cancelling the future cancels the
             # SDK's request task, which tells the server.
             future.cancel()

@@ -39,7 +39,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ROADMAP_v4 §153 (PN32): a change whose every file is under plugins/
+  # ROADMAP_v4 §166 (PN32): a change whose every file is under plugins/
   # runs none of this workflow's other jobs -- they show as skipped, which
   # GitHub counts as passing -- and plugins.yml tests it instead. A job
   # that decides, never a path filter on the trigger: deploy_gate.py

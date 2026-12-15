@@ -216,7 +216,7 @@ class TestTheContainerRuntime:
         (" Containers: 0\n", True),
     ])
     def test_docker_running_windows_containers_is_known(self, server, linux):
-        """ROADMAP_v4 §153, batch 255: Docker Desktop on Windows answers
+        """ROADMAP_v4 §166, batch 255: Docker Desktop on Windows answers
         `info` while it runs only Windows containers. The shell keeps
         using it, as it always has; a plugin, whose image is a Linux
         one, reads `runs_linux_containers()`, from the same one probe."""

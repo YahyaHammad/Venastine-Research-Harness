@@ -3,7 +3,7 @@
 A plugin adds skills, agents, tools and settings of its own to the harness, without
 touching any of the harness's files. Plugins come from the marketplace in this repository's
 [`plugins/`](../plugins/) folder, where every one is reviewed before it is merged, or
-from a folder on your own computer or a Git repository. `docs/ROADMAP_v3.md` §153 records why each rule
+from a folder on your own computer or a Git repository. `docs/ROADMAP_v3.md` §166 records why each rule
 below is what it is.
 
 **What this version runs:** skills, agents, settings, tools with their Python dependencies,
