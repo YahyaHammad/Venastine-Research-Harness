@@ -387,6 +387,13 @@ class ToolSpec:
     # the one kind of thread that has one -- registry.schemas(problems=).
     # Not an available_check, for reads_supplied's reason.
     reports_problems: bool = False
+    # ROADMAP_v4 §165 (FM3). The schema as it stands now, for a tool whose
+    # parameters follow configuration: `remember` takes `forget_when` only
+    # while `forget_memories` is on, so with it off the model is offered
+    # exactly what it was before. Signature: () -> dict. None, the default,
+    # means `schema` is the whole answer. What the model is offered and what
+    # a call is checked against both read this (registry.schema_now).
+    current_schema: Optional[Callable[[], dict]] = None
     # ROADMAP_v3 §148 (UP1). The parameter naming an address this tool will
     # send a request to, whose PROVENANCE decides whether the call asks: an
     # address no supplied text in the thread holds was composed by the

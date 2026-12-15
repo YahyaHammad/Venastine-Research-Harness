@@ -37923,3 +37923,27 @@ posture; one that is off only until it is studied needs its own key, as `propose
 showed. The full suite found this, not the targeted run. The trace already survives a resume, so keeping the problems as trace lines gave
 resume for nothing: the list is rebuilt from the lines rather than stored twice.
 
+
+## Batch (number set at merge) -- A conversation can forget one of its own memories, and a memory can say when it stops applying (ROADMAP_v4 §165, FM1-FM5) (2026-12-15)
+
+**Found.** The model could save a memory with `remember` and never remove one; only the user could,
+with `/forget`. The `## Remembered` list a conversation is shown gave no memory a name the model
+could quote back, and nothing recorded when a fact would stop being true.
+
+**Decided with the owner.** A `forget` tool that deletes one memory after the user approves it each
+time (FM1), naming it by a label the harness makes from the memory's id, never one the model writes,
+so no two memories share one (FM2). `remember` takes an optional `forget_when` note, kept in a new
+column and shown with the memory (FM3). One key, `forget_memories`, off by default (FM4); chat only,
+never granted ahead (FM5).
+
+**Built.** `tools/builtin/forget.py`; `labels()` and `find()` in `memories/manager.py`, and labels and
+notes in the list; the `forget_when` note in `remember` and `storage.py`; `ToolSpec.current_schema`, so
+`remember` offers its old schema with the key off; the note in `/memories` and `--memories`;
+`forget_memories` and the two tool-table keys.
+
+**Verification.** (filled in after the full run)
+
+**Learned.** A label the model writes can collide; one made from the id cannot, as long as the label
+grows with the list, so the harness lengthens every label together until none match twice. Refusing
+an unknown or ambiguous label before the approval prompt keeps the user from being asked about a
+memory nobody can name.

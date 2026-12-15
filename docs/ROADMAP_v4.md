@@ -46,6 +46,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§162. The general agent can run with goal-based instructions, picked in config** - **(BUILT on branch `claude/general-goals`; batch number set at merge)** (`general.md` spells out each step of delegating, and an article on agent harnesses advises stating the goal and leaving the steps to a capable model; there was no way to try the other wording)
 - **§163. Three comparisons are planned before anything changes, and each minor release is audited first** - **(WRITTEN on branch `claude/study-plans`; plans and a checklist line, no code; batch number set at merge)** (an article on agent harnesses questioned fixed multi-stage pipelines and overlapping tools; the owner chose to measure both before changing either, to compare §162's two general agent instructions once the benchmark runner lands, and to audit the prompts and the harness for dated text before each minor version)
 - **§164. A research pass can report a problem with what it was given, and the report links them** - **(BUILT on branch `claude/report-problem`; off by default; batch number set at merge)** (a pass that could not read a source, found its instructions contradicting each other or was missing a tool had nowhere to say so but its own answer, where it reads as part of the research)
+- **§165. A conversation can forget one of its own memories, and a memory can say when it stops applying** - **(BUILT on branch `claude/forget-memory`; off by default; batch number set at merge)** (the model could add a memory with `remember` and never remove one, and the memory list it is shown carried no way to name a single memory, so a stale fact stayed until the user ran `/forget`)
 
 ---
 
@@ -653,3 +654,48 @@ it, if at all, inside the prose. Nothing kept such a remark apart or counted it.
   the agent arms cannot, so a study run with it on compares more than the arms.
 - **A conversation turn cannot report one.** The owner chose research passes only; a chat that
   hits the same problems still says so in its answer.
+
+---
+
+## §165. A conversation can forget one of its own memories, and a memory can say when it stops applying
+
+**Asked for by the owner and built on branch `claude/forget-memory`** (2026-12-15). The model can
+save a memory with `remember` (ROADMAP_v2 §21b), always with the user's approval, and only the user
+can remove one, with `/forget` or `--forget <id>`. The `## Remembered` list a conversation is shown
+names no memory by anything it could quote back, and nothing records when a fact stops being true,
+so a memory about a deadline or a branch stays until someone notices it.
+
+### Decisions (FM1-FM5)
+
+| # | Decision |
+|---|---|
+| **FM1** | **`forget` deletes one memory, after the user approves it each time** (the owner's choice, A). The prompt shows the memory, where it applies (every conversation, or one project) and the model's reason. Approval is `remember`'s D26 argument: a deletion outlives the thread and cannot be undone |
+| **FM2** | **The harness labels each listed memory, never the model** (the owner's condition). A label is `m` and the shortest hex prefix of the memory's id, at least four digits, that keeps every label in the list distinct, so two memories can never share one. `forget` takes a label and matches it only against the memories the list shows. A label that matches none, or that matches more than one because the list changed, is refused before the user is asked |
+| **FM3** | **`remember` takes an optional `forget_when` note** (the owner's choice, B), stored in a new nullable `UserMemory.forget_when` column and shown after the memory in the list, in `/memories` and in `--memories`. The schema says to use it only for a fact that will stop applying, not a preference. At most 200 characters, whitespace collapsed. `ToolSpec.current_schema` lets a tool's schema follow a setting, so with the key off `remember` offers the schema it always had |
+| **FM4** | **Off by default, through one key, `forget_memories: false`**. Off is the rule for a change to what the model sees. With it off the list has no labels, `forget` is hidden, `remember` has no note field and stores none. `forget` ships allowed in `tool_permissions` and gated in `tool_approvals`, as `remember` does |
+| **FM5** | **Chat only, never granted ahead** (`GRANT_NEVER`), like `remember`. A research pass cannot ask the user, so it cannot reach it; nothing deletes a memory without the person watching |
+
+### Built (branch `claude/forget-memory`)
+
+- **`tools/builtin/forget.py`** (new): the tool, its refusal before asking, its approval prompt and
+  its `available_check` (FM1, FM2, FM4, FM5).
+- **`memories/manager.py`**: `labels()`, `find()`, and labels and notes in `prompt_fragment()` (FM2,
+  FM3).
+- **`tools/builtin/remember.py`, `storage.py`**: the `forget_when` note and column (FM3).
+- **`tools/base.py`, `tools/registry.py`**: `ToolSpec.current_schema` and `schema_now()` (FM3).
+- **`memories/tui_commands.py`, `cli_commands.py`**: the note in both memory lists.
+- **`config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`**: `forget_memories` (FM4), and
+  `forget` in both tool tables.
+- **`docs/changes/forget-memory.jsonl`**: the change ledger's prediction (§154).
+- **Tests**: `tests/test_forget_memory.py` (35).
+
+### Gap register (§165)
+
+- **Not compared on real models.** Whether models forget the right memories, and write useful
+  notes, needs conversations with the key on.
+- **A deletion is final.** Keeping a forgotten memory for a while so it can be restored (the
+  owner's option B for FM1) is deferred, not dropped.
+- **The note is not enforced.** A note that names a date does not delete the memory on that date;
+  the model reads the note and asks. Enforcing dates (option C for FM3) is deferred.
+- **A label lasts as long as the list.** A memory added or removed can lengthen the labels; `find()`
+  refuses a label that no longer names one memory, and the model reads the list again.

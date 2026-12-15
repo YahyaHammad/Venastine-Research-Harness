@@ -101,6 +101,14 @@ show_limits_to_model: false
 # model in a pass is offered.
 report_problems: false
 
+# Whether the model may forget its own memories. On, each memory in the prompt's
+# Remembered list carries a label the harness makes from the memory's id, the
+# `forget` tool deletes one by that label (you are asked first, as for
+# `remember`), and `remember` takes an optional forget_when note saying when the
+# fact stops applying. Chat only, like `remember`. Off until it has been studied,
+# because it changes what the model sees.
+forget_memories: false
+
 # Whether a built-in tool's call is checked against the tool's own schema
 # before it runs: a missing required argument, or a value that is not one of
 # the values the argument lists. A call that fails the check is not run, and
@@ -1444,6 +1452,7 @@ hf_oauth_client_id: "3a823316-767d-4abe-8e55-6c0354ce2c27"
 # is offered only in a run that has some (ROADMAP_v3 §113, WT3).
 # report_problem is offered only when `report_problems` is on, and then only
 # to a research pass (ROADMAP_v4 §164, PB1-PB2).
+# forget is offered only when `forget_memories` is on (ROADMAP_v4 §165, FM4).
 # Every registered tool must appear in BOTH tables or the harness refuses
 # to start (D24).
 tool_permissions:
@@ -1474,6 +1483,7 @@ tool_permissions:
   pin: true
   unpin: true
   remember: true
+  forget: true
   propose_skill: true
   read_project_doc: true
   write_project_doc: true
@@ -1519,6 +1529,7 @@ tool_approvals:
   pin: false
   unpin: false
   remember: true
+  forget: true
   propose_skill: true
   read_project_doc: false
   write_project_doc: true
