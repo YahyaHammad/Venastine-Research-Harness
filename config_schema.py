@@ -177,6 +177,10 @@ LinkEscapeAnswer = Literal["ask", "refuse"]
 #: this machine (security/git_hooks.py). Loosest first, for `PRESET_ORDERS`.
 HookWriteAnswer = Literal["ask", "refuse"]
 
+#: ROADMAP_v4 §162 (GG1): which instructions the shipped `general` agent
+#: runs with -- agents/builtin/general.md or agents/variants/general-goals.md.
+GeneralAgentInstructions = Literal["process", "goals"]
+
 
 def _http_url_or_empty(value: Any) -> Any:
     """Empty, or an http(s) URL. A typo in the endpoint that decides
@@ -372,6 +376,9 @@ class HarnessConfig(_Model):
     # every spawn, which is a harness with subagents turned off.
     subagent_max_depth: NonNegativeInt
     subagent_max_parallel: PositiveInt
+    # ROADMAP_v4 §162 (GG1). "process" until a comparison shows which set of
+    # instructions does better.
+    general_agent_instructions: GeneralAgentInstructions
 
     # -- The active agent (ROADMAP_v3 section 59) --------------------------
     # Names, not AgentDefs: the user and project tiers are discovered after

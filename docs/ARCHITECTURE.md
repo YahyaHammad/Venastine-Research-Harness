@@ -111,7 +111,7 @@ Venastine Research Harness/
 │   └── change_ledger.py            # ROADMAP_v4 §154 (CL1-CL5, branch `claude/change-ledger`): `check` validates every `docs/changes/<slug>.jsonl`
 │   └── prepublish-check.mjs        # package.json's `prepublishOnly` gate, so a non-zero exit aborts the publish
 │
-├── tests/                          # 14130 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
+├── tests/                          # 14149 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
 │   ├── test_suite_isolation.py     # 23 tests -- the root conftest's throwaway home in force…
 │   ├── test_json_store.py          # 9 tests -- `read_regular_text` refuses a FIFO without blocking and a link to /dev/zero without reading it, each in a child capped at 1 GiB and 20 s so a regression fails instead of hanging, plus every reader of cloned content end to end (#214)
 │   ├── test_installers.py          # 62 tests -- install.sh, install.ps1 and the shared installer: ref resolution, archive checks, the runtime build (uv when present), one launch at a time, and the command put on PATH
@@ -182,7 +182,7 @@ Venastine Research Harness/
 │   ├── test_workspace_default.py   # 62 tests -- ROADMAP_v3 §123 (WD1-WD5): the shipped workspace is `.` and an unchanged install moves with it
 │   ├── test_workspace_trust.py     # 26 tests -- ROADMAP_v2 §14 AC1/AC2 + hash-control properties (path-in-hash, determinism)
 │   ├── test_config_presets.py      # 62 tests -- the config presets and ROADMAP_v3 §141's drift guard over every authority key
-│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 199 settable scalars set to their own values in one document
+│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 200 settable scalars set to their own values in one document
 │   ├── test_config_update.py     # 49 tests -- the three-way merge that carries an edited config.yaml across an npm update, including keys a release adds
 │   ├── test_config_loader.py       # 143 tests -- core/config_loader.py: frontmatter parsing, the three tiers, settings.json keys, and the config.yaml defaults the loader relies on
 │   ├── test_load_skill.py          # 8 tests -- load_skill view-only retrieval, D24 permission declaration, catalog prompt injection
@@ -229,6 +229,7 @@ Venastine Research Harness/
 │   ├── test_program_lookup.py      # 6 tests -- ROADMAP_v3 §146 (BN1-BN5): a copy of `hostname.exe` planted as `whoami.exe` runs from the current folder without `NoDefaultCurrentDirectoryInExePath` and not with it, an empty value is replaced, a…
 │   ├── test_modal_text.py          # 62 tests -- ROADMAP_v3 §145 (TM1-TM5): every modal rendered headless with a conceal sequence and an OSC 52 write in each outside field, read off `render_line` as the bytes a terminal gets
 │   ├── test_file_link_escape.py    # 61 tests -- ROADMAP_v3 §142 (LE1-LE7), measured first against main in WSL: the one predicate for a path written inside the workspace that a link takes out of it…
+│   ├── test_general_goals.py       # 19 tests -- ROADMAP_v4 §162 (GG1-GG4): general_agent_instructions picks general.md or the goals variant, only the body changes, harness general only, a missing file falls back with a warning
 │   ├── test_git_hooks.py           # 81 tests -- ROADMAP_v3 §143 (HK1-HK6), measured first on §142's branch: what counts as a file git runs
 │   ├── test_file_mentions.py       # 33 tests -- ROADMAP_v3 §54: real git ignores, bounded fallback/indexing, cursor completion, creation refresh, and names-only chat prompts
 │   ├── test_file_ops.py            # 118 tests -- ROADMAP §6 path resolution, approval, read/write/edit, registry; ROADMAP_v3 §96 container paths
@@ -450,21 +451,23 @@ Venastine Research Harness/
 │   └── registration.py            # MCP Tool -> ToolSpec, mcp__<server>__<tool>, runtime register/unregister (D15)
 │
 ├── agents/                        # ROADMAP_v2 §18: agent system. Namespace package (no __init__.py), like tools/ and tui/
-│   ├── manager.py                 # AgentManager -- thin lookup over config_loader + C6 intersection / C3 depth composition + prompt assembly
+│   ├── manager.py                 # AgentManager -- thin lookup over config_loader + C6 intersection / C3 depth composition + prompt assembly; since ROADMAP_v4 §162 instructions_for() picks general's body from general_agent_instructions
 │   ├── subagent_tool.py           # spawn_subagent tool (D6 model-initiated)
 │   ├── tui_commands.py            # /agent, /goal, /grill-me registered into §16's slash registry (TUI-only commands); since ROADMAP_v3 §59 also the shift+tab cycle over config.yaml's agent_cycle, through the same _switch_to as /agent
-│   └── builtin/
-│       ├── grill-me.md            # built-in agent: surfaces what still needs a decision in the current thread
-│       ├── pipeline-reviewer.md   # ROADMAP_v2 §20: reviews a finished research run and proposes corrections. No spawn_subagent, no load_skill
-│       ├── compactor.md           # ROADMAP_v2 §21a: condenses an older stretch of a conversation. allowed_tools: [] -- it summarizes, it does not act
-│       ├── plan.md                # designs an approach before the work starts
-│       ├── explore.md             # finds where something lives and how it is wired, in a codebase or the literature. SPAWNABLE -- a task string IS its whole input, which is the only question A3's field asks
-│       ├── review.md              # reads a finished change or document against what it claims to do. SPAWNABLE. Read-only by OMISSION (§32 A15) -- no write/edit/write_project_doc/remember in the whitelist at all
-│       ├── build.md               # implements a specified change from pointers; SPAWNABLE C6 leaf (no spawn_subagent). Declares write/edit per A15 -- denied by default, live where the operator enabled them
-│       ├── test.md                # verifies a change against its claim; SPAWNABLE C6 leaf. No write/edit by omission -- it verifies, never fixes
-│       ├── writer.md              # turns notes/sources into structured prose; SPAWNABLE C6 leaf. Returns text; the delegator decides where it lands
-│       ├── general.md             # the only spawnable BRANCH: scopes intent, splits into sub-tasks, spawns leaves in parallel, synthesizes. Holds the A13 superset for its own spawns; plan keeps its own for interactive /agent use
-│       └── initializer.md         # ROADMAP_v2 §24: reads a project and writes its AGENTS.md (§44 moved the hub out of .venastine/). allowed_tools: [read_project_doc] -- it drafts, the shell writes
+│   ├── builtin/
+│   │   ├── grill-me.md            # built-in agent: surfaces what still needs a decision in the current thread
+│   │   ├── pipeline-reviewer.md   # ROADMAP_v2 §20: reviews a finished research run and proposes corrections. No spawn_subagent, no load_skill
+│   │   ├── compactor.md           # ROADMAP_v2 §21a: condenses an older stretch of a conversation. allowed_tools: [] -- it summarizes, it does not act
+│   │   ├── plan.md                # designs an approach before the work starts
+│   │   ├── explore.md             # finds where something lives and how it is wired, in a codebase or the literature. SPAWNABLE -- a task string IS its whole input, which is the only question A3's field asks
+│   │   ├── review.md              # reads a finished change or document against what it claims to do. SPAWNABLE. Read-only by OMISSION (§32 A15) -- no write/edit/write_project_doc/remember in the whitelist at all
+│   │   ├── build.md               # implements a specified change from pointers; SPAWNABLE C6 leaf (no spawn_subagent). Declares write/edit per A15 -- denied by default, live where the operator enabled them
+│   │   ├── test.md                # verifies a change against its claim; SPAWNABLE C6 leaf. No write/edit by omission -- it verifies, never fixes
+│   │   ├── writer.md              # turns notes/sources into structured prose; SPAWNABLE C6 leaf. Returns text; the delegator decides where it lands
+│   │   ├── general.md             # the only spawnable BRANCH: scopes intent, splits into sub-tasks, spawns leaves in parallel, synthesizes. Holds the A13 superset for its own spawns; plan keeps its own for interactive /agent use
+│   │   └── initializer.md         # ROADMAP_v2 §24: reads a project and writes its AGENTS.md (§44 moved the hub out of .venastine/). allowed_tools: [read_project_doc] -- it drafts, the shell writes
+│   └── variants/
+│       └── general-goals.md       # ROADMAP_v4 §162 (GG1-GG4): general's second set of instructions, the goal and when to delegate, picked by general_agent_instructions: goals. A body with no frontmatter, outside builtin/ so it never loads as an agent
 │
 ├── project_init/                  # ROADMAP_v2 §24: /init. Namespace package, mirroring memories/
 │   ├── doc_sets.py                # WHICH documents each project kind gets, where each lives, and the stub templates
@@ -1678,7 +1681,7 @@ security bound should not be wrong in.
 
 Worth naming separately, because it does not follow from the extension list: when the resolved
 project *is* the harness directory, which is how `python main.py` is normally run, the readable
-set includes **every agent and skill body** under `agents/builtin/` and `skills/builtin/`.
+set includes **every agent and skill body** under `agents/builtin/`, `agents/variants/` and `skills/builtin/`.
 Those are prompts rather than credentials, so it is a note rather than a breach — but a
 prompt-injected pass can read the system prompt of every agent it might later be asked to spawn.
 

@@ -15,6 +15,15 @@ other name.
 
 ---
 
+## The general agent can run with goal-based instructions (batch number set at merge, ROADMAP_v4 §162)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`system_prompt_for()` takes the body from `instructions_for()`** | `test_the_prompt_carries_one_body_or_the_other` | GG1. A test that patches an agent's `body` and reads the prompt still sees it, except for the harness `general` agent with `general_agent_instructions: goals`, which gets `agents/variants/general-goals.md` |
+| **The settable scalar count is 200** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | GG1 added `general_agent_instructions`. A later key moves both figures and ARCHITECTURE.md's "all N settable scalars" |
+
+---
+
 ## The model is told its limits near the end of a turn (batch number set at merge, ROADMAP_v4 §161)
 
 | Change | Test | Fix |

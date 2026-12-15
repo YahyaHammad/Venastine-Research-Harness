@@ -116,6 +116,15 @@ subagent_max_depth: 2
 # one, which is the escape hatch if concurrency is ever suspect.
 subagent_max_parallel: 3
 
+# Which instructions the shipped `general` agent runs with. "process" is the
+# step-by-step text in agents/builtin/general.md. "goals" is the shorter text
+# in agents/variants/general-goals.md, which states the goal and when to
+# delegate and leaves the steps to the model. Only the instructions change:
+# the tools, the step limit, and the code limits on how many subagents run at
+# once and how deep they nest stay the same. "process" until a comparison
+# shows which does better.
+general_agent_instructions: process
+
 # ======================================================================
 # The active agent
 # ======================================================================
