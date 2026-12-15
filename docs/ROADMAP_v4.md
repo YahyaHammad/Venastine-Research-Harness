@@ -740,7 +740,7 @@ that the rule deciding what a finding does should live in code, written before t
 - **`config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`**: `falsification_pass` (FP4) and
   `falsification_search` (FP5).
 - **`docs/changes/falsification-pass.jsonl`**: the change ledger's prediction (§154).
-- **Tests**: `tests/test_falsification.py` (28).
+- **Tests**: `tests/test_falsification.py` (33).
 
 ### Gap register (§168)
 
