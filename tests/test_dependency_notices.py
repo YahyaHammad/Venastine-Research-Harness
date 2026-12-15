@@ -45,6 +45,8 @@ BUILD = "Build backend"
 HOSTED = "Hosted demo (`deploy/`, ROADMAP_v3 §79)"
 TOOLING = "Development and deployment tooling"
 HOSTED_REQUIREMENTS = "`deploy/hosted/requirements.txt`"
+BENCH = "Benchmark runner (`bench/`, ROADMAP_v4)"
+BENCH_REQUIREMENTS = "`bench/requirements.txt`"
 
 
 # ---------------------------------------------------------------------------
@@ -144,7 +146,7 @@ class TestTheTableReader:
                                 "B": [["y", "`>=2`"], ["z", "`<3`"]]}
 
     def test_every_table_this_file_checks_is_found(self, notices):
-        for heading in (CORE, TEST, OPTIONAL, BUILD, HOSTED, TOOLING):
+        for heading in (CORE, TEST, OPTIONAL, BUILD, HOSTED, BENCH, TOOLING):
             assert notices.get(heading), f"no table under {heading!r}"
 
     def test_specifiers_compare_as_sets_not_as_strings(self):
@@ -258,6 +260,23 @@ class TestTheHostedTableIsTheBridgesRequirements:
         assert set(listed) == set(declared)
         for name, requirement in declared.items():
             assert same_spec(first_code(listed[name][1]), requirement), name
+
+
+class TestTheBenchTableIsTheRunnersRequirements:
+    """The benchmark runner's own environment (bench/requirements.txt), held
+    like the hosted bridge's: every declaration a row, every row declared."""
+
+    def test_the_same_packages_in_both(self, notices):
+        declared = requirements(ROOT / "bench" / "requirements.txt")
+        listed = rows_by_name(notices[BENCH])
+        assert set(listed) == set(declared)
+        for name, requirement in declared.items():
+            assert same_spec(first_code(listed[name][1]), requirement), name
+            assert listed[name][-1].startswith(BENCH_REQUIREMENTS), name
+
+    def test_the_root_notice_names_the_runner(self):
+        notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+        assert "bench/" in notice and "Harbor (Apache-2.0)" in notice
 
 
 class TestTheToolingTableIsTheWorkflowsPins:
@@ -515,7 +534,8 @@ def _license_rows() -> list[tuple[str, str, str, str]]:
     found = []
     all_tables = tables(NOTICES.read_text(encoding="utf-8"))
     for heading, column in ((CORE, 2), (TEST, 2), (OPTIONAL, 2),
-                            (BUILD, 2), (HOSTED, 2), (TOOLING, 2)):
+                            (BUILD, 2), (HOSTED, 2), (BENCH, 2),
+                            (TOOLING, 2)):
         for row in all_tables.get(heading, []):
             found.append((heading, row[0], row[1], row[column]))
     return found
@@ -535,7 +555,7 @@ def installed_at_row_version(package: str, version_cell: str):
 
 
 _SHORT = {CORE: "core", TEST: "test", OPTIONAL: "optional", BUILD: "build",
-          HOSTED: "hosted", TOOLING: "tooling"}
+          HOSTED: "hosted", BENCH: "bench", TOOLING: "tooling"}
 
 
 @pytest.mark.parametrize(

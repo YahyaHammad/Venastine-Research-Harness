@@ -231,3 +231,70 @@ jobs:
             echo "::error::a live SSH test skipped, so the host the setup step built is not the one it needs"
             exit 1
           fi
+
+  # ROADMAP_v4 (the benchmark runner). bench/ runs on Harbor, which needs
+  # Python 3.12+, and its tests import the real openai, httpx and litellm
+  # that the root conftest.py replaces with fakes, so they run on their own
+  # interpreter with their own pytest.ini. tests/test_bench_*.py, which
+  # need no Harbor, run in the `pytest` job above with everything else.
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      # uv, for the reason the docs-consistency job gives (ROADMAP_v3 §93).
+      - name: Install dependencies
+        run: |
+          python -m pip install "uv==0.13.4"
+          python -m uv pip install --system --compile-bytecode -r bench/requirements.txt -r requirements-test.txt
+
+      # A skip here would mean Harbor did not import, which is the one
+      # thing this job is for, so a skip fails it.
+      - name: Run the bench tests
+        shell: bash
+        run: |
+          python -m pytest -c bench/pytest.ini bench/tests -q -rs | tee bench.txt
+          if grep "^SKIPPED" bench.txt; then
+            echo "::error::a bench test skipped on the runner set up to run it"
+            exit 1
+          fi
+
+  # One real Harbor trial of the harness against bench/e2e/mock_model.py,
+  # in Docker: the adapter installs the harness in a task container, the
+  # harness runs the fake model's shell command under the benchmark posture,
+  # and the key it was given appears nowhere in the job's files. Pull
+  # requests only (the owner's choice): it builds an image and downloads
+  # Python and the harness's requirements, minutes where the bench job
+  # takes seconds. It tests the commit this run is for, fetched from
+  # GitHub the way every benchmark run fetches the harness, and no secret
+  # is involved: the key is made up and the model is a local process.
+  bench-e2e:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install "uv==0.13.4"
+          python -m uv pip install --system --compile-bytecode -r bench/requirements.txt
+
+      # github.sha is the pull request's merge commit, which is on no
+      # branch; the runner fetches it by its hash (source.resolve).
+      - name: Run one trial against the mock model
+        env:
+          REF: ${{ github.sha }}
+          REPO: https://github.com/${{ github.repository }}
+        run: python bench/e2e/run_e2e.py --ref "$REF" --repo "$REPO"

@@ -1,0 +1,4 @@
+# The benchmark runner's own environment (bench/README.md). Harbor needs
+# Python 3.12+, so this is installed into a venv of its own, never into the
+# harness's runtime: requirements.txt stays the harness's whole list.
+harbor==0.28.0

@@ -2824,6 +2824,9 @@ _REFUSED = {
     "--same-config": ["--same-config"],
     "--allow-embedding": ["--allow-embedding"],
     "--min-similarity": ["--min-similarity", "0.9"],
+    # The benchmark runner's: chat mode's counts, which /usage shows in
+    # the TUI.
+    "--usage-json": ["--usage-json", "usage.json"],
 }
 #: A DATA COMMAND, REFUSED BEFORE ANYTHING RUNS (LF5). Without --tui each
 #: runs instead of a shell; under --tui it used to run too, leaving --tui
@@ -3779,3 +3782,66 @@ class TestTheTerminalActuallyStopsEchoing:
         monkeypatch.setattr(reader, "_start", lambda: None)
         monkeypatch.setattr(reader, "_ended", lambda: False)
         assert reader.readline_masked("pass: ") is None
+
+
+class TestUsageJson:
+    """`--usage-json`, the benchmark runner's report of a chat run's
+    token counts (core/usage_export.py)."""
+
+    def test_the_file_is_written_when_the_chat_run_ends(
+            self, startup, monkeypatch, tmp_path):
+        import json
+
+        import main
+        from cli_commands import ChatSession
+        from core import usage_view
+
+        def _run_chat(*args, usage_sink=None, **kwargs):
+            startup.append("run_chat")
+            session = ChatSession("ANTHROPIC", "m")
+            usage_sink.attach(session)
+            session.usage.add(usage_view.THREAD, "ANTHROPIC", "m",
+                              {"input_tokens": 7, "output_tokens": 3})
+
+        monkeypatch.setattr(main, "run_chat", _run_chat)
+        target = tmp_path / "usage.json"
+        assert main.main(["--usage-json", str(target), "hello"]) == 0
+        data = json.loads(target.read_text(encoding="utf-8"))
+        assert data["format"] == "venastine-usage"
+        block = data["sources"]["thread"][0]
+        assert block["totals"] == {"input_tokens": 7, "output_tokens": 3}
+        assert block["calls"] == 1
+
+    def test_a_run_that_raises_still_writes_its_file(
+            self, startup, monkeypatch, tmp_path):
+        import main
+
+        def _boom(*args, usage_sink=None, **kwargs):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(main, "run_chat", _boom)
+        target = tmp_path / "usage.json"
+        with pytest.raises(KeyboardInterrupt):
+            main.main(["--usage-json", str(target), "hello"])
+        assert target.exists()
+
+    def test_an_existing_file_is_refused_before_anything_runs(
+            self, startup, tmp_path):
+        import main
+
+        target = tmp_path / "usage.json"
+        target.write_text("keep me", encoding="utf-8")
+        with pytest.raises(SystemExit) as exit_info:
+            main.main(["--usage-json", str(target), "hello"])
+        assert exit_info.value.code == 2
+        assert "run_chat" not in startup and "setup_mcp" not in startup
+        assert target.read_text(encoding="utf-8") == "keep me"
+
+    def test_research_mode_is_refused(self, startup, tmp_path):
+        import main
+
+        with pytest.raises(SystemExit) as exit_info:
+            main.main(["--mode", "research", "--usage-json",
+                       str(tmp_path / "u.json"), "q"])
+        assert exit_info.value.code == 2
+        assert "run_research" not in startup
