@@ -241,14 +241,14 @@ class TestHostFallbackApproval:
     """Real gate, prompt, dispatch and handlers. Stop at the process boundary."""
 
     @pytest.fixture(autouse=True)
-    def _host(self, monkeypatch, workspace, enabled, mocker):
+    def _host(self, monkeypatch, workspace, enabled, manager, mocker):
         config.ToolPermissions().shell = True
         monkeypatch.setattr(shell, "is_docker_available", lambda: False)
         set_posture(monkeypatch, shell_approval_mode="tiered",
                     allow_insecure_fallback=True, auto_approve_fallback=False)
         self.once = mocker.patch.object(shell, "run_sandboxed",
                                         return_value={"ran_on": "host"})
-        self.session = mocker.patch.object(ss.sessions, "start",
+        self.session = mocker.patch.object(manager, "start",
                                            return_value={"ran_on": "host"})
 
     @staticmethod
