@@ -94,6 +94,11 @@ class ChatSession:
     # turn records into it too.
     usage: object = field(default_factory=UsageLedger)
     usage_thread: Optional[UUID] = None
+    # ROADMAP_v3 §109 (LC1). Where the session's provider, model and effort
+    # came from, updated on /model and /effort so `/doctor` stays truthful.
+    provider_origin: str = ""
+    model_origin: str = ""
+    effort_origin: str = ""
 
     def memory(self):
         """The current thread, created if there is none yet.
@@ -497,6 +502,8 @@ def _cmd_effort(session: ChatSession, args: str) -> None:
                                           session.model)
     if not refused:
         session.effort = effort
+        if args.strip():
+            session.effort_origin = "session /effort"
     _out(line)
 
 
@@ -523,6 +530,8 @@ def _cmd_model(session: ChatSession, args: str) -> None:
         _out(error)
         return
     session.provider_name, session.model = provider, model
+    session.provider_origin = "session /model"
+    session.model_origin = "session /model"
     _out(f"Now using {provider} | {model} for this session.")
     missing = missing_credential_message(provider, providers[provider])
     if missing:
@@ -565,6 +574,7 @@ def _revalidate_effort(session: ChatSession) -> None:
     _out(f"Effort {session.effort!r} is not usable: {detail}. Falling back "
          f"to auto.")
     session.effort = None
+    session.effort_origin = "auto (previous level unsupported by model)"
 
 
 # ---- compaction, summaries, references ------------------------------------
@@ -968,6 +978,56 @@ def _cmd_call(session: ChatSession, args: str) -> None:
     _show_call(session, session.thread_id, kind, call_id)
 
 
+# ---- doctor (ROADMAP_v3 §109) ---------------------------------------------
+
+def _cmd_doctor(session: ChatSession, args: str) -> None:
+    """Print the resolved launch, posture, provider flags, tool permissions
+    and sandbox state (ROADMAP_v3 §109, LC1/LC3/LC5/LC7)."""
+    if args.strip():
+        _out("Usage: /doctor (takes no arguments).")
+        return
+    from core import config_loader, doctor, workspace_trust
+
+    settings = config_loader.get_settings()
+    project_path = config_loader.get_project_path()
+    has_content = (
+        bool(workspace_trust.content_files(project_path))
+        if project_path else False
+    )
+    trusted = workspace_trust.is_trusted(project_path) if project_path else None
+    provider_origin = (
+        session.provider_origin
+        or doctor.describe_provider_origin(None, settings)
+    )
+    model_origin = (
+        session.model_origin
+        or doctor.describe_model_origin(None, settings)
+    )
+    effort_origin = (
+        session.effort_origin
+        or doctor.describe_effort_origin(None, settings)
+    )
+    ctx = doctor.DoctorContext(
+        surface="cli",
+        mode="chat",
+        provider=session.provider_name,
+        provider_origin=provider_origin,
+        model=session.model,
+        model_origin=model_origin,
+        effort=session.effort,
+        effort_origin=effort_origin,
+        project_path=project_path,
+        project_trusted=trusted,
+        has_project_content=has_content,
+        active_agent=(session.active_agent.name
+                      if session.active_agent is not None else None),
+        active_skills=tuple(session.active_skills),
+        mcp_connected=True,
+    )
+    for line in doctor.report_lines(ctx):
+        _out(line)
+
+
 # ---- the registry -----------------------------------------------------------
 
 registry = CommandRegistry(CLI)
@@ -983,6 +1043,7 @@ def register_cli_commands() -> None:
         bind("claims", _cmd_claims),
         bind("classifier", _cmd_classifier),
         bind("compact", _cmd_compact),
+        bind("doctor", _cmd_doctor),
         bind("effort", _cmd_effort),
         bind("forget", _cmd_forget),
         bind("goal", _cmd_goal),

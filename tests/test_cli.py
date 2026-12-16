@@ -2492,6 +2492,7 @@ def startup(monkeypatch, tmp_path, tmp_path_factory):
     monkeypatch.setattr(main, "run_memory_command", _record("memories", 0))
     monkeypatch.setattr(main, "run_summary_command", _record("summary", 0))
     monkeypatch.setattr(main, "run_init_command", _record("init", 0))
+    monkeypatch.setattr(main, "run_doctor_command", _record("doctor", 0))
     return order
 
 
@@ -2839,6 +2840,7 @@ _DATA_COMMANDS = {
     "--summary": (["--summary"], "and use /summary", "summary"),
     "--secrets": (["--secrets", "status"], "use /secrets inside", "secrets"),
     "--ssh": (["--ssh", "list"], "use /ssh inside", "ssh"),
+    "--doctor": (["--doctor"], "use /doctor inside", "doctor"),
     "--init": (["--init"], "use /init inside", "init"),
     "--project-config": (["--project-config"], "use /init --config inside",
                          None),
@@ -3498,12 +3500,17 @@ class TestTheLaunchProviderCheck:
         # wiring break with this test still green.
         monkeypatch.setattr(
             tui.app, "run",
-            # ROADMAP_v3 §101's four named too, for the same reason;
-            # TestEveryFlagReachesTheTuiOrIsRefused asserts their values.
+            # ROADMAP_v3 §101's four and §109's three provenance kwargs named
+            # too, for the same reason; TestEveryFlagReachesTheTuiOrIsRefused
+            # asserts their values.
             lambda provider, model, settings, cli_pinned=False,
             startup_notices=None, effort=None, effort_pinned=False,
-            thread_id=None, refs=None:
+            thread_id=None, refs=None, provider_origin=None,
+            model_origin=None, effort_origin=None:
                 seen.update(provider=provider, cli_pinned=cli_pinned,
+                            provider_origin=provider_origin,
+                            model_origin=model_origin,
+                            effort_origin=effort_origin,
                             notices=list(startup_notices or ())))
 
         with open("providers.json", "w", encoding="utf-8") as f:

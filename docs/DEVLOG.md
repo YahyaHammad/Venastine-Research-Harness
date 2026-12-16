@@ -37351,3 +37351,174 @@ capped at half the budget, does not shrink with its inputs. Reading the factor o
 constants keeps the claim true if they change.
 
 The branch keeps `main`'s 0.3.46, and the pull request is labelled `release:skip`.
+
+## Batch 348 -- §109: /doctor and --doctor (2026-12-15)
+
+ROADMAP_v3 §109 ("A launch you can read before it runs"), built from `origin/main` (`a9c9466`,
+`v0.3.47`) after confirming that none of the 20 open PRs on GitHub belong to ROADMAP v3 (15 stacked
+draft PRs are ROADMAP v4 §151-§165, two are ROADMAP v4 §166-§167, one is standalone presentation
+docs, and two are Dependabot).
+
+**Decided with the owner** before implementation (recorded as `LC1`-`LC7` in `docs/ROADMAP_v3.md`
+§109):
+
+- **LC1**: `/doctor` in both shells and `--doctor` at launch share one core module
+  (`core/doctor.py`) that builds the report from the real resolvers (`config_schema`,
+  `core/config_loader`, `core/client`, `core/compaction`, `core/pipeline_models`,
+  `security/posture`, `security/permissions`, `security/sandbox`, `security/hosted`, `credentials`,
+  `provider_store`, `tools/registry`, `mcp_client/config`, `ssh_targets`, `env_secrets`) with
+  origin provenance for every resolved setting.
+- **LC2 (declined)**: `read`/`write`/`edit` stay off by default and no first-run folder-purpose
+  prompt is added. Since §109 was proposed, §123 (workspace `.` + one-time narrowing notice), §141
+  (`--preset` / `/config preset`), and §148 (`fetch_url` composed-URL gate) already cover that
+  surface, keeping §109 strictly read-only.
+- **LC3**: `remember` stays unchanged; `/doctor` explicitly reports it as on, approval-gated,
+  `GRANT_NEVER`, and hidden on headless research runs.
+- **LC4 (superseded by §124)**: provider keys already live in `~/.config/venastine/providers.db`
+  (AES-256-GCM under the OS keystore or a scrypt passphrase), with `AGENT_PROVIDERS_FILE` as the
+  plaintext override, ChatGPT OAuth in `chatgpt_auth.json` (§83/§137), and §147's launch-folder
+  `providers.json` warning. `/doctor` reports the live store/file/ChatGPT state without unlocking
+  or prompting.
+- **LC5 (read-only & zero side effects)**: probe local sandbox runtimes only
+  (`sandbox.runtime_status(probe=True)` for Docker/Podman, and `sandbox.wsl_available()` only when
+  `allow_wsl_backend` is on). Zero network calls, zero interactive prompts, zero MCP startup, and
+  `--doctor` creates no `app.db` and no `logs/`. In the TUI, `/doctor` runs in a background worker
+  thread and writes straight into `#transcript` (selectable, `/copy`-able, no modal).
+- **LC6 (`--doctor` preview flags & refusals)**: `--doctor` accepts read-only launch-preview flags
+  (`--provider`, `--model`, `--effort`, `--mode`, `--attended`/`--unattended`,
+  `--review`/`--no-review`, `--grant`/`--grant-tools`, `--scout`, `--ssh-target`); refuses `--tui`
+  naming `/doctor` (LF5), mutating flags (`--preset`, `--trust-project`), and incompatible
+  standalone commands/session flags.
+- **LC7 (shared hosted mode)**: under `hosted.is_shared()`, `/doctor` renders a redacted session
+  view (provider/model, effort, context window, provider flags, effective tools with hosted
+  refusals, OpenAlex/embedder, and in-memory key note) and omits host paths, container/sandbox
+  runtimes, WSL/SSH details, and server environment variables.
+
+**Built.**
+
+- **`config_schema.py`**: `active_env_overrides()`, `SHIPPED_TOOL_PERMISSIONS`, and
+  `SHIPPED_TOOL_APPROVALS` (immutable `MappingProxyType` baselines pinned against `config.yaml`).
+- **`provider_store.py`**: `store_metadata(path=None)` read-only `meta` table reader (returns `{}`
+  if absent/unreadable; never creates a store file, unlocks keys, or touches `keyring`).
+- **`core/client.py`**: `known_effort_levels()` and `describe_effort_levels()` (offline, zero
+  network calls, zero log warnings, zero cache mutations).
+- **`core/compaction.py`**: `describe_context_limit()` (four-tier precedence matching
+  `context_limit()` with zero warning side effects; `context_limit()` delegates to it).
+- **`security/sandbox.py`**: `runtime_status(probe=True)` returning `(name, reason, refused)`.
+- **`core/doctor.py`** (new): `DoctorContext`, `PROVIDER_FLAG_HELP`, `NATIVE_PROVIDERS`,
+  `report_lines()`, `describe_provider_origin()`, `describe_model_origin()`,
+  `describe_effort_origin()`, and `load_settings_readonly()`. Note: `DoctorContext`'s field was
+  named `surface` (`"launch" | "cli" | "tui"`) rather than `shell` after `bandit` flagged `B604` on
+  `DoctorContext(shell=...)` calls, eliminating five false positives with zero `# nosec` markers.
+- **`core/commands.py`**, **`cli_commands.py`**, **`tui/app.py`**, **`main.py`**: registered
+  `CommandSpec("doctor", "show resolved launch, posture and tools")` (47 chars, inside the 50-char
+  80x24 panel budget), tracked `provider_origin`/`model_origin`/`effort_origin` in CLI
+  `ChatSession` and `_model_switched`/`_effort_switched` in `VenastineApp`, added `_cmd_doctor` in
+  both shells (background worker into `#transcript` in TUI), and wired `--doctor` in `main.py`
+  above `configure_logging()`, `_announce_posture()`, `create_db_and_tables()`,
+  `load_project_config()`, `credentials.prepare_store()`, and `setup_mcp()`.
+- **`tests/test_doctor.py`** (new, 43 tests), **`tests/test_cli.py`** (+2 tests: `--doctor` in
+  `_DATA_COMMANDS`), **`tests/test_tui.py`** (three `TestTheWindowSlidesOverTheMatches` bare-slash
+  ordinal tests updated for `/doctor` sorting before `/effort` and `/embedder`). Suite collected
+  count: 13653 -> **13698**.
+
+**Verification.**
+
+- **Live smoke run**: `python main.py --doctor --mode research --attended --review` in an empty
+  temp directory exited 0, printed all seven sections cleanly, and left `os.listdir(cwd) == []`
+  (no `app.db`, no `logs/`).
+- **Targeted suites** (Windows, Python 3.13.13, `AGENT_WORKSPACE` unset):
+  - `tests/test_doctor.py`: **43 passed** in 3.99s.
+  - `tests/test_doctor.py`, `test_cli.py`, `test_cli_commands.py`, `test_command_catalog.py`,
+    `test_config_presets.py`, `test_compaction.py`, `test_context_window.py`,
+    `test_client_effort.py`, `test_hosted_mode.py`, `test_probe_isolation.py`: **797 passed, 6
+    skipped, 0 failed** in 19.41s.
+  - `tests/test_provider_store.py`, `test_provider_store_launch.py`, `test_shell.py`,
+    `test_shell_sessions.py`: **525 passed, 3 skipped, 0 failed** in 59.98s.
+  - `tests/test_tui.py::TestTheWindowSlidesOverTheMatches`: **12 passed** in 11.36s (whole
+    `test_tui.py`: **602 passed, 0 failed** after updating the third window-highlight ordinal test).
+- **Revert checks** (11 single-line mutations verified with `py_compile`, unconditional byte-for-byte
+  restore): **11/11 killed** (shipped permissions/approvals baselines, `describe_context_limit` and
+  `describe_effort_levels` zero-mutation guarantees, `store_metadata` non-creation, LC7 shared
+  hosted redaction, LC3 `remember` reporting, `--doctor --preset` refusal, `--doctor` skipping
+  `configure_logging()`, `--tui --doctor` refusal, and `API_KEY` non-leakage). Two catches from the
+  revert pass itself: (1) M8 revealed that `test_doctor_cli_refuses_mutating_and_incompatible_flags`
+  did not stub `main._apply_preset` / `workspace_trust.grant_trust`, so a broken refusal actually
+  wrote `config.yaml` on disk — both are now stubbed to fail loudly without touching disk; (2) M11
+  showed that testing key non-leakage only against a shut encrypted store is vacuous for loaded
+  plaintext keys, so the check runs against `test_reports_plaintext_provider_file_protection` where
+  `entry["API_KEY"]` is in memory.
+- **Docs consistency gates** (`tests/test_docs_consistency.py`): all count, tree-count, ROADMAP_v3
+  index/marker, README Status, decision-id (`LC1`-`LC7`), and guard-log checks pass (caught a
+  misspelled `TestCliDoctorFlag` -> `TestDoctorCli` entry in `tests/BREAKING_CHANGES.md` on the
+  first run, fixed and re-verified). Full-tree AST walkers (`test_docs_consistency.py` x6,
+  `test_process_memos.py`, `test_config_edit.py` x2, `test_provider_entry_messages.py`,
+  `test_agents.py`, `test_line_pattern.py`, `test_stdin_is_terminal.py`) see pre-existing local
+  `.claude/worktrees/` and `.worktrees/` checkouts in this workspace; verified 0 hits outside those
+  directories across every changed and new file.
+- **Full suite** (Windows sandbox, system Python 3.13.13, `AGENT_WORKSPACE` unset): **13,299 passed,
+  220 skipped, 161 failed, 18 errors** in 6m47s (13,698 collected). Every failure/error is from
+  three pre-existing host/sandbox conditions unrelated to this batch: (1) system Python 3.13 SDK
+  versions differing from `requirements.txt` pins (`httpx2.Client` / `anthropic.lib._tracing`
+  across 5 SDK-wire test files, 91 tests), (2) sandbox blocking loopback sockets, `git`, and
+  Windows link creation (`test_decision_classifier.py`, `test_artifact_links.py`,
+  `test_release_after_merge.py`, `test_chatgpt_auth.py`, `test_deploy_demo.py`, 1 `git` test in
+  `test_docs_consistency.py`), and (3) pre-existing `.claude/worktrees/`, `.worktrees/`, and
+  Windows CRLF `config.yaml` checkout (14 census/CRLF tests). Zero failures in any code or test
+  touched by §109.
+- **Linters & scanners**: `ruff 0.15.21` clean across the repo tree (excluding `.claude` and
+  `.worktrees`); `bandit 1.9.4` exits 0 over all 392 tracked `.py` files plus `core/doctor.py` and
+  `tests/test_doctor.py` against a throwaway Windows-path copy of `.github/bandit-baseline.json`;
+  `scripts/bandit-count-check.py` reports 62 (file, test) pairs in the baseline, none grew;
+  `gitleaks 8.30.1` scanned a 21.25 MB clean tree export (`--no-git -c .github/gitleaks.toml`) with
+  no leaks found.
+
+Built on branch `doctor` as `0.3.47-b.1.doctor.r48a7cae39c41` (`0.3.47b1+doctor.r48a7cae39c41`).
+
+**Review follow-up (2026-12-16, PR #349).**
+
+Addressed all eight review findings on `86c4333` plus the owner's LC7 `API_URL` decision:
+
+- **TUI `/doctor` provenance (`main.py`, `tui/app.py`)**: `main()` now passes distinct
+  `provider_origin`, `model_origin`, and `effort_origin` (including `tui.effort` and `--effort
+  auto`) to `tui.app.run` / `VenastineApp.__init__` matching `run_chat`, updated on remembered
+  restore, `/model`, `/effort`, and `_apply_effort_validation` fallback
+  (`"auto (previous level unsupported by model)"`).
+- **Shared effort-level resolver & live-pending warning (`core/client.py`, `core/doctor.py`)**:
+  extracted `_local_effort_levels()` and `_filter_chatgpt_effort_levels()` so `_effort_levels()`
+  and `describe_effort_levels()` cannot drift; uncached `LIVE_EFFORT_PROVIDERS` (`ANTHROPIC`,
+  `CHATGPT`) return `known=False` even with a static-table fallback, and `core/doctor.py` reports
+  `"may be dropped (provider API decides on first send)"` for uncached live providers while
+  non-live `default_effort_levels` models report `"will be dropped unless added to
+  model_effort_levels in config.yaml"`.
+- **Strict `accepts_images` parity (`core/client.py`, `core/doctor.py`)**: shared
+  `entry_accepts_images()` (`is True`) across `accepts_images()`, `_section_provider_flags()`, and
+  `_section_tools()`.
+- **MCP server names with `__` (`mcp_client/registration.py`, `core/doctor.py`)**: added
+  `registered_servers()` and `_connected_mcp_server_names()` (authoritative `_registered` table,
+  then longest-prefix match against configured servers, then `split("__", 2)[1]` fallback).
+- **Read-only SQLite URI (`provider_store.py`)**: `store_metadata()` opens via
+  `Path(os.path.abspath(path)).as_uri() + "?mode=ro"` (`uri=True`) so a TOCTOU deletion race never
+  creates an empty DB.
+- **Stale comment (`config_schema.py`)**: corrected shipped tool baseline comment from
+  `tests/test_config_presets.py` to `tests/test_doctor.py`.
+- **Shared hosted mode redaction (`core/doctor.py`, LC7)**: redacted `credentials.store_problem()`
+  and provider read errors (no host paths, `AGENT_PROVIDERS_FILE`, or OS keystore names), omitted
+  `env or .env` on unset `OPENALEX_API_KEY`, and per the owner's decision redacted operator-configured
+  `API_URL` endpoints to `configured (redacted in shared demo)` while keeping visitor session
+  `/connect` URLs visible.
+- **Tests & verification**: added 8 regression tests in `tests/test_doctor.py` (43 -> **51 tests**,
+  collected suite 13698 -> **13706**); updated `tests/test_cli.py`'s explicit-signature `tui.app.run`
+  stub and `tests/BREAKING_CHANGES.md`. Verified:
+  - `tests/test_tui.py`: **602 passed, 0 failed**.
+  - Affected unit suites (14 files, 1,101 tests): 1,093 passed, 7 skipped (the sole failure was a
+    test-only `Transcript.clear()` race in the new TUI provenance test under load, fixed by
+    waiting for `count("Credential stores:") >= 2`).
+  - Post-fix `tests/test_doctor.py`, `tests/test_versioning.py`, and non-worktree
+    `tests/test_docs_consistency.py` gates: **80 passed, 2 skipped, 0 failed** (including all 51
+    tests in `tests/test_doctor.py` and `test_every_test_name_the_guard_log_cites_exists`).
+  - `ruff check`: clean across all modified files; `bandit -s B101,B105,B106`: exit 0 with zero
+    new findings; `scripts/bandit-count-check.py`: 62 pairs, none grew.
+
+Updated on branch `doctor` as `0.3.47-b.2.doctor.r48a7cae39c41` (`0.3.47b2+doctor.r48a7cae39c41`).
+

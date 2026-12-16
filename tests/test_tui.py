@@ -7213,8 +7213,9 @@ class TestTheWindowSlidesOverTheMatches:
         `/embedder` and `/forget` are two rows between them, so the step
         that needs `/embedder` on screen drops one entry and gains TWO, and
         the panel goes from four entries to five without either cap moving.
-        Ten downs since batch 248's `/classifier` sorted in after `/claims`
-        (nine since batch 184's `/disconnect` sorted in before `/effort`).
+        Eleven downs since batch 348's `/doctor` sorted in before `/effort`
+        (ten since batch 248's `/classifier`, nine since batch 184's
+        `/disconnect`).
         """
         app = VenastineApp("ANTHROPIC", "test-model", {})
         async with app.run_test(size=(80, 24)) as pilot:
@@ -7223,12 +7224,12 @@ class TestTheWindowSlidesOverTheMatches:
             await pilot.press("slash")
             assert await settle(pilot, lambda: panel.display)
 
-            for _ in range(10):
+            for _ in range(11):
                 await pilot.press("down")
             assert await settle(pilot, lambda: panel.chosen.name == "embedder")
 
             assert [c.name for c in panel.visible] == [
-                "critic", "disconnect", "effort", "embedder", "forget"], (
+                "critic", "disconnect", "doctor", "effort", "embedder"], (
                 f"the window is {[c.name for c in panel.visible]}")
             assert panel.shown == 5
             assert panel.size.height <= 8, (
@@ -7247,7 +7248,7 @@ class TestTheWindowSlidesOverTheMatches:
             await pilot.press("slash")
             assert await settle(pilot, lambda: panel.display)
 
-            for _ in range(10):
+            for _ in range(11):
                 await pilot.press("down")
             assert await settle(pilot, lambda: panel.chosen.name == "embedder")
             scrolled = [c.name for c in panel.visible]
@@ -7262,7 +7263,7 @@ class TestTheWindowSlidesOverTheMatches:
                 f"the window moved to {[c.name for c in panel.visible]} for "
                 f"a selection it was already showing")
 
-            for _ in range(9):
+            for _ in range(10):
                 await pilot.press("up")
             assert await settle(pilot, lambda: panel.chosen.name == "agent")
 
@@ -7306,7 +7307,7 @@ class TestTheWindowSlidesOverTheMatches:
             panel = app.query_one("#slash-suggest")
             await pilot.press("slash")
             assert await settle(pilot, lambda: panel.display)
-            for _ in range(10):
+            for _ in range(11):
                 await pilot.press("down")
             assert await settle(pilot, lambda: panel.chosen.name == "embedder")
 
