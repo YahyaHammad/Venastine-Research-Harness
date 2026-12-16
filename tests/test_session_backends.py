@@ -235,6 +235,56 @@ class TestHostSessions:
         assert session.ran_on == "host"
         limits.assert_called_once_with(cpu_seconds=900)
 
+    def test_unisolated_fallback_session_inherits_host_env_and_skips_rlimits(
+            self, popen, ws, monkeypatch):
+        monkeypatch.setenv("USER_TOOLCHAIN_HOME", "/opt/toolchain")
+        monkeypatch.setenv("VENASTINE_HOSTED", "shared")
+        monkeypatch.setenv("AGENT_PROVIDERS_FILE", "/secret/providers.json")
+        monkeypatch.setenv("VEN_ASKPASS_TOKEN", "tok-123")
+        monkeypatch.setenv("APP_DB_PATH", "/secret/app.db")
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=True)
+        with patch("security.sandbox._unix_resource_limits") as limits:
+            session = sandbox.start_sandboxed(
+                "python x.py", ws, profile=_profile(SANDBOXED),
+                docker_available=False, timeout_s=900, shell_binary="bash")
+        args, kwargs = popen.call_args
+        assert args[0] == ["bash", "-c", "python x.py"]
+        assert kwargs["cwd"] == ws
+        assert kwargs["env"].get("USER_TOOLCHAIN_HOME") == "/opt/toolchain"
+        for stripped in ("VENASTINE_HOSTED", "AGENT_PROVIDERS_FILE",
+                         "VEN_ASKPASS_TOKEN", "APP_DB_PATH"):
+            assert stripped not in kwargs["env"]
+        assert kwargs["preexec_fn"] is None
+        limits.assert_not_called()
+        assert kwargs["stdin"] is subprocess.DEVNULL
+        assert session.ran_on == "host"
+        assert session.disk_watch is not None
+
+    def test_unisolated_fallback_alone_cannot_start_a_fallback_session(
+            self, popen, ws, monkeypatch):
+        set_posture(monkeypatch, allow_insecure_fallback=False,
+                    allow_unisolated_fallback=True)
+        with pytest.raises(SandboxUnavailable, match="No container runtime"):
+            sandbox.start_sandboxed(
+                "python x.py", ws, profile=_profile(SANDBOXED),
+                docker_available=False, timeout_s=60)
+        popen.assert_not_called()
+
+    @pytest.mark.parametrize("tier, docker", [(HOST_READ, True),
+                                              (INERT, False)])
+    def test_unisolated_fallback_does_not_affect_inert_or_host_read_sessions(
+            self, popen, ws, monkeypatch, tier, docker):
+        monkeypatch.setenv("USER_TOOLCHAIN_HOME", "/opt/toolchain")
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=True)
+        sandbox.start_sandboxed(
+            "cat notes.txt", ws, profile=_profile(tier),
+            docker_available=docker, timeout_s=60)
+        passed_env = popen.call_args[1]["env"]
+        assert passed_env == sandbox._scrubbed_env()
+        assert "USER_TOOLCHAIN_HOME" not in passed_env
+
     @pytest.mark.parametrize("tier, docker", [(HOST_READ, True),
                                               (INERT, False)])
     def test_a_host_read_or_an_inert_session_without_a_runtime_is_an_argv(

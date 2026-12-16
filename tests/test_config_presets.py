@@ -59,6 +59,7 @@ _POSTURE_KEYS = {
     "shell_approval_mode": "shell_approval_mode",
     "allow_insecure_fallback": "allow_insecure_sandbox_fallback",
     "auto_approve_fallback": "auto_approve_sandbox_fallback",
+    "allow_unisolated_fallback": "allow_unisolated_sandbox_fallback",
     "allow_wsl_backend": "allow_wsl_backend",
     "allow_ssh_backend": "allow_ssh_backend",
     "allow_git_writes": "allow_git_writes",
@@ -283,6 +284,7 @@ class TestEveryKnobIsPlaced:
         permissive = config_schema.PRESETS["permissive"]
         for key in ("allow_insecure_sandbox_fallback",
                     "auto_approve_sandbox_fallback",
+                    "allow_unisolated_sandbox_fallback",
                     "allow_wsl_backend", "allow_ssh_backend"):
             assert permissive[key] is False, key
         assert permissive["redact_tool_outputs"] is True
@@ -696,6 +698,19 @@ class TestAFailedCommandNamesTheProtection:
         assert "sandbox_max_file_mb is 1,024" in hint
         assert "no file a command writes may grow past 1,024 MB" in hint
         assert "set sandbox_max_file_mb: 0 in config.yaml" in hint
+
+    def test_the_file_cap_is_not_blamed_on_unisolated_host_fallback(self):
+        with posture.override_for_tests(
+                allow_insecure_fallback=True,
+                allow_unisolated_fallback=True,
+                disk_bounds=posture.DiskBounds(
+                    max_file_mb=1024, max_growth_mb=4096)):
+            assert presets.failure_hints("File size limit exceeded",
+                                         "host") == []
+            assert presets.failure_hints("File size limit exceeded",
+                                         "container")
+            assert presets.failure_hints(
+                "sandbox_max_disk_growth_mb", "host")
 
     def test_a_value_set_by_hand_names_no_preset(self, monkeypatch):
         monkeypatch.setattr(presets, "state", lambda: config_schema.PresetState(

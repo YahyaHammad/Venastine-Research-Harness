@@ -165,6 +165,9 @@ def failure_hints(output: str, ran_on: str) -> list:
     for key, phrases, where, does in _SIGNATURES:
         if ran_on not in where:
             continue
+        if (key == "sandbox_max_file_mb" and ran_on == "host"
+                and posture.current().unisolated_fallback_active):
+            continue
         if not any(phrase in text for phrase in phrases):
             continue
         value = _value(key)

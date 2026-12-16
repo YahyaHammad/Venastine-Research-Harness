@@ -1297,6 +1297,27 @@ explicitly enable subprocess fallback
 
 auto-approve fallback runs (no per-run prompt)
 
+### `allow_unisolated_sandbox_fallback`
+
+AUTHORITY key, part of the frozen posture (`security/posture.py`), shipped
+`false` in every preset (`default`, `hardened`, `permissive`). Only takes
+effect when `allow_insecure_sandbox_fallback` is also `true` -- setting it
+alone never enables the fallback, never weakens any other backend, and does
+not appear on the posture badge.
+
+When both flags are on, `ROUTE_FALLBACK` commands (one-shot and
+background/monitor sessions) skip environment scrubbing and Unix resource
+limits (`RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE`), inheriting a snapshot of
+`os.environ` minus harness-internal control variables (`VENASTINE_*`,
+`AGENT_*`, `VEN_ASKPASS_*`, `APP_DB_PATH`) while preserving
+`NoDefaultCurrentDirectoryInExePath=1` on Windows. Process-tree timeout
+reclamation (`start_new_session` / `CREATE_NEW_PROCESS_GROUP`),
+`stdin=DEVNULL`, wall-clock timeouts, and `disk_guard` remain active.
+Auto-approved `ROUTE_INERT_HOST`, `ROUTE_HOST_READ`, container, WSL, SSH,
+and `tools/isolation.py` compute subprocesses are untouched. Shown on the
+startup banner, the TUI posture badge (`host: no isolation`), and fallback
+approval prompts while active.
+
 ### `allow_wsl_backend`
 
 ROADMAP_v3 §49, slice 3 (SS35). Whether the agent may ask for a command

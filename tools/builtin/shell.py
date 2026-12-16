@@ -881,6 +881,13 @@ def _shell_approval_notice(params: dict, _context=None) -> str:
         "uncontained": "on the HOST, with your own file access",
         "unavailable": "nowhere -- no sandbox backend is available",
     }.get(containment, containment)
+    if (backend == BACKEND_CONTAINER
+            and containment == UNCONTAINED
+            and profile.tier not in (INERT, HOST_READ)
+            and posture.current().unisolated_fallback_active):
+        where = ("on the HOST, with your own file access, your host "
+                 "environment and PATH, and no Unix CPU, memory, or "
+                 "file-size rlimits (allow_unisolated_sandbox_fallback is on)")
     # SS41. "uncontained" is true of WSL and nowhere near enough: the
     # person answering has to know it is not a weaker container but their
     # own machine, and that the two protections they may be picturing --

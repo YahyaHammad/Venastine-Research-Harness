@@ -3256,3 +3256,306 @@ class TestTheNetworkListIsNotSpelledTwice:
         the one thing the normalisation must not widen."""
         assert _needs_network("grep curl notes.txt", True) is False
         assert _needs_network("cat curl.exe", True) is False
+
+
+# ===========================================================================
+# ---- allow_unisolated_sandbox_fallback ------------------------------------
+# ===========================================================================
+
+
+class TestUnisolatedSandboxFallback:
+    """`allow_unisolated_sandbox_fallback` disables env scrubbing and Unix
+    rlimits on ROUTE_FALLBACK ONLY, and ONLY when
+    `allow_insecure_sandbox_fallback` is also enabled."""
+
+    def test_unisolated_alone_never_enables_fallback_routing_or_containment(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        set_posture(monkeypatch, allow_insecure_fallback=False,
+                    allow_unisolated_fallback=True)
+        profile = classify_command("python x.py", ws)
+        assert containment_for(profile, docker_available=False) == UNAVAILABLE
+        assert sandbox._route(profile, False) == sandbox.ROUTE_UNAVAILABLE
+        with pytest.raises(SandboxUnavailable, match="No container runtime"):
+            run_sandboxed("python x.py", ws, docker_available=False)
+
+    def test_unisolated_alone_keeps_fallback_helper_scrubbed_and_rlimited(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setenv("CUSTOM_USER_VAR", "user-value")
+        set_posture(monkeypatch, allow_insecure_fallback=False,
+                    allow_unisolated_fallback=True)
+        def fake_limit():
+            return None
+        with patch("security.sandbox._unix_resource_limits",
+                   return_value=fake_limit) as limits, \
+             patch("security.sandbox.subprocess.Popen") as popen:
+            popen.return_value = _FallbackProc()
+            _run_subprocess_fallback("echo hi", ws, "bash")
+        limits.assert_called_once_with()
+        kwargs = popen.call_args.kwargs
+        assert kwargs["preexec_fn"] is fake_limit
+        assert kwargs["env"] == _scrubbed_env()
+        assert "CUSTOM_USER_VAR" not in kwargs["env"]
+
+    def test_unisolated_fallback_inherits_host_env_and_skips_rlimits(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setenv("CUSTOM_TOOLCHAIN", "/opt/mytool/bin")
+        monkeypatch.setenv("PATH", "/opt/mytool/bin:/usr/local/bin:/usr/bin")
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=True)
+        with patch("security.sandbox.platform.system", return_value="Linux"), \
+             patch("security.sandbox._unix_resource_limits") as limits, \
+             patch("security.sandbox.subprocess.Popen") as popen:
+            popen.return_value = _FallbackProc()
+            result = run_sandboxed("python x.py", ws, docker_available=False)
+        assert result["ran_on"] == "host"
+        limits.assert_not_called()
+        kwargs = popen.call_args.kwargs
+        assert kwargs["preexec_fn"] is None
+        assert kwargs["env"]["CUSTOM_TOOLCHAIN"] == "/opt/mytool/bin"
+        assert kwargs["env"]["PATH"] == "/opt/mytool/bin:/usr/local/bin:/usr/bin"
+        assert kwargs["stdin"] is subprocess.DEVNULL
+        assert kwargs["start_new_session"] is True
+
+    @pytest.mark.parametrize("system", ["Linux", "Windows"])
+    def test_unisolated_fallback_strips_harness_vars_case_insensitively(
+            self, monkeypatch, system):
+        fake_env = {
+            "PATH": "/opt/custom/bin:/usr/bin",
+            "VIRTUAL_ENV": "/home/u/.venv",
+            "VENASTINE_HOSTED": "shared",
+            "venastine_redact_off": "1",
+            "VENASTINE_MODELSCOPE_CLIENT_SECRET": "topsecret",
+            "AGENT_PROVIDERS_FILE": "/etc/providers.json",
+            "agent_secrets_file": "/etc/secrets.json",
+            "VEN_ASKPASS_TOKEN": "tok-abc",
+            "ven_askpass_port": "5555",
+            "APP_DB_PATH": "/var/app.db",
+            "app_db_path": "/var/app2.db",
+        }
+        monkeypatch.setattr(sandbox.platform, "system", lambda: system)
+        monkeypatch.setattr(sandbox.os, "environ", fake_env)
+        env = sandbox._unisolated_fallback_env()
+        assert env["PATH"] == "/opt/custom/bin:/usr/bin"
+        assert env["VIRTUAL_ENV"] == "/home/u/.venv"
+        for key in env:
+            upper = key.upper()
+            assert not upper.startswith(("VENASTINE_", "AGENT_", "VEN_ASKPASS_")), key
+            assert upper != "APP_DB_PATH"
+
+    def test_unisolated_fallback_preserves_windows_cwd_guard_without_duplicates(
+            self, monkeypatch):
+        fake_env = {
+            "PATH": r"C:\Python313;C:\Windows\System32",
+            "NODEFAULTCURRENTDIRECTORYINEXEPATH": "",
+            "nodefaultcurrentdirectoryinexepath": "0",
+            "CUSTOM_VAR": "kept",
+        }
+        monkeypatch.setattr(sandbox.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(sandbox.os, "environ", fake_env)
+        env = sandbox._unisolated_fallback_env()
+        matches = [(k, v) for k, v in env.items()
+                   if k.lower() == "nodefaultcurrentdirectoryinexepath"]
+        assert matches == [("NoDefaultCurrentDirectoryInExePath", "1")]
+        assert env["CUSTOM_VAR"] == "kept"
+
+    def test_unisolated_fallback_keeps_disk_guard_and_timeout_reclaim(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=True)
+        sent = []
+        monkeypatch.setattr(sandbox.platform, "system", lambda: "Linux")
+        monkeypatch.setattr(sandbox.os, "getpgid", lambda pid: pid,
+                            raising=False)
+        monkeypatch.setattr(sandbox.os, "killpg",
+                            lambda pgid, sig: sent.append((pgid, sig)),
+                            raising=False)
+        with patch("security.sandbox.disk_guard.start",
+                   wraps=sandbox.disk_guard.start) as dg_start, \
+             patch("security.sandbox.subprocess.Popen") as popen:
+            popen.return_value = _FallbackProc(timeouts=1)
+            result = _run_subprocess_fallback("sleep 999", ws, "bash")
+        dg_start.assert_called_once_with(ws)
+        assert sent == [(4242, signal.SIGTERM)]
+        assert result["return_code"] == -1
+        assert "process group were killed" in result["stderr"]
+
+    def test_inert_host_and_host_read_remain_scrubbed_when_unisolated_is_on(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setenv("CUSTOM_USER_VAR", "must-not-leak")
+        monkeypatch.setenv("PATH", "/opt/evil:/usr/bin")
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=True)
+        with patch("security.sandbox.platform.system", return_value="Linux"), \
+             patch("security.sandbox.subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(
+                stdout="ok", stderr="", returncode=0)
+            run_sandboxed("ls", ws, docker_available=False)
+            inert_env = mock_run.call_args.kwargs["env"]
+            run_sandboxed("cat /etc/hosts", ws, docker_available=False)
+            host_read_env = mock_run.call_args.kwargs["env"]
+        for env in (inert_env, host_read_env):
+            assert "CUSTOM_USER_VAR" not in env
+            assert env["PATH"] == "/usr/bin:/bin"
+
+    def test_wsl_and_ssh_remain_scrubbed_when_unisolated_is_on(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setenv("WSLENV", "SECRET/u")
+        monkeypatch.setenv("CUSTOM_USER_VAR", "must-not-leak")
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=True,
+                    allow_wsl_backend=True,
+                    allow_ssh_backend=True)
+        ssh_env = sandbox._ssh_env()
+        assert "WSLENV" not in ssh_env
+        assert "CUSTOM_USER_VAR" not in ssh_env
+        with patch("security.sandbox._wsl_workspace", return_value="/mnt/c/ws"), \
+             patch("security.sandbox.wsl_available", return_value=True), \
+             patch("security.sandbox.wsl_distro", return_value="Ubuntu"), \
+             patch("security.sandbox.subprocess.Popen") as popen:
+            wsl_proc = MagicMock(returncode=0)
+            wsl_proc.communicate.return_value = ("ok", "")
+            popen.return_value = wsl_proc
+            run_sandboxed("echo hi", ws, docker_available=False,
+                          backend=sandbox.BACKEND_WSL)
+        wsl_env = popen.call_args.kwargs["env"]
+        assert "WSLENV" not in wsl_env
+        assert "CUSTOM_USER_VAR" not in wsl_env
+
+    def test_compute_tool_isolation_unaffected_by_unisolated_fallback(
+            self, monkeypatch):
+        from tools import isolation
+
+        monkeypatch.setenv("CUSTOM_USER_VAR", "must-not-leak")
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=True)
+        child_env = isolation._child_env()
+        assert "CUSTOM_USER_VAR" not in child_env
+
+    @pytest.mark.parametrize("mode", ["always", "tiered", "classified",
+                                      "contained"])
+    def test_unisolated_fallback_never_bypasses_approval(
+            self, tmp_path, monkeypatch, mode):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setattr(config, "WORKSPACE_DIR", ws)
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: False)
+        set_posture(monkeypatch, shell_approval_mode=mode,
+                    allow_insecure_fallback=True,
+                    auto_approve_fallback=False,
+                    allow_unisolated_fallback=True)
+        assert _shell_approval_check("shell", {"command": "python x.py"}) is True
+
+    def test_unisolated_with_auto_approve_still_guards_protected_hooks_and_root(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setattr(config, "WORKSPACE_DIR", ws)
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: False)
+        set_posture(monkeypatch, shell_approval_mode="tiered",
+                    allow_insecure_fallback=True,
+                    auto_approve_fallback=True,
+                    allow_unisolated_fallback=True)
+        assert _shell_approval_check(
+            "shell", {"command": "cat .venastine/settings.json"}) is True
+        assert _shell_approval_check(
+            "shell", {"command": "cat .git/config"}) is True
+        assert _shell_approval_check(
+            "shell", {"command": "echo x > .husky/pre-commit"}) is True
+        assert _shell_approval_check(
+            "shell", {"command": "sudo whoami"}) is True
+        # needs_root on host fallback is still refused outright.
+        from tools.builtin import shell as shell_tool
+        assert shell_tool.uncontained_refusal(
+            "whoami", sandbox.BACKEND_CONTAINER, needs_root=True) is not None
+
+    def test_unisolated_fallback_preserves_docker_down_toctou_refusal(
+            self, monkeypatch):
+        from tools.builtin.shell import fallback_changed_refusal
+
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    auto_approve_fallback=False,
+                    allow_unisolated_fallback=True)
+        refusal = fallback_changed_refusal("python x.py", docker_up=False)
+        assert refusal is not None
+        assert "Docker became unavailable" in refusal
+
+    def test_approval_notice_discloses_unisolated_only_on_fallback_route(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setattr(config, "WORKSPACE_DIR", ws)
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: False)
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=True)
+        fallback_notice = _shell_approval_notice({"command": "python x.py"})
+        assert "allow_unisolated_sandbox_fallback" in fallback_notice
+        assert "host environment and PATH" in fallback_notice
+        assert "rlimits" in fallback_notice
+
+        # HOST_READ and INERT stay scrubbed, so they must NOT claim unisolated.
+        host_read_notice = _shell_approval_notice({"command": "cat /etc/hosts"})
+        assert "allow_unisolated_sandbox_fallback" not in host_read_notice
+        inert_notice = _shell_approval_notice({"command": "ls"})
+        assert "allow_unisolated_sandbox_fallback" not in inert_notice
+
+        # Container route (Docker up) must NOT claim unisolated.
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: True)
+        monkeypatch.setattr("tools.builtin.shell.known_runtime",
+                            lambda: "docker")
+        container_notice = _shell_approval_notice({"command": "python x.py"})
+        assert "allow_unisolated_sandbox_fallback" not in container_notice
+
+        # When allow_unisolated_fallback is off, fallback notice stays standard.
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: False)
+        set_posture(monkeypatch, allow_insecure_fallback=True,
+                    allow_unisolated_fallback=False)
+        standard_notice = _shell_approval_notice({"command": "python x.py"})
+        assert "allow_unisolated_sandbox_fallback" not in standard_notice
+        assert "on the HOST, with your own file access." in standard_notice
+
+    def test_run_settings_records_allow_unisolated_host_fallback(
+            self, monkeypatch):
+        from core.reasoning import run_settings
+        from security import posture
+
+        strict = posture._from_config()
+        monkeypatch.setattr(
+            run_settings, "current_posture",
+            lambda: posture.Posture(
+                shell_approval_mode=strict.shell_approval_mode,
+                allow_insecure_fallback=True,
+                auto_approve_fallback=False,
+                allow_wsl_backend=False,
+                allow_ssh_backend=False,
+                allow_git_writes=False,
+                redact_tool_outputs=True,
+                redact_off_env=False,
+                allow_unisolated_fallback=True,
+            ),
+        )
+        captured = run_settings.capture(
+            model="m", provider="p", critic=("p", "m"), effort=None,
+            roster=[], scorer=None, source_scoring={}, confidence={},
+            scholar_enabled=False, authorization=None, review_enabled=False,
+            review=None, ask=None, unattended=True, scout=False,
+            resume_point=None, max_rounds=1, json_retries=1,
+        )
+        assert captured["settings"]["tools"][
+            "allow_unisolated_host_fallback"] is True

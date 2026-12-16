@@ -126,6 +126,7 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             "shell_approval_mode": security.shell_approval_mode,
             "allow_host_fallback": security.allow_insecure_fallback,
             "auto_approve_host_fallback": security.auto_approve_fallback,
+            "allow_unisolated_host_fallback": security.allow_unisolated_fallback,
             "allow_wsl": security.allow_wsl_backend,
             "allow_ssh": security.allow_ssh_backend,
             "allow_git_writes": security.allow_git_writes,
