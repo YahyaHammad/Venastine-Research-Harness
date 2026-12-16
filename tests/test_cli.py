@@ -3500,12 +3500,17 @@ class TestTheLaunchProviderCheck:
         # wiring break with this test still green.
         monkeypatch.setattr(
             tui.app, "run",
-            # ROADMAP_v3 §101's four named too, for the same reason;
-            # TestEveryFlagReachesTheTuiOrIsRefused asserts their values.
+            # ROADMAP_v3 §101's four and §109's three provenance kwargs named
+            # too, for the same reason; TestEveryFlagReachesTheTuiOrIsRefused
+            # asserts their values.
             lambda provider, model, settings, cli_pinned=False,
             startup_notices=None, effort=None, effort_pinned=False,
-            thread_id=None, refs=None:
+            thread_id=None, refs=None, provider_origin=None,
+            model_origin=None, effort_origin=None:
                 seen.update(provider=provider, cli_pinned=cli_pinned,
+                            provider_origin=provider_origin,
+                            model_origin=model_origin,
+                            effort_origin=effort_origin,
                             notices=list(startup_notices or ())))
 
         with open("providers.json", "w", encoding="utf-8") as f:

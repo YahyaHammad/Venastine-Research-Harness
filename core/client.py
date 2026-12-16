@@ -273,6 +273,16 @@ def forget_client(provider_name: str) -> None:
     _client_cache.pop(provider_name, None)
 
 
+def entry_accepts_images(entry) -> bool:
+    """Whether one provider entry opts into image delivery (ROADMAP_v3 §81, IM4).
+
+    The test is `is True`, never truthiness: `bool("false")` is True, and a
+    quoted flag is a hand edit away (A29). Shared by `accepts_images()` and
+    `core/doctor.py` so reporting and runtime never disagree.
+    """
+    return isinstance(entry, dict) and entry.get("accepts_images") is True
+
+
 def accepts_images(provider_name: str) -> bool:
     """ROADMAP_v3 §81 (IM4). Whether an image in a tool result is DELIVERED
     to this provider, as opposed to replaced by a note saying it was not.
@@ -289,8 +299,7 @@ def accepts_images(provider_name: str) -> bool:
     FunctionResponse had no field an image could go in, and the wire that
     does work -- a harness turn after the batch -- had not been measured.
     """
-    entry = load_provider_data().get(provider_name, {})
-    return isinstance(entry, dict) and entry.get("accepts_images") is True
+    return entry_accepts_images(load_provider_data().get(provider_name, {}))
 
 
 def reasoning_not_echoed(provider_name: str) -> bool:
@@ -2060,6 +2069,42 @@ def effort_choice(levels, requested: str, current: Optional[str],
             f"Available: {available}.", True)
 
 
+#: Providers whose effort levels come from a live API query on first send
+#: rather than purely from config.yaml's static table.
+LIVE_EFFORT_PROVIDERS = frozenset({"ANTHROPIC", "CHATGPT"})
+
+
+def _filter_chatgpt_effort_levels(levels: list[str]) -> list[str]:
+    """CG22 and CG24: drop levels the ChatGPT backend refuses or never offers."""
+    return [
+        lv for lv in levels
+        if lv in CHATGPT_EFFORT_VOCABULARY and lv not in CHATGPT_NEVER_OFFERED
+    ]
+
+
+def _local_effort_levels(
+    provider_name: str, model: str
+) -> tuple[list[str], bool]:
+    """Non-network effort-level resolution: `(levels, from_table)`.
+
+    Reads `config.MODEL_EFFORT_LEVELS` / `config.DEFAULT_EFFORT_LEVELS` and
+    applies the ChatGPT filter without making a network call, logging a
+    warning, or touching the cache. Shared by `_effort_levels()` (the real
+    fallback path) and `describe_effort_levels()` (read-only inspection) so
+    the two cannot drift.
+    """
+    table_levels = config.MODEL_EFFORT_LEVELS.get(model)
+    if table_levels is not None:
+        levels = list(table_levels)
+        from_table = True
+    else:
+        levels = list(config.DEFAULT_EFFORT_LEVELS)
+        from_table = False
+    if provider_name == "CHATGPT":
+        levels = _filter_chatgpt_effort_levels(levels)
+    return levels, from_table
+
+
 def _effort_levels(client, provider_name: str, model: str) -> tuple:
     """(levels, authoritative).
 
@@ -2154,20 +2199,16 @@ def _effort_levels(client, provider_name: str, model: str) -> tuple:
                 levels = list(config.DEFAULT_EFFORT_LEVELS)
 
     if levels is None:
-        levels = config.MODEL_EFFORT_LEVELS.get(model)
-        if levels is None:
+        levels, from_table = _local_effort_levels(provider_name, model)
+        if not from_table:
             logger.warning(
                 "No effort levels known for %r on %s; assuming %s. Add an entry "
                 "to model_effort_levels in config.yaml if this is wrong.",
                 model, provider_name, config.DEFAULT_EFFORT_LEVELS,
             )
-            levels = list(config.DEFAULT_EFFORT_LEVELS)
-
-    if provider_name == "CHATGPT":
-        # CG22 and CG24, applied to the static table's answer as well: its
-        # default set ends in `ultra`, which the route refuses.
-        levels = [lv for lv in levels if lv in CHATGPT_EFFORT_VOCABULARY
-                  and lv not in CHATGPT_NEVER_OFFERED]
+    elif provider_name == "CHATGPT":
+        # CG22 and CG24, applied to the live/unlisted answer as well.
+        levels = _filter_chatgpt_effort_levels(levels)
 
     if query_failed:
         # Do NOT cache a failure-derived guess. Caching it made one
@@ -2329,8 +2370,11 @@ def describe_effort_levels(
     """`(levels, origin, known)` for `(provider_name, model)` without any
     network call, warning log, or cache mutation (ROADMAP_v3 §109, LC1/LC5).
 
-    Mirrors `_effort_levels()`'s local resolution rules so `/doctor` and
-    `--doctor` report whether a model's effort levels are known or assumed.
+    Shares `_local_effort_levels()` with `_effort_levels()` so `/doctor` and
+    `--doctor` stay in lockstep with runtime resolution. For live-queried
+    providers (`ANTHROPIC`, `CHATGPT`) that have not been cached yet, `known`
+    is False because the provider API is authoritative on first send (and a
+    failed query returns `authoritative=False`).
     """
     cached = known_effort_levels(provider_name, model)
     if cached is not None:
@@ -2339,28 +2383,21 @@ def describe_effort_levels(
     if provider_name == "GOOGLE" and not _google_supports_thinking_budget():
         return [], "google-genai SDK exposes no thinking budget", True
 
-    table_levels = config.MODEL_EFFORT_LEVELS.get(model)
-    live_note = (
-        " (provider API queried on first send)"
-        if provider_name in ("ANTHROPIC", "CHATGPT")
-        else ""
-    )
-    if table_levels is not None:
-        levels = list(table_levels)
-        known = True
-        origin = f"model_effort_levels in config.yaml{live_note}"
-    else:
-        levels = list(config.DEFAULT_EFFORT_LEVELS)
-        known = False
-        origin = f"default_effort_levels in config.yaml{live_note}"
-
-    if provider_name == "CHATGPT":
-        levels = [
-            lv for lv in levels
-            if lv in CHATGPT_EFFORT_VOCABULARY
-            and lv not in CHATGPT_NEVER_OFFERED
-        ]
-    return levels, origin, known
+    levels, from_table = _local_effort_levels(provider_name, model)
+    if provider_name in LIVE_EFFORT_PROVIDERS:
+        table_name = (
+            "model_effort_levels fallback in config.yaml"
+            if from_table
+            else "default_effort_levels fallback in config.yaml"
+        )
+        return (
+            levels,
+            f"{table_name} (provider API queried on first send)",
+            False,
+        )
+    if from_table:
+        return levels, "model_effort_levels in config.yaml", True
+    return levels, "default_effort_levels in config.yaml", False
 
 
 def known_context_window(provider_name: str, model: str) -> Optional[int]:

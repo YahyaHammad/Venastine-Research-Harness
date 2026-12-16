@@ -37474,3 +37474,51 @@ docs, and two are Dependabot).
   no leaks found.
 
 Built on branch `doctor` as `0.3.47-b.1.doctor.r48a7cae39c41` (`0.3.47b1+doctor.r48a7cae39c41`).
+
+**Review follow-up (2026-12-16, PR #349).**
+
+Addressed all eight review findings on `86c4333` plus the owner's LC7 `API_URL` decision:
+
+- **TUI `/doctor` provenance (`main.py`, `tui/app.py`)**: `main()` now passes distinct
+  `provider_origin`, `model_origin`, and `effort_origin` (including `tui.effort` and `--effort
+  auto`) to `tui.app.run` / `VenastineApp.__init__` matching `run_chat`, updated on remembered
+  restore, `/model`, `/effort`, and `_apply_effort_validation` fallback
+  (`"auto (previous level unsupported by model)"`).
+- **Shared effort-level resolver & live-pending warning (`core/client.py`, `core/doctor.py`)**:
+  extracted `_local_effort_levels()` and `_filter_chatgpt_effort_levels()` so `_effort_levels()`
+  and `describe_effort_levels()` cannot drift; uncached `LIVE_EFFORT_PROVIDERS` (`ANTHROPIC`,
+  `CHATGPT`) return `known=False` even with a static-table fallback, and `core/doctor.py` reports
+  `"may be dropped (provider API decides on first send)"` for uncached live providers while
+  non-live `default_effort_levels` models report `"will be dropped unless added to
+  model_effort_levels in config.yaml"`.
+- **Strict `accepts_images` parity (`core/client.py`, `core/doctor.py`)**: shared
+  `entry_accepts_images()` (`is True`) across `accepts_images()`, `_section_provider_flags()`, and
+  `_section_tools()`.
+- **MCP server names with `__` (`mcp_client/registration.py`, `core/doctor.py`)**: added
+  `registered_servers()` and `_connected_mcp_server_names()` (authoritative `_registered` table,
+  then longest-prefix match against configured servers, then `split("__", 2)[1]` fallback).
+- **Read-only SQLite URI (`provider_store.py`)**: `store_metadata()` opens via
+  `Path(os.path.abspath(path)).as_uri() + "?mode=ro"` (`uri=True`) so a TOCTOU deletion race never
+  creates an empty DB.
+- **Stale comment (`config_schema.py`)**: corrected shipped tool baseline comment from
+  `tests/test_config_presets.py` to `tests/test_doctor.py`.
+- **Shared hosted mode redaction (`core/doctor.py`, LC7)**: redacted `credentials.store_problem()`
+  and provider read errors (no host paths, `AGENT_PROVIDERS_FILE`, or OS keystore names), omitted
+  `env or .env` on unset `OPENALEX_API_KEY`, and per the owner's decision redacted operator-configured
+  `API_URL` endpoints to `configured (redacted in shared demo)` while keeping visitor session
+  `/connect` URLs visible.
+- **Tests & verification**: added 8 regression tests in `tests/test_doctor.py` (43 -> **51 tests**,
+  collected suite 13698 -> **13706**); updated `tests/test_cli.py`'s explicit-signature `tui.app.run`
+  stub and `tests/BREAKING_CHANGES.md`. Verified:
+  - `tests/test_tui.py`: **602 passed, 0 failed**.
+  - Affected unit suites (14 files, 1,101 tests): 1,093 passed, 7 skipped (the sole failure was a
+    test-only `Transcript.clear()` race in the new TUI provenance test under load, fixed by
+    waiting for `count("Credential stores:") >= 2`).
+  - Post-fix `tests/test_doctor.py`, `tests/test_versioning.py`, and non-worktree
+    `tests/test_docs_consistency.py` gates: **80 passed, 2 skipped, 0 failed** (including all 51
+    tests in `tests/test_doctor.py` and `test_every_test_name_the_guard_log_cites_exists`).
+  - `ruff check`: clean across all modified files; `bandit -s B101,B105,B106`: exit 0 with zero
+    new findings; `scripts/bandit-count-check.py`: 62 pairs, none grew.
+
+Updated on branch `doctor` as `0.3.47-b.2.doctor.r48a7cae39c41` (`0.3.47b2+doctor.r48a7cae39c41`).
+

@@ -1038,10 +1038,13 @@ class VenastineApp(App):
     # reachable precisely so the user can stop what is running there --
     # a second key meaning something adjacent would make neither clear.
     _cancel = None
-    # ROADMAP_v3 §109 (LC1). Whether the user switched model or effort during
-    # this session via /model or /effort, for `/doctor`'s provenance lines.
-    _model_switched = False
-    _effort_switched = False
+    # ROADMAP_v3 §109 (LC1). Launch and in-session provenance for provider,
+    # model and effort, updated on restore, /model, /effort and effort
+    # validation fallback so `/doctor` stays truthful without guessing from
+    # combined launch flags.
+    _provider_origin: str | None = None
+    _model_origin: str | None = None
+    _effort_origin: str | None = None
 
     def __init__(self, provider_name: str = DEFAULT_PROVIDER,
                  model: str = None, settings: dict | None = None,
@@ -1049,7 +1052,10 @@ class VenastineApp(App):
                  startup_notices: "list[str] | None" = None,
                  effort: str | None = None, effort_pinned: bool = False,
                  launch_thread: UUID | None = None,
-                 launch_refs: "list[str] | None" = None):
+                 launch_refs: "list[str] | None" = None,
+                 provider_origin: str | None = None,
+                 model_origin: str | None = None,
+                 effort_origin: str | None = None):
         super().__init__()
         # ROADMAP_v3 §101. What this launch's command line asked for beyond
         # the pair: the conversation to open (LF2) and the threads to
@@ -1083,8 +1089,13 @@ class VenastineApp(App):
         # about which pair the session is on. Sets _model_restored, which
         # the banner reads so a restored pair is stated rather than
         # guessed at (#138's rule).
+        self._provider_origin = provider_origin
+        self._model_origin = model_origin
         self._model_restored = False
         self.provider_name, self.model = self._startup_model()
+        if self._model_restored:
+            self._provider_origin = "remembered /model"
+            self._model_origin = "remembered /model"
         # #138, corrected in batch 44. Launch-time provider findings for
         # the pair this session will ACTUALLY use.
         #
@@ -1146,6 +1157,11 @@ class VenastineApp(App):
         # `effort` is main.resolve_effort's answer, so "auto" has already
         # become None there and means off here exactly as in the CLI.
         self._effort_pinned = effort_pinned
+        self._effort_origin = (
+            effort_origin
+            if effort_origin is not None
+            else ("--effort flag" if effort_pinned else None)
+        )
         if effort_pinned:
             self.effort = effort
         else:
@@ -2343,6 +2359,7 @@ class VenastineApp(App):
             f"{origin} {self.effort!r} is not usable: {detail}. "
             "Falling back to auto.")
         self.effort = None
+        self._effort_origin = "auto (previous level unsupported by model)"
         self.query_one("#effort-raven", EffortRaven).effort = None
 
     def _apply_effort_command(self, message: EffortLevelsReady) -> None:
@@ -2359,7 +2376,7 @@ class VenastineApp(App):
             return
         self.effort = effort
         if message.requested:
-            self._effort_switched = True
+            self._effort_origin = "session /effort"
         self.query_one("#effort-raven", EffortRaven).effort = self.effort
         self._transcript.write_system(line)
 
@@ -6358,7 +6375,8 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
 
     app.provider_name = provider
     app.model = model
-    app._model_switched = True
+    app._provider_origin = "session /model"
+    app._model_origin = "session /model"
     # §43 (RM3). The banner's marker describes the LAUNCH -- "this pair
     # came back from the store rather than from a config file". A pair
     # chosen a moment ago in this session is not that, whatever the
@@ -7403,23 +7421,29 @@ def _cmd_doctor(app: VenastineApp, args: str) -> None:
         if project_path else False
     )
     trusted = workspace_trust.is_trusted(project_path) if project_path else None
-    provider_origin = doctor.describe_provider_origin(
-        app.provider_name if app._cli_pinned else None,
-        settings,
-        remembered=bool(app._model_restored),
-        session_switched=bool(app._model_switched),
+    provider_origin = (
+        app._provider_origin
+        or doctor.describe_provider_origin(
+            None,
+            settings,
+            remembered=bool(app._model_restored),
+        )
     )
-    model_origin = doctor.describe_model_origin(
-        app.model if app._cli_pinned else None,
-        settings,
-        remembered=bool(app._model_restored),
-        session_switched=bool(app._model_switched),
+    model_origin = (
+        app._model_origin
+        or doctor.describe_model_origin(
+            None,
+            settings,
+            remembered=bool(app._model_restored),
+        )
     )
-    effort_origin = doctor.describe_effort_origin(
-        app.effort if app._effort_pinned else None,
-        settings,
-        tui_effort=tui_effort,
-        session_switched=bool(app._effort_switched),
+    effort_origin = (
+        app._effort_origin
+        or doctor.describe_effort_origin(
+            "--effort" if app._effort_pinned else None,
+            settings,
+            tui_effort=tui_effort,
+        )
     )
     ctx = doctor.DoctorContext(
         surface="tui",
@@ -10400,7 +10424,9 @@ register_init_commands()  # §24: /init
 def run(provider_name: str, model: str, settings: dict | None = None,
         cli_pinned: bool = False, startup_notices: "list[str] | None" = None,
         effort: str | None = None, effort_pinned: bool = False,
-        thread_id: UUID | None = None, refs: "list[str] | None" = None):
+        thread_id: UUID | None = None, refs: "list[str] | None" = None,
+        provider_origin: str | None = None, model_origin: str | None = None,
+        effort_origin: str | None = None):
     """Entry point used by main.py --tui.
 
     `cli_pinned` says whether --provider/--model named this launch's
@@ -10433,4 +10459,7 @@ def run(provider_name: str, model: str, settings: dict | None = None,
                         startup_notices=startup_notices,
                         effort=effort, effort_pinned=effort_pinned,
                         launch_thread=thread_id,
-                        launch_refs=refs).run()
+                        launch_refs=refs,
+                        provider_origin=provider_origin,
+                        model_origin=model_origin,
+                        effort_origin=effort_origin).run()

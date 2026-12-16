@@ -1271,7 +1271,7 @@ OUTSIDE_PRESETS = {
 
 #: The shipped values for every built-in tool's permission and approval
 #: boolean (ROADMAP_v3 §109, LC1). Pinned against `config.yaml` as shipped
-#: by `tests/test_config_presets.py`, so `/doctor` can compare "now against
+#: by `tests/test_doctor.py`, so `/doctor` can compare "now against
 #: as shipped" honestly in both checkouts and installed copies even after
 #: `config.yaml` has been edited in place.
 _SHIPPED_DISABLED_TOOLS = frozenset({

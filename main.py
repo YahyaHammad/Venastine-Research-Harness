@@ -5378,14 +5378,24 @@ def main(argv=None) -> int:
             # the census that every flag is consumed here, refused above,
             # or modifies --init (LF3); a data command under --tui is
             # refused before anything runs (LF5).
-            restart = run_tui(provider, model, settings,
-                              cli_pinned=args.provider is not None
-                              or args.model is not None,
-                              startup_notices=startup_notices,
-                              effort=effort,
-                              effort_pinned=args.effort is not None,
-                              thread_id=args.thread,
-                              refs=args.ref)
+            from core import doctor as _doctor
+
+            tui_effort = (settings.get("tui") or {}).get("effort")
+            restart = run_tui(
+                provider, model, settings,
+                cli_pinned=args.provider is not None or args.model is not None,
+                startup_notices=startup_notices,
+                effort=effort,
+                effort_pinned=args.effort is not None,
+                thread_id=args.thread,
+                refs=args.ref,
+                provider_origin=_doctor.describe_provider_origin(
+                    args.provider, settings),
+                model_origin=_doctor.describe_model_origin(
+                    args.model, settings),
+                effort_origin=_doctor.describe_effort_origin(
+                    args.effort, settings, tui_effort=tui_effort),
+            )
         elif args.study:
             # ROADMAP_v3 §115 (ME3). After setup_mcp for the reason below,
             # though a study cell grants nothing and so reaches no gated tool.

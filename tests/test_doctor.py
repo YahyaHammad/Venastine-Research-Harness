@@ -135,6 +135,69 @@ class TestResolverDescriptions:
         assert (levels, known) == (["medium"], True)
         assert "cached" in origin
 
+    def test_describe_effort_levels_matches_local_resolver_rules(
+        self, monkeypatch
+    ):
+        model = "doctor-lockstep-model"
+        monkeypatch.setattr(
+            config, "MODEL_EFFORT_LEVELS", {model: ["low", "high", "ultra"]}
+        )
+
+        # Uncached live-queried providers (ANTHROPIC, CHATGPT) are never
+        # marked `known=True` from the static table alone because the live
+        # query is authoritative (and a failed query returns authoritative=False).
+        levels_ant, origin_ant, known_ant = core_client.describe_effort_levels(
+            "ANTHROPIC", model
+        )
+        assert levels_ant == ["low", "high", "ultra"]
+        assert known_ant is False
+        assert "first send" in origin_ant
+
+        levels_cg, origin_cg, known_cg = core_client.describe_effort_levels(
+            "CHATGPT", model
+        )
+        assert levels_cg == ["low", "high"]
+        assert known_cg is False
+        assert "first send" in origin_cg
+
+        # Matches `_effort_levels` fallback when the live lookup fails
+        class _BoomModels:
+            def retrieve(self, *_a, **_kw):
+                raise RuntimeError("offline")
+
+        class _BoomClient:
+            models = _BoomModels()
+
+        real_ant, auth_ant = core_client._effort_levels(
+            _BoomClient(), "ANTHROPIC", model
+        )
+        assert (real_ant, auth_ant) == (levels_ant, False)
+
+        monkeypatch.setattr(
+            core_client,
+            "_chatgpt_listing",
+            lambda _c: (_ for _ in ()).throw(RuntimeError("offline")),
+        )
+        real_cg, auth_cg = core_client._effort_levels(object(), "CHATGPT", model)
+        assert (real_cg, auth_cg) == (levels_cg, False)
+
+        # Matches `_effort_levels` on non-live provider
+        real_oa, auth_oa = core_client._effort_levels(object(), "OPENAI", model)
+        desc_oa, _orig, known_oa = core_client.describe_effort_levels(
+            "OPENAI", model
+        )
+        assert (real_oa, auth_oa) == (desc_oa, True)
+        assert known_oa is True
+
+    def test_provider_store_metadata_readonly_uri_never_creates_on_race(
+        self, tmp_path, monkeypatch
+    ):
+        missing = tmp_path / "vanished with space#1.db"
+        # Simulate a TOCTOU race where the file vanishes after `exists()` returns True.
+        monkeypatch.setattr(provider_store, "exists", lambda _p=None: True)
+        assert provider_store.store_metadata(str(missing)) == {}
+        assert not missing.exists()
+
     def test_provider_store_metadata_is_readonly_and_touches_no_keystore(
         self, tmp_path, monkeypatch
     ):
@@ -253,6 +316,159 @@ class TestDoctorReport:
         ant_text = "\n".join(doctor.report_lines(_ctx(provider="ANTHROPIC")))
         assert "Provider flags (ANTHROPIC):" in ant_text
         assert "echoes_reasoning: False [ignored for native provider]" in ant_text
+
+    def test_accepts_images_string_false_matches_runtime_in_flags_and_tools(
+        self, tmp_path, monkeypatch
+    ):
+        pfile = tmp_path / "providers.json"
+        pfile.write_text(
+            json.dumps(
+                {
+                    "OPENROUTER": {
+                        "API_URL": "https://openrouter.ai/api/v1",
+                        "API_KEY": "sk-or-test-key",
+                        "is_v1_compatible": True,
+                        "accepts_images": "false",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE", str(pfile))
+        perms = config.ToolPermissions()
+        perms.view_image = True
+        monkeypatch.setattr(config, "ToolPermissions", lambda: perms)
+
+        text = "\n".join(
+            doctor.report_lines(_ctx(provider="OPENROUTER", model="deepseek/r1"))
+        )
+        assert "accepts_images: False —" in text
+        assert "view_image=allowed(hidden: accepts_images=False)" in text
+
+    def test_effort_warning_distinguishes_live_api_pending_from_known_drop(
+        self, monkeypatch
+    ):
+        model = "claude-future-9"
+        monkeypatch.setattr(config, "MODEL_EFFORT_LEVELS", {})
+        monkeypatch.setattr(config, "DEFAULT_EFFORT_LEVELS", ["low", "high"])
+
+        # Uncached ANTHROPIC with no table entry: live API decides on first send
+        ant_default = "\n".join(
+            doctor.report_lines(
+                _ctx(provider="ANTHROPIC", model=model, effort="xhigh")
+            )
+        )
+        assert "may be dropped (provider API decides on first send)" in ant_default
+        assert "will be dropped" not in ant_default
+
+        # Uncached ANTHROPIC even WITH a static table entry: live API still decides
+        monkeypatch.setattr(
+            config, "MODEL_EFFORT_LEVELS", {model: ["low", "high"]}
+        )
+        ant_table = "\n".join(
+            doctor.report_lines(
+                _ctx(provider="ANTHROPIC", model=model, effort="xhigh")
+            )
+        )
+        assert "may be dropped (provider API decides on first send)" in ant_table
+        assert "will be dropped" not in ant_table
+
+        # Once cached, ANTHROPIC is authoritative and WILL drop unsupported effort
+        core_client._effort_levels_cache[("ANTHROPIC", model)] = ["low", "high"]
+        ant_cached = "\n".join(
+            doctor.report_lines(
+                _ctx(provider="ANTHROPIC", model=model, effort="xhigh")
+            )
+        )
+        assert "is not in this list and will be dropped" in ant_cached
+
+        # Non-live provider on default_effort_levels: effort_for really drops it
+        monkeypatch.setattr(config, "MODEL_EFFORT_LEVELS", {})
+        oa_assumed = "\n".join(
+            doctor.report_lines(
+                _ctx(provider="OPENAI", model="custom-oa-model", effort="xhigh")
+            )
+        )
+        assert (
+            "will be dropped unless added to model_effort_levels in config.yaml"
+            in oa_assumed
+        )
+
+    def test_connected_mcp_server_name_with_double_underscore_is_not_split(
+        self, tmp_path, monkeypatch
+    ):
+        from mcp_client import config as mcp_config
+        from mcp_client import registration as mcp_registration
+        from security import permissions
+        from tools.base import BUDGET_IO, GRANT_ANYWHERE, ToolSpec
+        from tools.registry import registry
+
+        tool_name = "mcp__fs__legacy__search"
+        registry.register(
+            ToolSpec(
+                tool_name,
+                {
+                    "name": tool_name,
+                    "description": "search",
+                    "input_schema": {"type": "object"},
+                },
+                lambda params: {},
+                grant_policy=GRANT_ANYWHERE,
+                budget=BUDGET_IO,
+            )
+        )
+        permissions.set_dynamic_approval_default(tool_name, True)
+        try:
+            # Path 1: authoritative registration table in mcp_client/registration.py
+            monkeypatch.setitem(
+                mcp_registration._registered, "fs__legacy", [tool_name]
+            )
+            text_reg = "\n".join(
+                doctor.report_lines(_ctx(surface="cli", mcp_connected=True))
+            )
+            assert (
+                "MCP servers connected: fs__legacy (1 tools, 1 approval-gated)"
+                in text_reg
+            )
+
+            # Path 2: without `_registered`, longest-prefix match against mcp.json
+            monkeypatch.delitem(mcp_registration._registered, "fs__legacy")
+            ven = tmp_path / ".venastine"
+            ven.mkdir()
+            (ven / "mcp.json").write_text(
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            "fs": {"command": "echo", "args": ["a"]},
+                            "fs__legacy": {"command": "echo", "args": ["b"]},
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            monkeypatch.setattr(
+                mcp_config,
+                "user_config_path",
+                lambda: str(tmp_path / "no-user-mcp.json"),
+            )
+            text_cfg = "\n".join(
+                doctor.report_lines(
+                    _ctx(
+                        surface="cli",
+                        project_path=str(tmp_path),
+                        project_trusted=True,
+                        has_project_content=True,
+                        mcp_connected=True,
+                    )
+                )
+            )
+            assert (
+                "MCP servers connected: fs__legacy (1 tools, 1 approval-gated)"
+                in text_cfg
+            )
+        finally:
+            registry.unregister(tool_name)
+            permissions.clear_dynamic_approval_defaults(tool_name)
 
     def test_reports_tool_diffs_now_vs_shipped_and_remember_lc3(
         self, monkeypatch
@@ -638,6 +854,87 @@ class TestDoctorSharedHostedMode:
         assert "providers.db" not in text
         assert "secrets.json" not in text
 
+    def test_shared_hosted_redacts_store_problem_read_error_and_operator_api_url(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(hosted, "MODE", hosted.SHARED)
+        monkeypatch.setattr(hosted, "CONFINEMENT", "")
+        monkeypatch.delenv("OPENALEX_API_KEY", raising=False)
+
+        # 1. Closed provider store with a server path in store_problem()
+        db = tmp_path / "providers.db"
+        provider_store.create(
+            passphrase="shared-passphrase-123", path=str(db), use_keystore=False
+        )
+        provider_store.put(
+            "GATEWAY",
+            {
+                "API_URL": "http://internal-gw.corp.local:8080/v1",
+                "is_v1_compatible": True,
+                "supports_stream_usage": True,
+            },
+            key="sk-operator-secret",
+            path=str(db),
+        )
+        provider_store.close_all()
+        monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE", None)
+        monkeypatch.setattr(provider_store, "store_path", lambda: str(db))
+        monkeypatch.setattr(
+            credentials,
+            "_store_problem",
+            f"There is no provider store at {db}. Provider keys are not "
+            "available this session; name a plaintext file with "
+            "AGENT_PROVIDERS_FILE to run without the store.",
+        )
+
+        text_closed = "\n".join(
+            doctor.report_lines(_ctx(provider="GATEWAY", shared_hosted=None))
+        )
+        assert "API key unavailable (provider store is closed)" in text_closed
+        assert "Endpoint: configured (redacted in shared demo)" in text_closed
+        assert str(tmp_path) not in text_closed
+        assert "providers.db" not in text_closed
+        assert "AGENT_PROVIDERS_FILE" not in text_closed
+        assert "internal-gw.corp.local" not in text_closed
+        assert "sk-operator-secret" not in text_closed
+        assert "set OPENALEX_API_KEY in env or .env" not in text_closed
+
+        # 2. Session-connected (/connect) provider DOES show its public endpoint
+        credentials.set_session_provider(
+            "OPENROUTER",
+            {
+                "API_URL": "https://openrouter.ai/api/v1",
+                "API_KEY": "sk-visitor-session-key",
+                "is_v1_compatible": True,
+                "supports_stream_usage": True,
+            },
+        )
+        try:
+            text_session = "\n".join(
+                doctor.report_lines(
+                    _ctx(provider="OPENROUTER", shared_hosted=None)
+                )
+            )
+            assert "Endpoint: https://openrouter.ai/api/v1" in text_session
+            assert "API key present" in text_session
+            assert "sk-visitor-session-key" not in text_session
+        finally:
+            credentials.clear_session_providers()
+
+        # 3. Read failure exception carrying a server path is redacted too
+        monkeypatch.setattr(
+            credentials,
+            "load_provider_data",
+            lambda: (_ for _ in ()).throw(
+                OSError("/srv/secret-host/providers.json unreadable")
+            ),
+        )
+        text_err = "\n".join(
+            doctor.report_lines(_ctx(provider="GATEWAY", shared_hosted=None))
+        )
+        assert "could not read provider configuration" in text_err
+        assert "/srv/secret-host" not in text_err
+
 
 # ---------------------------------------------------------------------------
 # ---- CLI `--doctor` (LC5, LC6) --------------------------------------------
@@ -852,6 +1149,60 @@ class TestDoctorCli:
         assert code == 1
         assert "Configuration error:" in capsys.readouterr().err
 
+    def test_tui_launch_passes_distinct_provider_model_and_effort_origins(
+        self, tmp_path, tmp_path_factory, monkeypatch
+    ):
+        import main
+        import tui.app
+
+        home = tmp_path_factory.mktemp("doctor_tui_origins_home")
+        user_cfg = home / ".config" / "venastine"
+        user_cfg.mkdir(parents=True)
+        (user_cfg / "settings.json").write_text(
+            json.dumps(
+                {
+                    "default_provider": "ANTHROPIC",
+                    "tui": {"effort": "high"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(config, "WORKSPACE_DIR", ".")
+        monkeypatch.setattr(main, "configure_logging", lambda *_a, **_kw: None)
+        monkeypatch.setattr(main, "create_db_and_tables", lambda: None)
+        monkeypatch.setattr(main, "_classify_legacy_threads", lambda: None)
+        monkeypatch.setattr(main, "setup_mcp", lambda *_a, **_kw: None)
+        monkeypatch.setattr(main, "teardown_mcp", lambda *_a, **_kw: None)
+        monkeypatch.setattr(main, "_release_terminal", lambda: True)
+        monkeypatch.setattr(credentials, "prepare_store", lambda **_kw: [])
+
+        handed: list[dict] = []
+        monkeypatch.setattr(
+            tui.app, "run", lambda *_a, **kw: handed.append(kw) or None
+        )
+
+        # --model alone: model is flagged, provider is NOT
+        main.main(["--tui", "--model", "gpt-5.1"])
+        assert handed[-1]["cli_pinned"] is True
+        assert handed[-1]["model_origin"] == "--model flag"
+        assert "settings.json default_provider" in handed[-1]["provider_origin"]
+        assert handed[-1]["provider_origin"] != "--provider flag"
+        assert "settings.json tui.effort" in handed[-1]["effort_origin"]
+
+        # --provider alone: provider is flagged, model is NOT
+        main.main(["--tui", "--provider", "OPENAI"])
+        assert handed[-1]["provider_origin"] == "--provider flag"
+        assert handed[-1]["model_origin"] != "--model flag"
+
+        # --effort auto overrides tui.effort and reports --effort flag
+        main.main(["--tui", "--effort", "auto"])
+        assert handed[-1]["effort"] is None
+        assert handed[-1]["effort_pinned"] is True
+        assert handed[-1]["effort_origin"] == "--effort flag"
+
 
 # ---------------------------------------------------------------------------
 # ---- `/doctor` in CLI chat and TUI ----------------------------------------
@@ -955,3 +1306,55 @@ class TestDoctorSlashCommands:
             assert "Sandbox, backends & fallback:" not in text
             assert str(tmp_path) not in text
             assert not probe_called
+
+    @pytest.mark.asyncio
+    async def test_tui_slash_doctor_provenance_single_flag_effort_auto_and_drop(
+        self, monkeypatch
+    ):
+        from tui.app import EffortLevelsReady, VenastineApp
+
+        monkeypatch.setattr(
+            sandbox, "runtime_status", lambda probe=True: ("docker", "", False)
+        )
+
+        # 1. cli_pinned=True from --model alone must NOT attribute provider to --provider flag
+        app = VenastineApp(
+            "ANTHROPIC",
+            "gpt-5.1",
+            {"default_provider": "ANTHROPIC", "tui": {"effort": "high"}},
+            cli_pinned=True,
+            effort=None,
+            effort_pinned=True,
+            model_origin="--model flag",
+        )
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            app.query_one("#prompt").value = "/doctor"
+            await pilot.press("enter")
+            assert await settle(
+                pilot,
+                lambda: "Credential stores:" in app.query_one("#transcript").as_text(),
+            )
+            text = app.query_one("#transcript").as_text()
+            assert "Provider: ANTHROPIC (settings.json default_provider" in text
+            assert "--provider flag" not in text
+            assert "Model: gpt-5.1 (--model flag)" in text
+            assert "Effort: auto (no level sent) (--effort flag)" in text
+
+            # 2. Effort validation fallback records the same origin as the CLI
+            app.effort = "high"
+            app._effort_origin = "session /effort"
+            app._apply_effort_validation(
+                EffortLevelsReady(["low"], None, None, validate_only=True)
+            )
+            app.query_one("#prompt").value = "/doctor"
+            await pilot.press("enter")
+            assert await settle(
+                pilot,
+                lambda: app.query_one("#transcript").as_text().count("Credential stores:") >= 2,
+            )
+            text2 = app.query_one("#transcript").as_text()
+            assert (
+                "Effort: auto (no level sent) "
+                "(auto (previous level unsupported by model))" in text2
+            )

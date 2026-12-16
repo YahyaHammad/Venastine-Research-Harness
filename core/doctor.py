@@ -161,6 +161,8 @@ def _credential_status_line(
     shared: bool,
 ) -> str:
     if read_error:
+        if shared:
+            return "could not read provider configuration"
         return f"could not read provider store ({read_error})"
     if not entries and not credentials.source_exists():
         if shared:
@@ -183,11 +185,15 @@ def _credential_status_line(
     if entry.get("API_KEY"):
         return "API key present"
     if entry.get(provider_store.KEY_UNREADABLE):
+        if shared:
+            return "API key unavailable; reconnect with /connect"
         return (
             "API key in store does not decrypt (row changed or moved); "
             "re-enter it with /providers"
         )
     if entry.get("has_key"):
+        if shared:
+            return "API key unavailable (provider store is closed)"
         if credentials.using_store() and not keys_loaded:
             problem = credentials.store_problem()
             if problem:
@@ -316,17 +322,43 @@ def _describe_model_effort_window(
         provider, model
     )
     known_tag = "known" if effort_known else "assumed"
+    live_pending = (
+        not effort_known and provider in core_client.LIVE_EFFORT_PROVIDERS
+    )
     if not levels:
         levels_desc = f"none ({known_tag}; {effort_origin})"
         if effort:
-            levels_desc += f" — requested {effort!r} will be dropped"
+            if live_pending:
+                levels_desc += (
+                    f" — requested {effort!r} may be dropped "
+                    "(provider API decides on first send)"
+                )
+            elif not effort_known:
+                levels_desc += (
+                    f" — requested {effort!r} will be dropped unless added "
+                    "to model_effort_levels in config.yaml"
+                )
+            else:
+                levels_desc += f" — requested {effort!r} will be dropped"
     else:
         levels_desc = f"{', '.join(levels)} ({known_tag}; {effort_origin})"
         if effort and effort not in levels:
-            levels_desc += (
-                f" — WARNING: requested {effort!r} is not in this list and "
-                "will be dropped"
-            )
+            if live_pending:
+                levels_desc += (
+                    f" — requested {effort!r} is not in this fallback list "
+                    "and may be dropped (provider API decides on first send)"
+                )
+            elif not effort_known:
+                levels_desc += (
+                    f" — WARNING: requested {effort!r} is not in this list "
+                    "and will be dropped unless added to model_effort_levels "
+                    "in config.yaml"
+                )
+            else:
+                levels_desc += (
+                    f" — WARNING: requested {effort!r} is not in this list "
+                    "and will be dropped"
+                )
 
     tokens, win_origin, win_known = compaction.describe_context_limit(model, provider)
     win_tag = "known" if win_known else "assumed"
@@ -437,19 +469,33 @@ def _section_models(
     return lines
 
 
-def _section_provider_flags(ctx: DoctorContext, entries: dict) -> list[str]:
+def _section_provider_flags(
+    ctx: DoctorContext, entries: dict, shared: bool
+) -> list[str]:
     lines = [f"Provider flags ({ctx.provider}):"]
     entry = entries.get(ctx.provider)
     if entry is None:
-        lines.append(
-            f"  {ctx.provider} is not in the provider store; no per-provider "
-            "flags are loaded."
-        )
+        if shared:
+            lines.append(
+                f"  {ctx.provider} is not connected; no per-provider "
+                "flags are loaded."
+            )
+        else:
+            lines.append(
+                f"  {ctx.provider} is not in the provider store; no "
+                "per-provider flags are loaded."
+            )
         return lines
 
     url = (entry.get("API_URL") or "").strip()
     if url:
-        lines.append(f"  Endpoint: {_safe(url)}")
+        if shared and ctx.provider not in credentials.session_provider_names():
+            # LC7: operator-configured endpoints in a shared demo may point
+            # at an internal gateway; only session-connected (/connect) URLs
+            # are shown.
+            lines.append("  Endpoint: configured (redacted in shared demo)")
+        else:
+            lines.append(f"  Endpoint: {_safe(url)}")
     elif ctx.provider in NATIVE_PROVIDERS:
         lines.append("  Endpoint: native SDK default")
     else:
@@ -457,7 +503,11 @@ def _section_provider_flags(ctx: DoctorContext, entries: dict) -> list[str]:
 
     is_native = ctx.provider in NATIVE_PROVIDERS
     for flag, reason in PROVIDER_FLAG_HELP:
-        val = bool(entry.get(flag, False))
+        val = (
+            core_client.entry_accepts_images(entry)
+            if flag == "accepts_images"
+            else bool(entry.get(flag, False))
+        )
         extra = ""
         if is_native and flag in ("is_v1_compatible", "echoes_reasoning"):
             extra = " [ignored for native provider]"
@@ -524,8 +574,8 @@ def _section_tools(
     file_parts = []
     for name in _FILE_TOOLS:
         allowed = bool(getattr(perms, name)) and name not in refused
-        if name == "view_image" and allowed and not bool(
-            (entries.get(ctx.provider) or {}).get("accepts_images") is True
+        if name == "view_image" and allowed and not core_client.entry_accepts_images(
+            entries.get(ctx.provider)
         ):
             file_parts.append("view_image=allowed(hidden: accepts_images=False)")
         else:
@@ -660,13 +710,7 @@ def _section_tools(
     # MCP servers (connected in session, or configured on disk for --doctor)
     mcp_approvals = registry.mcp_approvals()
     if ctx.mcp_connected:
-        server_names = list(ctx.connected_mcp_servers)
-        if not server_names and mcp_approvals:
-            server_names = sorted({
-                name.split("__", 2)[1]
-                for name in mcp_approvals
-                if len(name.split("__", 2)) == 3
-            })
+        server_names = _connected_mcp_server_names(ctx, mcp_approvals, shared)
         if server_names:
             gated_mcp = sum(1 for req in mcp_approvals.values() if req)
             lines.append(
@@ -697,6 +741,56 @@ def _section_tools(
             else:
                 lines.append("  MCP servers configured: none")
     return lines
+
+
+def _connected_mcp_server_names(
+    ctx: DoctorContext, mcp_approvals: dict, shared: bool
+) -> list[str]:
+    """Recover connected MCP server names without relying on splitting `__`.
+
+    `mcp_client/registration.py` tracks the exact `server -> [tool_names]`
+    mapping because server names may contain `__` (e.g. `fs__legacy`). For
+    any tool in `mcp_approvals` not registered through `register_all()`,
+    match longest-first against configured server names before falling back
+    to splitting on `__`.
+    """
+    if ctx.connected_mcp_servers:
+        return list(ctx.connected_mcp_servers)
+    if not mcp_approvals:
+        return []
+
+    from mcp_client import registration as mcp_registration
+
+    found: set[str] = set()
+    remaining = set(mcp_approvals)
+    for server_name, tool_names in mcp_registration.registered_servers().items():
+        matched = remaining.intersection(tool_names)
+        if matched:
+            found.add(server_name)
+            remaining.difference_update(matched)
+
+    if remaining and not shared:
+        from mcp_client import config as mcp_config
+
+        try:
+            proj = ctx.project_path or os.getcwd()
+            configured = mcp_config.load_server_configs(
+                proj, bool(ctx.project_trusted)
+            )
+        except Exception:  # noqa: BLE001 -- best-effort fallback
+            configured = {}
+        for server_name in sorted(configured, key=len, reverse=True):
+            prefix = f"{mcp_registration.NAME_PREFIX}{server_name}__"
+            matched = {name for name in remaining if name.startswith(prefix)}
+            if matched:
+                found.add(server_name)
+                remaining.difference_update(matched)
+
+    for name in remaining:
+        parts = name.split("__", 2)
+        if len(parts) == 3:
+            found.add(parts[1])
+    return sorted(found)
 
 
 def _section_sandbox(ctx: DoctorContext) -> list[str]:
@@ -801,6 +895,8 @@ def _openalex_key_status(shared: bool) -> str:
         return "not set (empty in environment)" if not shared else "not set"
     if env_secrets.get_env_secret(scholar.KEY_NAME, required=False):
         return "present" if shared else "present (.env)"
+    if shared:
+        return "not set (keyless — lower daily budget)"
     return "not set (keyless — lower daily budget; set OPENALEX_API_KEY in env or .env)"
 
 
@@ -966,7 +1062,7 @@ def report_lines(ctx: DoctorContext) -> list[str]:
     sections: list[list[str]] = [
         _section_launch(ctx, shared),
         _section_models(ctx, entries, keys_loaded, read_error, shared),
-        _section_provider_flags(ctx, entries),
+        _section_provider_flags(ctx, entries, shared),
         _section_tools(ctx, entries, shared),
     ]
     if not shared:
