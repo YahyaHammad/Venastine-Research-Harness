@@ -306,6 +306,20 @@ def container_runtime() -> Optional[str]:
     return _probe().name
 
 
+def runtime_status(probe: bool = True) -> tuple[Optional[str], str, bool]:
+    """`(runtime_name, unavailable_reason, refused)` for diagnostics
+    (ROADMAP_v3 §109, LC1/LC5).
+
+    When `probe` is True, runs the process-cached container runtime probe
+    (Docker then Podman). When False, reads the cached result without
+    spawning a subprocess.
+    """
+    result = _probe() if probe else _runtime_probe
+    if result is None:
+        return None, "not probed yet", False
+    return result.name, result.reason, result.refused
+
+
 def known_runtime() -> str:
     """The CLI a container route invokes, read WITHOUT probing.
 

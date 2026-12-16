@@ -2314,6 +2314,55 @@ def _record_window(provider_name: str, model: str, value) -> Optional[int]:
     return window
 
 
+def known_effort_levels(provider_name: str, model: str) -> Optional[list[str]]:
+    """Cached effort levels for `(provider_name, model)`, or None (LC1/LC5).
+
+    CACHE ONLY -- never makes a network call or logs a warning.
+    """
+    cached = _effort_levels_cache.get((provider_name, model))
+    return list(cached) if cached is not None else None
+
+
+def describe_effort_levels(
+    provider_name: str, model: str
+) -> tuple[list[str], str, bool]:
+    """`(levels, origin, known)` for `(provider_name, model)` without any
+    network call, warning log, or cache mutation (ROADMAP_v3 §109, LC1/LC5).
+
+    Mirrors `_effort_levels()`'s local resolution rules so `/doctor` and
+    `--doctor` report whether a model's effort levels are known or assumed.
+    """
+    cached = known_effort_levels(provider_name, model)
+    if cached is not None:
+        return cached, "cached for this session", True
+
+    if provider_name == "GOOGLE" and not _google_supports_thinking_budget():
+        return [], "google-genai SDK exposes no thinking budget", True
+
+    table_levels = config.MODEL_EFFORT_LEVELS.get(model)
+    live_note = (
+        " (provider API queried on first send)"
+        if provider_name in ("ANTHROPIC", "CHATGPT")
+        else ""
+    )
+    if table_levels is not None:
+        levels = list(table_levels)
+        known = True
+        origin = f"model_effort_levels in config.yaml{live_note}"
+    else:
+        levels = list(config.DEFAULT_EFFORT_LEVELS)
+        known = False
+        origin = f"default_effort_levels in config.yaml{live_note}"
+
+    if provider_name == "CHATGPT":
+        levels = [
+            lv for lv in levels
+            if lv in CHATGPT_EFFORT_VOCABULARY
+            and lv not in CHATGPT_NEVER_OFFERED
+        ]
+    return levels, origin, known
+
+
 def known_context_window(provider_name: str, model: str) -> Optional[int]:
     """The queried window for (provider, model), or None if none is known.
 

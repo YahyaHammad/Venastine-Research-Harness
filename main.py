@@ -848,6 +848,10 @@ def run_chat(
     model: str,
     first_message: str | None = None,
     effort: str | None = None,
+    *,
+    provider_origin: str = "",
+    model_origin: str = "",
+    effort_origin: str = "",
 ) -> None:
     """Interactive chat loop. If first_message is given (positional arg
     in chat mode), it's sent as the first user turn before dropping into
@@ -875,7 +879,10 @@ def run_chat(
         # What cli_commands needs from this module, handed over rather
         # than imported: this file runs as __main__ (see its docstring).
         ask=lambda prompt: _stdin_reader().readline(prompt),
-        replay=_print_replay, show=_print_entry)
+        replay=_print_replay, show=_print_entry,
+        provider_origin=provider_origin,
+        model_origin=model_origin,
+        effort_origin=effort_origin)
 
     print("Venastine Research Harness — chat mode.")
     print(f"Provider: {provider_name} | Model: {model} | "
@@ -4048,6 +4055,19 @@ def build_parser() -> argparse.ArgumentParser:
              "nor --research-project -- it is the whole command, and runs "
              "no model call.",
     )
+    # ROADMAP_v3 §109 (LC1, LC5, LC6). Read-only launch preview: prints the
+    # resolved settings, posture, provider flags, tool permissions and sandbox
+    # without prompting, creating app.db, connecting MCP or calling any model.
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Print the resolved launch, posture, provider flags, tool "
+             "permissions and sandbox state, then exit. Accepts read-only "
+             "launch-preview flags (--provider, --model, --effort, --mode, "
+             "--attended/--unattended, --review/--no-review, --grant/"
+             "--grant-tools, --scout, --ssh-target); refuses --tui, mutating "
+             "flags and other standalone commands.",
+    )
     return parser
 
 
@@ -4527,6 +4547,8 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
         refused, use = "--secrets", "use /secrets inside the TUI"
     elif args.ssh:
         refused, use = "--ssh", "use /ssh inside the TUI"
+    elif args.doctor:
+        refused, use = "--doctor", "use /doctor inside the TUI"
     elif args.summary is not None:
         refused, use = "--summary", ("open the thread (--thread, or /resume "
                                      "inside the TUI) and use /summary")
@@ -4575,6 +4597,154 @@ def _check_ssh_args(parser, args) -> None:
     problem = ssh_targets.launch_pick_problem(args.ssh_target)
     if problem:
         parser.error(f"--ssh-target {args.ssh_target}: {problem}.")
+
+
+def _check_doctor_args(parser, args) -> None:
+    """`--doctor`, checked as argument errors before anything runs
+    (ROADMAP_v3 §109, LC5/LC6).
+
+    Accepts read-only launch-preview flags (`--provider`, `--model`,
+    `--effort`, `--mode`, `--attended`/`--unattended`, `--review`/`--no-review`,
+    `--grant`/`--grant-tools`, `--scout`, `--ssh-target`) and refuses
+    mutating flags (`--preset`, `--trust-project`) and incompatible
+    commands/arguments so `--doctor` never writes state or silently drops a
+    flag.
+    """
+    if not args.doctor:
+        return
+    if args.preset or args.trust_project:
+        bad = "--preset" if args.preset else "--trust-project"
+        parser.error(f"--doctor is read-only and does not take {bad}.")
+    incompatible = (
+        (bool(args.query), "a positional query"),
+        (args.thread is not None, "--thread"),
+        (bool(args.ref), "--ref"),
+        (bool(args.memories), "--memories"),
+        (bool(args.forget), "--forget"),
+        (bool(args.secrets), "--secrets"),
+        (bool(args.ssh), "--ssh"),
+        (args.summary is not None, "--summary"),
+        (bool(args.init), "--init"),
+        (bool(args.project_config), "--project-config"),
+        (bool(args.software_project), "--software-project"),
+        (bool(args.research_project), "--research-project"),
+        (args.resume is not None, "--resume"),
+        (bool(args.compare_runs), "--compare-runs"),
+        (bool(args.research_settings), "--research-settings"),
+        (args.sweep_constants is not None, "--sweep-constants"),
+        (bool(args.model_table), "--model-table"),
+        (bool(args.study), "--study"),
+        (bool(args.held_out), "--held-out"),
+    )
+    for present, label in incompatible:
+        if present:
+            parser.error(f"--doctor cannot be combined with {label}.")
+    if args.attended and args.unattended:
+        parser.error("--attended asks about every gated call and "
+                     "--unattended asks nothing; choose one.")
+    if (args.grant_tools is not None or args.attended is not None
+            or args.review is not None or args.unattended is not None
+            or args.scout) and args.mode != "research":
+        parser.error(
+            "--grant/--grant-tools/--attended/--unattended/--review/--scout "
+            "apply to --mode research.")
+
+
+def run_doctor_command(args, project_path: str) -> int:
+    """`--doctor`: read-only launch preview (ROADMAP_v3 §109, LC1/LC5/LC6).
+
+    Runs before `create_db_and_tables()`, `load_project_config()`'s trust
+    prompt, `credentials.prepare_store()`'s passphrase prompt and
+    `setup_mcp()`, so it never writes `app.db`, never prompts, never starts
+    an MCP server and never calls a provider API.
+    """
+    from core import doctor
+
+    try:
+        settings, trusted, has_content = doctor.load_settings_readonly(
+            project_path
+        )
+    except (ValueError, OSError) as exc:
+        print(f"\nConfiguration error: {exc}\n", file=sys.stderr)
+        return 1
+
+    provider, model = resolve_runtime_defaults(args, settings)
+    effort = resolve_effort(args, settings)
+    provider_origin = doctor.describe_provider_origin(args.provider, settings)
+    model_origin = doctor.describe_model_origin(args.model, settings)
+    effort_origin = doctor.describe_effort_origin(args.effort, settings)
+
+    attended = attended_origin = None
+    unattended = unattended_origin = None
+    review = review_origin = None
+    granted_tools: tuple[str, ...] = ()
+    grant_picker_requested = False
+
+    if args.mode == "research":
+        sources = config_loader.settings_sources()
+        unattended = resolve_unattended(args, settings)
+        if args.attended:
+            unattended_origin = "--attended flag"
+        elif args.unattended:
+            unattended_origin = "--unattended flag"
+        elif settings.get("research", {}).get("unattended") is not None:
+            tier = sources.get("research.unattended", "merged")
+            unattended_origin = f"settings.json research.unattended ({tier})"
+        else:
+            unattended_origin = "research_unattended in config.yaml"
+
+        attended = not unattended and resolve_attended(args, settings)
+        if args.attended is not None:
+            attended_origin = "--attended flag"
+        elif settings.get("research", {}).get("approval_mode") == "attended":
+            tier = sources.get("research.approval_mode", "merged")
+            attended_origin = f"settings.json research.approval_mode ({tier})"
+        else:
+            attended_origin = "default"
+
+        review = resolve_review(args, settings)
+        if args.review is not None:
+            review_origin = "--review flag" if args.review else "--no-review flag"
+        elif settings.get("research", {}).get("subagent_review") is not None:
+            tier = sources.get("research.subagent_review", "merged")
+            review_origin = f"settings.json research.subagent_review ({tier})"
+        else:
+            review_origin = "subagent_review in config.yaml"
+
+        if args.grant_tools is GRANT_PICKER:
+            grant_picker_requested = True
+        elif isinstance(args.grant_tools, str):
+            granted_tools = tuple(
+                part.strip() for part in args.grant_tools.split(",")
+                if part.strip()
+            )
+
+    ctx = doctor.DoctorContext(
+        surface="launch",
+        mode=args.mode,
+        provider=provider,
+        provider_origin=provider_origin,
+        model=model,
+        model_origin=model_origin,
+        effort=effort,
+        effort_origin=effort_origin,
+        project_path=os.path.realpath(project_path),
+        project_trusted=trusted,
+        has_project_content=has_content,
+        attended=attended,
+        attended_origin=attended_origin,
+        unattended=unattended,
+        unattended_origin=unattended_origin,
+        review=review,
+        review_origin=review_origin,
+        scout=bool(args.scout),
+        granted_tools=granted_tools,
+        grant_picker_requested=grant_picker_requested,
+        mcp_connected=False,
+    )
+    for line in doctor.report_lines(ctx):
+        print(ansi.for_display(line))
+    return 0
 
 
 def _drop_flag(args: list, flag: str) -> list:
@@ -4721,6 +4891,7 @@ def main(argv=None) -> int:
     if args.min_similarity is not None and not args.compare_runs:
         parser.error("--min-similarity requires --compare-runs.")
     _check_study_args(parser, args)
+    _check_doctor_args(parser, args)
     if (args.compare_runs or args.research_settings
             or args.sweep_constants is not None or args.model_table) and (
         args.query or args.resume is not None or args.mode == "research"
@@ -4733,7 +4904,10 @@ def main(argv=None) -> int:
     # Below parse_args for #101's other half: this creates the log
     # DIRECTORY, so --help left one behind too. Nothing above logs
     # anything -- argparse reports its own errors on stderr and exits.
-    configure_logging()
+    # ROADMAP_v3 §109 (LC5): `--doctor` writes nothing to disk, log directory
+    # included.
+    if not args.doctor:
+        configure_logging()
 
     # A workspace overlapping the harness's own tree -- or the user-tier
     # state that decides what it trusts and what it spawns -- is refused
@@ -4777,7 +4951,8 @@ def main(argv=None) -> int:
                   f"was started.", file=sys.stderr)
             return 2
     posture.apply_cli(**preset_fields)
-    _announce_posture()
+    if not args.doctor:
+        _announce_posture()
 
     # ROADMAP_v3 §149 (ST10, ST38). `--ssh-target` picks where SSH commands
     # go for this launch, without writing the targets file. Refused while the
@@ -4859,6 +5034,14 @@ def main(argv=None) -> int:
         logger.error("%s", project_refusal)
         print(f"[error] {project_refusal}", file=sys.stderr)
         return 2
+
+    # ROADMAP_v3 §109 (LC1, LC5): read-only launch preview. Runs below
+    # check_workspace/check_project (batch 107's no-exceptions rule) and above
+    # create_db_and_tables, load_project_config's trust prompt,
+    # credentials.prepare_store and setup_mcp so it writes nothing and prompts
+    # for nothing.
+    if args.doctor:
+        return run_doctor_command(args, project_path)
 
     # §29 (N6), audit #101. BELOW parse_args, which is where --help and a
     # typo'd flag exit -- both of which used to create a 77 KB six-table
@@ -5250,8 +5433,18 @@ def main(argv=None) -> int:
                     thread_id = ConversationMemory().thread_id
                     print(f"[thread: {thread_id}]")
                 attach_cli_refs(thread_id, args.ref, provider, model)
-            run_chat(thread_id, provider, model, first_message=args.query,
-                     effort=effort)
+            from core import doctor as _doctor
+
+            run_chat(
+                thread_id, provider, model, first_message=args.query,
+                effort=effort,
+                provider_origin=_doctor.describe_provider_origin(
+                    args.provider, settings),
+                model_origin=_doctor.describe_model_origin(
+                    args.model, settings),
+                effort_origin=_doctor.describe_effort_origin(
+                    args.effort, settings),
+            )
     finally:
         # finally, not "at the end": run_research raises SystemExit(1) on a
         # failed pipeline, and Ctrl+C reaches here as KeyboardInterrupt.

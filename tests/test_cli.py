@@ -2492,6 +2492,7 @@ def startup(monkeypatch, tmp_path, tmp_path_factory):
     monkeypatch.setattr(main, "run_memory_command", _record("memories", 0))
     monkeypatch.setattr(main, "run_summary_command", _record("summary", 0))
     monkeypatch.setattr(main, "run_init_command", _record("init", 0))
+    monkeypatch.setattr(main, "run_doctor_command", _record("doctor", 0))
     return order
 
 
@@ -2839,6 +2840,7 @@ _DATA_COMMANDS = {
     "--summary": (["--summary"], "and use /summary", "summary"),
     "--secrets": (["--secrets", "status"], "use /secrets inside", "secrets"),
     "--ssh": (["--ssh", "list"], "use /ssh inside", "ssh"),
+    "--doctor": (["--doctor"], "use /doctor inside", "doctor"),
     "--init": (["--init"], "use /init inside", "init"),
     "--project-config": (["--project-config"], "use /init --config inside",
                          None),

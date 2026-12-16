@@ -1038,6 +1038,10 @@ class VenastineApp(App):
     # reachable precisely so the user can stop what is running there --
     # a second key meaning something adjacent would make neither clear.
     _cancel = None
+    # ROADMAP_v3 §109 (LC1). Whether the user switched model or effort during
+    # this session via /model or /effort, for `/doctor`'s provenance lines.
+    _model_switched = False
+    _effort_switched = False
 
     def __init__(self, provider_name: str = DEFAULT_PROVIDER,
                  model: str = None, settings: dict | None = None,
@@ -2354,6 +2358,8 @@ class VenastineApp(App):
             self._transcript.write_error(line)
             return
         self.effort = effort
+        if message.requested:
+            self._effort_switched = True
         self.query_one("#effort-raven", EffortRaven).effort = self.effort
         self._transcript.write_system(line)
 
@@ -6352,6 +6358,7 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
 
     app.provider_name = provider
     app.model = model
+    app._model_switched = True
     # §43 (RM3). The banner's marker describes the LAUNCH -- "this pair
     # came back from the store rather than from a config file". A pair
     # chosen a moment ago in this session is not that, whatever the
@@ -7373,6 +7380,77 @@ def _cmd_classifier(app: VenastineApp, args: str) -> None:
 
     app.run_worker(work, thread=True, exit_on_error=False,
                    name="classifier-test")
+
+
+def _cmd_doctor(app: VenastineApp, args: str) -> None:
+    """ROADMAP_v3 §109 (LC1, LC3, LC5, LC7): read-only launch, posture,
+    provider flags, tool permissions and sandbox report.
+
+    Runs in a background worker thread so local Docker/Podman or WSL probes
+    never freeze the UI thread, and writes directly into the transcript so
+    the output stays selectable and copyable with `/copy`.
+    """
+    if args.strip():
+        app._transcript.write_error("Usage: /doctor (takes no arguments).")
+        return
+    from core import config_loader, doctor, workspace_trust
+
+    settings = app._settings or config_loader.get_settings()
+    tui_effort = (settings.get("tui") or {}).get("effort")
+    project_path = config_loader.get_project_path()
+    has_content = (
+        bool(workspace_trust.content_files(project_path))
+        if project_path else False
+    )
+    trusted = workspace_trust.is_trusted(project_path) if project_path else None
+    provider_origin = doctor.describe_provider_origin(
+        app.provider_name if app._cli_pinned else None,
+        settings,
+        remembered=bool(app._model_restored),
+        session_switched=bool(app._model_switched),
+    )
+    model_origin = doctor.describe_model_origin(
+        app.model if app._cli_pinned else None,
+        settings,
+        remembered=bool(app._model_restored),
+        session_switched=bool(app._model_switched),
+    )
+    effort_origin = doctor.describe_effort_origin(
+        app.effort if app._effort_pinned else None,
+        settings,
+        tui_effort=tui_effort,
+        session_switched=bool(app._effort_switched),
+    )
+    ctx = doctor.DoctorContext(
+        surface="tui",
+        mode="chat",
+        provider=app.provider_name,
+        provider_origin=provider_origin,
+        model=app.model,
+        model_origin=model_origin,
+        effort=app.effort,
+        effort_origin=effort_origin,
+        project_path=project_path,
+        project_trusted=trusted,
+        has_project_content=has_content,
+        active_agent=(app.active_agent.name
+                      if app.active_agent is not None else None),
+        active_skills=tuple(app.active_skills),
+        mcp_connected=True,
+    )
+
+    def show(lines: list) -> None:
+        for line in lines:
+            app._transcript.write_system(line)
+
+    def work() -> None:
+        try:
+            lines = doctor.report_lines(ctx)
+        except Exception as exc:  # noqa: BLE001 -- reported to the user
+            lines = [f"/doctor failed: {exc}"]
+        app.call_from_thread(show, lines)
+
+    app.run_worker(work, thread=True, exit_on_error=False, name="doctor")
 
 
 def _cmd_network(app: VenastineApp, args: str) -> None:
@@ -10295,6 +10373,7 @@ def register_builtin_commands() -> None:
         bind("window", _cmd_window),
         bind("trigger", _cmd_trigger),
         bind("network", _cmd_network),
+        bind("doctor", _cmd_doctor),
         bind("usage", _cmd_usage),
         bind("classifier", _cmd_classifier),
         bind("config", _cmd_config, complete=_config_rows),
