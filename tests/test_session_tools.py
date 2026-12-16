@@ -237,6 +237,140 @@ class TestApproval:
         assert "FAILED" in notice and "wakes the agent" in notice.lower()
 
 
+class TestHostFallbackApproval:
+    """Real gate, prompt, dispatch and handlers. Stop at the process boundary."""
+
+    @pytest.fixture(autouse=True)
+    def _host(self, monkeypatch, workspace, enabled, mocker):
+        config.ToolPermissions().shell = True
+        monkeypatch.setattr(shell, "is_docker_available", lambda: False)
+        set_posture(monkeypatch, shell_approval_mode="tiered",
+                    allow_insecure_fallback=True, auto_approve_fallback=False)
+        self.once = mocker.patch.object(shell, "run_sandboxed",
+                                        return_value={"ran_on": "host"})
+        self.session = mocker.patch.object(ss.sessions, "start",
+                                           return_value={"ran_on": "host"})
+
+    @staticmethod
+    def _args(name):
+        args = {"command": "python --version"}
+        if name != "shell":
+            args.update(timeout_s=60, rationale="Check the version")
+        if name == "shell_monitor":
+            args["pattern"] = "Python"
+        return args
+
+    def _through_loop(self, name, answer):
+        from core.client import ToolCallRequest
+        from core.interaction import ResponseChannel
+        from core.loop import _dispatch_one
+        from tools.context import RunInfo
+
+        with ss.consuming():
+            events = _dispatch_one(
+                ToolCallRequest("c1", name, self._args(name)), context=None,
+                run_info=RunInfo("m", "p"), response_channel=ResponseChannel(ask=answer),
+                memory=_FakeMemory(), activity=None)
+            notice = next(events).permission_request["notice"]
+            with pytest.raises(StopIteration) as end:
+                next(events)
+            return notice, end.value.value.result
+
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    @pytest.mark.parametrize("unisolated", [False, True])
+    def test_host_prompt_authorizes_only_this_call(self, monkeypatch, name, unisolated):
+        set_posture(monkeypatch, allow_unisolated_fallback=unisolated)
+        notice, result = self._through_loop(name, lambda request: True)
+        assert "on the HOST" in notice
+        assert ("host environment and PATH" in notice) is unisolated
+        assert result == {"ran_on": "host"}
+        launch = self.once if name == "shell" else self.session
+        assert launch.call_args.kwargs["docker_available"] is False
+        _, denied = self._through_loop(name, lambda request: False)
+        assert "error" in denied
+        launch.assert_called_once()
+
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    @pytest.mark.parametrize("auto", [False, True])
+    def test_container_prompt_cannot_authorize_fallback(self, monkeypatch, name, auto):
+        set_posture(monkeypatch, shell_approval_mode="always",
+                    auto_approve_fallback=auto, allow_unisolated_fallback=True)
+        monkeypatch.setattr(shell, "is_docker_available", lambda: True)
+        monkeypatch.setattr(shell, "known_runtime", lambda: "docker")
+
+        def approve_container(request):
+            monkeypatch.setattr(shell, "is_docker_available", lambda: False)
+            return True
+
+        notice, result = self._through_loop(name, approve_container)
+        assert "Docker container" in notice
+        assert "became unavailable" in result["error"]
+        self.once.assert_not_called()
+        self.session.assert_not_called()
+
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    def test_direct_dispatch_checks_the_route_before_the_callback(self, name, monkeypatch):
+        args = self._args(name)
+        with ss.consuming():
+            result = registry.dispatch(name, args, memory=_FakeMemory(),
+                                       approval_callback=lambda *_: True)
+            assert result == {"ran_on": "host"}
+            monkeypatch.setattr(shell, "is_docker_available", lambda: True)
+
+            def approve_container(*_):
+                monkeypatch.setattr(shell, "is_docker_available", lambda: False)
+                return True
+
+            changed = registry.dispatch(name, args, memory=_FakeMemory(),
+                                        approval_callback=approve_container)
+        assert "became unavailable" in changed["error"]
+        assert self.once.call_count + self.session.call_count == 1
+
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    def test_never_does_not_supply_host_consent(self, name, monkeypatch):
+        set_posture(monkeypatch, shell_approval_mode="never")
+        with ss.consuming():
+            result = registry.dispatch(name, self._args(name), memory=_FakeMemory(),
+                                       approval_callback=lambda *_: True)
+        assert "error" in result
+        self.once.assert_not_called()
+        self.session.assert_not_called()
+
+    def test_approval_does_not_travel_to_a_different_command(self):
+        args = self._args("shell")
+
+        def change_command(_, params):
+            params["command"] = "python --help"
+            return True
+
+        result = registry.dispatch("shell", args, approval_callback=change_command)
+        assert "error" in result
+        self.once.assert_not_called()
+
+    def test_a_failed_notice_cannot_become_host_consent(self, monkeypatch):
+        def unavailable(*_):
+            raise RuntimeError("could not render")
+
+        monkeypatch.setattr(registry._tools["shell"], "approval_notice", unavailable)
+        notice, result = self._through_loop("shell", lambda request: True)
+        assert notice is None
+        assert "error" in result
+        self.once.assert_not_called()
+
+    def test_explicit_auto_approval_still_works_without_a_prompt(self, monkeypatch):
+        set_posture(monkeypatch, auto_approve_fallback=True)
+        result = registry.dispatch("shell", self._args("shell"))
+        assert result == {"ran_on": "host"}
+        self.once.assert_called_once()
+
+    def test_caller_arguments_cannot_supply_consent(self, monkeypatch):
+        set_posture(monkeypatch, shell_approval_mode="never")
+        result = registry.dispatch("shell", dict(
+            self._args("shell"), approved=True, approved_prompt={"scope": "host"}))
+        assert "error" in result
+        self.once.assert_not_called()
+
+
 # ===========================================================================
 # ---- SS17 and A7: refused before anyone is asked --------------------------
 # ===========================================================================
@@ -390,18 +524,16 @@ class TestStarting:
         assert "3600" in result["note"]
         assert session_starter.started[0]["timeout_s"] == 3600
 
-    def test_the_runtime_going_away_refuses_instead_of_downgrading(
+    def test_never_without_host_auto_approval_explains_the_refusal(
             self, manager, session_starter, monkeypatch):
-        """Shell's TOCTOU guard, shared rather than re-derived: approved
-        while a container runtime answered, it must not silently run on the
-        insecure fallback."""
+        """No prompt was shown. Retrying in the same mode cannot resolve it."""
         monkeypatch.setattr(shell, "is_docker_available", lambda: False)
         set_posture(monkeypatch, allow_insecure_fallback=True)
         set_posture(monkeypatch, auto_approve_fallback=False)
 
         result = _start(params=_params(command="python x.py"))
 
-        assert "became unavailable" in result["error"]
+        assert "shell_approval_mode is never" in result["error"]
         assert session_starter.started == []
 
     def test_outside_a_conversation_the_tools_say_so(self, manager):

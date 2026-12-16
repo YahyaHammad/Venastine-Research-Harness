@@ -3282,6 +3282,7 @@ class TestUnisolatedSandboxFallback:
 
     def test_unisolated_alone_keeps_fallback_helper_scrubbed_and_rlimited(
             self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sandbox.platform, "system", lambda: "Linux")
         ws = str(tmp_path / "ws")
         os.makedirs(ws)
         monkeypatch.setenv("CUSTOM_USER_VAR", "user-value")
@@ -3363,6 +3364,31 @@ class TestUnisolatedSandboxFallback:
                    if k.lower() == "nodefaultcurrentdirectoryinexepath"]
         assert matches == [("NoDefaultCurrentDirectoryInExePath", "1")]
         assert env["CUSTOM_VAR"] == "kept"
+
+    def test_fallback_tolerates_a_variable_removed_during_enumeration(
+            self, monkeypatch):
+        # os.environ.copy() reads keys first and values later. Simulate
+        # another thread unsetting a variable between those two steps.
+        from collections import UserDict
+
+        class ChangingEnvironment(UserDict):
+            def __iter__(self):
+                keys = tuple(self.data)
+                self.data.pop("GONE", None)
+                return iter(keys)
+
+            def copy(self):
+                return dict(self)
+
+        source = ChangingEnvironment(
+            GONE="gone", EMPTY="", PRESENT="keep", AGENT_INTERNAL="private")
+        monkeypatch.setattr(sandbox.os, "environ", source)
+        result = sandbox._unisolated_fallback_env()
+        assert "GONE" not in source.data
+        assert "GONE" not in result
+        assert "AGENT_INTERNAL" not in result
+        assert result["EMPTY"] == ""
+        assert result["PRESENT"] == "keep"
 
     def test_unisolated_fallback_keeps_disk_guard_and_timeout_reclaim(
             self, tmp_path, monkeypatch):
@@ -3489,7 +3515,7 @@ class TestUnisolatedSandboxFallback:
         set_posture(monkeypatch, allow_insecure_fallback=True,
                     auto_approve_fallback=False,
                     allow_unisolated_fallback=True)
-        refusal = fallback_changed_refusal("python x.py", docker_up=False)
+        refusal = fallback_changed_refusal({"command": "python x.py"}, docker_up=False)
         assert refusal is not None
         assert "Docker became unavailable" in refusal
 

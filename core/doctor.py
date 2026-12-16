@@ -844,9 +844,12 @@ def _section_sandbox(ctx: DoctorContext) -> list[str]:
     growth = f"{d.max_growth_mb} MB" if d.max_growth_mb else "off"
     fsize = f"{d.max_file_mb} MB" if d.max_file_mb else "off"
     floor = f"{d.min_free_mb} MB" if d.min_free_mb else "off"
-    lines.append(
-        f"  Disk bounds: min_free={floor}, max_growth={growth}, max_file={fsize}"
-    )
+    caps = f"container max_file={fsize}"
+    if current_posture.allow_insecure_fallback:
+        reason = sandbox.fallback_limits_disabled_reason()
+        host_cap = f"off ({reason})" if reason else fsize
+        caps += f", host fallback max_file={host_cap}"
+    lines.append(f"  Disk bounds: min_free={floor}, max_growth={growth}, {caps}")
 
     lines.append(f"  Shell approval mode: {current_posture.shell_approval_mode}")
     if current_posture.shell_approval_mode == "classified":

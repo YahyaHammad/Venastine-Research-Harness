@@ -222,6 +222,7 @@ class TestHostSessions:
     def test_the_fallback_runs_the_shell_with_a_scrubbed_environment(
             self, popen, ws, monkeypatch):
         set_posture(monkeypatch, allow_insecure_fallback=True)
+        monkeypatch.setattr(sandbox.platform, "system", lambda: "Linux")
         with patch("security.sandbox._unix_resource_limits") as limits:
             limits.return_value = None
             session = sandbox.start_sandboxed(

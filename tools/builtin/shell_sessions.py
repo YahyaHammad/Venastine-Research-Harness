@@ -50,7 +50,7 @@ import config
 from core import shell_sessions as core_sessions
 from security import capability, posture
 from security.sandbox import SandboxUnavailable
-from tools.base import invalid_params
+from tools.base import ApprovalPrompt, invalid_params
 from tools.builtin import shell
 
 BACKGROUND = "shell_background"
@@ -366,10 +366,11 @@ interactive_refusal = _start_refusal(INTERACTIVE, InteractiveParams)
 
 
 def _start_notice(name: str):
-    def notice(params: dict, context=None) -> str:
+    def notice(params: dict, context=None) -> ApprovalPrompt:
         """Shell's notice -- where it runs -- plus what a session adds: how
         long it may keep running, and for a monitor what wakes the agent."""
-        text = shell._shell_approval_notice(params, context)
+        prompt = shell.shell_approval_prompt(params, context, tool=name)
+        text = prompt.text
         requested = params.get("timeout_s")
         if isinstance(requested, int) and not isinstance(requested, bool) \
                 and requested >= 1:
@@ -382,7 +383,7 @@ def _start_notice(name: str):
         pattern = params.get("pattern")
         if name == MONITOR and isinstance(pattern, str):
             text += f" Wakes the agent on every output line matching {pattern!r}."
-        return text
+        return ApprovalPrompt(text, prompt.scope)
     return notice
 
 
@@ -511,7 +512,7 @@ def _outside(name: str) -> dict:
     return {"error": f"{name} is only available inside a conversation."}
 
 
-def _start(name: str, model, params: dict, memory, call_id) -> dict:
+def _start(name: str, model, params: dict, memory, call_id, approved_prompt=None) -> dict:
     invalid = _invalid(name, model, params)
     if invalid:
         return {"error": invalid}
@@ -562,9 +563,9 @@ def _start(name: str, model, params: dict, memory, call_id) -> dict:
         profile = shell.classify_command(
             parsed.command, config.WORKSPACE_DIR,
             requires_network=parsed.requires_network)
-        if backend != shell.BACKEND_WSL:
+        if backend == shell.BACKEND_CONTAINER:
             refusal = shell.fallback_changed_refusal(
-                parsed.command, docker_up)
+                params, docker_up, approved_prompt=approved_prompt, tool=name)
             if refusal is not None:
                 return {"error": refusal}
     try:
@@ -591,12 +592,12 @@ def _start(name: str, model, params: dict, memory, call_id) -> dict:
         return {"error": str(e)}
 
 
-def background_run(params: dict, memory=None, call_id=None) -> dict:
-    return _start(BACKGROUND, BackgroundParams, params, memory, call_id)
+def background_run(params: dict, memory=None, call_id=None, *, approved_prompt=None) -> dict:
+    return _start(BACKGROUND, BackgroundParams, params, memory, call_id, approved_prompt)
 
 
-def monitor_run(params: dict, memory=None, call_id=None) -> dict:
-    return _start(MONITOR, MonitorParams, params, memory, call_id)
+def monitor_run(params: dict, memory=None, call_id=None, *, approved_prompt=None) -> dict:
+    return _start(MONITOR, MonitorParams, params, memory, call_id, approved_prompt)
 
 
 def interactive_run(params: dict, memory=None, call_id=None) -> dict:

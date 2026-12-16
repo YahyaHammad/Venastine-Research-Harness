@@ -59,10 +59,9 @@ APPROVAL MODEL (ROADMAP_v2 §28, amended by §48):
   -- `cat ~/.aws/credentials` classified as "inert", ran on the HOST,
   and was never asked about.
 
-  TOCTOU safety: run() probes Docker once and passes the result to
-  run_sandboxed(). If Docker was available during approval but is now
-  down, and the fallback would have required approval, run() returns
-  an error instead of silently downgrading.
+  A prompt for a container never authorizes a host fallback. The loop
+  carries the route described to the person through dispatch, and the
+  execution probe is shared by the final check and run_sandboxed().
 
 FILE ACCESS:
   The sandbox restricts filesystem access to the workspace (Docker
@@ -76,6 +75,7 @@ import logging
 import os
 import re
 import shutil
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, Field, StrictBool
@@ -125,6 +125,7 @@ from security.sandbox import (
     wsl_enabled,
     wsl_unavailable_reason,
 )
+from tools.base import ApprovalPrompt
 
 logger = logging.getLogger(__name__)
 
@@ -858,7 +859,29 @@ def shell_prepare(params, _context=None, response_channel=None):
     return ssh_unlock_for(declared_root(params), ask)
 
 
+@dataclass(frozen=True)
+class _HostFallback:
+    """Execution facts disclosed by this call, separate from the UI text."""
+    tool: str
+    command: str
+    network: bool
+    timeout_s: int | None
+    pattern: str | None
+    unisolated: bool
+
+    @classmethod
+    def for_call(cls, tool: str, params: dict) -> _HostFallback:
+        return cls(tool, params.get("command", ""), declared_network(params),
+                   params.get("timeout_s"), params.get("pattern"),
+                   posture.current().unisolated_fallback_active)
+
+
 def _shell_approval_notice(params: dict, _context=None) -> str:
+    """Text-only view for callers that do not dispatch the call."""
+    return shell_approval_prompt(params, _context).text
+
+
+def shell_approval_prompt(params: dict, _context=None, *, tool="shell") -> ApprovalPrompt:
     """What the person answering the prompt is being asked to allow.
 
     Wired through ToolSpec.approval_notice, which core/loop.py already
@@ -881,10 +904,13 @@ def _shell_approval_notice(params: dict, _context=None) -> str:
         "uncontained": "on the HOST, with your own file access",
         "unavailable": "nowhere -- no sandbox backend is available",
     }.get(containment, containment)
-    if (backend == BACKEND_CONTAINER
-            and containment == UNCONTAINED
-            and profile.tier not in (INERT, HOST_READ)
-            and posture.current().unisolated_fallback_active):
+    # Use the same decision as the text. An approval of a HOST_READ or
+    # inert argv is not permission to start a host shell.
+    scope = None
+    if (backend == BACKEND_CONTAINER and containment == UNCONTAINED
+            and profile.tier not in (INERT, HOST_READ)):
+        scope = _HostFallback.for_call(tool, params)
+    if scope and scope.unisolated:
         where = ("on the HOST, with your own file access, your host "
                  "environment and PATH, and no Unix CPU, memory, or "
                  "file-size rlimits (allow_unisolated_sandbox_fallback is on)")
@@ -954,7 +980,7 @@ def _shell_approval_notice(params: dict, _context=None) -> str:
         if verdict is not None:
             notice += " " + decision_classifier.describe(
                 verdict, posture.current().shell_classifier)
-    return notice
+    return ApprovalPrompt(notice, scope)
 
 
 
@@ -1187,7 +1213,9 @@ def uncontained_refusal(command: str, backend: str,
     return None
 
 
-def fallback_changed_refusal(command: str, docker_up: bool) -> str | None:
+def fallback_changed_refusal(params: dict, docker_up: bool, *,
+                             approved_prompt: ApprovalPrompt | None = None,
+                             tool: str = "shell") -> str | None:
     """The TOCTOU safety net, or None: why a command approved while a
     container runtime answered must not now run on the fallback.
 
@@ -1197,23 +1225,34 @@ def fallback_changed_refusal(command: str, docker_up: bool) -> str | None:
     given. One copy for `run` and for the background-session start tools
     (ROADMAP_v3 §49), which pass the same gate and the same probe.
     """
-    if docker_up or _is_inert(command):
+    if docker_up or _is_inert(params["command"]):
         return None
     # Read here rather than passed in from the approval check: §40 makes the
     # two reads the SAME object for the life of the process, so re-reading
     # cannot reintroduce the TOCTOU gap this exists to close. Before §40 it
     # could have.
     active = posture.current()
-    if active.allow_insecure_fallback and not active.auto_approve_fallback:
-        return ("Docker became unavailable after the approval check. "
-                "The insecure subprocess fallback requires explicit "
-                "per-run approval (auto_approve_sandbox_fallback is "
-                "false in config.yaml). Please retry — the approval prompt will "
-                "appear this time.")
-    return None
+    if not active.allow_insecure_fallback:
+        return None  # sandbox refuses the unavailable route itself
+    if approved_prompt is not None:
+        # Even with auto-approval enabled, a prompt that *was* required
+        # (e.g. under always) had to describe this host execution.
+        if approved_prompt.scope == _HostFallback.for_call(tool, params):
+            return None
+        return ("The approved call did not cover this host fallback. "
+                "Docker became unavailable or the call changed. Retry for "
+                "a fresh approval.")
+    if active.auto_approve_fallback:
+        return None
+    if active.shell_approval_mode == capability.NEVER:
+        return ("Host fallback requires explicit approval, but shell_approval_mode "
+                "is never and auto_approve_sandbox_fallback is off in config.yaml.")
+    return ("Docker became unavailable after the approval check. "
+            "Host fallback requires explicit per-run approval. Retry for "
+            "a fresh approval.")
 
 
-def run(params: dict) -> dict:
+def run(params: dict, *, approved_prompt: ApprovalPrompt | None = None) -> dict:
     # `parsed.rationale` is deliberately never read below. It is shown
     # to a person and archived with the call; it has no part in what
     # runs or in whether it is allowed to (§42, RA2).
@@ -1245,7 +1284,8 @@ def run(params: dict) -> dict:
         else is_docker_available()
 
     if parsed.backend == BACKEND_CONTAINER:
-        refusal = fallback_changed_refusal(parsed.command, docker_up)
+        refusal = fallback_changed_refusal(
+            params, docker_up, approved_prompt=approved_prompt)
         if refusal is not None:
             return {"error": refusal}
 

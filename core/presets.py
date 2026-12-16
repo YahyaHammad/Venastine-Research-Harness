@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Optional
 
 import config_schema
-from security import posture
+from security import posture, sandbox
 
 
 def _hardened_says() -> str:
@@ -166,7 +166,7 @@ def failure_hints(output: str, ran_on: str) -> list:
         if ran_on not in where:
             continue
         if (key == "sandbox_max_file_mb" and ran_on == "host"
-                and posture.current().unisolated_fallback_active):
+                and sandbox.fallback_limits_disabled_reason() is not None):
             continue
         if not any(phrase in text for phrase in phrases):
             continue

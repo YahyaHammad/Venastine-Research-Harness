@@ -48,6 +48,7 @@ from tools.base import (
     OPENS_CALL,
     OPENS_SESSION,
     OPENS_THREAD,
+    ApprovalPrompt,
     ToolSpec,
     assert_budget_declared,
     assert_grant_policy_declared,
@@ -127,6 +128,9 @@ _INJECTABLE_PARAMS = (
     # used only when it was approved. Injected for `call_id`'s reason: a
     # model that could put it in params could approve its own call.
     "approved",
+    # The actual prompt a person approved, including the tool's private
+    # scope. Never populated from model arguments or an automatic decision.
+    "approved_prompt",
 )
 
 
@@ -812,7 +816,15 @@ class ToolRegistry:
         context: Optional["ToolContext"] = None,
         memory=None,
     ) -> Optional[str]:
-        """Extra text for the approval prompt, or None.
+        """The public text only, for callers that just display a notice."""
+        return self.approval_prompt(tool_name, params, context, memory).text
+
+    def approval_prompt(
+        self, tool_name: str, params: dict,
+        context: Optional["ToolContext"] = None,
+        memory=None,
+    ) -> ApprovalPrompt:
+        """Build the text and its scope together, before asking.
 
         Never raises: a tool whose notice callable blows up must still be
         approvable, because the alternative is a prompt that cannot be
@@ -823,19 +835,21 @@ class ToolRegistry:
         """
         spec = self._tools.get(tool_name)
         if spec is None:
-            return None
+            return ApprovalPrompt(None)
         composed = (url_supply.NOTICE
                     if self.composed_url(tool_name, params, memory) is not None
                     else None)
         if spec.approval_notice is None:
-            return composed
+            return ApprovalPrompt(composed)
         try:
             own = spec.approval_notice(params, context)
         except Exception:  # noqa: BLE001 - a broken notice must not block
             logger.warning("approval_notice for %r failed", tool_name,
                            exc_info=True)
             own = None
-        return "\n\n".join(part for part in (composed, own) if part) or None
+        prompt = own if isinstance(own, ApprovalPrompt) else ApprovalPrompt(own)
+        text = "\n\n".join(part for part in (composed, prompt.text) if part)
+        return ApprovalPrompt(text or None, prompt.scope)
 
     def dispatch(
         self, tool_name: str, params: dict,
@@ -848,6 +862,7 @@ class ToolRegistry:
         activity=None,
         call_id=None,
         cancel=None,
+        approval_prompt: ApprovalPrompt | None = None,
     ) -> dict:
         # Unknown-tool guard: ValueError, deliberately NOT ToolCallDenied.
         # The two exception types separate "you misnamed it" from "policy
@@ -919,7 +934,15 @@ class ToolRegistry:
         # (or the loop carrying their answer) said yes; handed to the
         # handlers that declare `approved`, never read from params.
         person_approved = False
-        if self.approval_needed(tool_name, params, context, memory=memory):
+        needs_answer = self.approval_needed(tool_name, params, context, memory=memory)
+        binds_prompt = "approved_prompt" in self._injectable.get(tool_name, ())
+        # A route change can also turn "ask" into "auto". Keep the scope
+        # of a prompt already shown even if the second check would skip it.
+        if needs_answer or (binds_prompt and approval_prompt is not None):
+            # A direct caller asks inside its callback. The loop already
+            # asked, so never reconstruct its prompt from a later probe.
+            if binds_prompt and approval_prompt is None and approval_callback:
+                approval_prompt = self.approval_prompt(tool_name, params, context, memory)
             approved = approval_callback(tool_name, params) if approval_callback else False
             if not approved:
                 raise ToolCallDenied(f"{tool_name} requires approval and was not given")
@@ -955,6 +978,7 @@ class ToolRegistry:
             "call_id": call_id,
             "cancel": cancel,
             "approved": person_approved,
+            "approved_prompt": approval_prompt if person_approved else None,
         }
         injected = {p: available[p] for p in self._injectable.get(tool_name, ())}
         try:
@@ -1101,7 +1125,7 @@ registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run,
 # §28: approval_notice carries the capability profile into the prompt.
 # The command text is already in the params; what it does not show is
 # WHERE it runs, and "cat /etc/shadow" does not look like a host read.
-registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell._shell_approval_notice, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command"))
+registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell.shell_approval_prompt, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command"))
 # ROADMAP_v3 §49 (SS11, SS16, SS17). Five tools over background and monitor
 # sessions, and the two that START one are `shell` with a lifetime: the same
 # approval_check OBJECT, because a session runs a command and a second gate

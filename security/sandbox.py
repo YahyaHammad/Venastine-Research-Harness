@@ -3016,8 +3016,9 @@ def _scrubbed_env() -> dict:
     """Return a minimal environment with no API keys or secrets."""
     env = {}
     for key in _SAFE_ENV_KEYS:
-        if key in os.environ:
-            env[key] = os.environ[key]
+        value = os.environ.get(key)
+        if value is not None:
+            env[key] = value
     if platform.system() != "Windows":
         env["PATH"] = "/usr/bin:/bin"
     else:
@@ -3043,10 +3044,11 @@ def _unisolated_fallback_env() -> dict:
     """
     env = {}
     is_windows = platform.system() == "Windows"
-    # Snapshot `os.environ` before iterating so concurrent mutations cannot
-    # race the copy, and fold keys on uppercase so mixed-case spellings are
-    # caught on both POSIX and Windows.
-    for key, value in os.environ.copy().items():
+    # os.environ.copy() enumerates keys and then indexes each one. A
+    # concurrent unset between those steps raises KeyError. Take the keys
+    # first and skip vanished values, preserving deliberately empty strings.
+    source = os.environ
+    for key in tuple(source):
         upper = key.upper()
         if upper.startswith(_FALLBACK_STRIPPED_ENV_PREFIXES):
             continue
@@ -3056,7 +3058,9 @@ def _unisolated_fallback_env() -> dict:
             # Drop any case-variant before writing the canonical key below so
             # Windows CreateProcess never sees duplicate or empty entries.
             continue
-        env[key] = value
+        value = source.get(key)
+        if value is not None:
+            env[key] = value
     if is_windows:
         env["NoDefaultCurrentDirectoryInExePath"] = "1"
     return env
@@ -3964,13 +3968,22 @@ def _unix_resource_limits(
     return _set_limits
 
 
+def fallback_limits_disabled_reason() -> str | None:
+    """Why a host fallback gets no rlimits, shared by execution and diagnostics."""
+    if posture.current().unisolated_fallback_active:
+        return "unisolated"
+    if platform.system() == "Windows":
+        return "Windows"
+    return None
+
+
 def _fallback_preexec(
     cpu_seconds: Optional[int] = None,
 ) -> Optional[Callable[[], None]]:
     """Unix resource limits for ROUTE_FALLBACK, or None when unisolated
     fallback is active (both `allow_insecure_sandbox_fallback` and
     `allow_unisolated_sandbox_fallback` on) or on Windows."""
-    if posture.current().unisolated_fallback_active:
+    if fallback_limits_disabled_reason() is not None:
         return None
     if cpu_seconds is None:
         return _unix_resource_limits()
