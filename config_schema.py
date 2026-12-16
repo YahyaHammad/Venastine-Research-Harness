@@ -975,6 +975,11 @@ def _overridden() -> dict:
             if os.environ.get(variable) is not None}
 
 
+def active_env_overrides() -> dict:
+    """Public read-only view of `_overridden()` (ROADMAP_v3 §109, LC1)."""
+    return _overridden()
+
+
 def derived_values(cfg: HarnessConfig) -> dict:
     """The two `{UPPER_CASE_NAME: value}` entries with no `config.yaml` key.
 
@@ -1263,6 +1268,36 @@ OUTSIDE_PRESETS = {
     "tool_approvals": "a table; write and edit are PRESET_TOOL_LEAVES",
     "preset": "the base itself",
 }
+
+#: The shipped values for every built-in tool's permission and approval
+#: boolean (ROADMAP_v3 §109, LC1). Pinned against `config.yaml` as shipped
+#: by `tests/test_doctor.py`, so `/doctor` can compare "now against
+#: as shipped" honestly in both checkouts and installed copies even after
+#: `config.yaml` has been edited in place.
+_SHIPPED_DISABLED_TOOLS = frozenset({
+    "read",
+    "view_image",
+    "write",
+    "edit",
+    "shell",
+    "shell_background",
+    "shell_monitor",
+    "shell_interactive",
+    "shell_input",
+})
+_SHIPPED_APPROVED_TOOLS = frozenset({
+    "spawn_subagent",
+    "remember",
+    "write_project_doc",
+})
+SHIPPED_TOOL_PERMISSIONS = MappingProxyType({
+    name: name not in _SHIPPED_DISABLED_TOOLS
+    for name in ToolPermissionsModel.model_fields
+})
+SHIPPED_TOOL_APPROVALS = MappingProxyType({
+    name: name in _SHIPPED_APPROVED_TOOLS
+    for name in ToolApprovalsModel.model_fields
+})
 
 #: The shipped values, which ARE the default preset: a test holds every one
 #: against config.yaml as it ships.

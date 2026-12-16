@@ -106,6 +106,14 @@ MAX_TOOL_SCHEMA_CHARS = 16384
 _registered: dict = {}
 
 
+def registered_servers() -> dict[str, tuple[str, ...]]:
+    """Read-only snapshot of connected MCP server names to their registered
+    tool names (ROADMAP_v3 §109, LC1). Keeps callers from splitting
+    `mcp__<server>__<tool>` on `__`, which is ambiguous when a server name
+    itself contains `__`."""
+    return {server: tuple(names) for server, names in _registered.items()}
+
+
 def tool_name_for(server_name: str, tool_name: str) -> str:
     return f"{NAME_PREFIX}{server_name}__{tool_name}"
 
