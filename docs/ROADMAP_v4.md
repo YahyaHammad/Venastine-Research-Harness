@@ -56,6 +56,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§168. A claim is tested by looking for what would show it false** - **(BUILT on branch `claude/falsification-pass`; off by default; batch number set at merge)** (ROADMAP_v3 §114, the owner's FP1-FP4 of 2026-12-05: nothing in the pipeline looked for evidence against a claim, so a claim stated past what its sources show could reach HIGH unchallenged)
 - **§169. Each model can have its own tuning profile** - **(BUILT on branch `claude/model-profiles`; nothing changes until a profile is set; batch number set at merge)** (the report's P10, the owner's MP1-MP6 of 2026-12-17: one value in config.yaml has to suit every model, though the report found the same setting helps one model and hurts another)
 - **§170. A model can be given a worked example and a checklist for each JSON pass** - **(BUILT on branch `claude/pass-examples`; only for a model whose profile asks for it; batch number set at merge)** (the report's P11, the owner's PX1-PX5 of 2026-12-17: the JSON pass prompts state their rules once and show no answer, and a small model that has never seen a good answer gets the shape wrong more often than a frontier model does)
+- **§171. A model can be sent shorter tool descriptions** - **(BUILT on branch `claude/tool-shaping`; only for a model whose profile asks for it; batch number set at merge)** (the report's P9, the owner's TD1-TD5 of 2026-12-17: every tool arrives with its whole description and one per parameter on every call, and a small model spends its window on them)
 
 ---
 
@@ -785,8 +786,8 @@ so it has to pick a side. A profile is a short list of settings kept for one (pr
 
 ### Gap register (§169)
 
-- **No setting yet for the tool descriptions.** It arrives with the change that reads it (§171), so
-  no setting is ever stored that nothing reads. §170 added `pass_prompts`.
+- **Each setting arrived with the change that reads it**, so no setting is ever stored that
+  nothing reads: §170 added `pass_prompts` and §171 `tool_descriptions`.
 - **No CLI command.** The CLI has neither `/window` nor `/profile`; the file can be edited by hand,
   and anything unlisted in it is ignored.
 - **Not compared on real models.** Which values suit which model is what the §116 table and a §115
@@ -829,3 +830,42 @@ retry (§99) to fix it. The longer prompt costs tokens on every pass, so it is a
   twice the tokens; the report suggested one, and a second waits for the numbers.
 - **Pass 1 and the final synthesis have none.** They write prose, which no validator shapes, so a
   worked answer would only add length.
+
+## §171. A model can be sent shorter tool descriptions
+
+**From the report's P9, decided by the owner on 2026-12-17 and built on branch
+`claude/tool-shaping`** (2026-12-17). Every tool the model is offered arrives with its whole
+description and a description per parameter, on every call: about 51,000 characters for the
+built-in tools alone. The report found small models spending their window on that text and choosing
+tools less well as the list grew, so it proposed shorter descriptions for a model flagged as needing
+them.
+
+### Decisions (TD1-TD5, the owner's defaults of 2026-12-17)
+
+| # | Decision |
+|---|---|
+| **TD1** | **A model is flagged by its profile**: `tool_descriptions: short` (§169). `full`, the default, sends the list unchanged, and there is no config.yaml key, for §170's reason |
+| **TD2** | **Only description text is cut**: a tool's description to its first paragraph and a parameter's to its first sentence. Every name, parameter, type, enum, default and `required` list stays, so any call the model could form before it can still form |
+| **TD3** | **A note that a call needs approval, costs or spends money, or runs outside the sandbox is kept** wherever it stands in the text, in its order. The list of words is fixed in code (`KEPT_NOTES`) and only ever keeps text; the where-it-runs words were added to the owner's approval and cost list because the shell's parameter says when a command runs on the host |
+| **TD4** | **The registry's schemas are never changed.** Shaping returns new dicts for one run, so one model's profile cannot shorten what another is shown, and MCP tools are shortened the same way |
+| **TD5** | **The loop shapes the list once per turn, where it builds it**, so what the model sees holds still between steps and §151's cached prefix with it. A narrower tool list for subagents waits for study numbers |
+
+### Built (branch `claude/tool-shaping`)
+
+- **`core/tool_shaping.py`** (new): the cut, the kept notes and the per-model switch (TD2-TD4).
+- **`core/model_profiles.py`**: the `tool_descriptions` setting, `full` or `short` (TD1).
+- **`core/loop.py`**: the tool list is shaped for the running model where it is built (TD5).
+- **Tests**: `tests/test_tool_shaping.py` (91).
+
+### Gap register (§171)
+
+- **The built-in tools have one paragraph each**, so the first-paragraph cut changes none of them
+  today; the saving, about a fifth of the list, comes from the parameter descriptions. MCP servers'
+  longer descriptions are where the paragraph cut applies.
+- **A kept sentence can refer back to one that was cut.** The shell's `command` keeps "The same
+  command with an argument OUTSIDE the workspace runs ON THE HOST" without the sentence before it;
+  the tool's own description still says where commands run. Rewriting descriptions per model is a
+  larger change than the report proposed.
+- **No narrower subagent tool list.** The report's second idea, offering a subagent fewer tools,
+  waits for the §163 comparison of overlapping tools.
+- **Not compared on real models.** A §115 study arm per value, read through the §116 model table.

@@ -111,7 +111,7 @@ Venastine Research Harness/
 │   └── change_ledger.py            # ROADMAP_v4 §154 (CL1-CL5, branch `claude/change-ledger`): `check` validates every `docs/changes/<slug>.jsonl`
 │   └── prepublish-check.mjs        # package.json's `prepublishOnly` gate, so a non-zero exit aborts the publish
 │
-├── tests/                          # 14382 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
+├── tests/                          # 14473 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
 │   ├── test_suite_isolation.py     # 23 tests -- the root conftest's throwaway home in force…
 │   ├── test_json_store.py          # 9 tests -- `read_regular_text` refuses a FIFO without blocking and a link to /dev/zero without reading it, each in a child capped at 1 GiB and 20 s so a regression fails instead of hanging, plus every reader of cloned content end to end (#214)
 │   ├── test_installers.py          # 62 tests -- install.sh, install.ps1 and the shared installer: ref resolution, archive checks, the runtime build (uv when present), one launch at a time, and the command put on PATH
@@ -280,6 +280,7 @@ Venastine Research Harness/
 │   ├── test_model_profiles.py      # 46 tests -- ROADMAP_v4 §169 (MP1-MP6): user-tier store, only listed performance settings kept, config.yaml when unset, a profile wins for its own model only, runs record it and the model table splits by it, /profile
 │   ├── test_report_problem.py      # 31 tests -- ROADMAP_v4 §164 (PB1-PB5): off by default, offered only to a research pass, one trace line per problem with repeats and a cap refused, problems.md linked from the top of report.md and the scout report
 │   ├── test_tool_error_templates.py # 18 tests -- ROADMAP_v4 §153 (TE1-TE5): a missing required argument and a value outside an enum (also in anyOf or $ref) are named, the value sent never is
+│   ├── test_tool_shaping.py        # 91 tests -- ROADMAP_v4 §171 (TD1-TD5): full is the same list, short cuts only description text, every built-in approval, cost and host note survives, the registry is untouched, the loop sends the shaped list
 │   ├── test_prompt_tier_boundary.py # 19 tests -- ROADMAP_v4 §151 (PC2): the stable base is the cached prefix of every assembly, the agent-built one included
 │   ├── test_fake_storage_mirror.py # 68 tests -- batch 216 adds the pinned span's indices and the turn opener compared against production over every cut of six thread shapes (#231)
 │   ├── test_schema_migration.py   # 21 tests -- ROADMAP_v2 §21a M7: database.ensure_columns() adds a declared column to a table already on disk, driven against stdlib sqlite3 rather than the fake sqlmodel
@@ -353,6 +354,7 @@ Venastine Research Harness/
 │   ├── session.py                 # ROADMAP_v2 §21's revisit, halved in batch 44: the EPHEMERAL /trigger override, bound to a (provider, model) pair
 │   ├── model_windows.py           # ROADMAP_v2 §44 (WS6): the remembered context window per (provider, model), user-tier, outranking both the provider query and MODEL_CONTEXT_WINDOWS. Its own module because core/compaction.py reads it…
 │   ├── model_profiles.py          # ROADMAP_v4 §169 (MP1-MP6): a tuning profile per (provider, model), user-tier beside model_windows.json; a fixed list in code of performance settings only, read through one function, config.yaml's value when unset
+│   ├── tool_shaping.py            # ROADMAP_v4 §171 (TD1-TD5): shorter tool descriptions for a model whose profile says tool_descriptions: short; only description text is cut, approval, cost and where-it-runs notes kept, new dicts per run
 │   ├── presets.py                 # ROADMAP_v3 §141 (CP7, CP8): what a launch says about its preset (the [preset] line, with hardened's known breakages from the preset's own figures, and custom's base and moved keys), the sidebar's…
 │   ├── prompt_cache.py            # ROADMAP_v4 §151 (PC1-PC4): where a request to Claude marks its cache breakpoints
 │   ├── provider_errors.py         # which provider failures a model call is retried for (a connection error, 408/409/429/5xx, an error event inside a stream that had already opened), the backoff before a retry, and the one-line…

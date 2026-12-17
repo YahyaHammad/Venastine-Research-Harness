@@ -38045,3 +38045,27 @@ list; the loop hands its pair to the prompt.
 **Learned.** An example is a second statement of the schema, and two statements drift. Running each
 example through the pass's own validator in a test turns the example from documentation into a check:
 a spec change that the example no longer meets fails in the same commit.
+
+## Batch (number set at merge) -- A model can be sent shorter tool descriptions (ROADMAP_v4 §171, TD1-TD5) (2026-12-17)
+
+**Found.** Every tool reaches the model with its whole description and one per parameter on every
+call, about 51,000 characters for the built-ins. The report's P9 found small models spending their
+window on that text. Measured here: every built-in tool's description is already one paragraph, and
+the parameter descriptions are where the length is.
+
+**Decided with the owner.** The owner took the defaults on 2026-12-17: for a flagged model, cut each
+tool's description to its first paragraph and each parameter's to its first sentence (TD2); always
+keep approval and cost notes and never remove a parameter (TD3); a narrower subagent tool list waits
+for the numbers (TD5). The flag is the §169 profile (TD1).
+
+**Built.** `core/tool_shaping.py`, which shortens copies and never the registry's schemas; the
+`tool_descriptions` setting; the loop shapes the list once per turn where it builds it. The kept
+notes also cover where a call runs, because the shell's `command` parameter says when a command
+runs on the host, and a shorter description must not make a call look safer than it is.
+
+**Verification.** (filled in after the full run)
+
+**Learned.** "First sentence" needs a definition before it can be tested: "(ls, cat, etc.) whose"
+is not a sentence end, so a break needs a capital or an opening mark after it. The test that every
+note survives runs over the real built-ins, so a new description that words its approval note
+differently fails by name rather than being cut quietly.

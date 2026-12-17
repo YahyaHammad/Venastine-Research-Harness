@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## A model can be sent shorter tool descriptions (batch number set at merge, ROADMAP_v4 §171)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The loop sends the tool list through `tool_shaping.shaped`** | `test_a_short_profile_reaches_the_model`, `test_another_model_gets_the_full_list` | TD1, TD5. With no profile the list is the very same object, so a test that compares the schemas sent with `registry.schemas()` still passes; one that sets `tool_descriptions: short` sees the shortened copies |
+| **A new built-in description's approval, cost or host note must survive the cut** | `test_no_built_in_note_is_lost` | TD3. A note whose wording `KEPT_NOTES` does not match is cut for a flagged model: word it with one of the listed words, or add the word to the list with a test |
+
 ## A model can be given a worked example and a checklist for each JSON pass (batch number set at merge, ROADMAP_v4 §170)
 
 | Change | Test | Fix |
