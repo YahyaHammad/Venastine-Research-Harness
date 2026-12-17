@@ -38022,3 +38022,26 @@ nothing reads.
 **Learned.** A list in a docstring is a convention and a list that every read is filtered through is
 a boundary. The profile's file is hand-editable, so the only way to keep "performance only" true was
 to drop an unlisted key on every read, not only refuse it on write.
+
+## Batch (number set at merge) -- A model can be given a worked example and a checklist for each JSON pass (ROADMAP_v4 §170, PX1-PX5) (2026-12-17)
+
+**Found.** The nine passes whose reply is parsed as JSON state their rules once and never show an
+answer that follows them. The report's P11 found smaller models getting the shape wrong more often
+than frontier ones and spending a corrective retry (§99) to fix it, while a longer prompt on every
+pass costs every model tokens.
+
+**Decided with the owner.** The owner took the defaults on 2026-12-17: one made-up worked example and
+a short checklist per JSON pass, each in its own file (PX1); sent only when the running model's
+profile says `elaborated` (PX2); the critic by its own profile (PX3); no tool calls in the examples,
+and the owner reviews them in the pull request (PX5).
+
+**Built.** `prompts/elaborated/pass_*.md`, nine files that follow one invented question about an
+invented town through every JSON pass; `pass_prompt` takes the running provider and model and adds
+the pass's file after its own text and before the catalogs; the `pass_prompts` setting in §169's
+list; the loop hands its pair to the prompt.
+
+**Verification.** (filled in after the full run)
+
+**Learned.** An example is a second statement of the schema, and two statements drift. Running each
+example through the pass's own validator in a test turns the example from documentation into a check:
+a spec change that the example no longer meets fails in the same commit.

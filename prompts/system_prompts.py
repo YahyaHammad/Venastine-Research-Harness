@@ -175,6 +175,41 @@ def _with_falsification(pass_id: str, prompt: str) -> str:
     return prompt
 
 
+#: ROADMAP_v4 §170 (EP1). Where each JSON pass's worked example and
+#: checklist live, one file per pass, named for it. A pass with no file
+#: here gets its short prompt whatever the profile says.
+ELABORATED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "elaborated")
+
+
+def elaborated_file(pass_id: str) -> str:
+    """`Pass 3a` -> `.../elaborated/pass_3a.md`."""
+    return os.path.join(ELABORATED_DIR,
+                        pass_id.lower().replace(" ", "_") + ".md")
+
+
+def _with_detail(pass_id: str, prompt: str, provider_name, model) -> str:
+    """The pass's prompt, with its worked example and checklist when the
+    running model's profile asks for them (§170, EP2-EP3).
+
+    Read per call rather than at import, so a profile set in the TUI
+    reaches the next pass without a restart; the files are small. The
+    addition goes after the pass's own text and before the catalogs, so
+    for one model the system prompt is the same on every pass of that kind
+    and §151's cached prefix still holds.
+    """
+    from core import model_profiles
+
+    if model_profiles.value(provider_name, model, "pass_prompts") \
+            != model_profiles.ELABORATED:
+        return prompt
+    path = elaborated_file(pass_id)
+    if not os.path.isfile(path):
+        return prompt
+    with open(path, encoding="utf-8") as file:
+        return f"{prompt}\n\n{file.read().strip()}"
+
+
 def with_skill_catalog(base_prompt: str, active=None) -> str:
     """Appends the frontmatter-only skill catalog (ROADMAP_v2 §14) when
     skills were discovered at startup; a no-op append otherwise.
@@ -349,7 +384,7 @@ def with_catalogs(base_prompt: str, active_skills=None, context=None,
 
 
 def pass_prompt(pass_id: str, callable_only: bool = False,
-                granted=None) -> str:
+                granted=None, provider_name=None, model=None) -> str:
     """A research pass's system prompt with the catalogs it can use.
 
     BOTH the pass entry point (loop.stream_deep_research_mode) and the §3
@@ -357,5 +392,7 @@ def pass_prompt(pass_id: str, callable_only: bool = False,
     cannot diverge between an original attempt and its retry -- and
     since #68 that includes the two facts, or a retry would see a
     different tool set than the attempt it is correcting."""
-    return with_catalogs(_with_falsification(pass_id, passes_prompts[pass_id]),
-                         callable_only=callable_only, granted=granted)
+    prompt = _with_detail(pass_id,
+                          _with_falsification(pass_id, passes_prompts[pass_id]),
+                          provider_name, model)
+    return with_catalogs(prompt, callable_only=callable_only, granted=granted)

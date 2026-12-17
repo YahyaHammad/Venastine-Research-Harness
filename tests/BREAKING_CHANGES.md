@@ -15,6 +15,15 @@ other name.
 
 ---
 
+## A model can be given a worked example and a checklist for each JSON pass (batch number set at merge, ROADMAP_v4 §170)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`pass_prompt` takes the running provider and model** | `test_the_loop_asks_for_the_running_model_prompt`, `test_short_sends_the_prompt_unchanged` | PX2, PX3. Both are keywords that default to `None`, and `None` adds nothing, so an existing call is unchanged. A new caller that builds a pass's system prompt for a model passes that model's pair, or the pass never gets the model's profile |
+| **Every JSON pass needs a file in `prompts/elaborated/`, and only a JSON pass may have one** | `test_each_json_pass_has_a_file`, `test_there_is_no_file_for_anything_else` | PX1. A new pass with a spec in `payload_validation.SPECS` adds its `pass_<id>.md`, with an example its validator accepts (`test_the_example_passes_its_own_validator`) |
+| **A changed payload shape breaks the example that shows it** | `test_the_example_passes_its_own_validator`, `test_claim_ids_resolve_against_the_example_claims` | PX4. Change the example in the same commit as the spec, so the longer prompt never teaches a shape the pipeline refuses |
+| **`read_project_doc` reaches nine more files** | `test_the_documented_doc_read_bound_is_not_understated` | The count in AGENTS.md's read_project_doc paragraph went from 74 to 83. The nine files are made up on purpose and say so at the top |
+
 ## Each model can have its own tuning profile (batch number set at merge, ROADMAP_v4 §169)
 
 | Change | Test | Fix |
