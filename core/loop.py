@@ -50,6 +50,7 @@ from core import (
     interaction,
     limits_line,
     live_runs,
+    model_profiles,
     provider_errors,
     usage_view,
 )
@@ -2571,7 +2572,9 @@ class RunAgentLoop:
                 # `_settle_one` persists it, so the stored row is the one
                 # the model read, and never into the system prompt, which
                 # heads the cached prefix (§151).
-                if config.SHOW_LIMITS_TO_MODEL:
+                # §169 (MP4): this model's profile, else config.yaml's.
+                if model_profiles.value(provider_name, model,
+                                        "show_limits_to_model"):
                     limits_line.attach(
                         [outcome.result for _call, outcome in settled],
                         limits_line.limits_line(

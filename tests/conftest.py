@@ -750,6 +750,24 @@ def isolate_model_windows(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_model_profiles(tmp_path_factory, monkeypatch):
+    """Point the per-model profile store somewhere disposable (§169).
+
+    isolate_model_windows' argument, for its sibling store: compaction and
+    the agent loop read a profile on every step, so without the redirect a
+    threshold in the suite would depend on whether the person running it
+    had ever typed /profile -- and the writes would land in their real
+    ~/.config/venastine/model_profiles.json. A file per test, for the same
+    reason as the window store.
+    """
+    from core import model_profiles
+
+    path = tmp_path_factory.getbasetemp() / f"model-profiles-{next(_ui_prefs_counter)}.json"
+    monkeypatch.setattr(model_profiles, "store_path", lambda: str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def browser_opens(monkeypatch):
     """Stand in for the platform's browser, and keep what a test opened.
 

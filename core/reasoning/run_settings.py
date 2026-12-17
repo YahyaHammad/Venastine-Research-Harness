@@ -15,7 +15,7 @@ from uuid import uuid4
 from sqlalchemy.exc import SQLAlchemyError
 
 import config
-from core import config_loader, model_windows, pipeline_models
+from core import config_loader, model_profiles, model_windows, pipeline_models
 from core.reasoning.source_scoring import prefixes_for
 from safety.policy_enforcement import redact_diagnostic_text
 from security.posture import current as current_posture
@@ -65,8 +65,15 @@ def _public(value):
 
 
 def _model(provider: str, model: str, effort: str | None) -> dict:
-    return {"provider": provider, "model": model, "effort": effort,
-            "context_window_override": model_windows.window_for(provider, model)}
+    entry = {"provider": provider, "model": model, "effort": effort,
+             "context_window_override": model_windows.window_for(provider, model)}
+    # ROADMAP_v4 §169 (MP5). Written only when the model has a profile, for
+    # §168's reason: a key on every run would set every run from this build
+    # apart from every run before it, though nothing about them differs.
+    profile = model_profiles.profile_for(provider, model)
+    if profile:
+        entry["profile"] = profile
+    return entry
 
 
 def _build_version() -> str | None:
