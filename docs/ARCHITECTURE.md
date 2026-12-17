@@ -111,7 +111,7 @@ Venastine Research Harness/
 │   └── change_ledger.py            # ROADMAP_v4 §154 (CL1-CL5, branch `claude/change-ledger`): `check` validates every `docs/changes/<slug>.jsonl`
 │   └── prepublish-check.mjs        # package.json's `prepublishOnly` gate, so a non-zero exit aborts the publish
 │
-├── tests/                          # 14553 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
+├── tests/                          # 14608 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
 │   ├── test_suite_isolation.py     # 23 tests -- the root conftest's throwaway home in force…
 │   ├── test_json_store.py          # 9 tests -- `read_regular_text` refuses a FIFO without blocking and a link to /dev/zero without reading it, each in a child capped at 1 GiB and 20 s so a regression fails instead of hanging, plus every reader of cloned content end to end (#214)
 │   ├── test_installers.py          # 62 tests -- install.sh, install.ps1 and the shared installer: ref resolution, archive checks, the runtime build (uv when present), one launch at a time, and the command put on PATH
@@ -184,7 +184,7 @@ Venastine Research Harness/
 │   ├── test_workspace_default.py   # 62 tests -- ROADMAP_v3 §123 (WD1-WD5): the shipped workspace is `.` and an unchanged install moves with it
 │   ├── test_workspace_trust.py     # 26 tests -- ROADMAP_v2 §14 AC1/AC2 + hash-control properties (path-in-hash, determinism)
 │   ├── test_config_presets.py      # 62 tests -- the config presets and ROADMAP_v3 §141's drift guard over every authority key
-│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 211 settable scalars set to their own values in one document
+│   ├── test_config_edit.py         # 103 tests -- /config's catalogue against the schema, the comment-preserving writer, the restart, and messages that name config.yaml keys; the round trip is proven lossless with all 212 settable scalars set to their own values in one document
 │   ├── test_config_update.py     # 49 tests -- the three-way merge that carries an edited config.yaml across an npm update, including keys a release adds
 │   ├── test_config_loader.py       # 143 tests -- core/config_loader.py: frontmatter parsing, the three tiers, settings.json keys, and the config.yaml defaults the loader relies on
 │   ├── test_load_skill.py          # 8 tests -- load_skill view-only retrieval, D24 permission declaration, catalog prompt injection
@@ -282,6 +282,7 @@ Venastine Research Harness/
 │   ├── test_tool_error_templates.py # 18 tests -- ROADMAP_v4 §153 (TE1-TE5): a missing required argument and a value outside an enum (also in anyOf or $ref) are named, the value sent never is
 │   ├── test_tool_shaping.py        # 93 tests -- ROADMAP_v4 §171 (TD1-TD5): full is the same list, short cuts only description text, every built-in approval, cost and host note survives, the registry is untouched, the loop sends the shaped list
 │   ├── test_fold_digests.py        # 74 tests -- ROADMAP_v4 §172 (FD1-FD6): off by default, one digest per fold of only its stretch, the legacy summary as F0, merging past the cap with labels made from the numbers, and unfold: its own thread only, paged, through the output policy, every call recorded
+│   ├── test_outside_text.py        # 55 tests -- ROADMAP_v4 §173 (OT1-OT6): what counts as outside (search, fetch, supplied-file and MCP results, not the person's text), a 16-character run or a host name in a shell command or write path, the person's own text exempt, the question only added, a headless refusal with its hint, and the key
 │   ├── test_prompt_tier_boundary.py # 19 tests -- ROADMAP_v4 §151 (PC2): the stable base is the cached prefix of every assembly, the agent-built one included
 │   ├── test_fake_storage_mirror.py # 68 tests -- batch 216 adds the pinned span's indices and the turn opener compared against production over every cut of six thread shapes (#231)
 │   ├── test_schema_migration.py   # 21 tests -- ROADMAP_v2 §21a M7: database.ensure_columns() adds a declared column to a table already on disk, driven against stdlib sqlite3 rather than the fake sqlmodel
@@ -539,6 +540,7 @@ Venastine Research Harness/
     ├── isolation.py               # ROADMAP_v2 §31 (H2/H3): a wall clock for tool calls that can actually STOP the work
     ├── registry.py                # the ONLY file that imports both security.permissions AND every tool module. §15: context-aware schemas/approval_needed/dispatch, runtime unregister, D24 import-time check
     ├── url_supply.py              # ROADMAP_v3 §148 (UP1-UP6): whether an address the model asks fetch_url for appeared in the thread (the person's text, and the results of web_search, arxiv_search, fetch_url and read_source) or was composed
+    ├── outside_text.py            # ROADMAP_v4 §173 (OT1-OT6): whether a shell command or a write or edit path carries a run of 16 characters or a host name from a search, fetched page, supplied file or MCP result, so the call asks first
     └── builtin/
         ├── _math_common.py        # shared safe-expression-parsing foundation for the 6 math tools
         ├── _net_common.py         # TTLCache, the response cache web_search.py and arxiv.py each had a copy of

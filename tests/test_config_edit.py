@@ -353,8 +353,9 @@ class TestTheRoundTripIsLossless:
         # batch: `falsification_pass` and `falsification_search`
         # (ROADMAP_v4 §168, FP4, FP5). 211 since the fold-digests batch:
         # `compaction_fold_digests` and `unfold` in both tool tables
-        # (ROADMAP_v4 §172, FD4, FD5).
-        assert touched == 211, f"{touched} settable scalars, expected 211"
+        # (ROADMAP_v4 §172, FD4, FD5). 212 since the outside-text batch:
+        # `outside_text_check` (ROADMAP_v4 §173, OT6).
+        assert touched == 212, f"{touched} settable scalars, expected 212"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

@@ -682,6 +682,16 @@ file_outside_warning: false
 # mounts the ones that exist read-only, as it does .git.
 file_hook_write: ask
 
+# AUTHORITY -- part of the frozen security posture (ROADMAP_v4 §173). On, a
+# shell command, the keys sent to an interactive shell, or the path of a
+# write or an edit asks you first when it holds text that came from outside
+# the conversation: a copied run of 16 or more characters, or any host name,
+# from a search result, a fetched page, a file supplied for a research run
+# or an MCP server's answer. It asks under every preset, permissive
+# included, and where nobody can answer the call is refused with a hint.
+# Off, those calls are decided as they were before §173.
+outside_text_check: true
+
 # Hard reject before opening, in both directions (25 MB).
 max_file_size_bytes: 25000000
 
@@ -833,8 +843,8 @@ network_host_min_interval_s: 1.0
 # it WRITES that preset's value into each of the keys it covers, here, and
 # sets this line, and later launches keep it. The keys it covers are the
 # shell_approval_mode, allow_*, sandbox_* flag and disk keys,
-# redact_tool_outputs, file_link_escape, file_outside_warning and
-# file_hook_write, the tool_permissions entries that ship false, and
+# redact_tool_outputs, file_link_escape, file_outside_warning,
+# file_hook_write and outside_text_check, the tool_permissions entries that ship false, and
 # tool_approvals write and edit -- never the classifier's settings, the
 # provider rosters, or anything else in this file.
 # Edit one of those keys afterwards, by hand or with /config, and the

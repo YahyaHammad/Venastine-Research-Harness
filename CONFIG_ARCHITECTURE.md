@@ -1090,7 +1090,7 @@ input to it, not a key for it. There is nothing here to edit.
 
 `ask` or `refuse`; shipped `ask` (ROADMAP_v3 §142, LE2, batch 330). What the file tools do with a path that is inside the workspace AS WRITTEN and outside it once its links are followed -- `notes/todo.md` when `notes` is a link a cloned repository carries to a folder outside, say.
 
-Before §142 such a path asked as any outside path does, and the question named only the path the model typed, so a yes to `notes/todo.md` wrote a file the person never saw named. `ask` keeps the question and changes what it says: the harness's own notice calls the path a link out of the workspace and names the real file, and both shells mark the prompt (LE3). `refuse` refuses it before anyone is asked, and the refusal says that naming the real path asks as usual. The owner shipped `ask`: a link out of the workspace is sometimes the folder a person means.
+`ask` keeps the question and changes what it says: the harness's own notice calls the path a link out of the workspace and names the real file, and both shells mark the prompt (LE3). `refuse` refuses it before anyone is asked, and the refusal says that naming the real path asks as usual. The owner shipped `ask`: a link out of the workspace is sometimes the folder a person means.
 
 **An AUTHORITY key** in the frozen posture, and a preset key on an `order` scale (`config_schema.PRESET_ORDERS`, read from the schema's own `Literal`): hardened sets `refuse` (LE5). `settings.json` refuses it as it refuses every key it does not know.
 
@@ -1107,6 +1107,12 @@ Before §142 such a path asked as any outside path does, and the question named 
 Before §143 such a write ran unasked wherever writes inside the workspace did -- `.git` was the only part of a repository refused -- and the next commit ran it on the host. `ask` asks every time, whatever `tool_approvals` says, with the warning mark §142 introduced and a notice saying why; `refuse` refuses it before anyone is asked, and again in the handler. `read` is unaffected. A shell command naming such a file asks under either answer, and the container mounts the ones that exist read-only beside `.git` while `allow_git_writes` is off.
 
 **An AUTHORITY key** in the frozen posture, and a preset key on the `order` scale: hardened sets `refuse` (HK6).
+
+### `outside_text_check`
+
+`true` or `false`; shipped `true` (ROADMAP_v4 §173, OT1-OT6). Whether a shell command, `shell_input` text or a `write`/`edit` path that holds 16 copied characters or a host name from a search, fetched page, supplied file or MCP result asks first, under every preset. The person's own text is exempt; with nobody to ask the call is refused with a hint. It only adds a question.
+
+**An AUTHORITY key** in the frozen posture and a preset key; off is the looser answer.
 
 ### `max_file_size_bytes`
 
@@ -1698,12 +1704,8 @@ call to a shell -- a list would be a parser whose misses auto-approve
 (G2). Every command that is not INERT may run code, and that is the
 answer the classifier gives.
 
-This is the gate. Before §28 the gate was ToolApprovals.shell, and
-`_shell_approval_check` looked like a five-layer policy underneath it --
-but four of those layers could only ever return False on the shipped
-flags, so the whole thing was a pass-through for one boolean and the
-harness had exactly two settings: ask about everything, or ask about
-nothing. "tiered" is the rung that docstring already claimed existed.
+This is the gate. "tiered" is the rung between asking about everything
+and asking about nothing.
 
 "never" is that second setting, preserved deliberately and now NAMED.
 It is the pre-§28 `ToolApprovals.shell = False` behaviour exactly: an

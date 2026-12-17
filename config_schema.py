@@ -485,6 +485,9 @@ class HarnessConfig(_Model):
     # ROADMAP_v3 §143 (HK2). AUTHORITY: whether a write or an edit to a file
     # git runs on this machine asks, with a warning, or is refused.
     file_hook_write: HookWriteAnswer
+    # ROADMAP_v4 §173 (OT6). AUTHORITY: whether an authority-bearing argument
+    # that carries outside text asks. Frozen into the posture beside the rest.
+    outside_text_check: StrictBool
     max_file_size_bytes: PositiveInt
     max_read_lines: PositiveInt
     max_read_chars: PositiveInt
@@ -876,6 +879,8 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "file_outside_warning",
     # ROADMAP_v3 §143 (HK2): a write or an edit to a file git runs.
     "file_hook_write",
+    # ROADMAP_v4 §173 (OT6): an argument that carries outside text.
+    "outside_text_check",
     "ensemble_models",
     "critic_model",
     "embedder_model",
@@ -1269,6 +1274,8 @@ PRESET_SCALARS = (
     "file_outside_warning",
     # ROADMAP_v3 §143 (HK2).
     "file_hook_write",
+    # ROADMAP_v4 §173 (OT6).
+    "outside_text_check",
 )
 
 #: The table entries a preset sets (CP2): every tool that ships off, which
@@ -1338,6 +1345,7 @@ _DEFAULT_PRESET = {
     "file_link_escape": "ask",
     "file_outside_warning": False,
     "file_hook_write": "ask",
+    "outside_text_check": True,
     "tool_permissions.read": False,
     "tool_permissions.view_image": False,
     "tool_permissions.write": False,
@@ -1422,6 +1430,7 @@ PRESET_DIRECTION = MappingProxyType({
     "file_link_escape": "order",
     "file_outside_warning": "on",
     "file_hook_write": "order",
+    "outside_text_check": "on",
     "tool_permissions.read": "off",
     "tool_permissions.view_image": "off",
     "tool_permissions.write": "off",

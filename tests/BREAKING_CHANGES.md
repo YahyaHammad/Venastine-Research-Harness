@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## A shell command or a write path that carries outside text asks first (batch number set at merge, ROADMAP_v4 §173)
+
+| Change | Test | Fix |
+|---|---|---|
+| **One more authority key** | `test_the_config_command_gates_every_posture_key`, `test_every_posture_field_maps_to_a_preset_key`, `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | OT6. The posture count is 35, `_POSTURE_KEYS` maps `outside_text_check`, and the settable scalars are 212 |
+| **A test that feeds a shell, write or edit call text from a fetched page or search result now gets a question** | `test_a_write_to_a_path_a_page_gave_asks_and_says_why`, `test_headless_it_is_refused_with_the_hint` | OT2, OT4. Put the command in the person's message, use text of the test's own that no result holds, or turn `outside_text_check` off with `posture.override_for_tests` |
+| **A tool that runs or writes what its argument names must declare it** | `test_each_authority_argument_carries` | OT3. Add the parameter to the tool's `authority_params` at registration |
+
 ## A fold can keep a digest per stretch, and the model can reopen one (batch number set at merge, ROADMAP_v4 §172)
 
 | Change | Test | Fix |
