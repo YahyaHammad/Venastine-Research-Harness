@@ -67,6 +67,9 @@ UNLOCKED = (
     "tool_permissions.shell_sessions",
     "tool_permissions.shell_output",
     "tool_permissions.shell_kill",
+    # The verified bridge grants the host prerequisite in the file.
+    # Hosted mode can only narrow it to omitted-backend fallback.
+    "allow_host_backend",
     "allow_insecure_sandbox_fallback",
 )
 

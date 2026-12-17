@@ -245,7 +245,7 @@ class TestHostFallbackApproval:
         config.ToolPermissions().shell = True
         monkeypatch.setattr(shell, "is_docker_available", lambda: False)
         set_posture(monkeypatch, shell_approval_mode="tiered",
-                    allow_insecure_fallback=True, auto_approve_fallback=False)
+                    allow_host_backend=True, allow_insecure_fallback=True, auto_approve_host_commands=False)
         self.once = mocker.patch.object(shell, "run_sandboxed",
                                         return_value={"ran_on": "host"})
         self.session = mocker.patch.object(manager, "start",
@@ -279,7 +279,7 @@ class TestHostFallbackApproval:
     @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
     @pytest.mark.parametrize("unisolated", [False, True])
     def test_host_prompt_authorizes_only_this_call(self, monkeypatch, name, unisolated):
-        set_posture(monkeypatch, allow_unisolated_fallback=unisolated)
+        set_posture(monkeypatch, allow_unisolated_host_commands=unisolated)
         notice, result = self._through_loop(name, lambda request: True)
         assert "on the HOST" in notice
         assert ("host environment and PATH" in notice) is unisolated
@@ -294,7 +294,7 @@ class TestHostFallbackApproval:
     @pytest.mark.parametrize("auto", [False, True])
     def test_container_prompt_cannot_authorize_fallback(self, monkeypatch, name, auto):
         set_posture(monkeypatch, shell_approval_mode="always",
-                    auto_approve_fallback=auto, allow_unisolated_fallback=True)
+                    auto_approve_host_commands=auto, allow_unisolated_host_commands=True)
         monkeypatch.setattr(shell, "is_docker_available", lambda: True)
         monkeypatch.setattr(shell, "known_runtime", lambda: "docker")
 
@@ -336,6 +336,117 @@ class TestHostFallbackApproval:
         self.once.assert_not_called()
         self.session.assert_not_called()
 
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    @pytest.mark.parametrize("mode", ["always", "tiered", "classified", "contained", "never"])
+    @pytest.mark.parametrize("auto", [False, True])
+    def test_explicit_host_consent(self, monkeypatch, name, mode, auto):
+        set_posture(monkeypatch, shell_approval_mode=mode,
+                    allow_insecure_fallback=False, auto_approve_host_commands=auto)
+        monkeypatch.setattr(shell, "is_docker_available", lambda: pytest.fail("container probe"))
+        args = dict(self._args(name), command="ls", backend="host")
+        asked = []
+        with ss.consuming():
+            result = registry.dispatch(name, args, memory=_FakeMemory(),
+                                       approval_callback=lambda *a: asked.append(a) or True)
+        launch = self.once if name == "shell" else self.session
+        assert bool(asked) is (not auto and mode != "never")
+        if mode == "never" and not auto:
+            assert "error" in result
+            launch.assert_not_called()
+        else:
+            assert result["ran_on"] == "host"
+            assert launch.call_args.kwargs["backend"] == "host"
+
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    @pytest.mark.parametrize("backend", ["host", None])
+    @pytest.mark.parametrize("mode", ["always", "never"])
+    def test_disabled_host_denies_all_read_tiers_even_with_both_overrides(
+            self, monkeypatch, mocker, name, backend, mode):
+        set_posture(monkeypatch, shell_approval_mode=mode, allow_host_backend=False,
+                    auto_approve_host_commands=True, allow_unisolated_host_commands=True)
+        # Use the actual runners here. No mock may stand in for the final denial.
+        from security import sandbox
+        # Release the fixture's mock with the same patcher. Layering a
+        # monkeypatch over it restores the mock after mocker tears down.
+        mocker.stop(self.once)
+        monkeypatch.setattr(ss, "sessions", ss.SessionManager())
+
+        def forbidden(*args, **kwargs):
+            pytest.fail("disabled host ran a process")
+
+        monkeypatch.setattr(sandbox, "_run_subprocess_fallback", forbidden)
+        monkeypatch.setattr(sandbox, "_popen_session", forbidden)
+        for command in ("ls", "cat ../example", "python test.py"):
+            args = dict(self._args(name), command=command)
+            if backend:
+                args["backend"] = backend
+            with ss.consuming():
+                result = registry.dispatch(name, args, memory=_FakeMemory(),
+                                           approval_callback=lambda *a: True)
+            assert "error" in result and "ran_on" not in result
+            assert ("allow_host_backend" if backend else "No container runtime") in result["error"]
+
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    def test_host_auto_does_not_answer_for_explicit_container(self, monkeypatch, name):
+        set_posture(monkeypatch, shell_approval_mode="always", auto_approve_host_commands=True)
+        args = dict(self._args(name), backend="container")
+        assert registry.approval_needed(name, args)
+        assert not registry.approval_needed(name, self._args(name))
+        monkeypatch.setattr(shell, "is_docker_available", lambda: True)
+        assert registry.approval_needed(name, self._args(name))
+        assert not registry.approval_needed(name, dict(args, backend="host"))
+
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    @pytest.mark.parametrize("backend", ["host", None])
+    def test_approval_cannot_change_between_fallback_and_selection(self, name, backend):
+        args = self._args(name)
+        if backend:
+            args["backend"] = backend
+
+        def change(_, params):
+            if backend:
+                params.pop("backend")
+            else:
+                params["backend"] = "host"
+            return True
+
+        with ss.consuming():
+            result = registry.dispatch(name, args, memory=_FakeMemory(), approval_callback=change)
+        assert "error" in result
+        self.once.assert_not_called()
+        self.session.assert_not_called()
+
+    @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
+    def test_schema_tracks_the_frozen_backend_permissions(self, monkeypatch, name):
+        def choices():
+            with ss.consuming():
+                schema = next(s for s in registry.schemas() if s["name"] == name)
+            return schema["input_schema"]["properties"]["backend"]["enum"]
+
+        set_posture(monkeypatch, allow_host_backend=False)
+        assert choices() == ["container"]
+        set_posture(monkeypatch, allow_wsl_backend=True, allow_ssh_backend=True)
+        assert choices() == ["container", "wsl", "ssh"]
+        set_posture(monkeypatch, allow_host_backend=True)
+        assert "host" in choices()
+        set_posture(monkeypatch, allow_host_backend=False)
+        assert "host" not in choices()
+
+    def test_host_auto_is_callable_headless_even_under_always(self, monkeypatch):
+        set_posture(monkeypatch, shell_approval_mode="always", auto_approve_host_commands=True)
+        assert "shell" in {s["name"] for s in registry.schemas(callable_only=True)}
+
+    def test_single_user_can_only_fall_back(self, monkeypatch):
+        from security import hosted
+        monkeypatch.setattr(hosted, "MODE", hosted.SINGLE_USER)
+        args = self._args("shell")
+        result = registry.dispatch("shell", dict(args, backend="host"),
+                                   approval_callback=lambda *a: True)
+        assert "error" in result
+        self.once.assert_not_called()
+        assert registry.dispatch("shell", args, approval_callback=lambda *a: True)["ran_on"] == "host"
+        assert self.once.call_args.kwargs["backend"] is None
+
     def test_approval_does_not_travel_to_a_different_command(self):
         args = self._args("shell")
 
@@ -358,7 +469,7 @@ class TestHostFallbackApproval:
         self.once.assert_not_called()
 
     def test_explicit_auto_approval_still_works_without_a_prompt(self, monkeypatch):
-        set_posture(monkeypatch, auto_approve_fallback=True)
+        set_posture(monkeypatch, auto_approve_host_commands=True)
         result = registry.dispatch("shell", self._args("shell"))
         assert result == {"ran_on": "host"}
         self.once.assert_called_once()
@@ -528,8 +639,8 @@ class TestStarting:
             self, manager, session_starter, monkeypatch):
         """No prompt was shown. Retrying in the same mode cannot resolve it."""
         monkeypatch.setattr(shell, "is_docker_available", lambda: False)
-        set_posture(monkeypatch, allow_insecure_fallback=True)
-        set_posture(monkeypatch, auto_approve_fallback=False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        set_posture(monkeypatch, auto_approve_host_commands=False)
 
         result = _start(params=_params(command="python x.py"))
 
@@ -598,9 +709,21 @@ class TestTheOtherThree:
         assert "No session" in registry.dispatch(
             "shell_kill", {"session": "s1"}, memory=nobody)["error"]
 
-    def test_output_is_paged_and_redacted(self, manager, session_starter):
-        _start()
-        session_starter.started[0]["process"].write(f"key {SECRET}\n")
+    @pytest.mark.parametrize("host_tool", [None, *COMMAND_GATED])
+    def test_output_is_paged_and_redacted(self, manager, session_starter, monkeypatch, host_tool):
+        if host_tool:
+            set_posture(monkeypatch, allow_host_backend=True, auto_approve_host_commands=True,
+                        allow_unisolated_host_commands=True, shell_approval_mode="always")
+            params = _params(backend="host")
+            if host_tool == "shell_monitor":
+                params["pattern"] = "key"
+            _start(host_tool, params)
+            assert session_starter.started[0]["backend"] == "host"
+        else:
+            _start()
+        process = session_starter.started[0]["process"]
+        process.write(f"key {SECRET}\n")
+        process.exit(0)
 
         def page():
             return registry.dispatch("shell_output", {"session": "s1"},

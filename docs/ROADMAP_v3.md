@@ -67,6 +67,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§151. Choosing the native host shell** - **(BUILT in batch 349)** Explicit local opt-in, independent fallback and WSL controls, host approval bound to the command and destination, and no implicit host reads. HS1-HS6.
 - **§150. NUL is not a terminal** - **(BUILT in batch 345)** (found by a live probe on Windows: the C runtime's `isatty()` calls NUL a terminal, so a run with stdin from NUL passed every "is someone there to ask?" check in `main.py`, and each printed its question and read end-of-input as the answer where a pipe is refused up front; IC1-IC3)
 - **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- BUILT in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- BUILT in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- BUILT in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- BUILT in batch 343; the words -- ST11 and ST42-ST45 -- BUILT in batch 344, the wiki's page held for the release that ships `/ssh`)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
 - **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
@@ -3386,6 +3387,30 @@ Measured on Windows 11 with stdin a console of its own, NUL, a pipe and a file (
   undefined for NUL (measured), so it already refuses. Unchanged.
 - **`--tui` is not one of these checks.** What the TUI does with stdin from NUL is outside this
   section, and not measured.
+
+---
+
+## §151. Choosing the native host shell
+
+**Built in batch 349 (2026-12-17).** A user may want just one command to run with their
+own toolchain even while Docker is working. Choosing that destination and recovering from
+a missing runtime have different consequences. Both need explicit host permission.
+
+### Decisions (HS1-HS6)
+
+| Decision | Behaviour |
+|---|---|
+| **HS1** | `allow_host_backend` gates all native commands. Local callers may select `host` for a single command, background job or monitor. Interactive sessions stay in a container. Private hosted sessions retain fallback only. Shared sessions have no shell. |
+| **HS2** | Only omission permits fallback and only if the runtime is unavailable and `allow_insecure_sandbox_fallback` is also on. Every explicit selection is binding. INERT and HOST_READ keep their classification but lose their implicit host routes. |
+| **HS3** | Host approval covers one matching command and route. The classifier cannot grant it. `auto_approve_host_commands` permits unattended commands even under `always`. Under `never`, calls requiring host consent are refused. Agent restrictions still apply. |
+| **HS4** | Protected paths, Git hooks and managed sudo are refused on the host. Literal elevation tokens still require approval. Output redaction applies to host commands and sessions. These text checks cannot contain arbitrary code. |
+| **HS5** | Both host routes use the configured native shell. `allow_unisolated_host_commands` restores the inherited environment except harness variables and disables Unix resource limits. Disk monitoring, timeouts, closed stdin and process cleanup remain. |
+| **HS6** | WSL has its own `auto_approve_wsl_commands` setting for tiered, contained and classified modes. SSH retains its separate rules. All new keys default off and upgrades never infer consent from the retired fallback settings. |
+
+### Gap register (§151)
+
+Interactive host execution is deferred. A long-lived shell needs a separate decision
+about the scope of consent for later input.
 
 ---
 

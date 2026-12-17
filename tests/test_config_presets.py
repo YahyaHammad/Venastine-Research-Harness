@@ -58,8 +58,10 @@ def _shipped() -> dict:
 _POSTURE_KEYS = {
     "shell_approval_mode": "shell_approval_mode",
     "allow_insecure_fallback": "allow_insecure_sandbox_fallback",
-    "auto_approve_fallback": "auto_approve_sandbox_fallback",
-    "allow_unisolated_fallback": "allow_unisolated_sandbox_fallback",
+    "auto_approve_host_commands": "auto_approve_host_commands",
+    "allow_unisolated_host_commands": "allow_unisolated_host_commands",
+    "allow_host_backend": "allow_host_backend",
+    "auto_approve_wsl_commands": "auto_approve_wsl_commands",
     "allow_wsl_backend": "allow_wsl_backend",
     "allow_ssh_backend": "allow_ssh_backend",
     "allow_git_writes": "allow_git_writes",
@@ -282,9 +284,10 @@ class TestEveryKnobIsPlaced:
         """CP6, the one thing the request named, and the backends that are
         not sandboxes at all."""
         permissive = config_schema.PRESETS["permissive"]
-        for key in ("allow_insecure_sandbox_fallback",
-                    "auto_approve_sandbox_fallback",
-                    "allow_unisolated_sandbox_fallback",
+        for key in ("allow_host_backend", "auto_approve_wsl_commands",
+                    "allow_insecure_sandbox_fallback",
+                    "auto_approve_host_commands",
+                    "allow_unisolated_host_commands",
                     "allow_wsl_backend", "allow_ssh_backend"):
             assert permissive[key] is False, key
         assert permissive["redact_tool_outputs"] is True
@@ -709,8 +712,8 @@ class TestAFailedCommandNamesTheProtection:
 
     def test_the_file_cap_is_not_blamed_on_unisolated_host_fallback(self):
         with posture.override_for_tests(
-                allow_insecure_fallback=True,
-                allow_unisolated_fallback=True,
+                allow_host_backend=True, allow_insecure_fallback=True,
+                allow_unisolated_host_commands=True,
                 disk_bounds=posture.DiskBounds(
                     max_file_mb=1024, max_growth_mb=4096)):
             assert presets.failure_hints("File size limit exceeded",

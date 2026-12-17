@@ -778,28 +778,30 @@ preset: default
 # which is the shipped value. AGENT_SHELL overrides.
 shell_binary: ''
 
-# AUTHORITY -- part of the frozen security posture. Enables the weak
-# host-subprocess backend, which is unbounded code on the host. Bound once
-# at first read and frozen, so no tool call, settings file, environment
-# variable or slash command can move it.
+# AUTHORITY -- let the agent request backend "host" for shell, background
+# and monitor commands. They use your native shell as you, with access to
+# your files and network. All presets leave this off. Restart after editing.
+allow_host_backend: false
+
+# AUTHORITY -- also allow the host when a command omits its backend and no
+# Docker or Podman runtime answers. Requires allow_host_backend. An explicit
+# container request always needs a container. A failed run is never retried.
 allow_insecure_sandbox_fallback: false
 
-# AUTHORITY -- runs that fallback with no per-run prompt. The pair above and
-# here reads as worse than either alone. Honoured under `tiered` and
-# `contained`; under `always` every command still asks, this one included.
-auto_approve_sandbox_fallback: false
+# AUTHORITY -- arbitrary host code without a prompt, EVEN under always.
+# Includes fallback. Protected paths, hooks and elevation checks still apply.
+# With this off, shell_approval_mode 'never' blocks host commands.
+auto_approve_host_commands: false
 
-# AUTHORITY -- part of the frozen security posture. Disables the host
-# subprocess fallback's environment scrubbing and Unix resource limits
-# (RLIMIT_AS, RLIMIT_CPU, RLIMIT_FSIZE) on host-fallback commands and
-# background/monitor sessions. ONLY has an effect when
-# allow_insecure_sandbox_fallback is also true -- setting this alone does
-# not enable the fallback, and never affects container, WSL, SSH, or
-# auto-approved host inert/read routes. When active, fallback commands
-# inherit your host environment and PATH (minus harness-internal variables,
-# with NoDefaultCurrentDirectoryInExePath preserved on Windows) while
-# keeping process-tree timeout reclamation, stdin=DEVNULL, and disk_guard.
-allow_unisolated_sandbox_fallback: false
+# AUTHORITY -- host commands inherit your environment and PATH, including
+# possible credentials, and skip Unix CPU, memory and file-size limits.
+# Harness variables are stripped. Timeouts, disk monitoring and Windows
+# executable lookup protection remain. Has no effect without host access.
+allow_unisolated_host_commands: false
+
+# AUTHORITY -- independently allow WSL commands without asking under
+# tiered, classified and contained. Root commands still ask.
+auto_approve_wsl_commands: false
 
 # AUTHORITY -- part of the frozen security posture. Lets the agent ask
 # for a command to run in WSL (ROADMAP_v3 §49, slice 3). It is NOT a
@@ -871,7 +873,7 @@ ssh_host_key: ''
 ssh_binary: ''
 
 # AUTHORITY -- THE gate for shell approval, and part of the frozen posture.
-#   always    -- every command asks
+#   always    -- every command asks except opted-in host auto-approval
 #   tiered    -- read-only commands from inert_commands, every argument
 #                inside the workspace, run unprompted; every other command
 #                asks, including anything that can run code
@@ -880,18 +882,18 @@ ssh_binary: ''
 #                container and that tiered would ask about. If it passes
 #                your thresholds, the command runs unprompted. Compound
 #                commands (any of ; | & $ ` > < ( ) { } ! # ~ ' " \),
-#                reads outside the workspace, the host fallback, WSL and
-#                SSH are never sent to it and ask exactly as under tiered
+#                reads outside the workspace, native host commands, WSL and
+#                SSH are never sent to it and follow the tiered rules
 #   contained -- anything that runs in the container without network runs
 #                unprompted, code included; reads outside the workspace and
 #                network commands still ask
-#   never     -- nothing asks
+#   never     -- nothing asks. Host execution needs auto_approve_host_commands
 # An unknown value raises at startup rather than falling back, because one
 # direction of a fallback asks about everything and the other about
 # nothing, and a typo cannot pick. Rejected by name from settings.json at
 # every tier: a cloned repo could otherwise set `never`.
-# Shell approval is governed solely here: `tool_approvals` deliberately has
-# no `shell` key, so there is no second switch that can disagree with this.
+# The host and WSL approval settings above apply to their own backends.
+# The tool_approvals mapping has no shell key.
 shell_approval_mode: tiered
 
 # AUTHORITY -- the decision model `classified` asks (ROADMAP_v3 §56). Only
@@ -1024,7 +1026,7 @@ sandbox_read_only_root: false
 sandbox_drop_mknod_setfcap: true
 
 # AUTHORITY -- the disk a command may use (ROADMAP_v3 §140), for every
-# command that runs on this machine: the container, the host fallback and
+# command that runs on this machine: the container, the native host shell and
 # WSL, one-shot or session. The harness watches the disks holding the
 # workspace and your home folder (and / on Linux and macOS) while the
 # command runs, and stops it. 0 turns each off.
@@ -1042,7 +1044,7 @@ sandbox_min_free_disk_mb: 1024
 sandbox_max_disk_growth_mb: 0
 
 # AUTHORITY -- no single file a command writes may grow past this many MB
-# (--ulimit fsize in the container, RLIMIT_FSIZE for the host fallback on
+# (--ulimit fsize in the container, RLIMIT_FSIZE for native commands on
 # Linux and macOS). Measured: the writer is killed with "File size limit
 # exceeded" and its file is cut at the limit. Off: it stops a large
 # download.

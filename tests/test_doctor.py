@@ -525,19 +525,19 @@ class TestDoctorReport:
                 (None, "docker not installed", False),
                 False,
                 False,
-                "host fallback runs them directly on this machine, unisolated",
+                "Host backend: off. Omitted-backend fallback: off",
             ),
             (
                 (None, "daemon down", False),
                 True,
                 False,
-                "allow_insecure_sandbox_fallback is ON — commands run directly on this machine",
+                "Host commands run as you",
             ),
             (
                 (None, "daemon down", False),
                 True,
                 True,
-                "unisolated and unprompted",
+                "unprompted even under always",
             ),
         ],
     )
@@ -546,8 +546,8 @@ class TestDoctorReport:
     ):
         monkeypatch.setattr(sandbox, "runtime_status", lambda probe=True: rt_tuple)
         with posture.override_for_tests(
-            allow_insecure_fallback=fallback,
-            auto_approve_fallback=auto_fb,
+            allow_host_backend=fallback, allow_insecure_fallback=fallback,
+            auto_approve_host_commands=auto_fb,
         ):
             text = "\n".join(doctor.report_lines(_ctx(probe_sandbox=True)))
         assert expected in text
@@ -559,7 +559,7 @@ class TestDoctorReport:
         monkeypatch.setattr(sandbox, "runtime_status",
                             lambda probe=True: (runtime, "", False))
         with posture.override_for_tests(
-            allow_insecure_fallback=True, allow_unisolated_fallback=True,
+            allow_host_backend=True, allow_insecure_fallback=True, allow_unisolated_host_commands=True,
             disk_bounds=posture.DiskBounds(
                 max_file_mb=512, min_free_mb=1024, max_growth_mb=2048),
         ):
@@ -567,20 +567,20 @@ class TestDoctorReport:
         bounds = next(line for line in lines if "Disk bounds:" in line)
         assert "min_free=1024 MB" in bounds and "max_growth=2048 MB" in bounds
         assert "container max_file=512 MB" in bounds
-        assert "host fallback max_file=off (unisolated)" in bounds
+        assert "host max_file=off (unisolated)" in bounds
 
     def test_file_cap_on_ordinary_host_fallback_depends_on_platform(self, monkeypatch):
         monkeypatch.setattr(sandbox, "runtime_status",
                             lambda probe=True: (None, "", False))
         with posture.override_for_tests(
-            allow_insecure_fallback=True, allow_unisolated_fallback=False,
+            allow_host_backend=True, allow_insecure_fallback=True, allow_unisolated_host_commands=False,
             disk_bounds=posture.DiskBounds(max_file_mb=512),
         ):
             for system, expected in (("Linux", "512 MB"), ("Windows", "off (Windows)")):
                 monkeypatch.setattr(sandbox.platform, "system", lambda: system)
                 bounds = next(line for line in doctor._section_sandbox(_ctx())
                               if "Disk bounds:" in line)
-                assert f"host fallback max_file={expected}" in bounds
+                assert f"host max_file={expected}" in bounds
 
     def test_reports_wsl_and_ssh_without_ssh_network_probe(self, monkeypatch):
         monkeypatch.setattr(

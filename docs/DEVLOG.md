@@ -37522,3 +37522,25 @@ Addressed all eight review findings on `86c4333` plus the owner's LC7 `API_URL` 
 
 Updated on branch `doctor` as `0.3.47-b.2.doctor.r48a7cae39c41` (`0.3.47b2+doctor.r48a7cae39c41`).
 
+---
+
+## Batch 349 -- Choosing the native host shell (ROADMAP_v3 §151, HS1–HS6) (2026-12-17)
+
+The owner wanted the agent to choose the native toolchain even when Docker works.
+This changes §46 EP5 and EP6. Previously an outside read could select the host,
+and a missing runtime could move an inert command there. Both routes bypassed
+the new consent boundary. Now every native command requires `allow_host_backend`.
+The approval gate and both runners share the route decision. Explicit selections
+stay on the requested backend. Only omission can use the separate fallback grant.
+
+The owner also requested unattended host execution inside an already isolated
+installation. `auto_approve_host_commands` overrides `always` for ordinary host
+commands. This changes §48 CE6. The badge reports that override. WSL has its own
+setting and continues to respect `always`. The upgrade leaves the new grants off.
+Interactive sessions remain container-only pending a decision on later input.
+
+The Windows offline suite passed with 13,768 tests and 160 skips using the pinned
+dependencies. The PowerShell integration test passed. Live one-shot, background
+and monitor commands filtered harness variables and redacted a test credential
+with both scrubbed and inherited environments.
+

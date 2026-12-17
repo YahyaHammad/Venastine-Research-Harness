@@ -343,7 +343,9 @@ class ToolRegistry:
         in-workspace write IS callable headless), but it means a survivor
         of this filter is not a promise about any particular call.
         """
-        return [spec.schema for name, spec in self._tools.items()
+        return [(shell.advertised_schema(spec.schema)
+                 if spec.approval_check is shell._shell_approval_check else spec.schema)
+                for name, spec in self._tools.items()
                 if self.is_advertised(name, context, callable_only,
                                       granted, images, supplied=supplied)]
 

@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## Native host shell (§151)
+
+| Change | Test | Fix |
+|---|---|---|
+| Read classifications no longer select the host | `test_host_disabled_is_a_runner_boundary` | Set host permission explicitly when testing a native process. Keep omitted backends distinct from explicit container calls. |
+| Approval covers a particular route | `test_approval_cannot_change_between_fallback_and_selection` | Pass the original approval prompt through dispatch. Never synthesize a host approval from a generic yes. |
+| Host auto-approval can override always | `test_explicit_host_consent` | Set both host access and host auto-approval to exercise this case. WSL auto-approval has its own switch. |
+
 ## Host fallback approval (PR #350)
 
 | Change | Test | Fix |
@@ -101,7 +109,7 @@ other name.
 | **`_SHELL_METACHARACTERS` holds `\n` and `\r`, and `_is_inert` refuses every other whitespace but space and tab** | none changed | SB1. A command with a line break inside it, or a vertical tab, form feed or Unicode space anywhere, is not INERT. A line break at either end still is |
 | **`check_workspace` refuses a workspace that contains the user config directory** | none changed | SB2. A test whose workspace is a folder above its `~/.config/venastine` -- `HOME` redirected to a subfolder of the workspace's parent, say -- gets the refusal; point the workspace beside the directory |
 | **`check_input_policy` refuses a metadata service or a link-local address in an `mcp__` tool's arguments** | none changed | SB3. A test that hands an MCP tool `169.254.x.x`, `fe80::` or a metadata name expects the refusal; built-in tools are as they were |
-| **The shell routes' `nosec B603` comments name their shell** | `test_only_the_argv_route_says_there_is_no_shell`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
+| **The shell routes' `nosec B603` comments name their shell** | ~~`test_only_the_argv_route_says_there_is_no_shell`~~ superseded by `test_no_bare_host_argv_route_remains`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
 
 ## The container's own flags (batch 307, ROADMAP_v3 §132)
 
@@ -885,7 +893,7 @@ registers a command of its own into a shell's registry declares it in
 
 | Change | Test | Fix |
 |---|---|---|
-| Spawn a one-shot without `stdin=` | `test_the_inert_route_is_given_no_console`, `test_the_container_one_shot_is_given_no_console` | `stdin=subprocess.DEVNULL` on every one-shot (#203). Do not test it with a real stdin-reading child under xdist: the inherited stdin there is the worker's own channel |
+| Spawn a one-shot without `stdin=` | ~~`test_the_inert_route_is_given_no_console`~~ superseded by `test_the_child_is_given_no_console`, `test_the_container_one_shot_is_given_no_console` | `stdin=subprocess.DEVNULL` on every one-shot (#203). Do not test it with a real stdin-reading child under xdist: the inherited stdin there is the worker's own channel |
 | Truncate a fold's input without recomputing its target | `test_a_truncated_fold_is_targeted_at_the_length_it_kept` | Recompute `target` with `original`, as the forced-chain branch does (#216) |
 | Let a second `connect_all()` rebind a live manager, or keep `_closed` across a disconnect | `test_a_second_connect_all_on_a_live_client_raises`, `test_each_cycle_names_its_own_stragglers` | Raise until `disconnect_all()`; clear the set in place, since `_TrackClose` holds it (#219) |
 | Let an `OSError` leave `generate()`'s walks, or narrow the CLI's handler back to `InitError` | `TestAnUnlistableProjectEndsInALine` | Convert the walks' errors to `InitError`, and catch `OSError` in `run_init_command` -- not `Exception` (#255) |
@@ -5469,7 +5477,7 @@ says, so a stale copy would size them from a string that no longer exists.
 | Put the override above the protected-segment check | `test_a_literal_protected_segment_still_asks` | Step 4 sits below step 2 |
 | Let the override cover an unmeasured call, or the host fallback | `test_an_unmeasured_call_is_not_argued_through`, `test_the_host_fallback_is_not_the_container` | `profile.measured` and `containment == CONTAINED` |
 | Restrict the fallback opt-in to one mode | `test_code_on_the_host_fallback[tiered-False]` | CE5: honoured under `tiered` and `contained` |
-| Report "host shell, no ask" under `always` | `test_under_always_the_fallback_pair_is_not_no_ask`, `test_the_badge_says_no_ask_exactly_when_the_gate_does_not_ask` | CE6: the badge follows the gate |
+| Report the host override under `always` | ~~`test_under_always_the_fallback_pair_is_not_no_ask`~~ superseded by `test_the_badge_discloses_the_host_override_in_every_mode`, `test_the_badge_says_no_ask_exactly_when_the_gate_does_not_ask` | CE6: the badge follows the gate |
 | Leave `contained` off the badge | `test_contained_is_reported_and_says_what_still_asks` | CE4 |
 | Drop `contained` from the vocabulary | `test_the_shipped_default_is_tiered`, `test_a_closed_vocabulary_lists_its_words` | All three spellings of the set move together |
 

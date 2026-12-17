@@ -806,29 +806,21 @@ def _section_sandbox(ctx: DoctorContext) -> list[str]:
         )
     else:
         reason_part = f" ({rt_reason})" if rt_reason else ""
-        if current_posture.allow_insecure_fallback:
-            if (
-                current_posture.auto_approve_fallback
-                and current_posture.shell_approval_mode != "always"
-            ):
-                fb = (
-                    "allow_insecure_sandbox_fallback AND "
-                    "auto_approve_sandbox_fallback are ON — commands run "
-                    "directly on this machine, as you, unisolated and unprompted"
-                )
-            else:
-                fb = (
-                    "allow_insecure_sandbox_fallback is ON — commands run "
-                    "directly on this machine, as you, with no filesystem or "
-                    "network isolation"
-                )
+        lines.append(f"  Container runtime: none available{reason_part}")
+    host = "ON" if current_posture.host_selectable else "off"
+    fallback = "ON" if current_posture.host_fallback_active else "off"
+    lines.append(f"  Host backend: {host}. Omitted-backend fallback: {fallback}.")
+    if current_posture.host_selectable or current_posture.host_fallback_active:
+        if current_posture.auto_approve_host_commands:
+            consent = "ordinary commands run unprompted even under always"
+        elif current_posture.shell_approval_mode == "never":
+            consent = "blocked because mode 'never' cannot request approval"
         else:
-            fb = (
-                "shell tools cannot run unless allow_insecure_sandbox_fallback "
-                "is true in config.yaml, and host fallback runs them directly "
-                "on this machine, unisolated"
-            )
-        lines.append(f"  Container runtime: none available{reason_part}; {fb}")
+            consent = "each command needs approval"
+        env = ("inherited environment and PATH" if current_posture.unisolated_host_active
+               else "scrubbed environment")
+        lines.append(f"  Host commands run as you with no filesystem or network "
+                     f"isolation, {env}, {consent}.")
 
     # Hardening & disk bounds
     h = current_posture.container_hardening
@@ -845,10 +837,10 @@ def _section_sandbox(ctx: DoctorContext) -> list[str]:
     fsize = f"{d.max_file_mb} MB" if d.max_file_mb else "off"
     floor = f"{d.min_free_mb} MB" if d.min_free_mb else "off"
     caps = f"container max_file={fsize}"
-    if current_posture.allow_insecure_fallback:
+    if current_posture.host_selectable or current_posture.host_fallback_active:
         reason = sandbox.fallback_limits_disabled_reason()
         host_cap = f"off ({reason})" if reason else fsize
-        caps += f", host fallback max_file={host_cap}"
+        caps += f", host max_file={host_cap}"
     lines.append(f"  Disk bounds: min_free={floor}, max_growth={growth}, {caps}")
 
     lines.append(f"  Shell approval mode: {current_posture.shell_approval_mode}")

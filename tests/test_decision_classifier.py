@@ -602,7 +602,7 @@ class TestWhatTheModelNeverSees:
         monkeypatch.setattr(config, "INERT_COMMANDS", ["ls"])
         set_posture(monkeypatch, shell_approval_mode=CLASSIFIED_MODE,
                     shell_classifier=settings(server.url),
-                    allow_insecure_fallback=True)
+                    allow_host_backend=True, allow_insecure_fallback=True)
         with patch("tools.builtin.shell.is_docker_available",
                    return_value=False):
             assert _shell_approval_check("shell",
@@ -786,7 +786,7 @@ class TestTheBadge:
     def test_classified_says_who_decides(self, server):
         reasons = dict(posture.Posture(
             shell_approval_mode="classified", allow_insecure_fallback=False,
-            auto_approve_fallback=False, allow_wsl_backend=False,
+            auto_approve_host_commands=False, allow_wsl_backend=False,
             allow_ssh_backend=False, allow_git_writes=False,
             redact_tool_outputs=True, redact_off_env=False,
             shell_classifier=settings(server.url)).unsafe_reasons())
@@ -797,7 +797,7 @@ class TestTheBadge:
     def test_an_unconfigured_classifier_says_it_asks(self):
         reasons = dict(posture.Posture(
             shell_approval_mode="classified", allow_insecure_fallback=False,
-            auto_approve_fallback=False, allow_wsl_backend=False,
+            auto_approve_host_commands=False, allow_wsl_backend=False,
             allow_ssh_backend=False, allow_git_writes=False,
             redact_tool_outputs=True, redact_off_env=False).unsafe_reasons())
         assert "none is configured" in reasons["shell: classified"]

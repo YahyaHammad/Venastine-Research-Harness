@@ -525,7 +525,7 @@ class TestTheRouteAndTheContainment:
         assert sandbox._route(_profile(), True, BACKEND_CONTAINER) == \
             sandbox.ROUTE_CONTAINER
         assert sandbox._route(_profile(HOST_READ), True, BACKEND_CONTAINER) \
-            == sandbox.ROUTE_HOST_READ
+            == sandbox.ROUTE_CONTAINER
 
     def test_the_unavailable_message_answers_about_ssh_only(self, ssh_off):
         """SS37. Offering the container's install instructions to a call
@@ -565,12 +565,12 @@ class TestNothingIsAutoApproved:
 
     def test_it_still_asks_when_the_fallback_auto_approval_is_on(
             self, ssh_on, monkeypatch):
-        """The hole this step exists above. `auto_approve_fallback` answers
+        """The hole this step exists above. `auto_approve_host_commands` answers
         BEFORE the capability rule, so a synthesized profile tuned to fail
         the last test would still have walked through this one."""
         set_posture(monkeypatch, allow_ssh_backend=True,
                     shell_approval_mode="tiered",
-                    allow_insecure_fallback=True, auto_approve_fallback=True)
+                    allow_host_backend=True, allow_insecure_fallback=True, auto_approve_host_commands=True)
         assert self._asks("pytest -x") is True
         assert self._asks("ls") is True
 
@@ -684,7 +684,7 @@ class TestTheCoercionIsStrict:
         assert declared_backend({"backend": value}) == BACKEND_CONTAINER
 
     def test_an_absent_field_is_the_container(self):
-        assert declared_backend({}) == BACKEND_CONTAINER
+        assert declared_backend({}) is None
 
     def test_a_non_dict_is_the_container(self):
         assert declared_backend(None) == BACKEND_CONTAINER
@@ -969,15 +969,17 @@ class TestTheDeclarationsThatDoNotApply:
         plain = sandbox._ssh_argv("curl https://x")
         assert "--network" not in " ".join(plain)
 
-    def test_the_tool_description_says_so(self):
-        description = shell.ShellParams.model_fields["backend"].description
+    def test_the_tool_description_says_so(self, ssh_on):
+        description = shell.advertised_schema(shell.TOOL_SCHEMA)[
+            "input_schema"]["properties"]["backend"]["description"]
         assert "requires_network" in description
         assert "DIFFERENT MACHINE" in description
 
-    def test_the_tool_description_warns_about_the_local_write(self):
+    def test_the_tool_description_warns_about_the_local_write(self, ssh_on):
         """The trap a model walks into: `write` saves here, the shell runs
         there."""
-        description = shell.ShellParams.model_fields["backend"].description
+        description = shell.advertised_schema(shell.TOOL_SCHEMA)[
+            "input_schema"]["properties"]["backend"]["description"]
         assert "LOCALLY" in description
 
 

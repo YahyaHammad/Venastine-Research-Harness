@@ -337,8 +337,8 @@ class TestTheRoundTripIsLossless:
         # 190 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 191 since batch 331:
         # `file_hook_write` (ROADMAP_v3 §143, HK2). 192:
-        # `allow_unisolated_sandbox_fallback`.
-        assert touched == 192, f"{touched} settable scalars, expected 192"
+        # `allow_unisolated_host_commands`.
+        assert touched == 194, f"{touched} settable scalars, expected 194"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

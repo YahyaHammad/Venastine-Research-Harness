@@ -250,6 +250,25 @@ class TestAnUpdateKeepsYourSettings:
         pristine = _read(install.live)
         return install.run(), pristine
 
+    def test_fallback_never_upgrades_to_host_authority(self, install):
+        _adopted(install)
+        for path in (install.shipped, install.yours):
+            for key in ("allow_host_backend", "auto_approve_wsl_commands",
+                        "auto_approve_host_commands", "allow_unisolated_host_commands"):
+                _drop(str(path), key)
+            old = "true" if path == install.yours else "false"
+            _write(path, _read(path) + f"\nauto_approve_sandbox_fallback: {old}\n"
+                   f"allow_unisolated_sandbox_fallback: {old}\n")
+        _set_scalar(str(install.yours), "allow_insecure_sandbox_fallback", True)
+        install.bump("0.3.0")
+        report = install.run()
+        assert "Old fallback permissions" in "\n".join(report.lines())
+        after = config_schema.read_document(str(install.live))
+        assert after["allow_insecure_sandbox_fallback"] is True
+        for key in ("allow_host_backend", "auto_approve_host_commands",
+                    "allow_unisolated_host_commands", "auto_approve_wsl_commands"):
+            assert after[key] is False
+
     def test_your_value_survives_and_an_untouched_default_moves(self, install):
         """Both halves in one test, because either alone is the wrong
         design: a merge that keeps everything never delivers a better
