@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## Each model can have its own tuning profile (batch number set at merge, ROADMAP_v4 §169)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`/profile` is a TUI-only command** | `test_the_cli_lacks_only_what_it_says_why_it_lacks`, `test_the_cli_names_it_as_tui_only` | MP6. The list of commands the CLI lacks gains `profile`; a later TUI-only command adds itself to it the same way |
+| **Compaction and the agent loop read the model's profile** | `test_a_fraction_moves_this_models_trigger`, `test_a_profile_turns_the_line_on_for_its_model` | MP4. A test that patches `config.COMPACTION_TRIGGER_FRACTION` or `config.SHOW_LIMITS_TO_MODEL` still works, because an empty profile reads them; one that writes a profile goes through `core.model_profiles`, whose store `conftest.py` redirects per test |
+| **The model table splits a setup by profile** | `test_two_profiles_are_two_rows` | MP5. `model_table.Setup` gains `profile`, `()` for a run that recorded none, so runs from before §169 stay in one row |
+
 ## A claim is tested by looking for what would show it false (batch number set at merge, ROADMAP_v4 §168)
 
 | Change | Test | Fix |

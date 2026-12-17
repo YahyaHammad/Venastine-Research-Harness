@@ -54,6 +54,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§164. A research pass can report a problem with what it was given, and the report links them** - **(BUILT on branch `claude/report-problem`; off by default; batch number set at merge)** (a pass that could not read a source, found its instructions contradicting each other or was missing a tool had nowhere to say so but its own answer, where it reads as part of the research)
 - **§165. A conversation can forget one of its own memories, and a memory can say when it stops applying** - **(BUILT on branch `claude/forget-memory`; off by default; batch number set at merge)** (the model could add a memory with `remember` and never remove one, and the memory list it is shown carried no way to name a single memory, so a stale fact stayed until the user ran `/forget`)
 - **§168. A claim is tested by looking for what would show it false** - **(BUILT on branch `claude/falsification-pass`; off by default; batch number set at merge)** (ROADMAP_v3 §114, the owner's FP1-FP4 of 2026-12-05: nothing in the pipeline looked for evidence against a claim, so a claim stated past what its sources show could reach HIGH unchallenged)
+- **§169. Each model can have its own tuning profile** - **(BUILT on branch `claude/model-profiles`; nothing changes until a profile is set; batch number set at merge)** (the report's P10, the owner's MP1-MP6 of 2026-12-17: one value in config.yaml has to suit every model, though the report found the same setting helps one model and hurts another)
 
 ---
 
@@ -750,3 +751,42 @@ that the rule deciding what a finding does should live in code, written before t
 - **The source list is cut at 100.** A run that read more lists the first 100 in sorted order;
   `fetch_url` still reads any page the run holds.
 - **Not compared on real models.** FP4 needs the §115 arm with the key on.
+
+## §169. Each model can have its own tuning profile
+
+**From the report's P10, decided by the owner on 2026-12-17 and built on branch
+`claude/model-profiles`** (2026-12-17). The report found that the same harness setting helps one
+model and hurts another: telling a small model how many steps are left helps it plan, and a model
+with a short window wants to fold its thread earlier. config.yaml holds one value for all of them,
+so it has to pick a side. A profile is a short list of settings kept for one (provider, model).
+
+### Decisions (MP1-MP6, the owner's defaults of 2026-12-17)
+
+| # | Decision |
+|---|---|
+| **MP1** | **Profiles live in the user's folder, `~/.config/venastine/model_profiles.json`, never in the repository**, keyed on `provider|model` like `model_windows.json` (§44), because a profile names a provider and a model and the project keeps those out of tracked files (§116). Read at call time, versioned, written atomically, and an unreadable file reads as no profile |
+| **MP2** | **A fixed list in code says what a profile may set, and it holds only performance settings.** Approvals, presets, permissions, network, sandbox and output policy are not on it and cannot be added through the file: an unlisted name is refused on write and ignored on read, and so is a value its check refuses. Widening the list is a code change with a test |
+| **MP3** | **Nothing changes until a profile is set.** An empty store answers every read with the config.yaml value |
+| **MP4** | **A profile wins over config.yaml for its own model only.** Another model, a critic or an agent that pins its own model reads its own profile. `compaction_trigger_fraction` moves only the derived trigger: config.yaml's floor and cap on headroom still hold, and a `/trigger` or a configured `trigger_tokens` still wins |
+| **MP5** | **A run records the profiles it used**, under each model in its settings record and only when one is set, so runs from before profiles stay comparable (§168's reason). The §116 model table splits a setup by the main model's profile and shows it on the row, which is where the owner asked for the table to sit beside the profiles |
+| **MP6** | **The user sets a profile with `/profile`** in the TUI: no arguments shows every setting and where its value comes from, `/profile <setting> <value>` sets one, `/profile <setting> default` drops one and `/profile clear` drops all. The first settings are `show_limits_to_model` (§161) and `compaction_trigger_fraction`; §170 adds the pass-prompt detail and §171 the tool shaping, each with the change that reads it |
+
+### Built (branch `claude/model-profiles`)
+
+- **`core/model_profiles.py`** (new): the store, the list of settings with their checks, the one
+  reader every caller uses, and what `/profile` shows (MP1-MP4).
+- **`core/compaction.py`**: `headroom_for` takes a fraction, and `derived_trigger` passes the
+  model's. **`core/loop.py`**: the limits line follows the running model's profile (MP4).
+- **`core/reasoning/run_settings.py`**, **`core/reasoning/model_table.py`**: the profile in the
+  settings record, and a row per profile (MP5).
+- **`core/commands.py`**, **`tui/app.py`**: `/profile`, TUI only like `/window` (MP6).
+- **Tests**: `tests/test_model_profiles.py` (46).
+
+### Gap register (§169)
+
+- **No settings yet for the pass prompts or tool descriptions.** They arrive with the changes that
+  read them (§170, §171), so no setting is ever stored that nothing reads.
+- **No CLI command.** The CLI has neither `/window` nor `/profile`; the file can be edited by hand,
+  and anything unlisted in it is ignored.
+- **Not compared on real models.** Which values suit which model is what the §116 table and a §115
+  study are for; the defaults are config.yaml's until someone measures otherwise.

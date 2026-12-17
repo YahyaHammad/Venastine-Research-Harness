@@ -7258,6 +7258,46 @@ def _k(n: int) -> str:
     return f"{n:,}"
 
 
+def _cmd_profile(app: VenastineApp, args: str) -> None:
+    """Show, set or clear this model's tuning profile (ROADMAP_v4 §169).
+
+    Bound to (provider, model) and remembered, /window's lifetime and for
+    its reason. Everything that decides what a profile may hold is in
+    core/model_profiles.py: this only reads the words and says what
+    happened, so the allowlist cannot be widened from the shell (MP2).
+    """
+    from core import model_profiles
+
+    words = args.split()
+    pair = f"{app.provider_name} | {app.model}"
+    if not words:
+        app._transcript.write_system(
+            model_profiles.report(app.provider_name, app.model))
+        return
+    if words == ["clear"] or (len(words) == 2 and words[1] == "default"):
+        name = None if words == ["clear"] else words[0]
+        outcome = model_profiles.clear(app.provider_name, app.model, name)
+        what = "profile" if name is None else name
+        if outcome == "removed":
+            app._transcript.write_system(
+                f"Cleared {what} for {pair}; config.yaml applies.")
+        elif outcome == "absent":
+            app._transcript.write_system(f"No {what} was set for {pair}.")
+        else:
+            app._transcript.write_error(f"The {what} could not be cleared.")
+        return
+    if len(words) != 2:
+        app._transcript.write_error(
+            "Usage: /profile [setting value|setting default|clear]")
+        return
+    saved, message = model_profiles.set_value(
+        app.provider_name, app.model, words[0], words[1])
+    if saved:
+        app._transcript.write_system(message)
+    else:
+        app._transcript.write_error(f"/profile: {message}")
+
+
 def _cmd_window(app: VenastineApp, args: str) -> None:
     """Say what this model's context window really is, and remember it.
 
@@ -10294,6 +10334,7 @@ def register_builtin_commands() -> None:
         bind("research", _cmd_research),
         bind("compact", _cmd_compact),
         bind("window", _cmd_window),
+        bind("profile", _cmd_profile),
         bind("trigger", _cmd_trigger),
         bind("network", _cmd_network),
         bind("usage", _cmd_usage),

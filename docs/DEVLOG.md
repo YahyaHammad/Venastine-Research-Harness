@@ -37998,3 +37998,33 @@ test that reads the critic's passes off the orchestrator matched only a call who
 in it, so the first version of Pass 5b, called with its input built inline, reached the critic without
 PRIVACY.md naming it and without the test noticing; `test_question_guide`'s looser pattern caught it.
 The input is now built on its own line, which the privacy test reads.
+
+## Batch (number set at merge) -- Each model can have its own tuning profile (ROADMAP_v4 §169, MP1-MP6) (2026-12-17)
+
+**Found.** Every setting that tunes how well a model works, such as `show_limits_to_model` and
+`compaction_trigger_fraction`, was one value in config.yaml for every model. The report's P10 found
+the same setting helping one model and hurting another, so one global value had to pick a side.
+
+**Decided with the owner.** The owner took the defaults on 2026-12-17: profiles in the user's folder
+beside `model_windows.json`, never the repository (MP1); a fixed list in code of performance settings
+only, so a profile cannot loosen approvals, presets or policy (MP2); set with a command, with the
+§116 model table beside it (MP5, MP6); first settings the limits line, the fold point, and later the
+pass-prompt detail and the tool shaping.
+
+**Built.** `core/model_profiles.py` (the store, the list, one reader); `derived_trigger` and the
+limits line read the running model's profile; runs record the profile under each model, only when
+one is set; the model table splits a setup by profile; `/profile` in the TUI. The pass-prompt and
+tool settings come with the changes that read them (§170, §171), so no setting is stored that
+nothing reads.
+
+**Verification.** Full suite: 14,221 passed, 61 skipped, 12 failed, all host-only (10 Landlock
+self-tests in `test_confine.py`, 2 uv runs in `test_installers.py`, as on every branch since §151).
+Twelve deliberate breakages of the new code (the list check on read and on write, the default, the
+fraction's bounds, the loop's and compaction's reads, the run record, the table split, clear, the
+store path, the off parse, the headroom default) each failed a test. ruff, bandit (no count grew),
+the version and change-ledger checks pass; gitleaks finds only the public `hf_oauth_client_id`;
+CodeQL's security-and-quality suite reports the same 197 non-test alerts as §168.
+
+**Learned.** A list in a docstring is a convention and a list that every read is filtered through is
+a boundary. The profile's file is hand-editable, so the only way to keep "performance only" true was
+to drop an unlisted key on every read, not only refuse it on write.

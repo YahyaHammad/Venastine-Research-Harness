@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 
-from core import usage_view
+from core import model_profiles, usage_view
 from core.reasoning import pipeline_storage
 from core.reasoning.json_retry import CORRECTIVE_TAIL
 
@@ -44,11 +44,17 @@ class Setup:
     effort: str | None
     critic: tuple | None = None
     ensemble: tuple = ()
+    #: ROADMAP_v4 §169 (MP5): the main model's profile as the run recorded
+    #: it, as sorted (name, value) pairs. Part of the setup, so runs under
+    #: two profiles are two rows and a profile can be judged by its runs.
+    profile: tuple = ()
 
     def lines(self) -> list[str]:
         effort = (AUTO_EFFORT if self.effort in (None, "", "auto")
                   else self.effort)
         lines = [f"{_label(self.provider, self.model)}, effort {effort}"]
+        if self.profile:
+            lines.append("  profile: " + model_profiles.summary(dict(self.profile)))
         if self.critic is not None:
             lines.append(f"  critic: {_label(*self.critic)}")
         if self.ensemble:
@@ -92,9 +98,12 @@ def setup_of(attempt) -> Setup | None:
     critic = _pair(models.get("critic"))
     ensemble = tuple(_pair(member) for member in models.get("ensemble") or ()
                      if isinstance(member, dict))
+    profile = primary.get("profile")
     return Setup(main[0], main[1], primary.get("effort"),
                  critic=None if critic in (main, (None, None)) else critic,
-                 ensemble=ensemble)
+                 ensemble=ensemble,
+                 profile=(tuple(sorted(model_profiles.cleaned(profile).items()))
+                          if isinstance(profile, dict) else ()))
 
 
 def corrections(trace) -> int:

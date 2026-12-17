@@ -38,6 +38,8 @@ length where they live:
     mcp_client/config.py      known_mcp_servers.json  versioned, with F3's
                               legacy-v1 re-ask arm
     core/model_windows.py     model_windows.json      versioned, fail soft
+    core/model_profiles.py    model_profiles.json     versioned, fail soft,
+                              listed keys only (§169)
     tui/preferences.py        ui_preferences.json     versioned, fail soft,
                               read-modify-write (RM4)
 

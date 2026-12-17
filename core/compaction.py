@@ -37,7 +37,14 @@ import threading
 from typing import Optional
 
 import config
-from core import agent_activity, config_loader, model_windows, session, usage_view
+from core import (
+    agent_activity,
+    config_loader,
+    model_profiles,
+    model_windows,
+    session,
+    usage_view,
+)
 from storage import THREAD_KIND_SUBAGENT
 
 logger = logging.getLogger(__name__)
@@ -319,7 +326,7 @@ def context_limit(model: str, provider_name: Optional[str] = None) -> int:
     return window
 
 
-def headroom_for(window: int) -> int:
+def headroom_for(window: int, fraction: Optional[float] = None) -> int:
     """Tokens held between the trigger and `window` -- a CLAMPED share.
 
     THE HEADROOM IS THE POINT, and batch 119 is where that got said out
@@ -375,7 +382,12 @@ def headroom_for(window: int) -> int:
     # ABOVE int(0.90 * 262144). One token is harmless and an arithmetic
     # identity that holds only approximately is not -- every documented
     # table would be off by one with nothing to point at.
-    share = window - int(config.COMPACTION_TRIGGER_FRACTION * window)
+    # ROADMAP_v4 §169 (MP4): a model's profile may set its own fraction;
+    # the clamps below are config.yaml's for every model, so a profile can
+    # move the trigger but never past the floor or the cap.
+    if fraction is None:
+        fraction = config.COMPACTION_TRIGGER_FRACTION
+    share = window - int(fraction * window)
     floor = config.COMPACTION_MIN_HEADROOM_TOKENS
     cap = config.COMPACTION_MAX_HEADROOM_FRACTION * window
     return int(min(max(share, floor), cap))
@@ -587,7 +599,9 @@ def derived_trigger(model: str, provider_name: Optional[str] = None) -> int:
     missing was never a number.
     """
     window = context_limit(model, provider_name)
-    share = window - headroom_for(window)
+    share = window - headroom_for(
+        window, model_profiles.value(provider_name, model,
+                                     "compaction_trigger_fraction"))
     floor = _dependent_floor()
     trigger = max(1, share, floor)
     _warn_if_the_floor_left_no_room(model, provider_name, window, share,

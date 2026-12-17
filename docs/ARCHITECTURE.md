@@ -111,7 +111,7 @@ Venastine Research Harness/
 │   └── change_ledger.py            # ROADMAP_v4 §154 (CL1-CL5, branch `claude/change-ledger`): `check` validates every `docs/changes/<slug>.jsonl`
 │   └── prepublish-check.mjs        # package.json's `prepublishOnly` gate, so a non-zero exit aborts the publish
 │
-├── tests/                          # 14248 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
+├── tests/                          # 14294 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
 │   ├── test_suite_isolation.py     # 23 tests -- the root conftest's throwaway home in force…
 │   ├── test_json_store.py          # 9 tests -- `read_regular_text` refuses a FIFO without blocking and a link to /dev/zero without reading it, each in a child capped at 1 GiB and 20 s so a regression fails instead of hanging, plus every reader of cloned content end to end (#214)
 │   ├── test_installers.py          # 62 tests -- install.sh, install.ps1 and the shared installer: ref resolution, archive checks, the runtime build (uv when present), one launch at a time, and the command put on PATH
@@ -276,6 +276,7 @@ Venastine Research Harness/
 │   ├── test_prompt_cache.py        # 19 tests -- ROADMAP_v4 §151 (PC1-PC4): an Anthropic request marks the last tool, the end of the stable system base and the newest message's last markable block
 │   ├── test_repeat_failures.py     # 11 tests -- ROADMAP_v4 §152 (RF1-RF4): only a result with an `error` key is a failure
 │   ├── test_limits_line.py         # 15 tests -- ROADMAP_v4 §161 (LS1-LS4): off by default, shown only from a quarter of a limit left, on the newest tool result and never the system prompt, the caps still stop
+│   ├── test_model_profiles.py      # 46 tests -- ROADMAP_v4 §169 (MP1-MP6): user-tier store, only listed performance settings kept, config.yaml when unset, a profile wins for its own model only, runs record it and the model table splits by it, /profile
 │   ├── test_report_problem.py      # 31 tests -- ROADMAP_v4 §164 (PB1-PB5): off by default, offered only to a research pass, one trace line per problem with repeats and a cap refused, problems.md linked from the top of report.md and the scout report
 │   ├── test_tool_error_templates.py # 18 tests -- ROADMAP_v4 §153 (TE1-TE5): a missing required argument and a value outside an enum (also in anyOf or $ref) are named, the value sent never is
 │   ├── test_prompt_tier_boundary.py # 19 tests -- ROADMAP_v4 §151 (PC2): the stable base is the cached prefix of every assembly, the agent-built one included
@@ -350,6 +351,7 @@ Venastine Research Harness/
 │   ├── pipeline_models.py          # §45 SQ7: the remembered /critic and /embedder pairs, and since ROADMAP_v3 §57 the /submodel pair a spawned subagent runs on (no config tier)
 │   ├── session.py                 # ROADMAP_v2 §21's revisit, halved in batch 44: the EPHEMERAL /trigger override, bound to a (provider, model) pair
 │   ├── model_windows.py           # ROADMAP_v2 §44 (WS6): the remembered context window per (provider, model), user-tier, outranking both the provider query and MODEL_CONTEXT_WINDOWS. Its own module because core/compaction.py reads it…
+│   ├── model_profiles.py          # ROADMAP_v4 §169 (MP1-MP6): a tuning profile per (provider, model), user-tier beside model_windows.json; a fixed list in code of performance settings only, read through one function, config.yaml's value when unset
 │   ├── presets.py                 # ROADMAP_v3 §141 (CP7, CP8): what a launch says about its preset (the [preset] line, with hardened's known breakages from the preset's own figures, and custom's base and moved keys), the sidebar's…
 │   ├── prompt_cache.py            # ROADMAP_v4 §151 (PC1-PC4): where a request to Claude marks its cache breakpoints
 │   ├── provider_errors.py         # which provider failures a model call is retried for (a connection error, 408/409/429/5xx, an error event inside a stream that had already opened), the backoff before a retry, and the one-line…
