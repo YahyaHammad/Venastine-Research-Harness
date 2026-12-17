@@ -2893,7 +2893,8 @@ class RunAgentLoop:
             # be told to spawn a subagent it will not be given.
             _callable_only, _granted = advertisement_facts(authorization)
             system_prompt = system_prompts.pass_prompt(
-                pass_id, callable_only=_callable_only, granted=_granted)
+                pass_id, callable_only=_callable_only, granted=_granted,
+                provider_name=provider_name, model=model)
             response = None
             for event in RunAgentLoop._run(
                 memory, system_prompt, provider_name, model, context,

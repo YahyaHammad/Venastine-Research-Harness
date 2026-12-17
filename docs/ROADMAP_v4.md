@@ -55,6 +55,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§165. A conversation can forget one of its own memories, and a memory can say when it stops applying** - **(BUILT on branch `claude/forget-memory`; off by default; batch number set at merge)** (the model could add a memory with `remember` and never remove one, and the memory list it is shown carried no way to name a single memory, so a stale fact stayed until the user ran `/forget`)
 - **§168. A claim is tested by looking for what would show it false** - **(BUILT on branch `claude/falsification-pass`; off by default; batch number set at merge)** (ROADMAP_v3 §114, the owner's FP1-FP4 of 2026-12-05: nothing in the pipeline looked for evidence against a claim, so a claim stated past what its sources show could reach HIGH unchallenged)
 - **§169. Each model can have its own tuning profile** - **(BUILT on branch `claude/model-profiles`; nothing changes until a profile is set; batch number set at merge)** (the report's P10, the owner's MP1-MP6 of 2026-12-17: one value in config.yaml has to suit every model, though the report found the same setting helps one model and hurts another)
+- **§170. A model can be given a worked example and a checklist for each JSON pass** - **(BUILT on branch `claude/pass-examples`; only for a model whose profile asks for it; batch number set at merge)** (the report's P11, the owner's PX1-PX5 of 2026-12-17: the JSON pass prompts state their rules once and show no answer, and a small model that has never seen a good answer gets the shape wrong more often than a frontier model does)
 
 ---
 
@@ -784,9 +785,47 @@ so it has to pick a side. A profile is a short list of settings kept for one (pr
 
 ### Gap register (§169)
 
-- **No settings yet for the pass prompts or tool descriptions.** They arrive with the changes that
-  read them (§170, §171), so no setting is ever stored that nothing reads.
+- **No setting yet for the tool descriptions.** It arrives with the change that reads it (§171), so
+  no setting is ever stored that nothing reads. §170 added `pass_prompts`.
 - **No CLI command.** The CLI has neither `/window` nor `/profile`; the file can be edited by hand,
   and anything unlisted in it is ignored.
 - **Not compared on real models.** Which values suit which model is what the §116 table and a §115
   study are for; the defaults are config.yaml's until someone measures otherwise.
+
+## §170. A model can be given a worked example and a checklist for each JSON pass
+
+**From the report's P11, decided by the owner on 2026-12-17 and built on branch
+`claude/pass-examples`** (2026-12-17). The nine passes whose reply is parsed as JSON state their rules
+once and never show an answer that follows them. A frontier model fills the shape from the rules
+alone; the report found smaller models getting the shape wrong more often, and spending a corrective
+retry (§99) to fix it. The longer prompt costs tokens on every pass, so it is a per-model choice.
+
+### Decisions (PX1-PX5, the owner's defaults of 2026-12-17)
+
+| # | Decision |
+|---|---|
+| **PX1** | **Each JSON pass gets one worked example and a short checklist, in its own file** under `prompts/elaborated/`, named for the pass. The JSON passes are the ones `payload_validation.SPECS` knows (0, 2, 3a, 3b, 3c, 4, 5b, 6a, 6b); a pass with no file keeps its short prompt |
+| **PX2** | **A model gets them only when its profile says `pass_prompts: elaborated`** (§169). `short`, the default, sends the prompt unchanged, and there is no config.yaml key: the longer prompt is something a model earns by measurement, not a global switch |
+| **PX3** | **The critic follows its own profile.** The prompt is built for the (provider, model) that runs the pass, so a critic routed to another model (§11) gets that model's choice. The addition goes after the pass's own text and before the catalogs, so for one model the system prompt is the same on every pass of a kind and §151's cached prefix holds |
+| **PX4** | **Each example is a payload its pass's own validator accepts**, tested, so an example cannot teach a shape the pipeline then refuses. The checklist restates rules the pass prompt already gives and adds none; each file says the rules above it win |
+| **PX5** | **The examples are made up and say so.** One invented town (Harrowmere) and one question run through all nine, with every source at example.org. Each file says never to cite the example or carry its names, dates or numbers into an answer, and none holds a tool call a model could copy. The owner reviews the examples in the pull request |
+
+### Built (branch `claude/pass-examples`)
+
+- **`prompts/elaborated/`** (new): nine files, one per JSON pass, each a worked example and a
+  checklist (PX1, PX4, PX5).
+- **`prompts/system_prompts.py`**: `pass_prompt` takes the running provider and model and adds the
+  pass's file when that model's profile says `elaborated` (PX2, PX3).
+- **`core/model_profiles.py`**: the `pass_prompts` setting, `short` or `elaborated` (PX2).
+- **`core/loop.py`**: `stream_deep_research_mode` hands its provider and model to the prompt (PX3).
+- **Tests**: `tests/test_pass_examples.py` (88).
+
+### Gap register (§170)
+
+- **Not compared on real models.** Whether a small model does better with the examples is a §115
+  study arm per profile value, read through the §116 model table; until then `short` stays the
+  default for every model.
+- **One example per pass.** A second example in another domain would show more of the range, at
+  twice the tokens; the report suggested one, and a second waits for the numbers.
+- **Pass 1 and the final synthesis have none.** They write prose, which no validator shapes, so a
+  worked answer would only add length.

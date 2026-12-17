@@ -111,7 +111,7 @@ Venastine Research Harness/
 │   └── change_ledger.py            # ROADMAP_v4 §154 (CL1-CL5, branch `claude/change-ledger`): `check` validates every `docs/changes/<slug>.jsonl`
 │   └── prepublish-check.mjs        # package.json's `prepublishOnly` gate, so a non-zero exit aborts the publish
 │
-├── tests/                          # 14294 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
+├── tests/                          # 14382 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
 │   ├── test_suite_isolation.py     # 23 tests -- the root conftest's throwaway home in force…
 │   ├── test_json_store.py          # 9 tests -- `read_regular_text` refuses a FIFO without blocking and a link to /dev/zero without reading it, each in a child capped at 1 GiB and 20 s so a regression fails instead of hanging, plus every reader of cloned content end to end (#214)
 │   ├── test_installers.py          # 62 tests -- install.sh, install.ps1 and the shared installer: ref resolution, archive checks, the runtime build (uv when present), one launch at a time, and the command put on PATH
@@ -131,6 +131,7 @@ Venastine Research Harness/
 │   ├── test_output_writer.py       # 27 tests -- ROADMAP §12 artifact file layout, contents, None guard, tier counts
 │   ├── test_artifact_links.py      # 29 tests -- ROADMAP_v3 §129 (AW1-AW4): a hard link planted at report.md, trace.md, 00_plan.md, claim_graph.html, the chart, sources/index.json or a source's text is replaced and its file keeps its bytes, and a symbolic link too (skipped where none can be made)
 │   ├── test_paging.py              # 122 tests -- ROADMAP_v3 §51 (PG1-PG9): paging for the three network tools
+│   ├── test_pass_examples.py       # 88 tests -- ROADMAP_v4 §170 (PX1-PX5): a file for every JSON pass and no other, each example accepted by its pass's validator, made up and example.org only with no tool call, added only for a model whose profile says elaborated, the critic by its own profile
 │   ├── test_redact_before_cut.py   # 180 tests -- ROADMAP_v3 §52 (RB1-RB4): `fetch_url` redacts the whole body before it is cut into pages, so a credential straddling character 5,000 is replaced while it is still one string
 │   ├── test_net_common.py          # 28 tests -- ROADMAP_v3 §52 (RB5-RB6): the TTL cache the three network tools share, which had no direct tests at all before this
 │   ├── test_robots_txt.py          # 47 tests -- batch 315 (ROADMAP_v3 §136) adds that a research run's settings record `respect_robots_txt` and a comparison refuses two runs that differ in it
@@ -415,7 +416,7 @@ Venastine Research Harness/
 │       └── scholar.py             # §45 SQ5/SQ9: OpenAlex. Peer review, cohort citation percentile, author standing
 │
 ├── prompts/
-│   ├── system_prompts.py          # loads every pass's .md file into passes_prompts dict
+│   ├── system_prompts.py          # loads every pass's .md file into passes_prompts dict; pass_prompt() adds a JSON pass's elaborated/ file for the running model when its profile asks (§170)
 │   ├── universal_system_prompt    # preamble prepended to EVERY pass's prompt
 │   ├── untrusted_content          # §32 A8: the injection-defence paragraph, in ONE copy — appended to the preamble above AND to core.loop.DEFAULT_SYSTEM_PROMPT, each with its own closing sentence naming where its instructions come…
 │   ├── preliminary_plan.md        # Pass 0
@@ -431,6 +432,7 @@ Venastine Research Harness/
 │   ├── agent_baseline.md          # §115 ME3: a study's agent baseline -- under the injection defence with its own instruction source, NOT the universal preamble
 │   ├── agent_baseline_push.md     # §115 ME3: the follow-up agent-pushed sends after each answer
 │   ├── confidence_tiers.md        # documentation ONLY -- Pass 5 has no live prompt
+│   ├── elaborated/                # ROADMAP_v4 §170 (PX1-PX5): pass_0.md ... pass_6b.md, one made-up worked example and a checklist per JSON pass, appended only for a model whose profile says pass_prompts: elaborated
 │   └── annotate.md                # documentation ONLY -- Pass 6c is templated, not a live prompt
 │
 ├── security/

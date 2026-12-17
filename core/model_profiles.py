@@ -58,6 +58,11 @@ logger = logging.getLogger(__name__)
 
 STORE_VERSION = 1
 
+#: §170's two values for `pass_prompts`.
+SHORT = "short"
+ELABORATED = "elaborated"
+PASS_PROMPT_CHOICES = (SHORT, ELABORATED)
+
 
 @dataclass(frozen=True)
 class Setting:
@@ -87,6 +92,15 @@ def _parse_bool(text: str) -> bool:
 
 def _is_bool(value) -> bool:
     return isinstance(value, bool)
+
+
+def _parse_choice(*choices: str) -> Callable[[str], str]:
+    def parse(text: str) -> str:
+        lowered = text.strip().lower()
+        if lowered not in choices:
+            raise ValueError("takes " + " or ".join(choices) + ".")
+        return lowered
+    return parse
 
 
 def _parse_fraction(text: str) -> float:
@@ -124,6 +138,15 @@ SETTINGS: dict[str, Setting] = {
             help="how full this model's window gets before a thread folds",
             parse=_parse_fraction, valid=_is_fraction,
             default=lambda: config.COMPACTION_TRIGGER_FRACTION),
+        # ROADMAP_v4 §170 (PX2). No config.yaml key: short is the shipped
+        # prompt, and a model gets the longer one only by its own profile.
+        Setting(
+            name="pass_prompts",
+            help="short, or elaborated: each JSON research pass's prompt "
+                 "with a made-up worked example and a checklist (§170)",
+            parse=_parse_choice(*PASS_PROMPT_CHOICES),
+            valid=lambda value: value in PASS_PROMPT_CHOICES,
+            default=lambda: SHORT),
     )
 }
 
