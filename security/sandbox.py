@@ -12,8 +12,13 @@ Cross-platform command sandboxing with two backends:
 2. **Subprocess + hardening** (fallback) — weak isolation. Requires
    explicit opt-in via config.ALLOW_INSECURE_SANDBOX_FALLBACK.
    Filesystem isolation is NOT enforced (absolute paths can escape the
-   workspace). Network cannot be restricted. CPU/memory limits are
-   Unix-only (rlimit); Windows relies on wall-clock timeout only.
+   workspace). Network cannot be restricted. CPU/memory/file-size limits
+   are Unix-only (rlimit); Windows relies on wall-clock timeout and
+   disk_guard. Optional opt-in via config.ALLOW_UNISOLATED_SANDBOX_FALLBACK
+   (effective ONLY when ALLOW_INSECURE_SANDBOX_FALLBACK is also enabled)
+   skips environment scrubbing and Unix rlimits on ROUTE_FALLBACK (one-shot
+   and background/monitor sessions) while keeping process-tree reclamation,
+   stdin=DEVNULL, timeout, disk_guard, and Windows CWD lookup protection.
 
 3. **WSL** (ROADMAP_v3 §49, slice 3) — a real Linux userland, and NO
    isolation at all. Requires explicit opt-in via
@@ -3011,8 +3016,9 @@ def _scrubbed_env() -> dict:
     """Return a minimal environment with no API keys or secrets."""
     env = {}
     for key in _SAFE_ENV_KEYS:
-        if key in os.environ:
-            env[key] = os.environ[key]
+        value = os.environ.get(key)
+        if value is not None:
+            env[key] = value
     if platform.system() != "Windows":
         env["PATH"] = "/usr/bin:/bin"
     else:
@@ -3020,6 +3026,53 @@ def _scrubbed_env() -> dict:
         # bare executable names out of an untrusted workspace CWD before PATH.
         env["NoDefaultCurrentDirectoryInExePath"] = "1"
     return env
+
+
+# Harness-internal environment prefixes and exact names stripped even when
+# `allow_unisolated_sandbox_fallback` is active, so host-fallback children
+# never inherit harness control variables or askpass coordinates.
+_FALLBACK_STRIPPED_ENV_PREFIXES = ("VENASTINE_", "AGENT_", "VEN_ASKPASS_")
+_FALLBACK_STRIPPED_ENV_KEYS = frozenset({"APP_DB_PATH"})
+
+
+def _unisolated_fallback_env() -> dict:
+    """Host environment for ROUTE_FALLBACK when both
+    `allow_insecure_sandbox_fallback` and `allow_unisolated_sandbox_fallback`
+    are enabled: a snapshot of `os.environ` minus harness-internal control
+    variables, always preserving `NoDefaultCurrentDirectoryInExePath=1` on
+    Windows (ROADMAP_v3 §146).
+    """
+    env = {}
+    is_windows = platform.system() == "Windows"
+    # os.environ.copy() enumerates keys and then indexes each one. A
+    # concurrent unset between those steps raises KeyError. Take the keys
+    # first and skip vanished values, preserving deliberately empty strings.
+    source = os.environ
+    for key in tuple(source):
+        upper = key.upper()
+        if upper.startswith(_FALLBACK_STRIPPED_ENV_PREFIXES):
+            continue
+        if upper in _FALLBACK_STRIPPED_ENV_KEYS:
+            continue
+        if is_windows and upper == "NODEFAULTCURRENTDIRECTORYINEXEPATH":
+            # Drop any case-variant before writing the canonical key below so
+            # Windows CreateProcess never sees duplicate or empty entries.
+            continue
+        value = source.get(key)
+        if value is not None:
+            env[key] = value
+    if is_windows:
+        env["NoDefaultCurrentDirectoryInExePath"] = "1"
+    return env
+
+
+def _fallback_env() -> dict:
+    """Environment for ROUTE_FALLBACK (one-shot and background/monitor
+    sessions). Scrubbed unless BOTH `allow_insecure_sandbox_fallback` and
+    `allow_unisolated_sandbox_fallback` are enabled in the frozen posture."""
+    if posture.current().unisolated_fallback_active:
+        return _unisolated_fallback_env()
+    return _scrubbed_env()
 
 
 # ---------------------------------------------------------------------------
@@ -3915,18 +3968,41 @@ def _unix_resource_limits(
     return _set_limits
 
 
+def fallback_limits_disabled_reason() -> str | None:
+    """Why a host fallback gets no rlimits, shared by execution and diagnostics."""
+    if posture.current().unisolated_fallback_active:
+        return "unisolated"
+    if platform.system() == "Windows":
+        return "Windows"
+    return None
+
+
+def _fallback_preexec(
+    cpu_seconds: Optional[int] = None,
+) -> Optional[Callable[[], None]]:
+    """Unix resource limits for ROUTE_FALLBACK, or None when unisolated
+    fallback is active (both `allow_insecure_sandbox_fallback` and
+    `allow_unisolated_sandbox_fallback` on) or on Windows."""
+    if fallback_limits_disabled_reason() is not None:
+        return None
+    if cpu_seconds is None:
+        return _unix_resource_limits()
+    return _unix_resource_limits(cpu_seconds=cpu_seconds)
+
+
 def _run_subprocess_fallback(
     command: str,
     workspace_dir: str,
     shell_binary: str,
 ) -> dict:
-    """Run a command via subprocess with shell interpretation, scrubbed
-    env, timeout, and platform-specific resource limits.
+    """Run a command via subprocess with shell interpretation, timeout,
+    disk_guard, and (unless `unisolated_fallback_active`) scrubbed env and
+    Unix resource limits.
 
     WARNING: no filesystem isolation — absolute paths can escape the
     workspace. No network restriction. This is the insecure fallback.
     """
-    preexec = _unix_resource_limits()
+    preexec = _fallback_preexec()
 
     # ITS OWN PROCESS GROUP ON POSIX, so the timeout path below can
     # signal the GROUP. Without it the shell was killed and its
@@ -3949,7 +4025,7 @@ def _run_subprocess_fallback(
         proc = subprocess.Popen(
             [shell_binary, "-c", command],
             cwd=workspace_dir,
-            env=_scrubbed_env(),
+            env=_fallback_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             # DEVNULL rather than INHERITED, which is what
@@ -4184,9 +4260,15 @@ def run_sandboxed(
                          profile, "host")
 
     if route == ROUTE_FALLBACK:
-        logger.warning(
-            "Using INSECURE subprocess fallback: %s", command[:80],
-        )
+        if posture.current().unisolated_fallback_active:
+            logger.warning(
+                "Using INSECURE UNISOLATED subprocess fallback: %s",
+                command[:80],
+            )
+        else:
+            logger.warning(
+                "Using INSECURE subprocess fallback: %s", command[:80],
+            )
         return _annotate(
             _run_subprocess_fallback(command, workspace_dir, shell_binary),
             profile, "host")
@@ -4851,12 +4933,16 @@ def start_sandboxed(
                                   env=_scrubbed_env())
             return HostSessionProcess(proc, tier=profile.tier)
         if route == ROUTE_FALLBACK:
-            logger.warning("Using INSECURE subprocess fallback for a "
-                           "session: %s", command[:80])
+            if posture.current().unisolated_fallback_active:
+                logger.warning("Using INSECURE UNISOLATED subprocess fallback "
+                               "for a session: %s", command[:80])
+            else:
+                logger.warning("Using INSECURE subprocess fallback for a "
+                               "session: %s", command[:80])
             proc = _popen_session(
                 [shell_binary or detect_shell(), "-c", command],
-                cwd=workspace_dir, env=_scrubbed_env(),
-                preexec_fn=_unix_resource_limits(cpu_seconds=timeout_s))
+                cwd=workspace_dir, env=_fallback_env(),
+                preexec_fn=_fallback_preexec(cpu_seconds=timeout_s))
             return _watched(HostSessionProcess(proc, tier=profile.tier),
                             guard)
     except SandboxUnavailable:

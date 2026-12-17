@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## Host fallback approval (PR #350)
+
+| Change | Test | Fix |
+|---|---|---|
+| The loop passes `approval_prompt` to `registry.dispatch` | `test_host_prompt_authorizes_only_this_call`, `test_container_prompt_cannot_authorize_fallback` | Expect `None` for an unprompted call. For a prompted call, the registry passes the original prompt to handlers declaring `approved_prompt` only after the approval callback accepts. Test the real registry and stub the process launch. |
+| The shell tools keep execution facts alongside the text shown to the user | `test_a_failed_notice_cannot_become_host_consent` | Use `registry.approval_notice` for display and `registry.approval_prompt` to retain the scope of a decision. An absent notice cannot authorize a host fallback. |
+
 ## NUL is not a terminal (batch 345, ROADMAP_v3 §150)
 
 | Change | Test | Fix |

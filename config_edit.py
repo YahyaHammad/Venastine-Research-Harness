@@ -154,6 +154,11 @@ AUTHORITY_EFFECT = {
     "auto_approve_sandbox_fallback": (
         "whether that fallback to the host happens without asking you "
         "first."),
+    "allow_unisolated_sandbox_fallback": (
+        "whether host-fallback commands skip environment scrubbing and Unix "
+        "CPU/memory/file-size resource limits, inheriting your host "
+        "environment and PATH (minus harness-internal variables). Only takes "
+        "effect when allow_insecure_sandbox_fallback is also on."),
     "allow_wsl_backend": (
         "whether the agent may ask for a command to run in WSL instead "
         "of the container. WSL is not a sandbox: it reaches this "

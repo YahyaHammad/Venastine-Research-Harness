@@ -125,6 +125,8 @@ class TestThePostureIsFrozen:
             active.shell_approval_mode = "never"
         with pytest.raises(dataclasses.FrozenInstanceError):
             active.allow_insecure_fallback = True
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            active.allow_unisolated_fallback = True
 
     def test_mutating_config_after_binding_does_not_move_it(self, monkeypatch):
         """UN1, and the pin that would have failed before §40 for every
@@ -137,6 +139,7 @@ class TestThePostureIsFrozen:
         monkeypatch.setattr(config, "SHELL_APPROVAL_MODE", "never")
         monkeypatch.setattr(config, "ALLOW_INSECURE_SANDBOX_FALLBACK", True)
         monkeypatch.setattr(config, "AUTO_APPROVE_SANDBOX_FALLBACK", True)
+        monkeypatch.setattr(config, "ALLOW_UNISOLATED_SANDBOX_FALLBACK", True)
         monkeypatch.setattr(config, "REDACT_TOOL_OUTPUTS", False)
         assert posture.current() == before
 
@@ -328,7 +331,8 @@ class TestNothingReachableChangesIt:
         posture_fields = {f.name for f in dataclasses.fields(Posture)}
         forbidden = posture_fields | {
             "shell_approval_mode", "allow_insecure_sandbox_fallback",
-            "auto_approve_sandbox_fallback", "redact_tool_outputs",
+            "auto_approve_sandbox_fallback",
+            "allow_unisolated_sandbox_fallback", "redact_tool_outputs",
             "unsafe_no_approval", "unsafe_no_sandbox",
         }
         assert not (set(_KNOWN_SETTINGS) & forbidden)
@@ -341,6 +345,21 @@ class TestNothingReachableChangesIt:
         from core.config_loader import _validate_settings
         with pytest.raises(ValueError, match="deliberately not supported"):
             _validate_settings({"shell_approval_mode": "never"}, "test")
+
+    def test_unisolated_fallback_is_rejected_in_settings_json(self):
+        from core.config_loader import _validate_settings
+        with pytest.raises(ValueError, match="unknown key"):
+            _validate_settings(
+                {"allow_unisolated_sandbox_fallback": True}, "test")
+
+    def test_unisolated_fallback_rejects_non_bool_in_schema(self):
+        import config_schema
+
+        base = config_schema.read_document()
+        for bad in ("true", "false", 1, 0, None):
+            candidate = dict(base, allow_unisolated_sandbox_fallback=bad)
+            with pytest.raises(ValueError, match="allow_unisolated_sandbox_fallback"):
+                config_schema.validate(candidate, source="test.yaml")
 
     def test_no_slash_command_touches_the_posture(self):
         """A slash command is the one surface reachable AFTER untrusted
@@ -410,8 +429,9 @@ class TestNothingReachableChangesIt:
         # write sets every posture key it covers.
         # 33 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 34 since batch 331:
-        # `file_hook_write` (ROADMAP_v3 §143, HK2).
-        assert len(keys) == 34
+        # `file_hook_write` (ROADMAP_v3 §143, HK2). 35:
+        # `allow_unisolated_sandbox_fallback`.
+        assert len(keys) == 35
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "
@@ -536,6 +556,7 @@ class TestNothingReachableChangesIt:
         posture_fields = {"shell_approval_mode",
                           "allow_insecure_sandbox_fallback",
                           "auto_approve_sandbox_fallback",
+                          "allow_unisolated_sandbox_fallback",
                           "redact_tool_outputs"}
         by_name = {"ensemble_models", "critic_model", "embedder_model"}
         assert posture_fields <= keys
@@ -726,6 +747,7 @@ class TestUnsafeReasons:
         weakened = _shipped(shell_approval_mode="never",
                             allow_insecure_fallback=True,
                             auto_approve_fallback=True,
+                            allow_unisolated_fallback=True,
                             allow_wsl_backend=True,
                             redact_tool_outputs=False, redact_off_env=True)
         for label, detail in weakened.unsafe_reasons():
@@ -739,6 +761,33 @@ class TestUnsafeReasons:
         for a non-inert tier unless the fallback is on. Reporting it would
         be a warning a user cannot act on."""
         assert _shipped(auto_approve_fallback=True).unsafe_reasons() == []
+
+    def test_unisolated_fallback_alone_says_nothing(self):
+        """allow_unisolated_sandbox_fallback has no effect without
+        allow_insecure_sandbox_fallback, so alone it reports nothing and
+        unisolated_fallback_active stays False."""
+        alone = _shipped(allow_unisolated_fallback=True)
+        assert alone.unisolated_fallback_active is False
+        assert alone.unsafe_reasons() == []
+
+    def test_unisolated_fallback_with_insecure_fallback_is_reported(self):
+        both = _shipped(allow_insecure_fallback=True,
+                        allow_unisolated_fallback=True)
+        assert both.unisolated_fallback_active is True
+        reasons = both.unsafe_reasons()
+        assert [label for label, _ in reasons] == [
+            "host shell fallback", "host: no isolation"]
+        label, detail = reasons[1]
+        assert len(label) + 2 <= 20, (label, len(label))
+        assert "allow_unisolated_sandbox_fallback" in detail
+        assert "rlimits" in detail
+
+    def test_unisolated_fallback_with_auto_approve_reports_both(self):
+        all_three = _shipped(allow_insecure_fallback=True,
+                             auto_approve_fallback=True,
+                             allow_unisolated_fallback=True)
+        labels = [label for label, _ in all_three.unsafe_reasons()]
+        assert labels == ["host shell, no ask", "host: no isolation"]
 
     def test_contained_is_reported_and_says_what_still_asks(self):
         """§48 (CE4). `contained` runs code in the container unasked, so it

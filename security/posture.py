@@ -332,6 +332,19 @@ class Posture:
     # a file git runs on this machine (security/git_hooks.py). Defaulted to
     # the shipped value for the classifier's reason.
     file_hook_write: str = "ask"
+    # Whether ROUTE_FALLBACK skips environment scrubbing and Unix rlimits.
+    # Strictly gated on allow_insecure_fallback: setting this alone has no
+    # effect. Defaulted to False so any partial constructor fails closed;
+    # `_from_config` always supplies it.
+    allow_unisolated_fallback: bool = False
+
+    @property
+    def unisolated_fallback_active(self) -> bool:
+        """True only when BOTH allow_insecure_sandbox_fallback and
+        allow_unisolated_sandbox_fallback are enabled. Single source of truth
+        so the key can never take effect while the insecure fallback is off."""
+        return bool(self.allow_insecure_fallback
+                    and self.allow_unisolated_fallback)
 
     def unsafe_reasons(self) -> list[tuple[str, str]]:
         """Every active posture that weakens the shipped defaults, as
@@ -409,6 +422,14 @@ class Posture:
                 "allow_insecure_sandbox_fallback is on -- if no container "
                 "runtime (Docker or Podman) can run the sandbox, commands "
                 "run on the host with no filesystem or network isolation"))
+        if self.unisolated_fallback_active:
+            reasons.append((
+                "host: no isolation",
+                "allow_unisolated_sandbox_fallback is on alongside "
+                "allow_insecure_sandbox_fallback -- host-fallback commands "
+                "inherit your host environment and PATH (minus "
+                "harness-internal variables) and run without Unix CPU, "
+                "memory, or file-size rlimits"))
         # ROADMAP_v3 §49 slice 3 (SS41). Reported when it is ENABLED rather
         # than when it is used: the badge describes what this process may
         # do, and a user reading it after a WSL command has already run has
@@ -538,6 +559,8 @@ def _from_config() -> Posture:
         file_link_escape=str(config.FILE_LINK_ESCAPE),
         file_outside_warning=bool(config.FILE_OUTSIDE_WARNING),
         file_hook_write=str(config.FILE_HOOK_WRITE),
+        allow_unisolated_fallback=bool(
+            config.ALLOW_UNISOLATED_SANDBOX_FALLBACK),
     )
 
 

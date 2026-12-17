@@ -1286,6 +1286,7 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
     # the fresh approval further down -- and read in exactly
     # one, the single dispatch() call at the end of this block.
     authorized_call = None
+    approval_prompt = None
     # A `prepare` refusal stands in for the call's answer (§149, ST5):
     # `needs_approval` is already False for it, so nothing below asks.
     denial = prepared
@@ -1388,8 +1389,9 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
             # this call's own answer supplies it below.
             signoff = None
         if needs_approval:
-            notice = registry.approval_notice(
+            approval_prompt = registry.approval_prompt(
                 call.name, call.input, context, memory=memory)
+            notice = approval_prompt.text
             # §42 (RA5). The agent's own stated reason, asked
             # of the registry so the loop names no key -- the
             # same way it asks what KIND of question a tool
@@ -1504,6 +1506,7 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                 approval_callback=(
                     (lambda n, p: True)
                     if authorized_call == call.id else None),
+                approval_prompt=approval_prompt,
                 parent_run=run_info,
                 response_channel=response_channel,
                 signoff=signoff,

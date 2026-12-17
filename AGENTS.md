@@ -93,11 +93,11 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 13706 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 13761 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
-pytest -m integration                             # opt-in, 5 tests; three spawn a real stdio MCP server (§17 AC8), one the fallback shell (batch 130, Windows) and one builds the bundle's image (batch 166, Docker); CI runs them since batch 226
+pytest -m integration                             # opt-in, 11 tests covering stdio MCP servers, the Windows fallback shell, the Docker image and the installers with uv
 
 # PARALLEL BY DEFAULT since batch 109 -- pytest.ini's addopts carries
 #   `-n auto --dist loadscope`, and nothing below needs typing normally.
@@ -3492,7 +3492,7 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
   named build files, which on a clean checkout of this repository is **70 files
-  and under 7 MB at depths 0-3**, including every agent and skill body under
+  and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it
   governs are deliberately NOT tracked, so they do not move this figure at

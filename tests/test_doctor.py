@@ -552,6 +552,36 @@ class TestDoctorReport:
             text = "\n".join(doctor.report_lines(_ctx(probe_sandbox=True)))
         assert expected in text
 
+    @pytest.mark.parametrize("runtime", [None, "docker"])
+    def test_disk_bounds_distinguish_the_host_and_container_file_caps(
+        self, monkeypatch, runtime
+    ):
+        monkeypatch.setattr(sandbox, "runtime_status",
+                            lambda probe=True: (runtime, "", False))
+        with posture.override_for_tests(
+            allow_insecure_fallback=True, allow_unisolated_fallback=True,
+            disk_bounds=posture.DiskBounds(
+                max_file_mb=512, min_free_mb=1024, max_growth_mb=2048),
+        ):
+            lines = doctor.report_lines(_ctx(probe_sandbox=True))
+        bounds = next(line for line in lines if "Disk bounds:" in line)
+        assert "min_free=1024 MB" in bounds and "max_growth=2048 MB" in bounds
+        assert "container max_file=512 MB" in bounds
+        assert "host fallback max_file=off (unisolated)" in bounds
+
+    def test_file_cap_on_ordinary_host_fallback_depends_on_platform(self, monkeypatch):
+        monkeypatch.setattr(sandbox, "runtime_status",
+                            lambda probe=True: (None, "", False))
+        with posture.override_for_tests(
+            allow_insecure_fallback=True, allow_unisolated_fallback=False,
+            disk_bounds=posture.DiskBounds(max_file_mb=512),
+        ):
+            for system, expected in (("Linux", "512 MB"), ("Windows", "off (Windows)")):
+                monkeypatch.setattr(sandbox.platform, "system", lambda: system)
+                bounds = next(line for line in doctor._section_sandbox(_ctx())
+                              if "Disk bounds:" in line)
+                assert f"host fallback max_file={expected}" in bounds
+
     def test_reports_wsl_and_ssh_without_ssh_network_probe(self, monkeypatch):
         monkeypatch.setattr(
             sandbox, "runtime_status", lambda probe=True: ("docker", "", False)

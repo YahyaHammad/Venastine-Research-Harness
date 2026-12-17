@@ -789,6 +789,18 @@ allow_insecure_sandbox_fallback: false
 # `contained`; under `always` every command still asks, this one included.
 auto_approve_sandbox_fallback: false
 
+# AUTHORITY -- part of the frozen security posture. Disables the host
+# subprocess fallback's environment scrubbing and Unix resource limits
+# (RLIMIT_AS, RLIMIT_CPU, RLIMIT_FSIZE) on host-fallback commands and
+# background/monitor sessions. ONLY has an effect when
+# allow_insecure_sandbox_fallback is also true -- setting this alone does
+# not enable the fallback, and never affects container, WSL, SSH, or
+# auto-approved host inert/read routes. When active, fallback commands
+# inherit your host environment and PATH (minus harness-internal variables,
+# with NoDefaultCurrentDirectoryInExePath preserved on Windows) while
+# keeping process-tree timeout reclamation, stdin=DEVNULL, and disk_guard.
+allow_unisolated_sandbox_fallback: false
+
 # AUTHORITY -- part of the frozen security posture. Lets the agent ask
 # for a command to run in WSL (ROADMAP_v3 §49, slice 3). It is NOT a
 # weaker container: a command there reaches this harness's own

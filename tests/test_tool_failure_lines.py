@@ -207,7 +207,6 @@ def _shell(monkeypatch, tmp_path):
     monkeypatch.setattr(shell, "uncontained_refusal", lambda *_a: None)
     monkeypatch.setattr(shell, "classifier_refusal", lambda *_a: None)
     monkeypatch.setattr(shell, "is_docker_available", lambda: True)
-    monkeypatch.setattr(shell, "fallback_changed_refusal", lambda *_a: None)
     monkeypatch.setattr(shell, "classify_command", lambda *_a, **_k: "x")
 
     def broken(**_kwargs):
