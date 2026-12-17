@@ -855,7 +855,7 @@ them.
 - **`core/tool_shaping.py`** (new): the cut, the kept notes and the per-model switch (TD2-TD4).
 - **`core/model_profiles.py`**: the `tool_descriptions` setting, `full` or `short` (TD1).
 - **`core/loop.py`**: the tool list is shaped for the running model where it is built (TD5).
-- **Tests**: `tests/test_tool_shaping.py` (91).
+- **Tests**: `tests/test_tool_shaping.py` (93).
 
 ### Gap register (§171)
 

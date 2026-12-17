@@ -110,6 +110,7 @@ class TestFullIsTheDefault:
         with open(path, "w", encoding="utf-8") as handle:
             json.dump({"version": model_profiles.STORE_VERSION, "profiles": {
                 "|".join(PAIR): {"tool_descriptions": "none"}}}, handle)
+        assert model_profiles.value(*PAIR, "tool_descriptions") == "full"
         schemas = _builtins()
         assert tool_shaping.shaped(schemas, *PAIR) is schemas
 
@@ -145,6 +146,11 @@ class TestOnlyTextIsCut:
         text = "A read-only command (ls, cat, etc.) whose arguments stay in."
         assert tool_shaping.shortened_field(text) == text
 
+    def test_an_abbreviation_before_lower_case_is_not_a_sentence_end(self):
+        text = "A path to read, e.g. a file in the workspace. Relative is fine."
+        assert tool_shaping.shortened_field(text) \
+            == "A path to read, e.g. a file in the workspace."
+
     def test_the_built_in_list_gets_shorter(self):
         full = json.dumps(_builtins())
         short = json.dumps([tool_shaping.shortened(s) for s in _builtins()])
@@ -167,6 +173,11 @@ class TestNotesThatAreKept:
             "properties"]["room"]["description"]
         assert room == ("The room's id. A room outside the building is paid "
                         "for by the hour.")
+
+    def test_a_host_sentence_is_kept(self):
+        assert tool_shaping.shortened_field(
+            "The command to run. It runs on the host.") \
+            == "The command to run. It runs on the host."
 
     def test_kept_notes_stay_in_their_order(self):
         out = tool_shaping.shortened(SYNTHETIC)["description"]

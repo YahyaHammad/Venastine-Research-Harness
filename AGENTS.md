@@ -44,7 +44,7 @@ python main.py --init --project-config            # §24 I17: .venastine/setting
 # Slash commands are declared once, in core/commands.py's catalog, and both shells bind to
 # it (ROADMAP_v3 §89). `/help` lists them; README's TUI section documents each one.
 
-pytest                                            # 14473 tests, offline. 1:37 on 16 cores at batch 207
+pytest                                            # 14475 tests, offline. 1:37 on 16 cores at batch 207
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
