@@ -1289,34 +1289,33 @@ name: a project's settings beat the user's, and a cloned repository naming
 
 auto-detect if empty
 
+### `allow_host_backend`
+
+Permits a native shell running as the user with full file and network access. Frozen at launch.
+Required for all native execution, including reads, sessions and fallback. Private hosted
+sessions permit only fallback and shared deployments refuse the shell tools.
+
 ### `allow_insecure_sandbox_fallback`
 
-explicitly enable subprocess fallback
+Requires host access. Only an omitted backend can fall back when no runtime answers.
+An explicit container request fails closed. A command failure never retries on the host.
 
-### `auto_approve_sandbox_fallback`
+### `auto_approve_host_commands`
 
-auto-approve fallback runs (no per-run prompt)
+Runs ordinary host commands unprompted even under `always`. Without this setting, each
+host command requires a matching approval and is refused under `never`. Root checks, protected
+paths, Git hooks and stricter agent policies retain their effect.
 
-### `allow_unisolated_sandbox_fallback`
+### `allow_unisolated_host_commands`
 
-AUTHORITY key, part of the frozen posture (`security/posture.py`), shipped
-`false` in every preset (`default`, `hardened`, `permissive`). Only takes
-effect when `allow_insecure_sandbox_fallback` is also `true` -- setting it
-alone never enables the fallback, never weakens any other backend, and does
-not appear on the posture badge.
+Host commands inherit PATH and environment variables that may include credentials, except
+for harness control variables. Unix CPU, memory and file-size limits are removed. Windows
+executable lookup protection, wall-clock timeout, process cleanup and disk monitoring remain.
 
-When both flags are on, `ROUTE_FALLBACK` commands (one-shot and
-background/monitor sessions) skip environment scrubbing and Unix resource
-limits (`RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE`), inheriting a snapshot of
-`os.environ` minus harness-internal control variables (`VENASTINE_*`,
-`AGENT_*`, `VEN_ASKPASS_*`, `APP_DB_PATH`) while preserving
-`NoDefaultCurrentDirectoryInExePath=1` on Windows. Process-tree timeout
-reclamation (`start_new_session` / `CREATE_NEW_PROCESS_GROUP`),
-`stdin=DEVNULL`, wall-clock timeouts, and `disk_guard` remain active.
-Auto-approved `ROUTE_INERT_HOST`, `ROUTE_HOST_READ`, container, WSL, SSH,
-and `tools/isolation.py` compute subprocesses are untouched. Shown on the
-startup banner, the TUI posture badge (`host: no isolation`), and fallback
-approval prompts while active.
+### `auto_approve_wsl_commands`
+
+Independent WSL opt-in for ordinary commands under `tiered`, `contained` and `classified`.
+WSL still requires `allow_wsl_backend`. Root commands still ask in these modes.
 
 ### `allow_wsl_backend`
 
@@ -1532,7 +1531,7 @@ is SS38's GnuWin32 `cat` on a third route.
 ROADMAP_v2 §28 (G3). WHICH shell commands need a human to say yes.
 
 ```text
-  "always"     every command is asked about, whatever it does.
+  "always"     every command asks except opted-in host auto-approval.
   "tiered"     the classifier decides -- see security/capability.py for
                the one rule, and security/sandbox.py:classify_command for
                how a command is measured against it. Since §48 (CE1) only
@@ -1549,10 +1548,8 @@ ROADMAP_v2 §28 (G3). WHICH shell commands need a human to say yes.
   "never"      nothing is ever asked about.
 ```
 
-`auto_approve_sandbox_fallback` is honoured under "tiered" and
-"contained" (§48, CE5) -- the one written exception to "code asks" under
-"tiered" -- and never under "always", whose check returns before the
-opt-in is read (CE6).
+The host and WSL auto-approval settings above are the backend-specific exceptions.
+No approval mode enables a backend.
 
 There is no list of interpreters behind "tiered", deliberately. `python
 -c` is the obvious case, but `pytest` runs a conftest.py, `make` runs a
@@ -1568,12 +1565,7 @@ flags, so the whole thing was a pass-through for one boolean and the
 harness had exactly two settings: ask about everything, or ask about
 nothing. "tiered" is the rung that docstring already claimed existed.
 
-"never" is that second setting, preserved deliberately and now NAMED.
-It is the pre-§28 `ToolApprovals.shell = False` behaviour exactly: an
-inert command runs on the HOST with unrestricted arguments, so `cat
-~/.aws/credentials` returns your keys to the model. You reach that by
-writing "never", not by switching off a field that reads like "stop
-nagging me" -- which is the actual fix for audit #157.
+Under "never", native commands require explicit host auto-approval.
 The legal set lives with the code that ENFORCES it --
 security/capability.APPROVAL_MODES, which validate_mode() reads. A second
 copy here was read by nothing but a test asserting its literal, so the two
@@ -1862,10 +1854,8 @@ WARNING: a word added here is a promise that the program neither writes
 nor runs code -- under `tiered` it is the ONLY tier that runs unasked
 (§48, CE1), so an entry that can execute its arguments or a file (`find
 -exec`, `sort --compress-program`, `tar --to-command`) is an unprompted
-code path. An inert command runs in the container when Docker or Podman is up and
-on the host when it is not (§46, EP5); one whose argument reaches outside
-the workspace is HOST_READ, runs on the host, and always asks. The risk of
-the host path is information disclosure, not modification.
+code path. INERT and HOST_READ use an argument list in the container. Neither tier
+selects a destination. Host commands always use the native shell.
 
 ### `max_granted_tool_calls`
 

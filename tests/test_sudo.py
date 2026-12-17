@@ -16,7 +16,7 @@ WHAT THIS FILE IS MOSTLY ABOUT is two sentences.
 The first is that a root command ALWAYS meets a human. That is not a
 restatement of the shell gate's usual rule -- it is a correction to it,
 because the gate was MEASURED to auto-approve `sudo apt-get install` on
-WSL whenever AUTO_APPROVE_SANDBOX_FALLBACK was on, and that opt-in sits
+WSL whenever AUTO_APPROVE_HOST_COMMANDS was on, and that opt-in sits
 above the capability rule. So the root step reads above both opt-ins, and
 it fires on the command TEXT as well as on the declaration, since a model
 that types `sudo` itself never sets the flag.
@@ -290,14 +290,14 @@ class TestTheMeasuredHoleIsClosed:
 
     Batch 103 measured, against the real gate, that `sudo apt-get install`
     on `backend: "wsl"` answered asks=False under
-    AUTO_APPROVE_SANDBOX_FALLBACK -- `containment_for` returns UNCONTAINED
+    AUTO_APPROVE_HOST_COMMANDS -- `containment_for` returns UNCONTAINED
     for WSL and the fallback opt-in sits above the capability rule. So the
     backend where root is most reachable was the one where nothing asked.
     """
 
     def _gate(self, monkeypatch, params, **post):
         opts = {"shell_approval_mode": "tiered",
-                "auto_approve_fallback": False,
+                "auto_approve_host_commands": False,
                 "allow_insecure_fallback": True,
                 "allow_wsl_backend": True, "allow_ssh_backend": True}
         opts.update(post)
@@ -316,7 +316,7 @@ class TestTheMeasuredHoleIsClosed:
                                                opt_in, params, store,
                                                wsl_on):
         assert self._gate(monkeypatch, params, shell_approval_mode=mode,
-                          auto_approve_fallback=opt_in) is True
+                          auto_approve_wsl_commands=opt_in) is True
 
     def test_the_command_it_used_to_let_through_is_the_one_asserted(
             self, monkeypatch, store, wsl_on):
@@ -325,7 +325,7 @@ class TestTheMeasuredHoleIsClosed:
         assert self._gate(
             monkeypatch,
             {"command": "sudo apt-get install x", "backend": "wsl"},
-            auto_approve_fallback=True) is True
+            auto_approve_wsl_commands=True) is True
 
     def test_the_neighbouring_call_is_untouched(self, monkeypatch, wsl_on):
         """`rm -rf /home` on WSL under the opt-in still answers False, and
@@ -334,7 +334,7 @@ class TestTheMeasuredHoleIsClosed:
         that quietly widened it would be this batch overreaching."""
         assert self._gate(monkeypatch,
                           {"command": "rm -rf /home", "backend": "wsl"},
-                          auto_approve_fallback=True) is False
+                          auto_approve_wsl_commands=True) is False
 
     def test_never_still_means_never(self, monkeypatch, store, wsl_on):
         """SS1. The root step is below the mode switch, so the documented
@@ -1079,29 +1079,29 @@ class TestThePostureTellsTheTruthNow:
 
     def test_with_the_opt_in_on_it_no_longer_claims_things_ask(
             self, monkeypatch):
-        text = self._pair(monkeypatch, auto_approve_fallback=True,
+        text = self._pair(monkeypatch, auto_approve_wsl_commands=True,
                           allow_insecure_fallback=True,
                           shell_approval_mode="tiered")
-        assert "NOTHING there asks first" in text
+        assert "commands run without asking" in text
         assert "Only a read-only command" not in text
 
     def test_with_it_off_the_original_sentence_stands(self, monkeypatch):
-        text = self._pair(monkeypatch, auto_approve_fallback=False,
+        text = self._pair(monkeypatch, auto_approve_wsl_commands=False,
                           shell_approval_mode="tiered")
         assert "Only a read-only command inside the workspace" in text
 
     def test_under_always_the_opt_in_is_never_reached(self, monkeypatch):
         """CE6's rule: the mode check returns before the opt-in is read."""
-        text = self._pair(monkeypatch, auto_approve_fallback=True,
+        text = self._pair(monkeypatch, auto_approve_wsl_commands=True,
                           shell_approval_mode="always")
-        assert "Only a read-only command inside the workspace" in text
+        assert "Every WSL command asks first" in text
 
     def test_both_spellings_mention_root(self, monkeypatch):
         for opt_in in (True, False):
-            text = self._pair(monkeypatch, auto_approve_fallback=opt_in,
+            text = self._pair(monkeypatch, auto_approve_wsl_commands=opt_in,
                               allow_insecure_fallback=True,
                               shell_approval_mode="tiered")
-            assert "root" in text, opt_in
+            assert "root" in text.lower(), opt_in
 
     def test_the_ssh_pair_mentions_it_too(self, monkeypatch):
         set_posture(monkeypatch, allow_ssh_backend=True)

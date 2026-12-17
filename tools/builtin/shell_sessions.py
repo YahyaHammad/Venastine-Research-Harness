@@ -9,7 +9,7 @@ WHAT A START IS. A `shell` command that keeps running after its call has
 been answered. It is classified, approved and routed exactly as `shell`
 would be -- the approval check IS `shell._shell_approval_check`, which the
 registry requires by identity (SS16), and the TOCTOU guard is shell's own
-`fallback_changed_refusal`. Nothing about where a command may run is decided
+`execution_check`. Nothing about where a command may run is decided
 in this file. What is added is lifetime: a timeout the agent picks, clamped
 once by the manager (SS13), and a wake when the session reports.
 
@@ -134,7 +134,7 @@ def _root_field():
 
 
 class BackgroundParams(_StartParams):
-    backend: Literal["container", "wsl", "ssh"] = _backend_field()
+    backend: shell.Backend = _backend_field()
     needs_root: StrictBool = _root_field()
 
 
@@ -145,7 +145,7 @@ class MonitorParams(_StartParams):
                      "output; not anchored, so use ^ and $ to anchor. No "
                      "backreferences or lookaround. It is matched against the "
                      "raw output, and what you are shown is redacted."))
-    backend: Literal["container", "wsl", "ssh"] = _backend_field()
+    backend: shell.Backend = _backend_field()
     needs_root: StrictBool = _root_field()
 
 
@@ -519,55 +519,27 @@ def _start(name: str, model, params: dict, memory, call_id, approved_prompt=None
     if memory is None:
         return _outside(name)
     parsed = model(**params)
-    # ONE probe, read through `shell` so the approval check and this call
-    # see the same answer (§40 keeps the posture fixed; the probe is cached).
-    # SS37/SS40/SS54, before the probe and before anything is classified:
-    # a session that asked for WSL or SSH and cannot have it is refused by
-    # name. `shell_interactive` has no `backend` field, so this is the
-    # container for it and the refusal that DOES apply to it comes from
-    # `start_interactive` -- which is the one that knows why.
-    backend = getattr(parsed, "backend", shell.BACKEND_CONTAINER)
-    # `shell_interactive` has no `needs_root` for `_root_field`'s reason,
-    # so the getattr default is the honest answer rather than a guard.
-    needs_root = bool(getattr(parsed, "needs_root", False))
-    refusal = shell.uncontained_refusal(parsed.command, backend, needs_root)
-    if refusal is not None:
-        return {"error": refusal}
-    # ROADMAP_v3 §56 (JV14): a background or monitor start the decision
-    # model refused under `reject`. Not an interactive one: its gate is
-    # `_interactive_approval_check`, which never asks the model, and
-    # `classifier_key` would judge only its first line.
-    if name != INTERACTIVE:
-        refusal = shell.classifier_refusal(
-            parsed.command, backend, parsed.requires_network, needs_root)
-        if refusal is not None:
-            return {"error": refusal}
-    # See `shell.run` for why an uncontained call does not probe: the guard
-    # the probe feeds is about the insecure fallback, which it cannot take.
-    docker_up = (True if backend != shell.BACKEND_CONTAINER
-                 else shell.is_docker_available())
     if name == INTERACTIVE:
+        if params.get("backend", shell.BACKEND_CONTAINER) != shell.BACKEND_CONTAINER:
+            return {"error": "An interactive shell requires the container backend."}
+        backend = shell.BACKEND_CONTAINER
+        needs_root = False
+        docker_up = shell.is_docker_available()
         # SS32: what is approved is a SHELL, not the first line, so the
         # profile that routes it says so rather than being read off text
         # whose later lines are not there yet. It is also what the gate
         # asked about -- `_interactive_approval_check` builds this same
         # profile -- so §28's rule that the two agree still holds.
         profile = shell.interactive_profile(parsed.requires_network)
-        # No `fallback_changed_refusal`: its subject is a command that
-        # would silently move to the insecure fallback, and SS28 gives an
-        # interactive session no route to move to. `start_interactive`
-        # refuses a missing runtime outright, and says what to install --
-        # where this would have said "retry, you will be asked", which
-        # for this kind is not true.
     else:
+        backend = shell.declared_backend(params)
+        needs_root = parsed.needs_root
+        docker_up, refusal = shell.execution_check(params, parsed, backend, name, approved_prompt)
+        if refusal:
+            return {"error": refusal}
         profile = shell.classify_command(
             parsed.command, config.WORKSPACE_DIR,
             requires_network=parsed.requires_network)
-        if backend == shell.BACKEND_CONTAINER:
-            refusal = shell.fallback_changed_refusal(
-                params, docker_up, approved_prompt=approved_prompt, tool=name)
-            if refusal is not None:
-                return {"error": refusal}
     try:
         return core_sessions.sessions.start(
             kind=_KINDS[name], command=parsed.command,

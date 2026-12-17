@@ -126,7 +126,7 @@ class TestThePostureIsFrozen:
         with pytest.raises(dataclasses.FrozenInstanceError):
             active.allow_insecure_fallback = True
         with pytest.raises(dataclasses.FrozenInstanceError):
-            active.allow_unisolated_fallback = True
+            active.allow_unisolated_host_commands = True
 
     def test_mutating_config_after_binding_does_not_move_it(self, monkeypatch):
         """UN1, and the pin that would have failed before §40 for every
@@ -138,8 +138,8 @@ class TestThePostureIsFrozen:
         before = posture.current()
         monkeypatch.setattr(config, "SHELL_APPROVAL_MODE", "never")
         monkeypatch.setattr(config, "ALLOW_INSECURE_SANDBOX_FALLBACK", True)
-        monkeypatch.setattr(config, "AUTO_APPROVE_SANDBOX_FALLBACK", True)
-        monkeypatch.setattr(config, "ALLOW_UNISOLATED_SANDBOX_FALLBACK", True)
+        monkeypatch.setattr(config, "AUTO_APPROVE_HOST_COMMANDS", True)
+        monkeypatch.setattr(config, "ALLOW_UNISOLATED_HOST_COMMANDS", True)
         monkeypatch.setattr(config, "REDACT_TOOL_OUTPUTS", False)
         assert posture.current() == before
 
@@ -331,8 +331,8 @@ class TestNothingReachableChangesIt:
         posture_fields = {f.name for f in dataclasses.fields(Posture)}
         forbidden = posture_fields | {
             "shell_approval_mode", "allow_insecure_sandbox_fallback",
-            "auto_approve_sandbox_fallback",
-            "allow_unisolated_sandbox_fallback", "redact_tool_outputs",
+            "auto_approve_host_commands",
+            "allow_unisolated_host_commands", "redact_tool_outputs",
             "unsafe_no_approval", "unsafe_no_sandbox",
         }
         assert not (set(_KNOWN_SETTINGS) & forbidden)
@@ -350,15 +350,15 @@ class TestNothingReachableChangesIt:
         from core.config_loader import _validate_settings
         with pytest.raises(ValueError, match="unknown key"):
             _validate_settings(
-                {"allow_unisolated_sandbox_fallback": True}, "test")
+                {"allow_unisolated_host_commands": True}, "test")
 
     def test_unisolated_fallback_rejects_non_bool_in_schema(self):
         import config_schema
 
         base = config_schema.read_document()
         for bad in ("true", "false", 1, 0, None):
-            candidate = dict(base, allow_unisolated_sandbox_fallback=bad)
-            with pytest.raises(ValueError, match="allow_unisolated_sandbox_fallback"):
+            candidate = dict(base, allow_unisolated_host_commands=bad)
+            with pytest.raises(ValueError, match="allow_unisolated_host_commands"):
                 config_schema.validate(candidate, source="test.yaml")
 
     def test_no_slash_command_touches_the_posture(self):
@@ -430,8 +430,8 @@ class TestNothingReachableChangesIt:
         # 33 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 34 since batch 331:
         # `file_hook_write` (ROADMAP_v3 §143, HK2). 35:
-        # `allow_unisolated_sandbox_fallback`.
-        assert len(keys) == 35
+        # `allow_unisolated_host_commands`.
+        assert len(keys) == 37
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "
@@ -554,9 +554,10 @@ class TestNothingReachableChangesIt:
 
         keys = config_schema.HARNESS_AUTHORITY_KEYS
         posture_fields = {"shell_approval_mode",
+                          "allow_host_backend", "auto_approve_wsl_commands",
                           "allow_insecure_sandbox_fallback",
-                          "auto_approve_sandbox_fallback",
-                          "allow_unisolated_sandbox_fallback",
+                          "auto_approve_host_commands",
+                          "allow_unisolated_host_commands",
                           "redact_tool_outputs"}
         by_name = {"ensemble_models", "critic_model", "embedder_model"}
         assert posture_fields <= keys
@@ -699,7 +700,7 @@ def _shipped(**overrides) -> Posture:
     """
     return Posture(**{"shell_approval_mode": "tiered",
                       "allow_insecure_fallback": False,
-                      "auto_approve_fallback": False,
+                      "auto_approve_host_commands": False,
                       "allow_wsl_backend": False,
                       "allow_ssh_backend": False,
                       "allow_git_writes": False,
@@ -732,12 +733,12 @@ class TestUnsafeReasons:
         """SECURITY.md singles this pair out: together they are unprompted
         arbitrary code on the host. The wording has to say so, because a
         user who reads only the badge should still learn the right thing."""
-        one = _shipped(allow_insecure_fallback=True).unsafe_reasons()
-        both = _shipped(allow_insecure_fallback=True,
-                        auto_approve_fallback=True).unsafe_reasons()
+        one = _shipped(allow_host_backend=True, allow_insecure_fallback=True).unsafe_reasons()
+        both = _shipped(allow_host_backend=True, allow_insecure_fallback=True,
+                        auto_approve_host_commands=True).unsafe_reasons()
         assert len(one) == len(both) == 1
-        assert "if no container runtime" in one[0][1]
-        assert "unprompted" in both[0][1]
+        assert "With no runtime" in one[0][1]
+        assert "without asking" in both[0][1]
 
     def test_every_label_fits_the_sidebar(self):
         """UN3's pair exists so the badge does not wrap mid-identifier in a
@@ -745,9 +746,9 @@ class TestUnsafeReasons:
         characters, which is what forced the split -- so the width is part
         of the contract, not a coincidence to be rediscovered."""
         weakened = _shipped(shell_approval_mode="never",
-                            allow_insecure_fallback=True,
-                            auto_approve_fallback=True,
-                            allow_unisolated_fallback=True,
+                            allow_host_backend=True, allow_insecure_fallback=True,
+                            auto_approve_host_commands=True,
+                            allow_unisolated_host_commands=True,
                             allow_wsl_backend=True,
                             redact_tool_outputs=False, redact_off_env=True)
         for label, detail in weakened.unsafe_reasons():
@@ -756,36 +757,36 @@ class TestUnsafeReasons:
                 "the detail must say more than the label"
 
     def test_auto_approve_alone_says_nothing(self):
-        """AUTO_APPROVE_SANDBOX_FALLBACK without the fallback enabled
+        """AUTO_APPROVE_HOST_COMMANDS without the fallback enabled
         cannot do anything -- `containment_for` never returns UNCONTAINED
         for a non-inert tier unless the fallback is on. Reporting it would
         be a warning a user cannot act on."""
-        assert _shipped(auto_approve_fallback=True).unsafe_reasons() == []
+        assert _shipped(auto_approve_host_commands=True).unsafe_reasons() == []
 
     def test_unisolated_fallback_alone_says_nothing(self):
-        """allow_unisolated_sandbox_fallback has no effect without
+        """allow_unisolated_host_commands has no effect without
         allow_insecure_sandbox_fallback, so alone it reports nothing and
-        unisolated_fallback_active stays False."""
-        alone = _shipped(allow_unisolated_fallback=True)
-        assert alone.unisolated_fallback_active is False
+        unisolated_host_active stays False."""
+        alone = _shipped(allow_unisolated_host_commands=True)
+        assert alone.unisolated_host_active is False
         assert alone.unsafe_reasons() == []
 
     def test_unisolated_fallback_with_insecure_fallback_is_reported(self):
-        both = _shipped(allow_insecure_fallback=True,
-                        allow_unisolated_fallback=True)
-        assert both.unisolated_fallback_active is True
+        both = _shipped(allow_host_backend=True, allow_insecure_fallback=True,
+                        allow_unisolated_host_commands=True)
+        assert both.unisolated_host_active is True
         reasons = both.unsafe_reasons()
         assert [label for label, _ in reasons] == [
-            "host shell fallback", "host: no isolation"]
+            "host backend", "host: no isolation"]
         label, detail = reasons[1]
         assert len(label) + 2 <= 20, (label, len(label))
-        assert "allow_unisolated_sandbox_fallback" in detail
-        assert "rlimits" in detail
+        assert "allow_unisolated_host_commands" in detail
+        assert "limits" in detail
 
     def test_unisolated_fallback_with_auto_approve_reports_both(self):
-        all_three = _shipped(allow_insecure_fallback=True,
-                             auto_approve_fallback=True,
-                             allow_unisolated_fallback=True)
+        all_three = _shipped(allow_host_backend=True, allow_insecure_fallback=True,
+                             auto_approve_host_commands=True,
+                             allow_unisolated_host_commands=True)
         labels = [label for label, _ in all_three.unsafe_reasons()]
         assert labels == ["host shell, no ask", "host: no isolation"]
 
@@ -800,31 +801,14 @@ class TestUnsafeReasons:
         assert len(label) + 2 <= 20, (label, len(label))
         assert "without asking" in detail
         assert "code the agent wrote" in detail
-        assert "network commands still ask" in detail
+        assert "network commands in the container still ask" in detail
 
-    def test_under_always_the_fallback_pair_is_not_no_ask(self):
-        """§48 (CE6). Measured before this was written: with both fallback
-        flags on and Docker down, `always` asks about every command -- the
-        mode check returns before the opt-in is read -- while the badge
-        said "host shell, no ask". Under `always` the pair is what the
-        fallback alone is."""
-        reasons = _shipped(shell_approval_mode="always",
-                           allow_insecure_fallback=True,
-                           auto_approve_fallback=True).unsafe_reasons()
-        assert [label for label, _ in reasons] == ["host shell fallback"]
-        assert "unprompted" not in reasons[0][1]
-        assert "if no container runtime" in reasons[0][1]
-
-    @pytest.mark.parametrize("mode", ["tiered", "contained", "never"])
-    def test_the_pair_is_no_ask_wherever_the_mode_honours_it(self, mode):
-        """The other side of CE6, so the exception cannot quietly widen to
-        every mode: CE5 honours the opt-in under `tiered` and `contained`,
-        and under `never` nothing asks anyway."""
-        labels = [label for label, _ in
-                  _shipped(shell_approval_mode=mode,
-                           allow_insecure_fallback=True,
-                           auto_approve_fallback=True).unsafe_reasons()]
-        assert "host shell, no ask" in labels
+    @pytest.mark.parametrize("mode", ["always", "tiered", "contained", "classified", "never"])
+    def test_the_badge_discloses_the_host_override_in_every_mode(self, mode):
+        reasons = _shipped(shell_approval_mode=mode, allow_host_backend=True,
+                           auto_approve_host_commands=True).unsafe_reasons()
+        assert any(label == "host shell, no ask" and "even under always" in detail
+                   for label, detail in reasons)
 
     def test_the_wsl_backend_is_on_the_badge(self):
         """SS41. Reported when it is ENABLED rather than when it is used:
@@ -836,7 +820,7 @@ class TestUnsafeReasons:
         assert [label for label, _ in reasons] == ["wsl backend"]
         label, detail = reasons[0]
         assert len(label) + 2 <= 20, (label, len(label))
-        assert "not a sandbox" in detail
+        assert "without isolation" in detail
         assert "read-only command inside the workspace" in detail
 
     def test_the_wsl_pair_is_independent_of_the_fallback(self):
@@ -844,8 +828,8 @@ class TestUnsafeReasons:
         a user who turned one on has not been told about the other."""
         labels = [label for label, _ in
                   _shipped(allow_wsl_backend=True,
-                           allow_insecure_fallback=True).unsafe_reasons()]
-        assert labels == ["host shell fallback", "wsl backend"]
+                           allow_host_backend=True, allow_insecure_fallback=True).unsafe_reasons()]
+        assert labels == ["host backend", "wsl backend"]
 
 
 # ===========================================================================
@@ -870,7 +854,7 @@ class TestTheConsumersRead:
         profile = classify_command("python x.py", os.getcwd())
         with posture.override_for_tests(allow_insecure_fallback=False):
             assert containment_for(profile, False) == UNAVAILABLE
-        with posture.override_for_tests(allow_insecure_fallback=True):
+        with posture.override_for_tests(allow_host_backend=True, allow_insecure_fallback=True):
             assert containment_for(profile, False) == UNCONTAINED
 
     def test_redaction_reads_the_posture(self):

@@ -263,7 +263,7 @@ class TestTheGuide:
         "max_json_retries", "max_tokens",
         "critic_model", "default_effort", "model_context_windows",
         "network_allowed_commands", "allow_insecure_sandbox_fallback",
-        "auto_approve_sandbox_fallback"])
+        "auto_approve_host_commands"])
     def test_every_setting_it_names_exists(self, key):
         assert f"`{key}" in GUIDE_TEXT
         text = (ROOT / "config.yaml").read_text(encoding="utf-8")

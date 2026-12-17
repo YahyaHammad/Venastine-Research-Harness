@@ -846,7 +846,7 @@ class SessionManager:
               call_id: str = "", rationale: str = "",
               pattern: Optional[str] = None,
               open_wait_s: float = 10.0,
-              backend: str = "container",
+              backend: str | None = None,
               needs_root: bool = False) -> dict:
         """Start a session and return what the agent is told. Raises
         SessionRefused with the reason, or the backend's SandboxUnavailable."""
@@ -890,10 +890,9 @@ class SessionManager:
         # rule and keeps its property: a starter written against slice 1 --
         # every fake in the suite -- sees the call it has always seen, and
         # one that wants to observe the backend opts in by accepting it.
-        # "container" and "no backend given" are the same request, so there
-        # is nothing a caller can express that this drops.
+        # Preserve explicit container selection. Only omission can fall back.
         extra = {"prompt_token": token} if interactive else {}
-        if not interactive and backend != "container":
+        if not interactive and backend is not None:
             extra["backend"] = backend
         # Slice 5b, on `backend`'s own terms: passed to the backend, not
         # stored on the session, and only when it is true -- so a slice-1

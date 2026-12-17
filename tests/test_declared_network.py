@@ -193,12 +193,14 @@ class TestThePromptSaysEgressWasRequested:
         # The register's open question, settled: when the detector already
         # recognised the command there is one fact and one sentence, not a
         # second clause repeating it.
+        monkeypatch.setattr(shell, "is_docker_available", lambda: True)
         set_posture(monkeypatch, shell_approval_mode=TIERED)
         notice = _shell_approval_notice(
             {"command": "curl http://x", "rationale": "x",
              "requires_network": True})
         assert "declared" not in notice
-        assert "needs network and a sandbox" in notice
+        assert notice.count("needs network") == 1
+        assert "container" in notice
 
 
 class TestTheGateAndTheRunnerCannotDisagree:
@@ -229,8 +231,8 @@ class TestEveryProductionCallerThreadsIt:
         # NW5: a parameter the model cannot see the point of is one it
         # will not set, so the description has to carry the consequence.
         field = shell.ShellParams.model_fields["requires_network"]
-        assert "WITHOUT IT THE COMMAND RUNS WITH NETWORKING OFF" \
-            in field.description
+        assert "networking is off unless declared or detected" in field.description
+        assert "Outside the container networking is unrestricted" in field.description
         assert "requires_network" in shell.TOOL_SCHEMA["input_schema"]["required"]
 
     def test_both_session_start_tools_take_it(self):
@@ -254,8 +256,6 @@ class TestEveryProductionCallerThreadsIt:
         monkeypatch.setattr(shell_sessions.core_sessions.sessions, "start",
                             fake_start)
         monkeypatch.setattr(shell, "is_docker_available", lambda: True)
-        monkeypatch.setattr(shell, "fallback_changed_refusal",
-                            lambda *a, **k: None)
 
         class _Memory:
             thread_id = "t1"

@@ -410,7 +410,7 @@ class TestTheRoute:
 
     def test_the_container_route_is_untouched_by_the_default(self):
         assert sandbox._route(_profile(HOST_READ),
-                              True) == sandbox.ROUTE_HOST_READ
+                              True) == sandbox.ROUTE_CONTAINER
 
     @pytest.mark.parametrize("tier", [INERT, HOST_READ, SANDBOXED])
     def test_every_tier_goes_to_wsl_when_wsl_was_asked_for(self, wsl_on, tier):
@@ -543,7 +543,7 @@ class TestTheCoercion:
 
     @pytest.mark.parametrize("value", [
         "WSL", "wsl ", " wsl", "Wsl", True, 1, ["wsl"], {"backend": "wsl"},
-        None, "", "container", "host"])
+        None, "", "container", "HOST"])
     def test_everything_else_is_the_container(self, value):
         """The safe direction. A lenient reading runs outside the sandbox
         because the model typed `"WSL "`; a strict one produces a
@@ -551,7 +551,7 @@ class TestTheCoercion:
         assert declared_backend({"backend": value}) == BACKEND_CONTAINER
 
     def test_a_missing_key_and_a_non_dict_are_the_container(self):
-        assert declared_backend({}) == BACKEND_CONTAINER
+        assert declared_backend({}) is None
         assert declared_backend(None) == BACKEND_CONTAINER
         assert declared_backend("wsl") == BACKEND_CONTAINER
 
@@ -596,6 +596,17 @@ class TestTheGate:
         set_posture(monkeypatch, shell_approval_mode=mode)
         assert shell._shell_approval_check(
             "shell", {"command": "python x.py", "backend": "wsl"}) is True
+
+    @pytest.mark.parametrize("mode", ["always", "tiered", "contained", "classified"])
+    def test_only_wsl_opt_in_can_skip_a_wsl_prompt(self, mode, wsl_on, monkeypatch):
+        params = {"command": "python test.py", "backend": "wsl"}
+        set_posture(monkeypatch, shell_approval_mode=mode, allow_host_backend=True,
+                    allow_insecure_fallback=True, auto_approve_host_commands=True,
+                    auto_approve_wsl_commands=False)
+        assert shell._shell_approval_check("shell", params)
+        set_posture(monkeypatch, auto_approve_wsl_commands=True, auto_approve_host_commands=False)
+        assert shell._shell_approval_check("shell", params) is (mode == "always")
+        assert shell._shell_approval_check("shell", dict(params, backend="host"))
 
     def test_never_still_asks_nothing(self, wsl_on, monkeypatch):
         set_posture(monkeypatch, shell_approval_mode="never")
@@ -719,7 +730,7 @@ class TestTheToolPlumbing:
             raise SandboxUnavailable("far enough")
 
         manager = core_sessions.SessionManager(starter=starter, poll_s=0.01)
-        for backend, expected in (("wsl", {"backend": "wsl"}), ("container", {})):
+        for backend, expected in (("wsl", {"backend": "wsl"}), ("container", {"backend": "container"}), (None, {})):
             seen.clear()
             # SS17: a start needs a run that will be woken for it.
             with core_sessions.consuming():

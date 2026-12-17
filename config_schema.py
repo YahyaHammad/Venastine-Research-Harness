@@ -489,9 +489,11 @@ class HarnessConfig(_Model):
 
     # -- Shell / sandbox ---------------------------------------------------
     shell_binary: str
+    allow_host_backend: StrictBool
+    auto_approve_wsl_commands: StrictBool
     allow_insecure_sandbox_fallback: StrictBool
-    auto_approve_sandbox_fallback: StrictBool
-    allow_unisolated_sandbox_fallback: StrictBool
+    auto_approve_host_commands: StrictBool
+    allow_unisolated_host_commands: StrictBool
     # ROADMAP_v3 §49 slice 3 (SS35). An AUTHORITY key: it decides
     # whether a command may leave the container at all. `wsl_distro`
     # below is not -- it names WHICH distro, which only matters once
@@ -803,8 +805,10 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "shell_classifier_max_modification",
     "shell_classifier_max_network",
     "allow_insecure_sandbox_fallback",
-    "auto_approve_sandbox_fallback",
-    "allow_unisolated_sandbox_fallback",
+    "auto_approve_host_commands",
+    "allow_unisolated_host_commands",
+    "allow_host_backend",
+    "auto_approve_wsl_commands",
     "allow_wsl_backend",
     "allow_ssh_backend",
     "allow_git_writes",
@@ -1205,8 +1209,10 @@ CUSTOM = "custom"
 PRESET_SCALARS = (
     "shell_approval_mode",
     "allow_insecure_sandbox_fallback",
-    "auto_approve_sandbox_fallback",
-    "allow_unisolated_sandbox_fallback",
+    "auto_approve_host_commands",
+    "allow_unisolated_host_commands",
+    "allow_host_backend",
+    "auto_approve_wsl_commands",
     "allow_wsl_backend",
     "allow_ssh_backend",
     "allow_git_writes",
@@ -1307,8 +1313,10 @@ SHIPPED_TOOL_APPROVALS = MappingProxyType({
 _DEFAULT_PRESET = {
     "shell_approval_mode": "tiered",
     "allow_insecure_sandbox_fallback": False,
-    "auto_approve_sandbox_fallback": False,
-    "allow_unisolated_sandbox_fallback": False,
+    "auto_approve_host_commands": False,
+    "allow_unisolated_host_commands": False,
+    "allow_host_backend": False,
+    "auto_approve_wsl_commands": False,
     "allow_wsl_backend": False,
     "allow_ssh_backend": False,
     "allow_git_writes": False,
@@ -1392,8 +1400,10 @@ PRESETS = MappingProxyType({
 PRESET_DIRECTION = MappingProxyType({
     "shell_approval_mode": "mode",
     "allow_insecure_sandbox_fallback": "off",
-    "auto_approve_sandbox_fallback": "off",
-    "allow_unisolated_sandbox_fallback": "off",
+    "auto_approve_host_commands": "off",
+    "allow_unisolated_host_commands": "off",
+    "allow_host_backend": "off",
+    "auto_approve_wsl_commands": "off",
     "allow_wsl_backend": "off",
     "allow_ssh_backend": "off",
     "allow_git_writes": "off",

@@ -13,7 +13,6 @@ the Popen keyword arguments are what is asserted.
 """
 
 import os
-import shlex
 import signal
 import subprocess
 from unittest.mock import MagicMock, patch
@@ -95,9 +94,8 @@ class TestTheOneShotArgvIsUnchangedButForTheProcessLabel:
 class TestTheRouteIsTheContainmentTheGateAssumed:
 
     _CONTAINMENT = {
-        sandbox.ROUTE_HOST_READ: capability.UNCONTAINED,
+        sandbox.ROUTE_HOST: capability.UNCONTAINED,
         sandbox.ROUTE_CONTAINER: capability.CONTAINED,
-        sandbox.ROUTE_INERT_HOST: capability.UNCONTAINED,
         sandbox.ROUTE_FALLBACK: capability.UNCONTAINED,
         sandbox.ROUTE_UNAVAILABLE: capability.UNAVAILABLE,
         sandbox.ROUTE_WSL: capability.UNCONTAINED,
@@ -105,7 +103,7 @@ class TestTheRouteIsTheContainmentTheGateAssumed:
     }
 
     @pytest.mark.parametrize("backend_up", [False, True])
-    @pytest.mark.parametrize("backend", ["container", "wsl", "ssh"])
+    @pytest.mark.parametrize("backend", [None, "container", "host", "wsl", "ssh"])
     @pytest.mark.parametrize("fallback", [False, True])
     @pytest.mark.parametrize("docker", [False, True])
     @pytest.mark.parametrize("tier", [INERT, HOST_READ, SANDBOXED,
@@ -132,7 +130,7 @@ class TestTheRouteIsTheContainmentTheGateAssumed:
         still be compared against each other here -- which is the property
         this test exists for, and the reason it is safe to say so.
         """
-        set_posture(monkeypatch, allow_insecure_fallback=fallback,
+        set_posture(monkeypatch, allow_host_backend=backend_up, allow_insecure_fallback=fallback,
                     allow_wsl_backend=backend_up,
                     allow_ssh_backend=backend_up)
         monkeypatch.setattr(sandbox, "_wsl_probe",
@@ -221,7 +219,7 @@ class TestHostSessions:
 
     def test_the_fallback_runs_the_shell_with_a_scrubbed_environment(
             self, popen, ws, monkeypatch):
-        set_posture(monkeypatch, allow_insecure_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
         monkeypatch.setattr(sandbox.platform, "system", lambda: "Linux")
         with patch("security.sandbox._unix_resource_limits") as limits:
             limits.return_value = None
@@ -243,8 +241,8 @@ class TestHostSessions:
         monkeypatch.setenv("AGENT_PROVIDERS_FILE", "/secret/providers.json")
         monkeypatch.setenv("VEN_ASKPASS_TOKEN", "tok-123")
         monkeypatch.setenv("APP_DB_PATH", "/secret/app.db")
-        set_posture(monkeypatch, allow_insecure_fallback=True,
-                    allow_unisolated_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    allow_unisolated_host_commands=True)
         with patch("security.sandbox._unix_resource_limits") as limits:
             session = sandbox.start_sandboxed(
                 "python x.py", ws, profile=_profile(SANDBOXED),
@@ -265,35 +263,23 @@ class TestHostSessions:
     def test_unisolated_fallback_alone_cannot_start_a_fallback_session(
             self, popen, ws, monkeypatch):
         set_posture(monkeypatch, allow_insecure_fallback=False,
-                    allow_unisolated_fallback=True)
+                    allow_unisolated_host_commands=True)
         with pytest.raises(SandboxUnavailable, match="No container runtime"):
             sandbox.start_sandboxed(
                 "python x.py", ws, profile=_profile(SANDBOXED),
                 docker_available=False, timeout_s=60)
         popen.assert_not_called()
 
-    @pytest.mark.parametrize("tier, docker", [(HOST_READ, True),
-                                              (INERT, False)])
-    def test_unisolated_fallback_does_not_affect_inert_or_host_read_sessions(
-            self, popen, ws, monkeypatch, tier, docker):
+    @pytest.mark.parametrize("tier", [INERT, HOST_READ])
+    def test_host_reads_use_the_native_shell_and_effective_environment(
+            self, popen, ws, monkeypatch, tier):
         monkeypatch.setenv("USER_TOOLCHAIN_HOME", "/opt/toolchain")
-        set_posture(monkeypatch, allow_insecure_fallback=True,
-                    allow_unisolated_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_unisolated_host_commands=True)
         sandbox.start_sandboxed(
-            "cat notes.txt", ws, profile=_profile(tier),
-            docker_available=docker, timeout_s=60)
-        passed_env = popen.call_args[1]["env"]
-        assert passed_env == sandbox._scrubbed_env()
-        assert "USER_TOOLCHAIN_HOME" not in passed_env
-
-    @pytest.mark.parametrize("tier, docker", [(HOST_READ, True),
-                                              (INERT, False)])
-    def test_a_host_read_or_an_inert_session_without_a_runtime_is_an_argv(
-            self, popen, ws, tier, docker):
-        sandbox.start_sandboxed(
-            "cat notes.txt", ws, profile=_profile(tier),
-            docker_available=docker, timeout_s=60)
-        assert popen.call_args[0][0] == shlex.split("cat notes.txt")
+            "cat notes.txt", ws, profile=_profile(tier), backend="host",
+            docker_available=True, timeout_s=60, shell_binary="bash")
+        assert popen.call_args[0][0] == ["bash", "-c", "cat notes.txt"]
+        assert popen.call_args[1]["env"]["USER_TOOLCHAIN_HOME"] == "/opt/toolchain"
 
     def test_with_no_route_nothing_starts(self, popen, ws, monkeypatch):
         set_posture(monkeypatch, allow_insecure_fallback=False)
