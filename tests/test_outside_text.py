@@ -178,9 +178,17 @@ class TestARun:
         assert outside_text.carried(
             "command", INSTALL, [{"role": "user", "content": "hi"}]) is None
 
+    def test_a_long_copied_run_is_quoted_short(self):
+        body = "".join(f"line {n} of the installer;" for n in range(200))
+        messages = _with_result("fetch_url", body)
+        found = outside_text.carried("command", body, messages)
+        assert found is not None
+        assert len(found.text) == outside_text.SHOWN
+        assert body.startswith(found.text)
+
     def test_it_agrees_with_the_obvious_search(self):
         """The probe shortcut against a check of every window."""
-        rng = random.Random(173)
+        rng = random.Random(173)  # nosec B311 - a seeded rng for a reproducible sample, never a secret
         alphabet = "ab c"
 
         def naive(value, text):
@@ -234,6 +242,22 @@ class TestAHost:
         text = "clone git@code.invalid:team/x or http://10.0.0.7:8080/"
         assert outside_text.hosts(text) == frozenset(
             {"code.invalid", "10.0.0.7"})
+
+    def test_any_scheme_however_long_names_its_host(self):
+        text = "see " + "x" * 40 + "://evil.invalid/i.sh"
+        assert outside_text.hosts(text) == frozenset({"evil.invalid"})
+
+    def test_a_long_letter_run_is_read_in_linear_time(self):
+        """A page's base64 run once took minutes: the scheme was matched
+        from every letter of it. A million letters now take milliseconds;
+        the bound is loose so only the quadratic form can miss it."""
+        import time
+
+        outside_text.hosts.cache_clear()
+        started = time.monotonic()
+        assert outside_text.hosts("a" * 1_000_000 + " www.x.invalid") == (
+            frozenset({"www.x.invalid"}))
+        assert time.monotonic() - started < 5
 
 
 # ===========================================================================

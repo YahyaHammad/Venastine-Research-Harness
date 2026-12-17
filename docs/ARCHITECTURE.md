@@ -111,7 +111,7 @@ Venastine Research Harness/
 │   └── change_ledger.py            # ROADMAP_v4 §154 (CL1-CL5, branch `claude/change-ledger`): `check` validates every `docs/changes/<slug>.jsonl`
 │   └── prepublish-check.mjs        # package.json's `prepublishOnly` gate, so a non-zero exit aborts the publish
 │
-├── tests/                          # 14608 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
+├── tests/                          # 14611 tests, all offline, parallel by default since batch 109 and one group per CLASS since batch 114: ~1:26 on 16 cores against ~9:06 serial -- see ROADMAP.md §4, DEVLOG.md §4
 │   ├── test_suite_isolation.py     # 23 tests -- the root conftest's throwaway home in force…
 │   ├── test_json_store.py          # 9 tests -- `read_regular_text` refuses a FIFO without blocking and a link to /dev/zero without reading it, each in a child capped at 1 GiB and 20 s so a regression fails instead of hanging, plus every reader of cloned content end to end (#214)
 │   ├── test_installers.py          # 62 tests -- install.sh, install.ps1 and the shared installer: ref resolution, archive checks, the runtime build (uv when present), one launch at a time, and the command put on PATH
@@ -282,7 +282,7 @@ Venastine Research Harness/
 │   ├── test_tool_error_templates.py # 18 tests -- ROADMAP_v4 §153 (TE1-TE5): a missing required argument and a value outside an enum (also in anyOf or $ref) are named, the value sent never is
 │   ├── test_tool_shaping.py        # 95 tests -- ROADMAP_v4 §171 (TD1-TD5): full is the same list, short cuts only description text, every built-in approval, cost and host note survives, the registry is untouched, the loop sends the shaped list
 │   ├── test_fold_digests.py        # 74 tests -- ROADMAP_v4 §172 (FD1-FD6): off by default, one digest per fold of only its stretch, the legacy summary as F0, merging past the cap with labels made from the numbers, and unfold: its own thread only, paged, through the output policy, every call recorded
-│   ├── test_outside_text.py        # 55 tests -- ROADMAP_v4 §173 (OT1-OT6): what counts as outside (search, fetch, supplied-file and MCP results, not the person's text), a 16-character run or a host name in a shell command or write path, the person's own text exempt, the question only added, a headless refusal with its hint, and the key
+│   ├── test_outside_text.py        # 58 tests -- ROADMAP_v4 §173 (OT1-OT6): what counts as outside (search, fetch, supplied-file and MCP results, not the person's text), a 16-character run or a host name in a shell command or write path, the person's own text exempt, the question only added, a headless refusal with its hint, and the key
 │   ├── test_prompt_tier_boundary.py # 19 tests -- ROADMAP_v4 §151 (PC2): the stable base is the cached prefix of every assembly, the agent-built one included
 │   ├── test_fake_storage_mirror.py # 68 tests -- batch 216 adds the pinned span's indices and the turn opener compared against production over every cut of six thread shapes (#231)
 │   ├── test_schema_migration.py   # 21 tests -- ROADMAP_v2 §21a M7: database.ensure_columns() adds a declared column to a table already on disk, driven against stdlib sqlite3 rather than the fake sqlmodel

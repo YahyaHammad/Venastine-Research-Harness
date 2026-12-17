@@ -63,6 +63,10 @@ RUN = 16
 #: sixteen spaces of indentation in a heredoc and in a page do not match.
 MIN_VISIBLE = 8
 
+#: The longest run reported. Only the question quotes it, and extending
+#: a run one character per substring test is what costs time.
+SHOWN = 200
+
 #: OT1. A tool whose name starts so is an MCP server's.
 MCP_PREFIX = "mcp__"
 
@@ -83,10 +87,13 @@ HINT = ("This argument holds text from a search result, a fetched page, a "
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _NAME = (r"(?:" + _LABEL + r"\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"
          r"|\d{1,3}(?:\.\d{1,3}){3}")
-#: OT2. Where outside text names a host: after a scheme and any user part,
-#: as a `www.` name, or after an `@` (an e-mail address, `git@host:`).
+#: OT2. Where outside text names a host: after `://` and any user part,
+#: as a `www.` name, or after an `@` (an e-mail address, `git@host:`). The
+#: scheme is not matched: a pattern that starts with one scans every letter
+#: run from each of its positions, quadratic on a page's long base64 run,
+#: and a host needs no scheme to be found.
 _HOSTS = re.compile(
-    r"[a-z][a-z0-9+.-]*://(?:[^\s/@'\"]*@)?(" + _NAME + r")"
+    r"://(?:[^\s/@'\"]*@)?(" + _NAME + r")"
     r"|(?<![a-z0-9.-])(www\.(?:" + _LABEL + r"\.)*[a-z][a-z0-9-]*[a-z0-9])"
     r"|@(" + _NAME + r")",
     re.IGNORECASE)
@@ -139,7 +146,7 @@ def _sources(messages: Iterable[dict]) -> tuple[list, list]:
     return outside, own
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=64)
 def hosts(text: str) -> frozenset:
     """The host names an address in *text* names, lowercased (OT2)."""
     found = set()
@@ -161,7 +168,7 @@ def _visible(window: str) -> bool:
 
 def _shared_run(value: str, text: str, own: list) -> Optional[str]:
     """The first run of RUN or more characters of *value* inside *text* and
-    in none of *own*, extended as far as it goes, or None (OT2).
+    in none of *own*, extended up to SHOWN characters, or None (OT2).
 
     A run of RUN characters holds a probe of RUN // 2 characters starting at
     a multiple of RUN // 2, so only windows around a probe found in *text*
@@ -180,7 +187,8 @@ def _shared_run(value: str, text: str, own: list) -> Optional[str]:
                     or any(window in mine for mine in own)):
                 continue
             end = start + RUN
-            while end < len(value) and value[start:end + 1] in text:
+            while (end < len(value) and end - start < SHOWN
+                   and value[start:end + 1] in text):
                 end += 1
             return value[start:end]
     return None

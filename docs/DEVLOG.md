@@ -38162,3 +38162,8 @@ asked, so the exemption is now the host as a whole name anywhere in their words,
 whole-name rule stops `evil.invalid` matching inside `notevil.invalid`. And the obvious source of a
 false "theirs" was not the person but text that looks like theirs: a fold summary or a harness note
 quoting a page sits in a user message, and a test now holds that neither one exempts the page.
+The review before the PR found the host pattern quadratic: it matched a scheme from every letter of
+a run, so a page holding a long base64 string, which an attacker controls, took minutes to check.
+The pattern now starts at `://`, which needs no scheme to find the host, a million letters take
+milliseconds, and a test with a loose bound holds it; a reported run is also capped at 200
+characters, since only the question quotes it.

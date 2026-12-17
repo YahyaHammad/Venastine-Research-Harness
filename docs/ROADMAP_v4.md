@@ -949,7 +949,7 @@ the content policy.
 - **`config.yaml` / `config_schema.py` / `config_edit.py` / `security/posture.py` /
   `core/reasoning/run_settings.py`**: `outside_text_check` as an authority key and a posture field
   (OT6).
-- **Tests**: `tests/test_outside_text.py` (55).
+- **Tests**: `tests/test_outside_text.py` (58).
 
 ### Gap register (§173)
 
