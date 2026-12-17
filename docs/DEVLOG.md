@@ -38057,3 +38057,35 @@ reports the same 197 non-test alerts as §169.
 **Learned.** An example is a second statement of the schema, and two statements drift. Running each
 example through the pass's own validator in a test turns the example from documentation into a check:
 a spec change that the example no longer meets fails in the same commit.
+
+## Batch (number set at merge) -- A model can be sent shorter tool descriptions (ROADMAP_v4 §171, TD1-TD5) (2026-12-17)
+
+**Found.** Every tool reaches the model with its whole description and one per parameter on every
+call, about 51,000 characters for the built-ins. The report's P9 found small models spending their
+window on that text. Measured here: every built-in tool's description is already one paragraph, and
+the parameter descriptions are where the length is.
+
+**Decided with the owner.** The owner took the defaults on 2026-12-17: for a flagged model, cut each
+tool's description to its first paragraph and each parameter's to its first sentence (TD2); always
+keep approval and cost notes and never remove a parameter (TD3); a narrower subagent tool list waits
+for the numbers (TD5). The flag is the §169 profile (TD1).
+
+**Built.** `core/tool_shaping.py`, which shortens copies and never the registry's schemas; the
+`tool_descriptions` setting; the loop shapes the list once per turn where it builds it. The kept
+notes also cover where a call runs, because the shell's `command` parameter says when a command
+runs on the host, and a shorter description must not make a call look safer than it is.
+
+**Verification.** Full suite: 14,402 passed, 61 skipped, 12 failed, all host-only (the same 10
+Landlock self-tests and 2 uv runs as §169). Twelve deliberate breakages (no note kept, the host
+word dropped from the kept notes, the schema shortened in place, the profile gate, nested and listed
+schemas left whole, a sentence break that splits "etc.", MCP's `inputSchema` missed, the loop not
+calling the shaper, the setting's default and value check, and the last sentence kept for the
+first) each failed a test. ruff, bandit (no count grew), the version and change-ledger checks pass;
+gitleaks finds only the public `hf_oauth_client_id`; CodeQL's security-and-quality suite reports
+the same 197 non-test alerts as §170. The schemas sent to a short-profile model shrink from 51,428
+to 40,796 characters (20.7%).
+
+**Learned.** "First sentence" needs a definition before it can be tested: "(ls, cat, etc.) whose"
+is not a sentence end, so a break needs a capital or an opening mark after it. The test that every
+note survives runs over the real built-ins, so a new description that words its approval note
+differently fails by name rather than being cut quietly.

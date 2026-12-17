@@ -63,6 +63,10 @@ SHORT = "short"
 ELABORATED = "elaborated"
 PASS_PROMPT_CHOICES = (SHORT, ELABORATED)
 
+#: §171's two values for `tool_descriptions`.
+FULL = "full"
+TOOL_DESCRIPTION_CHOICES = (FULL, SHORT)
+
 
 @dataclass(frozen=True)
 class Setting:
@@ -147,6 +151,15 @@ SETTINGS: dict[str, Setting] = {
             parse=_parse_choice(*PASS_PROMPT_CHOICES),
             valid=lambda value: value in PASS_PROMPT_CHOICES,
             default=lambda: SHORT),
+        # ROADMAP_v4 §171 (TD1). No config.yaml key, for §170's reason.
+        Setting(
+            name="tool_descriptions",
+            help="full, or short: each tool's description cut to its first "
+                 "paragraph and each parameter's to its first sentence, "
+                 "approval, cost and where-it-runs notes kept (§171)",
+            parse=_parse_choice(*TOOL_DESCRIPTION_CHOICES),
+            valid=lambda value: value in TOOL_DESCRIPTION_CHOICES,
+            default=lambda: FULL),
     )
 }
 

@@ -52,6 +52,7 @@ from core import (
     live_runs,
     model_profiles,
     provider_errors,
+    tool_shaping,
     usage_view,
 )
 from core.cancel import is_cancelled
@@ -2136,6 +2137,10 @@ class RunAgentLoop:
             context, callable_only=headless, granted=run_info.granted_tools,
             images=run_info.images, supplied=bool(run_info.supplied),
             problems=run_info.problems is not None)
+        # ROADMAP_v4 §171 (TD1). Shaped here, once per turn, so the list
+        # the model sees holds still between steps and the cache prefix
+        # with it; the registry's own schemas are never changed.
+        tool_schemas = tool_shaping.shaped(tool_schemas, provider_name, model)
         if not run_info.images:
             unoffered = tuple(sorted(registry.image_hidden(
                 context, granted=run_info.granted_tools)))
