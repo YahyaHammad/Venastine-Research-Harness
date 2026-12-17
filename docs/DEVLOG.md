@@ -38075,7 +38075,15 @@ for the numbers (TD5). The flag is the §169 profile (TD1).
 notes also cover where a call runs, because the shell's `command` parameter says when a command
 runs on the host, and a shorter description must not make a call look safer than it is.
 
-**Verification.** (filled in after the full run)
+**Verification.** Full suite: 14,402 passed, 61 skipped, 12 failed, all host-only (the same 10
+Landlock self-tests and 2 uv runs as §169). Twelve deliberate breakages (no note kept, the host
+word dropped from the kept notes, the schema shortened in place, the profile gate, nested and listed
+schemas left whole, a sentence break that splits "etc.", MCP's `inputSchema` missed, the loop not
+calling the shaper, the setting's default and value check, and the last sentence kept for the
+first) each failed a test. ruff, bandit (no count grew), the version and change-ledger checks pass;
+gitleaks finds only the public `hf_oauth_client_id`; CodeQL's security-and-quality suite reports
+the same 197 non-test alerts as §170. The schemas sent to a short-profile model shrink from 51,428
+to 40,796 characters (20.7%).
 
 **Learned.** "First sentence" needs a definition before it can be tested: "(ls, cat, etc.) whose"
 is not a sentence end, so a break needs a capital or an opening mark after it. The test that every
