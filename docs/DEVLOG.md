@@ -38017,7 +38017,13 @@ one is set; the model table splits a setup by profile; `/profile` in the TUI. Th
 tool settings come with the changes that read them (§170, §171), so no setting is stored that
 nothing reads.
 
-**Verification.** (filled in after the full run)
+**Verification.** Full suite: 14,221 passed, 61 skipped, 12 failed, all host-only (10 Landlock
+self-tests in `test_confine.py`, 2 uv runs in `test_installers.py`, as on every branch since §151).
+Twelve deliberate breakages of the new code (the list check on read and on write, the default, the
+fraction's bounds, the loop's and compaction's reads, the run record, the table split, clear, the
+store path, the off parse, the headroom default) each failed a test. ruff, bandit (no count grew),
+the version and change-ledger checks pass; gitleaks finds only the public `hf_oauth_client_id`;
+CodeQL's security-and-quality suite reports the same 197 non-test alerts as §168.
 
 **Learned.** A list in a docstring is a convention and a list that every read is filtered through is
 a boundary. The profile's file is hand-editable, so the only way to keep "performance only" true was
