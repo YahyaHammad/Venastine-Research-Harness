@@ -38046,7 +38046,13 @@ invented town through every JSON pass; `pass_prompt` takes the running provider 
 the pass's file after its own text and before the catalogs; the `pass_prompts` setting in §169's
 list; the loop hands its pair to the prompt.
 
-**Verification.** (filled in after the full run)
+**Verification.** Full suite: 14,309 passed, 61 skipped, 12 failed, all host-only (the same 10
+Landlock self-tests and 2 uv runs as §169). Ten deliberate breakages (the profile gate, a missing
+file, the order of prompt and example, the provider and model not reaching the prompt from either
+caller, the setting's value check, its default and its parse, a broken reference in pass 2's example,
+and pass 3b's rule softened) each failed a test. ruff, bandit (no count grew), the version and change-ledger checks
+pass; gitleaks finds only the public `hf_oauth_client_id`; CodeQL's security-and-quality suite
+reports the same 197 non-test alerts as §169.
 
 **Learned.** An example is a second statement of the schema, and two statements drift. Running each
 example through the pass's own validator in a test turns the example from documentation into a check:
