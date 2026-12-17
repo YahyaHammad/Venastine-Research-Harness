@@ -38154,7 +38154,7 @@ an authority key, true under every preset. Two history paragraphs in CONFIG_ARCH
 pass-through gate, §142's original question) made room for the key's section; ROADMAP_v2 §28 and
 ROADMAP_v3 §142 keep that story.
 
-**Verification.** (filled in after the full run)
+**Verification.** Full suite: 14,538 passed, 61 skipped, and the 12 host-only failures `main` has (10 in test_confine's TestTheWallsHold, 2 in test_installers' uv cases). The first full run also failed nine starts in test_session_tools.py: their fake memory had no `messages`, so the registry could not read the thread and asked, which is the fail-closed answer working as meant; the double now carries an empty thread, and BREAKING_CHANGES says so. 19 of 20 deliberate breakages were caught; the twentieth changed the posture dataclass's default, which `_from_config` always overrides, so no run can see it. ruff, bandit (no count grew), the version check and the change ledger pass; gitleaks finds only the published hf_oauth_client_id in config.yaml; CodeQL (security-and-quality) reports 199 non-test alerts, the same set as §172.
 
 **Learned.** The first draft exempted a host only when the person had written that exact address.
 A person who types "the docs on mirror-host.invalid" and then asks to clone from it should not be
