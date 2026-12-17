@@ -818,7 +818,7 @@ retry (§99) to fix it. The longer prompt costs tokens on every pass, so it is a
   pass's file when that model's profile says `elaborated` (PX2, PX3).
 - **`core/model_profiles.py`**: the `pass_prompts` setting, `short` or `elaborated` (PX2).
 - **`core/loop.py`**: `stream_deep_research_mode` hands its provider and model to the prompt (PX3).
-- **Tests**: `tests/test_pass_examples.py` (86).
+- **Tests**: `tests/test_pass_examples.py` (88).
 
 ### Gap register (§170)
 

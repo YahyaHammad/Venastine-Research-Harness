@@ -84,6 +84,13 @@ class TestTheExamplesAreValidAnswers:
         payload_validation.validate(pass_id, payload,
                                     claim_ids={c["id"] for c in claims})
 
+    def test_the_claims_depend_only_on_each_other(self):
+        (claims,) = _json_blocks(_example("Pass 2"))
+        ids = [c["id"] for c in claims]
+        assert len(ids) == len(set(ids))
+        for claim in claims:
+            assert set(claim["depends_on"]) <= set(ids) - {claim["id"]}
+
 
 class TestTheExamplesAreMadeUp:
     """EP5: invented, labelled, and nothing a model could act on."""
@@ -120,6 +127,16 @@ class TestOnlyWhenTheProfileSaysSo:
         assert not saved
         assert "short or elaborated" in message
         assert model_profiles.profile_for(*MAIN) == {}
+
+    def test_a_hand_edited_value_outside_the_two_is_ignored(self):
+        path = model_profiles.store_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"version": model_profiles.STORE_VERSION, "profiles": {
+                "|".join(MAIN): {"pass_prompts": "verbose"}}}, handle)
+        assert model_profiles.value(*MAIN, "pass_prompts") == "short"
+        assert "## A worked example" not in system_prompts.pass_prompt(
+            "Pass 2", provider_name=MAIN[0], model=MAIN[1])
 
     @pytest.mark.parametrize("pass_id", JSON_PASSES)
     def test_short_sends_the_prompt_unchanged(self, pass_id):
