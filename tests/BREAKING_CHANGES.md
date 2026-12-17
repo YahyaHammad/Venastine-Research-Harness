@@ -28,7 +28,7 @@ other name.
 | Change | Test | Fix |
 |---|---|---|
 | **The stock agents declare `unfold`** | `test_every_shipped_agent_that_reads_declares_unfold` | FD6. `STOCK_TOOLS` in `test_shipped_roster.py` gains `unfold` for each agent. The tool is still offered only while `compaction_fold_digests` is on, because permission and availability are separate filters |
-| **One more tool and one more key** | `test_the_documented_settable_scalar_count_is_the_one_the_test_walks`, `test_architecture_states_the_real_registry_counts` | FD4, FD5. `test_config_edit.py`'s counts move by the key and the tool's two table entries, and ARCHITECTURE.md's registry paragraph reads 15 of 36 with twenty hidden |
+| **One more tool and one more key** | `test_the_documented_settable_scalar_count_is_the_one_the_test_walks`, `test_architecture_states_the_real_registry_counts`, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | FD4, FD5. `test_config_edit.py`'s counts move by the key and the tool's two table entries, ARCHITECTURE.md's registry paragraph reads 15 of 36 with twenty hidden, and `test_tool_shaping.py`, which runs two checks over every built-in, collects 95 |
 | **A checkpoint carries `digests`** | `test_fold_digests_survive_a_real_write_and_unfold_reads_the_archive` | FD2. `save_checkpoint` takes `digests=None` and `latest_checkpoint` returns it, in storage.py and in `FakeStorage`, which must keep matching |
 
 ## A model can be sent shorter tool descriptions (batch number set at merge, ROADMAP_v4 §171)

@@ -38017,7 +38017,13 @@ one is set; the model table splits a setup by profile; `/profile` in the TUI. Th
 tool settings come with the changes that read them (§170, §171), so no setting is stored that
 nothing reads.
 
-**Verification.** (filled in after the full run)
+**Verification.** Full suite: 14,221 passed, 61 skipped, 12 failed, all host-only (10 Landlock
+self-tests in `test_confine.py`, 2 uv runs in `test_installers.py`, as on every branch since §151).
+Twelve deliberate breakages of the new code (the list check on read and on write, the default, the
+fraction's bounds, the loop's and compaction's reads, the run record, the table split, clear, the
+store path, the off parse, the headroom default) each failed a test. ruff, bandit (no count grew),
+the version and change-ledger checks pass; gitleaks finds only the public `hf_oauth_client_id`;
+CodeQL's security-and-quality suite reports the same 197 non-test alerts as §168.
 
 **Learned.** A list in a docstring is a convention and a list that every read is filtered through is
 a boundary. The profile's file is hand-editable, so the only way to keep "performance only" true was
@@ -38040,7 +38046,13 @@ invented town through every JSON pass; `pass_prompt` takes the running provider 
 the pass's file after its own text and before the catalogs; the `pass_prompts` setting in §169's
 list; the loop hands its pair to the prompt.
 
-**Verification.** (filled in after the full run)
+**Verification.** Full suite: 14,309 passed, 61 skipped, 12 failed, all host-only (the same 10
+Landlock self-tests and 2 uv runs as §169). Ten deliberate breakages (the profile gate, a missing
+file, the order of prompt and example, the provider and model not reaching the prompt from either
+caller, the setting's value check, its default and its parse, a broken reference in pass 2's example,
+and pass 3b's rule softened) each failed a test. ruff, bandit (no count grew), the version and change-ledger checks
+pass; gitleaks finds only the public `hf_oauth_client_id`; CodeQL's security-and-quality suite
+reports the same 197 non-test alerts as §169.
 
 **Learned.** An example is a second statement of the schema, and two statements drift. Running each
 example through the pass's own validator in a test turns the example from documentation into a check:
@@ -38063,7 +38075,15 @@ for the numbers (TD5). The flag is the §169 profile (TD1).
 notes also cover where a call runs, because the shell's `command` parameter says when a command
 runs on the host, and a shorter description must not make a call look safer than it is.
 
-**Verification.** (filled in after the full run)
+**Verification.** Full suite: 14,402 passed, 61 skipped, 12 failed, all host-only (the same 10
+Landlock self-tests and 2 uv runs as §169). Twelve deliberate breakages (no note kept, the host
+word dropped from the kept notes, the schema shortened in place, the profile gate, nested and listed
+schemas left whole, a sentence break that splits "etc.", MCP's `inputSchema` missed, the loop not
+calling the shaper, the setting's default and value check, and the last sentence kept for the
+first) each failed a test. ruff, bandit (no count grew), the version and change-ledger checks pass;
+gitleaks finds only the public `hf_oauth_client_id`; CodeQL's security-and-quality suite reports
+the same 197 non-test alerts as §170. The schemas sent to a short-profile model shrink from 51,428
+to 40,796 characters (20.7%).
 
 **Learned.** "First sentence" needs a definition before it can be tested: "(ls, cat, etc.) whose"
 is not a sentence end, so a break needs a capital or an opening mark after it. The test that every
@@ -38092,7 +38112,18 @@ thread (the thread is never a parameter) and goes through `dispatch`, so the out
 again what it redacted the first time. The seven stock agents declare `unfold`, which `pin` never
 was; a subagent can reopen its own folds but still cannot pin.
 
-**Verification.** (filled in after the full run)
+**Verification.** Full suite: 14,479 passed, 61 skipped, 12 failed, all host-only (the same 10
+Landlock self-tests and 2 uv runs as §169); the one other failure, `test_tool_shaping.py`'s count in
+the tree, was §171's two checks over every built-in meeting `unfold`, and is fixed. Twenty-five
+deliberate breakages each failed a test: the research-pass and key gates, the stretch sent to the
+compactor, the truncation notice, an empty answer, the merge bound, the instruction sent, the legacy
+digest, the numbering, the merge's text and span, the stored-list checks, the id lookup and parse,
+`unfold`'s key, availability, stretch bounds, page size, end check, record cap, record, empty note
+and label check, and a stock agent's declaration. ruff, bandit (no count grew), the version and
+change-ledger checks pass; gitleaks finds only the public `hf_oauth_client_id`. CodeQL's
+security-and-quality suite reports 199 non-test alerts against §171's 197: the two new ones are
+"cyclic import" recommendations from the digest fold's and `unfold`'s deferred imports of
+`core.loop` and `core.compaction`, the pattern `compact()` already uses.
 
 **Learned.** A list read back from storage is input like any other. The first draft accepted an entry
 whose `through` was empty, which would have made `unfold` read from that digest's start to the end of
