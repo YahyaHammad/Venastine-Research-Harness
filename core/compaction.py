@@ -40,6 +40,7 @@ import config
 from core import (
     agent_activity,
     config_loader,
+    fold_digests,
     model_profiles,
     model_windows,
     session,
@@ -1297,7 +1298,6 @@ def compact(memory, model: str, provider_name: str,
         advances,
         history_through,
         latest_checkpoint,
-        save_checkpoint,
     )
     storage_advances = advances
 
@@ -1364,6 +1364,15 @@ def compact(memory, model: str, provider_name: str,
         return {"status": "no-progress", "kind": None,
                 "text": "Nothing new to fold since the last summary."}
 
+    # ROADMAP_v4 §172. With `compaction_fold_digests` on, this fold keeps a
+    # digest of the stretch it folds instead of rewriting one summary. Every
+    # guard above still applies; what differs is what is summarised and
+    # what is stored.
+    if fold_digests.enabled(memory):
+        return _fold_as_digest(memory, model, provider_name, previous,
+                               watermark, settings, agent, authorization,
+                               activity, depth)
+
     # M2 as amended by batch 16 (#90). Re-derive from the archive by
     # default WHEN CONFIGURED; chain summarizes the previous summary plus
     # the tail. Whichever is configured, a span that outgrows one call
@@ -1422,13 +1431,7 @@ def compact(memory, model: str, provider_name: str,
         # explicit /compact is refused here for the same reason the
         # no-progress guard refuses one -- degrading a summary is not a
         # tighter compaction of it.
-        return {
-            "status": "all-pinned",
-            "kind": "compaction_blocked",
-            "text": ("Context is full, but everything foldable is pinned. "
-                     "Unpin something with /unpin, or let more unpinned "
-                     "turns accumulate."),
-        }
+        return _all_pinned()
 
     original = len(segment_text)
     target = _target_chars(original, settings["strength"])
@@ -1514,14 +1517,7 @@ def compact(memory, model: str, provider_name: str,
     # `estimated_tokens` of what is left. Marked as an estimate until a call
     # measures it; until this, the figure was the size of the conversation
     # before the fold, on the sidebar and at the trigger.
-    measured = memory.last_input_tokens
-    before = estimated_tokens(memory.messages)
-    save_checkpoint(memory.thread_id, summary, watermark, strategy)
-    memory.apply_checkpoint()
-    after = estimated_tokens(memory.messages)
-    # An unmeasured thread (0) comes out as `after`, by the max.
-    now = max(after, measured - (before - after))
-    memory.record_input_estimate(now)
+    now = _record_fold(memory, summary, watermark, strategy)
     folded = len(segment)
     logger.info("Compacted thread %s: %s messages -> %s chars (%s).",
                 memory.thread_id, folded, len(summary), strategy)
@@ -1532,6 +1528,122 @@ def compact(memory, model: str, provider_name: str,
                 + forced_chain_note
                 + f"; the thread is now about {now:,} tokens, estimated "
                   f"until the next call measures it",
+    }
+
+
+def _all_pinned() -> dict:
+    return {
+        "status": "all-pinned",
+        "kind": "compaction_blocked",
+        "text": ("Context is full, but everything foldable is pinned. "
+                 "Unpin something with /unpin, or let more unpinned "
+                 "turns accumulate."),
+    }
+
+
+def _record_fold(memory, summary: str, watermark, strategy: str,
+                 digests: Optional[str] = None) -> int:
+    """Write the checkpoint, rebuild the view and estimate what the next
+    call will be sent (ROADMAP_v3 §128, CX1, CX2). Returns that estimate.
+
+    The last measurement less the estimated size of the view that went,
+    plus the one that replaced it. The system prompt and the tool schemas
+    are in the measurement and in neither estimate, so they are carried
+    rather than lost, which is why this is not just `estimated_tokens` of
+    what is left. Marked as an estimate until a call measures it.
+    """
+    from storage import save_checkpoint
+
+    measured = memory.last_input_tokens
+    before = estimated_tokens(memory.messages)
+    if digests is None:
+        save_checkpoint(memory.thread_id, summary, watermark, strategy)
+    else:
+        save_checkpoint(memory.thread_id, summary, watermark, strategy,
+                        digests=digests)
+    memory.apply_checkpoint()
+    after = estimated_tokens(memory.messages)
+    # An unmeasured thread (0) comes out as `after`, by the max.
+    now = max(after, measured - (before - after))
+    memory.record_input_estimate(now)
+    return now
+
+
+def _fold_as_digest(memory, model, provider_name, previous, watermark,
+                    settings, agent, authorization, activity, depth) -> dict:
+    """ROADMAP_v4 §172 (FD1-FD3). One fold as a digest of what it folds.
+
+    Summarises ONLY the newly folded stretch -- the rows after the last
+    watermark through this one -- into two to four sentences, adds it to
+    the digests the last checkpoint carried, merges the oldest two while
+    the list is over MAX_DIGESTS, and stores the list beside the text it
+    renders. `compaction_strategy` does not apply: nothing here summarises
+    a summary except a merge, and a merge is of two short digests.
+
+    The no-progress, all-pinned, truncation and failure outcomes are the
+    ones compact() reports for the same states, worded the same way.
+    """
+    from agents.manager import manager
+    from core.loop import DEFAULT_SYSTEM_PROMPT, RunAgentLoop
+    from storage import history_through
+
+    lower = previous["covers_up_to_message_id"] if previous else None
+    segment = history_through(memory.thread_id, watermark,
+                              after_message_id=lower)
+    if not segment:
+        return _all_pinned()
+
+    segment_text = _as_text(segment)
+    segment_text, truncation_notice = _truncate_oldest(
+        segment_text, _input_budget(model, provider_name))
+    target = fold_digests.DIGEST_TARGET_CHARS
+
+    def _ask(text, instruction):
+        return _summarize(
+            RunAgentLoop, manager, agent, DEFAULT_SYSTEM_PROMPT, text,
+            target, len(text), model, provider_name,
+            settings["max_retries"], authorization,
+            parent_thread_id=memory.thread_id, instruction=instruction)
+
+    _set_compacting(True)
+    try:
+        with agent_activity.span(activity, agent.name, depth):
+            digest_text = _ask(segment_text, fold_digests.instruction(
+                segment_text, target))
+            if digest_text is None:
+                return {"status": "failed", "kind": "compaction_failed",
+                        "text": "The compactor returned nothing usable."}
+            if truncation_notice is not None:
+                # As compact() does: the cut rides on the stored text, so it
+                # is seen whether or not the model mentioned it.
+                digest_text = f"{digest_text}\n\n{truncation_notice}"
+
+            digests = fold_digests.starting_list(previous)
+            number = fold_digests.next_number(digests)
+            digests.append(fold_digests.entry(
+                number, number, lower, watermark, digest_text))
+            while len(digests) > fold_digests.MAX_DIGESTS:
+                older, newer = digests[0], digests[1]
+                pair = f"{older['text']}\n\n{newer['text']}"
+                combined = _ask(pair, fold_digests.merge_instruction(
+                    older, newer, target))
+                digests[:2] = [fold_digests.merged(older, newer, combined)]
+    finally:
+        _set_compacting(False)
+
+    new = digests[-1]
+    now = _record_fold(memory, fold_digests.rendered(digests), watermark,
+                       "digests", digests=fold_digests.serialized(digests))
+    logger.info("Folded %s messages on thread %s into digest %s (%s "
+                "digests).", len(segment), memory.thread_id,
+                fold_digests.label(new), len(digests))
+    return {
+        "status": "folded",
+        "kind": "compaction",
+        "text": (f"{len(segment)} earlier messages folded into digest "
+                 f"{fold_digests.label(new)}; the thread is now about "
+                 f"{now:,} tokens, estimated until the next call measures "
+                 f"it"),
     }
 
 
@@ -1682,7 +1794,7 @@ def summarize_thread(thread_id, model: str, provider_name: str,
 @usage_view.started(usage_view.HARNESS)
 def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
                original, model, provider_name, max_retries, authorization,
-               parent_thread_id=None):
+               parent_thread_id=None, instruction=None):
     """Run the compactor, retrying while the summary overshoots its target.
 
     STRUCTURALLY §3's JSON-retry loop with a length constraint in place of
@@ -1718,7 +1830,10 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
     tolerance = int(target * (1 + config.COMPACTION_RATIO_TOLERANCE))
 
     response = loop_cls.run_agent_conversation(
-        user_goal=_instruction(segment_text, target, original),
+        # ROADMAP_v4 §172 (FD1, FD3): a digest or a merge asks for its own
+        # shape; the retry below holds it to its target the same way.
+        user_goal=(instruction if instruction is not None
+                   else _instruction(segment_text, target, original)),
         model=agent.model or model,
         provider_name=agent.provider or provider_name,
         max_steps=1,

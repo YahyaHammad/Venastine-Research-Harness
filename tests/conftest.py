@@ -2229,7 +2229,8 @@ class FakeStorage:
         return self._checkpoints.get(thread_id)
 
     def save_checkpoint(self, thread_id, summary_text,
-                        covers_up_to_message_id, strategy="rederive"):
+                        covers_up_to_message_id, strategy="rederive",
+                        digests=None):
         from datetime import datetime
         # A plain dict, mirroring production's latest_checkpoint (#31):
         # callers subscript rather than dot-access.
@@ -2238,6 +2239,7 @@ class FakeStorage:
             "summary_text": summary_text,
             "covers_up_to_message_id": covers_up_to_message_id,
             "strategy": strategy, "created_at": datetime.now(UTC),
+            "digests": digests,
         }
         self._checkpoints[thread_id] = checkpoint
         return checkpoint["id"]

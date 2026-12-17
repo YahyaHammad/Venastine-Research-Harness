@@ -9,6 +9,7 @@ allowed_tools:
   - shell
   - todo_write
   - load_skill
+  - unfold
 use_project_context: true
 use_memory: true
 max_steps: 30

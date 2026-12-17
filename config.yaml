@@ -1338,6 +1338,14 @@ compaction_strategies:
   - rederive
   - chain
 
+# Whether a fold keeps a short digest for each stretch it folds instead of one
+# running summary. On, each fold asks the compactor for two to four sentences
+# about the newly folded stretch and gives that digest an id, and the model can
+# read a folded stretch back as it was with the read-only `unfold` tool. Chat
+# and subagent threads only; a research pass folds as before. Off until it has
+# been studied, because it changes what the model sees.
+compaction_fold_digests: false
+
 # Memories injected into a prompt at once. 0 disables the `remember` tool
 # rather than injecting nothing.
 max_injected_memories: 50
@@ -1468,6 +1476,8 @@ hf_oauth_client_id: "3a823316-767d-4abe-8e55-6c0354ce2c27"
 # report_problem is offered only when `report_problems` is on, and then only
 # to a research pass (ROADMAP_v4 §164, PB1-PB2).
 # forget is offered only when `forget_memories` is on (ROADMAP_v4 §165, FM4).
+# unfold is offered only when `compaction_fold_digests` is on (ROADMAP_v4
+# §172, FD4).
 # Every registered tool must appear in BOTH tables or the harness refuses
 # to start (D24).
 tool_permissions:
@@ -1497,6 +1507,7 @@ tool_permissions:
   spawn_subagent: true
   pin: true
   unpin: true
+  unfold: true
   remember: true
   forget: true
   propose_skill: true
@@ -1543,6 +1554,7 @@ tool_approvals:
   spawn_subagent: true
   pin: false
   unpin: false
+  unfold: false
   remember: true
   forget: true
   propose_skill: true

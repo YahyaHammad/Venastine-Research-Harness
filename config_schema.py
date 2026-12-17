@@ -276,6 +276,7 @@ class ToolPermissionsModel(_Model):
     spawn_subagent: StrictBool
     pin: StrictBool
     unpin: StrictBool
+    unfold: StrictBool
     remember: StrictBool
     forget: StrictBool
     propose_skill: StrictBool
@@ -323,6 +324,7 @@ class ToolApprovalsModel(_Model):
     spawn_subagent: StrictBool
     pin: StrictBool
     unpin: StrictBool
+    unfold: StrictBool
     remember: StrictBool
     forget: StrictBool
     propose_skill: StrictBool
@@ -643,6 +645,9 @@ class HarnessConfig(_Model):
     # illegal, including the one this file ships.
     compaction_strategies: Annotated[tuple[CompactionStrategy, ...],
                                      Field(min_length=1)]
+    # ROADMAP_v4 §172 (FD5). Off until a study shows what digests and
+    # `unfold` do to a long conversation.
+    compaction_fold_digests: StrictBool
     max_injected_memories: NonNegativeInt
 
     # -- Catalog text ------------------------------------------------------

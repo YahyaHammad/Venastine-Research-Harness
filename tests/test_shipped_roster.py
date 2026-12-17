@@ -62,16 +62,22 @@ GLOBALLY_DENIED_WRITERS = ("write", "edit")
 #: config.py.
 STOCK_TOOLS = {
     "explore": {"read_project_doc", "web_search", "fetch_url",
-                "arxiv_search", "load_skill"},
-    "review": {"read_project_doc", "load_skill"},
-    "build": {"read_project_doc", "todo_write", "load_skill"},
-    "test": {"read_project_doc", "todo_write", "load_skill"},
+                "arxiv_search", "load_skill", "unfold"},
+    "review": {"read_project_doc", "load_skill", "unfold"},
+    "build": {"read_project_doc", "todo_write", "load_skill", "unfold"},
+    "test": {"read_project_doc", "todo_write", "load_skill", "unfold"},
     "writer": {"read_project_doc", "web_search", "fetch_url",
-               "arxiv_search", "todo_write", "load_skill"},
+               "arxiv_search", "todo_write", "load_skill", "unfold"},
     "general": {"read_project_doc", "web_search", "fetch_url",
                 "arxiv_search", "load_skill", "todo_write", "ask_user",
-                "spawn_subagent"},
+                "spawn_subagent", "unfold"},
 }
+
+#: ROADMAP_v4 §172 (FD4). `unfold` is permitted everywhere and declared by
+#: every agent that reads, so it counts above; it is still not OFFERED on a
+#: stock install, because its availability follows
+#: `compaction_fold_digests`, which ships off. Permission and availability
+#: are separate filters, and this table is the first.
 
 READ_ONLY_AGENTS = ("explore", "review")
 

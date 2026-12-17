@@ -75,6 +75,7 @@ from tools.builtin import (
     shell_sessions,
     symbolic_math,
     todo,
+    unfold,
     web_search,
 )
 from tools.builtin._net_common import NetworkLimitReached
@@ -1193,6 +1194,10 @@ registry.register(ToolSpec("pin", pin.TOOL_SCHEMA, pin.run, available_check=pin.
 # thread-scoped, visible), same availability, and it is what makes D26's
 # "reversible" premise true rather than aspirational.
 registry.register(ToolSpec("unpin", pin.UNPIN_TOOL_SCHEMA, pin.unpin_run, available_check=pin.available, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
+# ROADMAP_v4 §172 (FD4). Read-only and scoped to the run's own thread, so
+# ungated like pin; offered only while `compaction_fold_digests` is on.
+# `memory` is injected by signature inspection, as it is for `pin`.
+registry.register(ToolSpec("unfold", unfold.TOOL_SCHEMA, unfold.run, available_check=unfold.available, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
 # §23 slice 2. No request_kind: this tool does NOT ask through the approval
 # bridge -- it is ungated (J12), so the bridge never fires for it. It names
 # `response_channel` in its handler signature and asks with it directly,
