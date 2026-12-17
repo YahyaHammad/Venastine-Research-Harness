@@ -138,7 +138,7 @@ SETTINGS: dict[str, Setting] = {
             help="how full this model's window gets before a thread folds",
             parse=_parse_fraction, valid=_is_fraction,
             default=lambda: config.COMPACTION_TRIGGER_FRACTION),
-        # ROADMAP_v4 §170 (EP2). No config.yaml key: short is the shipped
+        # ROADMAP_v4 §170 (PX2). No config.yaml key: short is the shipped
         # prompt, and a model gets the longer one only by its own profile.
         Setting(
             name="pass_prompts",

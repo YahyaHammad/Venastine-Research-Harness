@@ -175,7 +175,7 @@ def _with_falsification(pass_id: str, prompt: str) -> str:
     return prompt
 
 
-#: ROADMAP_v4 §170 (EP1). Where each JSON pass's worked example and
+#: ROADMAP_v4 §170 (PX1). Where each JSON pass's worked example and
 #: checklist live, one file per pass, named for it. A pass with no file
 #: here gets its short prompt whatever the profile says.
 ELABORATED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -190,7 +190,7 @@ def elaborated_file(pass_id: str) -> str:
 
 def _with_detail(pass_id: str, prompt: str, provider_name, model) -> str:
     """The pass's prompt, with its worked example and checklist when the
-    running model's profile asks for them (§170, EP2-EP3).
+    running model's profile asks for them (§170, PX2-PX3).
 
     Read per call rather than at import, so a profile set in the TUI
     reaches the next pass without a restart; the files are small. The

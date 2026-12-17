@@ -1,6 +1,6 @@
 """ROADMAP_v4 §170: a worked example and a checklist for each JSON pass.
 
-The decisions (EP1-EP5) are the owner's, so each has a test that a reversal
+The decisions (PX1-PX5) are the owner's, so each has a test that a reversal
 of it would fail: every JSON pass has its own file, a model gets it only when
 its profile says "elaborated", the critic's passes follow the critic's own
 profile, each example is a payload the pass's own validator accepts, and the
@@ -42,7 +42,7 @@ def _elaborate(pair) -> None:
 
 
 class TestEveryJsonPassHasOne:
-    """EP1: one file per JSON pass, and none for a pass that is not one."""
+    """PX1: one file per JSON pass, and none for a pass that is not one."""
 
     def test_the_json_passes_are_the_ones_the_validator_knows(self):
         assert JSON_PASSES == sorted(["Pass 0", "Pass 2", "Pass 3a",
@@ -70,7 +70,7 @@ class TestEveryJsonPassHasOne:
 
 
 class TestTheExamplesAreValidAnswers:
-    """EP4: each "good answer" is what its pass's validator accepts."""
+    """PX4: each "good answer" is what its pass's validator accepts."""
 
     @pytest.mark.parametrize("pass_id", JSON_PASSES)
     def test_the_example_passes_its_own_validator(self, pass_id):
@@ -93,7 +93,7 @@ class TestTheExamplesAreValidAnswers:
 
 
 class TestTheExamplesAreMadeUp:
-    """EP5: invented, labelled, and nothing a model could act on."""
+    """PX5: invented, labelled, and nothing a model could act on."""
 
     @pytest.mark.parametrize("pass_id", JSON_PASSES)
     def test_it_says_it_is_made_up_and_not_to_be_cited(self, pass_id):
@@ -116,7 +116,7 @@ class TestTheExamplesAreMadeUp:
 
 
 class TestOnlyWhenTheProfileSaysSo:
-    """EP2: short is the shipped prompt; elaborated is a profile setting."""
+    """PX2: short is the shipped prompt; elaborated is a profile setting."""
 
     def test_the_default_is_short(self):
         assert model_profiles.value(*MAIN, "pass_prompts") == "short"
@@ -179,7 +179,7 @@ class TestOnlyWhenTheProfileSaysSo:
 
 
 class TestTheCriticFollowsItsOwnProfile:
-    """EP3: a pass is shaped for the model that runs it."""
+    """PX3: a pass is shaped for the model that runs it."""
 
     def test_the_main_model_elaborated_leaves_the_critic_short(self):
         _elaborate(MAIN)
