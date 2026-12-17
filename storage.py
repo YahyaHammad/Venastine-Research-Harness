@@ -194,6 +194,13 @@ class CompactionCheckpoint(SQLModel, table=True):
     covers_up_to_message_id: UUID
     strategy: str = Field(default="rederive")
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    # ROADMAP_v4 §172 (FD2). The folds `summary_text` lists, as JSON: one
+    # entry per digest with its label numbers and the archive range it
+    # stands for, which is what `unfold` reads back. None on every
+    # checkpoint written without `compaction_fold_digests`, and on every
+    # one written before it existed. Nullable and additive, so
+    # database.ensure_columns() adds it to an existing database.
+    digests: Optional[str] = None
 
 
 class ThreadSummary(SQLModel, table=True):
@@ -1181,12 +1188,15 @@ def latest_checkpoint(thread_id: UUID) -> Optional[dict]:
             "covers_up_to_message_id": row.covers_up_to_message_id,
             "strategy": row.strategy,
             "created_at": row.created_at,
+            # getattr: a row read through the suite's fake sqlmodel, or one
+            # built before §172, has no such attribute.
+            "digests": getattr(row, "digests", None),
         }
 
 
 def save_checkpoint(
     thread_id: UUID, summary_text: str, covers_up_to_message_id: UUID,
-    strategy: str = "rederive",
+    strategy: str = "rederive", digests: Optional[str] = None,
 ) -> UUID:
     """Record one compaction. Adds a row; touches nothing else (§21 AC1).
 
@@ -1238,6 +1248,7 @@ def save_checkpoint(
             summary_text=summary_text,
             covers_up_to_message_id=covers_up_to_message_id,
             strategy=strategy,
+            digests=digests,
         )
         session.add(checkpoint)
         session.commit()

@@ -14,6 +14,7 @@ allowed_tools:
   - todo_write
   - ask_user
   - spawn_subagent
+  - unfold
 use_project_context: true
 use_memory: true
 max_steps: 20

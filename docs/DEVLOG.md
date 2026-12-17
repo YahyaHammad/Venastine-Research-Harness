@@ -38089,3 +38089,42 @@ to 40,796 characters (20.7%).
 is not a sentence end, so a break needs a capital or an opening mark after it. The test that every
 note survives runs over the real built-ins, so a new description that words its approval note
 differently fails by name rather than being cut quietly.
+
+## Batch (number set at merge) -- A fold can keep a digest per stretch, and the model can reopen one (ROADMAP_v4 §172, FD1-FD6) (2026-12-17)
+
+**Found.** A fold replaces what it covers with one running summary. The archive keeps every message,
+but the model has no way to ask for one back, so a detail the summary dropped is gone from the view
+for good. The report's P2 proposed a short digest per folded stretch, each under an id, and a
+read-only tool that returns the stretch behind an id.
+
+**Decided with the owner.** The owner took the defaults on 2026-12-17: a two-to-four-sentence digest
+per fold with an id, the oldest merged when the list grows too long (FD1, FD3); a read-only, unasked
+`unfold`, limited to the current thread and paged like `read`, with the same untrusted framing and
+output checks and each call recorded (FD4); chat and subagents first, research passes in a second
+slice (FD6); off by default behind a key (FD5).
+
+**Built.** `core/fold_digests.py` and a digest fold in `core/compaction.py` that sends the compactor
+only the stretch after the last watermark, so nothing is summarised twice. The list is stored as
+JSON in a new checkpoint column beside the text it renders; a thread folded before the key was on
+keeps its summary as digest 0. Labels are made from the numbers, never by the model, and an old
+label finds the merged digest that holds it. `tools/builtin/unfold.py` reads only the run's own
+thread (the thread is never a parameter) and goes through `dispatch`, so the output policy redacts
+again what it redacted the first time. The seven stock agents declare `unfold`, which `pin` never
+was; a subagent can reopen its own folds but still cannot pin.
+
+**Verification.** Full suite: 14,479 passed, 61 skipped, 12 failed, all host-only (the same 10
+Landlock self-tests and 2 uv runs as §169); the one other failure, `test_tool_shaping.py`'s count in
+the tree, was §171's two checks over every built-in meeting `unfold`, and is fixed. Twenty-five
+deliberate breakages each failed a test: the research-pass and key gates, the stretch sent to the
+compactor, the truncation notice, an empty answer, the merge bound, the instruction sent, the legacy
+digest, the numbering, the merge's text and span, the stored-list checks, the id lookup and parse,
+`unfold`'s key, availability, stretch bounds, page size, end check, record cap, record, empty note
+and label check, and a stock agent's declaration. ruff, bandit (no count grew), the version and
+change-ledger checks pass; gitleaks finds only the public `hf_oauth_client_id`. CodeQL's
+security-and-quality suite reports 199 non-test alerts against §171's 197: the two new ones are
+"cyclic import" recommendations from the digest fold's and `unfold`'s deferred imports of
+`core.loop` and `core.compaction`, the pattern `compact()` already uses.
+
+**Learned.** A list read back from storage is input like any other. The first draft accepted an entry
+whose `through` was empty, which would have made `unfold` read from that digest's start to the end of
+the thread; the parser now refuses any entry whose ids are not ids, and a test holds each refusal.

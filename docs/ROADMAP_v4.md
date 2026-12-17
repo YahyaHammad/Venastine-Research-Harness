@@ -57,6 +57,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§169. Each model can have its own tuning profile** - **(BUILT on branch `claude/model-profiles`; nothing changes until a profile is set; batch number set at merge)** (the report's P10, the owner's MP1-MP6 of 2026-12-17: one value in config.yaml has to suit every model, though the report found the same setting helps one model and hurts another)
 - **§170. A model can be given a worked example and a checklist for each JSON pass** - **(BUILT on branch `claude/pass-examples`; only for a model whose profile asks for it; batch number set at merge)** (the report's P11, the owner's PX1-PX5 of 2026-12-17: the JSON pass prompts state their rules once and show no answer, and a small model that has never seen a good answer gets the shape wrong more often than a frontier model does)
 - **§171. A model can be sent shorter tool descriptions** - **(BUILT on branch `claude/tool-shaping`; only for a model whose profile asks for it; batch number set at merge)** (the report's P9, the owner's TD1-TD5 of 2026-12-17: every tool arrives with its whole description and one per parameter on every call, and a small model spends its window on them)
+- **§172. A fold can keep a digest per stretch, and the model can reopen one** - **(BUILT on branch `claude/fold-digests`; off by default behind `compaction_fold_digests`; batch number set at merge)** (the report's P2, the owner's FD1-FD6 of 2026-12-17: compaction keeps one running summary, so a detail it dropped is gone from the view for good and the model cannot go back for it)
 
 ---
 
@@ -869,3 +870,46 @@ them.
 - **No narrower subagent tool list.** The report's second idea, offering a subagent fewer tools,
   waits for the §163 comparison of overlapping tools.
 - **Not compared on real models.** A §115 study arm per value, read through the §116 model table.
+
+## §172. A fold can keep a digest per stretch, and the model can reopen one
+
+**From the report's P2, decided by the owner on 2026-12-17 and built on branch
+`claude/fold-digests`** (2026-12-17). Compaction (§21) replaces what it folds with one running
+summary. A detail the summary left out is gone from the view, and although the archive keeps every
+message, the model has no way to ask for one back. The report proposed a short digest per folded
+stretch, each with an id, and a read-only tool that returns the stretch behind an id.
+
+### Decisions (FD1-FD6, the owner's defaults of 2026-12-17)
+
+| # | Decision |
+|---|---|
+| **FD1** | **One digest per fold, of that fold's stretch only**: the messages after the last watermark through the new one. The compactor is asked for two to four sentences of at most `DIGEST_TARGET_CHARS` (600), keeping exact names, numbers and ids; an over-long answer is sent back as §21's are. Nothing already digested is summarised again. The view lists the digests, oldest first, each under its id |
+| **FD2** | **The digests are stored on the checkpoint** (a JSON list in a new `digests` column) beside the text they render, so a resumed thread sees what the run saw. Each entry holds its numbers, the ids that bound its stretch and its text; a list this module did not write is ignored whole. A thread folded before the key was on keeps its one summary as digest F0 |
+| **FD3** | **Past `MAX_DIGESTS` (12) the oldest two merge** into one spanning both, by a compactor call, or by joining the two texts when that call gives nothing. Labels are made from the numbers (`F3`, `F1-F2`), never written by the model, so no two can match; an old id still finds the merged digest that holds it |
+| **FD4** | **`unfold` returns a digest's stretch from the archive**, unasked and read-only: only the run's own thread (the thread is never a parameter), in pages of 5,000 characters like `read`, through the same output policy and untrusted framing as any tool result, so a secret the policy redacted the first time is redacted again. Pinned rows are already in the view and are not repeated. Every call is recorded in the thread's `unfolds` list (the newest 200), so how often the model reopens a fold can be measured |
+| **FD5** | **Off by default behind `compaction_fold_digests`.** With it off, folds are §21's and `unfold` is not offered. Turning it off later keeps folding: the chain strategy takes the rendered list as its previous summary |
+| **FD6** | **Chat and subagent threads first.** A research pass folds as before; its hard backstop is the second slice. The seven stock agents declare `unfold` so their subagents are offered it when the key is on |
+
+### Built (branch `claude/fold-digests`)
+
+- **`core/fold_digests.py`** (new): the list's shape, parsing, labels, merging, lookup and the
+  compactor's instructions (FD1-FD3, FD6).
+- **`core/compaction.py`**: a digest fold beside §21's, chosen by the key and the thread's kind;
+  `_summarize` takes the instruction to send (FD1, FD3).
+- **`storage.py`**: the `digests` column on the checkpoint, added on start by `ensure_columns` (FD2).
+- **`tools/builtin/unfold.py`** (new) and its registry entry, hidden while the key is off (FD4).
+- **`config.yaml` / `config_schema.py`**: `compaction_fold_digests` and the tool's two table entries
+  (FD5). **`agents/builtin/*.md`**: `unfold` in each stock agent's list (FD6).
+- **Tests**: `tests/test_fold_digests.py` (74) and two real-database tests in
+  `tests/test_storage_e2e.py`.
+
+### Gap register (§172)
+
+- **Research passes are not covered.** Their backstop fold is the second slice (FD6).
+- **A user-defined agent with its own tool list must add `unfold` itself** to be offered it. The stock
+  agents differ from `pin`, which no agent declares; a subagent cannot pin, but it can now reopen
+  what its own thread folded.
+- **A digest is only as good as the compactor's two to four sentences.** Nothing checks that a
+  digest names what its stretch holds; `unfold` is the way back when it does not.
+- **Not measured.** The `unfolds` record gives the reopen rate; a §115 study arm with the key on and
+  off is the comparison the report asks for.

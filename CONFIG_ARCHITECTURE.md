@@ -2260,10 +2260,9 @@ Bounded corrective retries when the compactor misses its target ratio.
 
 ### `compaction_target_ratios`
 
-§21: strength is an objectively measurable target, not a qualitative
-instruction. "Be more aggressive" behaves differently across models with
-different summarization tendencies and no amount of prompting fixes that;
-a ratio is checkable after the fact. Qualitative guidance still belongs
+§21: strength is a measurable target, not a qualitative instruction.
+"Be more aggressive" means something different to each model; a ratio
+is checkable after the fact. Qualitative guidance still belongs
 in the compactor's prompt, shaping WHAT survives within the budget.
 
 ### `compaction_ratio_tolerance`
@@ -2294,12 +2293,18 @@ owner decision recorded in DEVLOG (batch 16): rederive's whole-span
 input made every compaction the most expensive call of the turn, and
 cost compounds on exactly the threads that trigger most. Whatever is
 configured here, BOTH strategies fall back to chain automatically when
-a span outgrows one call (built at last, after three documents promised
-it for two sections), saying so in a WARNING -- and truncate the oldest
+a span outgrows one call, saying so in a WARNING -- and truncate the oldest
 material with a stated truncation when even chain cannot fit, because
 an oversized send is never the right failure direction.
 
 ### `compaction_strategies`
+
+### `compaction_fold_digests`
+
+ROADMAP_v4 §172 (FD1-FD6), off by default. On, a chat or subagent fold
+keeps a short digest of only the stretch it folded, under an id made
+from its numbers (`F3`), and `unfold` reads a stretch back by that id.
+Research passes fold as before. Off again, chain folds the digests.
 
 ### `max_injected_memories`
 
@@ -2307,9 +2312,8 @@ ROADMAP_v2 §21b (M14). Ceiling on how many durable memories reach one
 prompt. Newest first, and the truncation is stated in the fragment the
 model reads rather than only in a log.
 
-Every in-scope memory would otherwise enter every turn forever, which is
-the unbounded context growth §21 exists to fight -- a memory feature that
-quietly reintroduces the problem compaction solves would be a poor trade.
+Every in-scope memory would otherwise enter every turn forever: the
+unbounded growth §21 exists to fight.
 Recency is the ordering because it is the only staleness signal available
 without asking a model, and /forget is how a still-relevant old memory
 gets kept ahead of the cap.

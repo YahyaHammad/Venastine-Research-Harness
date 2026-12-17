@@ -9,6 +9,7 @@ allowed_tools:
   - fetch_url
   - arxiv_search
   - load_skill
+  - unfold
 use_project_context: true
 use_memory: true
 max_steps: 30

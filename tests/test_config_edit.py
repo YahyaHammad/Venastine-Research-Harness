@@ -109,7 +109,7 @@ class TestTheCatalogueCoversTheFile:
 
         names = set(rows)
         tools = list(config_schema.ToolPermissionsModel.model_fields)
-        assert len(tools) == 35
+        assert len(tools) == 36
         for tool in tools:
             assert f"tool_permissions.{tool}" in names
             if tool in APPROVAL_BY_SHELL_MODE:
@@ -139,8 +139,8 @@ class TestTheCatalogueCoversTheFile:
         marked = {row.name for row in config_edit.catalogue() if row.authority}
         expected = set(config_schema.HARNESS_AUTHORITY_KEYS)
         leaves = {name for name in marked if "." in name}
-        assert len(leaves) == 66, (
-            "tool_permissions holds all 35 tools and tool_approvals holds "
+        assert len(leaves) == 68, (
+            "tool_permissions holds all 36 tools and tool_approvals holds "
             "all but the four whose approval lives solely in "
             "shell_approval_mode")
         assert marked - leaves == expected
@@ -351,8 +351,10 @@ class TestTheRoundTripIsLossless:
         # forget-memory batch: `forget_memories` and `forget` in both tool
         # tables (ROADMAP_v4 §165, FM4). 208 since the falsification
         # batch: `falsification_pass` and `falsification_search`
-        # (ROADMAP_v4 §168, FP4, FP5).
-        assert touched == 208, f"{touched} settable scalars, expected 208"
+        # (ROADMAP_v4 §168, FP4, FP5). 211 since the fold-digests batch:
+        # `compaction_fold_digests` and `unfold` in both tool tables
+        # (ROADMAP_v4 §172, FD4, FD5).
+        assert touched == 211, f"{touched} settable scalars, expected 211"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -469,7 +471,7 @@ class TestTheTablesCanBeAskedAbout:
     def test_a_table_is_found_and_explained(self):
         row = config_edit.find("tool_permissions")
         assert row is not None
-        assert "35 tools" in row.values
+        assert "36 tools" in row.values
         lines = " ".join(config_edit.explain("tool_permissions"))
         assert "not a key" not in lines
         assert "AUTHORITY" in lines

@@ -6,6 +6,7 @@ allowed_tools:
   - read_project_doc
   - shell
   - load_skill
+  - unfold
 use_project_context: true
 use_memory: true
 max_steps: 15

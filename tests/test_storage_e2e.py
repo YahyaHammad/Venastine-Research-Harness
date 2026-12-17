@@ -2672,3 +2672,77 @@ def test_the_fake_marks_the_same_row_failed(real_storage):
     assert fake.mark_turn_failed(quiet_fake, "boom") is False
     assert real_storage.mark_turn_failed(uuid4(), "boom") is False
     assert fake.mark_turn_failed(uuid4(), "boom") is False
+
+
+# ---------------------------------------------------------------------------
+# ---- ROADMAP_v4 §172: fold digests and unfold on a real database -----------
+# ---------------------------------------------------------------------------
+
+def _digests_on(monkeypatch):
+    """Through each module's OWN `config`: real_storage swaps `config` in
+    sys.modules, so a module imported before or after the swap may hold
+    either object, and setting one leaves the other off."""
+    from core import fold_digests
+    from tools.builtin import unfold
+    for module in (fold_digests.config, unfold.config):
+        monkeypatch.setattr(module, "COMPACTION_FOLD_DIGESTS", True)
+
+
+def test_fold_digests_survive_a_real_write_and_unfold_reads_the_archive(
+        real_storage, compactor, monkeypatch):
+    """FD2 and FD4 against real storage: the digests column round-trips,
+    each digest's ids bound exactly its own stretch of MessageLog, and
+    unfold returns that stretch as the archive holds it."""
+    from core import compaction, fold_digests
+    from core.memory import ConversationMemory
+    from tools.builtin import unfold
+
+    _digests_on(monkeypatch)
+    memory = ConversationMemory()
+    _add_turns(memory, 6, "first")
+    compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                       current_turn_start=memory.completed_turns(),
+                       overrides=OVERRIDES)
+    _add_turns(memory, 3, "second")
+    compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                       current_turn_start=memory.completed_turns(),
+                       overrides=OVERRIDES)
+
+    checkpoint = real_storage.latest_checkpoint(memory.thread_id)
+    digests = fold_digests.parsed(checkpoint["digests"])
+    assert [fold_digests.label(d) for d in digests] == ["F1", "F2"]
+    assert checkpoint["summary_text"] == fold_digests.rendered(digests)
+
+    first = unfold.run({"id": "F1"}, memory=memory)["content"]
+    second = unfold.run({"id": "F2"}, memory=memory)["content"]
+    # The two recent turns kept out of the first fold go into the second;
+    # no turn is in both, and none is lost between them.
+    assert "first question 0" in first and "first question 4" not in first
+    assert "first question 4" in second and "first question 0" not in second
+    assert "second" not in first
+    assert [e["id"] for e in memory.extra[unfold.RECORD_KEY]] == ["F1", "F2"]
+    assert real_storage.get_thread_extra(memory.thread_id)[
+        unfold.RECORD_KEY] == memory.extra[unfold.RECORD_KEY]
+
+
+def test_unfold_on_a_real_database_reads_only_its_own_thread(
+        real_storage, compactor, monkeypatch):
+    """FD4's boundary on the real read path: a second thread with no
+    digests of its own gets nothing back, however the first is folded."""
+    from core import compaction
+    from core.memory import ConversationMemory
+    from tools.builtin import unfold
+
+    _digests_on(monkeypatch)
+    folded = ConversationMemory()
+    _add_turns(folded, 6, "secret")
+    compaction.compact(folded, "claude-sonnet-5", "ANTHROPIC",
+                       current_turn_start=folded.completed_turns(),
+                       overrides=OVERRIDES)
+    other = ConversationMemory()
+    _add_turns(other, 1, "other")
+
+    result = unfold.run({"id": "F1"}, memory=other)
+
+    assert "nothing to unfold" in result["error"]
+    assert "secret" not in json.dumps(result)
