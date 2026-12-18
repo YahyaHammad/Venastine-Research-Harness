@@ -68,6 +68,8 @@ _POSTURE_KEYS = {
     "file_outside_warning": "file_outside_warning",
     # ROADMAP_v3 §143 (HK2).
     "file_hook_write": "file_hook_write",
+    # ROADMAP_v4 §173 (OT6).
+    "outside_text_check": "outside_text_check",
 }
 _HARDENING_KEYS = {
     "no_new_privileges": "sandbox_no_new_privileges",

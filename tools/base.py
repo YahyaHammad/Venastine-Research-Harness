@@ -404,6 +404,13 @@ class ToolSpec:
     # fetch_url, possible only where config.yaml gates it by name, still
     # means "fetch for this run, unasked", as it did before §148 (UP5).
     url_param: Optional[str] = None
+    # ROADMAP_v4 §173 (OT1-OT6). The parameters whose value carries
+    # authority -- a shell command, the keys an interactive shell is sent,
+    # the path a write or an edit goes to -- and so whose PROVENANCE also
+    # decides whether the call asks: one holding text from a search, a
+    # fetched page, a supplied file or an MCP answer does
+    # (`tools/outside_text.py`). Empty, the default, for every other tool.
+    authority_params: tuple = ()
 
 
 def assert_grant_policy_declared(tools: Iterable[str], specs=None) -> None:

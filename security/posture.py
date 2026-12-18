@@ -332,6 +332,10 @@ class Posture:
     # a file git runs on this machine (security/git_hooks.py). Defaulted to
     # the shipped value for the classifier's reason.
     file_hook_write: str = "ask"
+    # ROADMAP_v4 §173 (OT6). Whether an authority-bearing argument that
+    # carries outside text asks (`tools/outside_text.py`). Defaulted to the
+    # shipped value for the classifier's reason.
+    outside_text_check: bool = True
 
     def unsafe_reasons(self) -> list[tuple[str, str]]:
         """Every active posture that weakens the shipped defaults, as
@@ -538,6 +542,7 @@ def _from_config() -> Posture:
         file_link_escape=str(config.FILE_LINK_ESCAPE),
         file_outside_warning=bool(config.FILE_OUTSIDE_WARNING),
         file_hook_write=str(config.FILE_HOOK_WRITE),
+        outside_text_check=bool(config.OUTSIDE_TEXT_CHECK),
     )
 
 

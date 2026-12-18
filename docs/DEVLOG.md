@@ -38128,3 +38128,44 @@ security-and-quality suite reports 199 non-test alerts against §171's 197: the 
 **Learned.** A list read back from storage is input like any other. The first draft accepted an entry
 whose `through` was empty, which would have made `unfold` read from that digest's start to the end of
 the thread; the parser now refuses any entry whose ids are not ids, and a test holds each refusal.
+
+## Batch (number set at merge) -- A shell command or a write path that carries outside text asks first (ROADMAP_v4 §173, OT1-OT6) (2026-12-17)
+
+**Found.** §148 made `fetch_url` ask about an address the model composed, so a page cannot have the
+model send what the conversation holds out in a query string. Nothing asked where the words of a
+shell command or a write path came from. A command copied from a fetched page, or a hook path a
+search result named, went through the same checks as one the model chose, and under the permissive
+preset a contained command runs unasked. The report's P8 proposed tracking outside text and asking
+when it reaches an argument that acts, strictly additive, with no model judging injection.
+
+**Decided with the owner.** The owner took the defaults on 2026-12-17: only external content counts
+as outside, as §148 counts it, plus MCP results (OT1); a copied run of 16 characters or any host name
+triggers it (OT2); it asks under every preset, the permissive one included (OT6); with nobody to ask
+the call is refused with a hint (OT5); on by default. On 2026-12-18 the owner chose to keep the check
+to the current messages, so text a fold has summarised away stops counting, as for §148; fingerprints
+that would survive a fold stay unbuilt unless asked for.
+
+**Built.** `tools/outside_text.py` reads the thread's current messages, splits them into outside
+results and the person's own words, and looks for a run or a host from the first in an argument,
+skipping any the person wrote too. A run is found with 8-character probes at fixed offsets, so an
+argument costs a few substring tests per result rather than one per position. Tools declare the
+arguments that act (`authority_params`): `command` on the four shell tools, `text` on `shell_input`,
+`path` on `write` and `edit`. The registry ORs the check into `approval_needed` and adds a notice
+naming the source and quoting the text; a thread that cannot be read asks. `outside_text_check` is
+an authority key, true under every preset. Two history paragraphs in CONFIG_ARCHITECTURE.md (§28's
+pass-through gate, §142's original question) made room for the key's section; ROADMAP_v2 §28 and
+ROADMAP_v3 §142 keep that story.
+
+**Verification.** Full suite: 14,538 passed, 61 skipped, and the 12 host-only failures `main` has (10 in test_confine's TestTheWallsHold, 2 in test_installers' uv cases). The first full run also failed nine starts in test_session_tools.py: their fake memory had no `messages`, so the registry could not read the thread and asked, which is the fail-closed answer working as meant; the double now carries an empty thread, and BREAKING_CHANGES says so. 19 of 20 deliberate breakages were caught; the twentieth changed the posture dataclass's default, which `_from_config` always overrides, so no run can see it. ruff, bandit (no count grew), the version check and the change ledger pass; gitleaks finds only the published hf_oauth_client_id in config.yaml; CodeQL (security-and-quality) reports 199 non-test alerts, the same set as §172.
+
+**Learned.** The first draft exempted a host only when the person had written that exact address.
+A person who types "the docs on mirror-host.invalid" and then asks to clone from it should not be
+asked, so the exemption is now the host as a whole name anywhere in their words, and the same
+whole-name rule stops `evil.invalid` matching inside `notevil.invalid`. And the obvious source of a
+false "theirs" was not the person but text that looks like theirs: a fold summary or a harness note
+quoting a page sits in a user message, and a test now holds that neither one exempts the page.
+The review before the PR found the host pattern quadratic: it matched a scheme from every letter of
+a run, so a page holding a long base64 string, which an attacker controls, took minutes to check.
+The pattern now starts at `://`, which needs no scheme to find the host, a million letters take
+milliseconds, and a test with a loose bound holds it; a reported run is also capped at 200
+characters, since only the question quotes it.

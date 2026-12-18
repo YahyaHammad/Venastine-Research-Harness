@@ -58,6 +58,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§170. A model can be given a worked example and a checklist for each JSON pass** - **(BUILT on branch `claude/pass-examples`; only for a model whose profile asks for it; batch number set at merge)** (the report's P11, the owner's PX1-PX5 of 2026-12-17: the JSON pass prompts state their rules once and show no answer, and a small model that has never seen a good answer gets the shape wrong more often than a frontier model does)
 - **§171. A model can be sent shorter tool descriptions** - **(BUILT on branch `claude/tool-shaping`; only for a model whose profile asks for it; batch number set at merge)** (the report's P9, the owner's TD1-TD5 of 2026-12-17: every tool arrives with its whole description and one per parameter on every call, and a small model spends its window on them)
 - **§172. A fold can keep a digest per stretch, and the model can reopen one** - **(BUILT on branch `claude/fold-digests`; off by default behind `compaction_fold_digests`; batch number set at merge)** (the report's P2, the owner's FD1-FD6 of 2026-12-17: compaction keeps one running summary, so a detail it dropped is gone from the view for good and the model cannot go back for it)
+- **§173. A shell command or a write path that carries outside text asks first** - **(BUILT on branch `claude/outside-text`; on by default behind `outside_text_check`; batch number set at merge)** (the report's P8, the owner's OT1-OT6 of 2026-12-17: §148 asks about an address the model composed, but a command copied from a fetched page, or a write path a search result named, ran with no more care than one the model chose)
 
 ---
 
@@ -913,3 +914,54 @@ stretch, each with an id, and a read-only tool that returns the stretch behind a
   digest names what its stretch holds; `unfold` is the way back when it does not.
 - **Not measured.** The `unfolds` record gives the reopen rate; a §115 study arm with the key on and
   off is the comparison the report asks for.
+
+## §173. A shell command or a write path that carries outside text asks first
+
+**From the report's P8, decided by the owner on 2026-12-17 and built on branch
+`claude/outside-text`** (2026-12-17). §148 made `fetch_url` ask about an address the model composed,
+so text from a page cannot steer what the conversation sends out. The same text could still steer
+what the conversation runs: a command copied from a fetched page, or a file path a search result
+named, went through the shell's and the file tools' ordinary checks, which ask about what a command
+does, not where its words came from. The report proposed tracking which text came from outside and
+asking when it reaches an argument that acts. It is strictly additive: it can only add a question,
+in line with "stricter always wins", and nothing here relaxes an approval, a preset, the sandbox or
+the content policy.
+
+### Decisions (OT1-OT6, the owner's defaults of 2026-12-17)
+
+| # | Decision |
+|---|---|
+| **OT1** | **Outside means external content only**, as §148 counts it: the results of the tools in `url_supply.SUPPLYING_TOOLS` (searches, fetched pages, supplied files) and of any MCP server's tool (`mcp__*`), read off the thread's current messages. The person's own messages are theirs, and a harness note or a fold summary is neither |
+| **OT2** | **A copied run of 16 or more characters, or any host name**, from that content counts when it appears in an authority-bearing argument. Matching is exact (also against the argument's escaped form), a run needs 8 characters that are not whitespace, and a run or a host that also appears in the person's own messages does not count, so a command the person pasted runs as before |
+| **OT3** | **The arguments that act are declared on the tool** (`ToolSpec.authority_params`): `command` on the four shell tools, `text` on `shell_input`, `path` on `write` and `edit`. The approval prompt names the tool whose result held the text and quotes the run or host it found |
+| **OT4** | **It only adds a question.** `approval_needed` ORs it with the tool's own check, `requires_approval` and §148's; every tool it covers is already one that no grant answers ahead of time, since each call may carry other text. A thread that cannot be read asks. No model judges injection: an LLM classifier is at most an extra signal in logs, never a gate |
+| **OT5** | **With nobody to ask, the call is refused with a hint** that tells the model to write the command or path itself, from what it understood, or leave the step for a person, the way §148 tells it to fetch an address it was given |
+| **OT6** | **On by default behind `outside_text_check`, an authority key.** It asks under every preset, the permissive one included; turning it off is the looser answer and is gated like the other authority keys |
+
+### Built (branch `claude/outside-text`)
+
+- **`tools/outside_text.py`** (new): what counts as outside, the run and host matching, and the
+  notice and hint (OT1-OT3, OT5).
+- **`tools/base.py`**: `ToolSpec.authority_params` (OT3). **`tools/registry.py`**: `carried_text`,
+  its place in `approval_needed` and the notice in `approval_notice`; the parameters declared on
+  the seven tools (OT3, OT4).
+- **`core/loop.py`**: the headless refusal's hint (OT5).
+- **`config.yaml` / `config_schema.py` / `config_edit.py` / `security/posture.py` /
+  `core/reasoning/run_settings.py`**: `outside_text_check` as an authority key and a posture field
+  (OT6).
+- **Tests**: `tests/test_outside_text.py` (58).
+
+### Gap register (§173)
+
+- **What a fold forgets is no longer outside.** The check reads the current messages, as §148 does,
+  so a run copied from a page that a compaction fold has since summarised away runs unasked.
+  The owner chose on 2026-12-18 to keep it so: fingerprints that survive a fold would add a stored
+  column and change §148 too, and stay unbuilt unless asked for.
+- **Only external results count.** Text the model read with `read`, a shell command's output, a
+  subagent's report or an `unfold` page is not outside, though any of them can hold text that came
+  from a page.
+- **A bare host with no scheme, `www.` or `@`** is caught only by the 16-character rule.
+- **A model can paraphrase.** A command retyped with its words changed, or split across two calls,
+  carries no run; the check is about copying, not about intent.
+- **Expect some questions on honest work**: a path in the model's own project that a fetched page of
+  that project also names asks first.

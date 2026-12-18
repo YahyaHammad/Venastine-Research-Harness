@@ -85,7 +85,7 @@ from storage import (
     THREAD_KIND_RESEARCH_PASS,
     THREAD_KIND_SUBAGENT,
 )
-from tools import error_templates, url_supply
+from tools import error_templates, outside_text, url_supply
 from tools.base import GRANT_NEVER
 from tools.context import RunInfo, ToolContext
 from tools.registry import ToolCallDenied, registry
@@ -553,7 +553,7 @@ def advertisement_facts(authorization=None, response_channel=None,
 
 
 def _denial_reason(tool_name: str, response_channel, context,
-                   composed: bool = False) -> str:
+                   composed: bool = False, carried: bool = False) -> str:
     """Why a gated call was refused, in terms the model can act on (#158).
 
     The loop already learned this lesson one branch over -- see the
@@ -584,6 +584,10 @@ def _denial_reason(tool_name: str, response_channel, context,
     composed; headless, the model is told which address it may fetch
     instead, in `url_supply.HINT`, because "vary the arguments" does not
     say that a page's own link is the argument to use.
+
+    ROADMAP_v4 §173 (OT5). `carried` says the gate was an argument holding
+    outside text; headless, the model is told so in `outside_text.HINT`,
+    and that writing the argument itself is the way on.
     """
     if response_channel is not None:
         # Somebody was asked and declined. Nothing to reframe -- the answer
@@ -598,6 +602,9 @@ def _denial_reason(tool_name: str, response_channel, context,
     if composed:
         return (f"{tool_name} requires approval for this address and this "
                 f"run has no way to ask. {url_supply.HINT}")
+    if carried:
+        return (f"{tool_name} requires approval for these arguments and this "
+                f"run has no way to ask. {outside_text.HINT}")
     return (f"{tool_name} requires approval for these arguments and this "
             f"run has no way to ask. It may not need approval with "
             f"different arguments.")
@@ -1467,6 +1474,8 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                 denial = _denial_reason(
                     call.name, response_channel, context,
                     composed=registry.composed_url(
+                        call.name, call.input, memory) is not None,
+                    carried=registry.carried_text(
                         call.name, call.input, memory) is not None)
         elif call.parse_error is not None:
             # §33 W1 (#37). The loop is the only layer that can

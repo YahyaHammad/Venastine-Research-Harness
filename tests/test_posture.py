@@ -410,8 +410,9 @@ class TestNothingReachableChangesIt:
         # write sets every posture key it covers.
         # 33 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 34 since batch 331:
-        # `file_hook_write` (ROADMAP_v3 §143, HK2).
-        assert len(keys) == 34
+        # `file_hook_write` (ROADMAP_v3 §143, HK2). 35 since the
+        # outside-text batch: `outside_text_check` (ROADMAP_v4 §173, OT6).
+        assert len(keys) == 35
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "

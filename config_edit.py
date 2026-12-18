@@ -228,6 +228,13 @@ AUTHORITY_EFFECT = {
         "commit -- a folder core.hooksPath names, .husky/, "
         ".pre-commit-config.yaml or a lefthook configuration: `ask` asks "
         "you with a warning, `refuse` refuses it without asking."),
+    # ROADMAP_v4 §173 (OT6). Off is the looser answer.
+    "outside_text_check": (
+        "whether a shell command, the keys sent to an interactive shell, or "
+        "the path of a write or an edit asks you first when it holds text "
+        "copied from a search result, a fetched page, a supplied file or an "
+        "MCP server's answer, under every preset. Off, those calls are "
+        "decided as they were before."),
     "ensemble_models": (
         "which providers N research passes are sent to. Every entry is a "
         "provider that receives your research content."),

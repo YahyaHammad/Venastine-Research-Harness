@@ -31,13 +31,14 @@ from safety.policy_enforcement import (
     param_digest,
     redacted_values,
 )
+from security import posture
 from security.permissions import (
     APPROVAL_BY_SHELL_MODE,
     assert_permissions_declared,
     is_tool_allowed,
     requires_approval,
 )
-from tools import argument_check, error_templates, isolation, url_supply
+from tools import argument_check, error_templates, isolation, outside_text, url_supply
 from tools.base import (
     BUDGET_COMPUTE,
     BUDGET_HUMAN,
@@ -440,6 +441,34 @@ class ToolRegistry:
             return url if isinstance(url, str) and url.strip() else None
         return url if url_supply.composed(url, messages) else None
 
+    def carried_text(self, tool_name: str, params: dict,
+                     memory=None) -> Optional["outside_text.Carried"]:
+        """What this call's authority-bearing arguments carry from outside
+        the conversation (ROADMAP_v4 §173, OT2), or None.
+
+        None with `outside_text_check` off, with no `memory` (§148's
+        reason: a call with no conversation behind it is the harness's
+        own), and for a tool declaring no `authority_params`. Total:
+        params are whatever the model emitted, and a thread that cannot be
+        read asks, the fail-closed answer.
+        """
+        spec = self._tools.get(tool_name)
+        if (spec is None or not spec.authority_params or memory is None
+                or not isinstance(params, dict)
+                or not posture.current().outside_text_check):
+            return None
+        try:
+            messages = memory.messages
+        except Exception:  # noqa: BLE001 - asking is the fail-closed answer
+            logger.warning("no messages to check %s's arguments against",
+                           tool_name, exc_info=True)
+            return outside_text.UNREADABLE
+        for param in spec.authority_params:
+            found = outside_text.carried(param, params.get(param), messages)
+            if found is not None:
+                return found
+        return None
+
     def approval_needed(
         self, tool_name: str, params: dict,
         context: Optional["ToolContext"] = None,
@@ -467,6 +496,10 @@ class ToolRegistry:
         ROADMAP_v3 §148 (UP1) adds a third term: an address the model
         composed. `memory` is the thread the call is in; both callers pass
         the same one, so they still cannot disagree.
+
+        ROADMAP_v4 §173 (OT4) adds a fourth: an authority-bearing argument
+        that carries outside text. An OR like the rest, so no preset, grant
+        or agent override that answers the other terms can answer it.
         """
         spec = self._tools.get(tool_name)
         tool_level = (
@@ -476,7 +509,8 @@ class ToolRegistry:
         )
         return (tool_level
                 or requires_approval(tool_name, params, context)
-                or self.composed_url(tool_name, params, memory) is not None)
+                or self.composed_url(tool_name, params, memory) is not None
+                or self.carried_text(tool_name, params, memory) is not None)
 
     def refusal_reason(
         self, tool_name: str, params: dict,
@@ -865,6 +899,12 @@ class ToolRegistry:
         composed = (url_supply.NOTICE
                     if self.composed_url(tool_name, params, memory) is not None
                     else None)
+        # ROADMAP_v4 §173 (OT3): and what an argument carries, next.
+        found = self.carried_text(tool_name, params, memory)
+        if found is not None:
+            composed = "\n\n".join(
+                part for part in (composed, outside_text.notice(found))
+                if part)
         if spec.approval_notice is None:
             return composed
         try:
@@ -1144,12 +1184,12 @@ registry.register(ToolSpec("read_source", read_source.TOOL_SCHEMA, read_source.r
 # `report_problems` is on, because it changes what the model in a pass is
 # offered.
 registry.register(ToolSpec("report_problem", report_problem.TOOL_SCHEMA, report_problem.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, reports_problems=True, available_check=report_problem.available))
-registry.register(ToolSpec("write", file_ops.WRITE_TOOL_SCHEMA, file_ops.write_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("write"), approval_notice=file_ops.approval_notice_for("write"), request_payload=file_ops.request_payload_for("write"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
-registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("edit"), approval_notice=file_ops.approval_notice_for("edit"), request_payload=file_ops.request_payload_for("edit"), grant_policy=GRANT_NEVER, budget=BUDGET_IO))
+registry.register(ToolSpec("write", file_ops.WRITE_TOOL_SCHEMA, file_ops.write_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("write"), approval_notice=file_ops.approval_notice_for("write"), request_payload=file_ops.request_payload_for("write"), grant_policy=GRANT_NEVER, budget=BUDGET_IO, authority_params=("path",)))
+registry.register(ToolSpec("edit", file_ops.EDIT_TOOL_SCHEMA, file_ops.edit_run, approval_check=file_ops._file_approval_check, refusal_check=file_ops._refusal_for("edit"), approval_notice=file_ops.approval_notice_for("edit"), request_payload=file_ops.request_payload_for("edit"), grant_policy=GRANT_NEVER, budget=BUDGET_IO, authority_params=("path",)))
 # §28: approval_notice carries the capability profile into the prompt.
 # The command text is already in the params; what it does not show is
 # WHERE it runs, and "cat /etc/shadow" does not look like a host read.
-registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell._shell_approval_notice, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command"))
+registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell._shell_approval_notice, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", authority_params=("command",)))
 # ROADMAP_v3 §49 (SS11, SS16, SS17). Five tools over background and monitor
 # sessions, and the two that START one are `shell` with a lifetime: the same
 # approval_check OBJECT, because a session runs a command and a second gate
@@ -1169,20 +1209,20 @@ registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check
 # four lines, and on twenty for an interactive session that is typed into
 # twenty times, which makes "the line that started it" stop meaning
 # anything.
-registry.register(ToolSpec("shell_background", shell_sessions.BACKGROUND_TOOL_SCHEMA, shell_sessions.background_run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.background_notice, refusal_check=shell_sessions.background_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
-registry.register(ToolSpec("shell_monitor", shell_sessions.MONITOR_TOOL_SCHEMA, shell_sessions.monitor_run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.monitor_notice, refusal_check=shell_sessions.monitor_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
+registry.register(ToolSpec("shell_background", shell_sessions.BACKGROUND_TOOL_SCHEMA, shell_sessions.background_run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.background_notice, refusal_check=shell_sessions.background_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True, authority_params=("command",)))
+registry.register(ToolSpec("shell_monitor", shell_sessions.MONITOR_TOOL_SCHEMA, shell_sessions.monitor_run, approval_check=shell._shell_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.monitor_notice, refusal_check=shell_sessions.monitor_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True, authority_params=("command",)))
 # Slice 2. Its gate is NOT shell's: `_interactive_approval_check` asks
 # about the session being opened rather than about its first line, because
 # the yes covers every line that follows (SS29, SS32). The assert below
 # holds it to that function by identity, exactly as it holds the three
 # above to theirs.
-registry.register(ToolSpec("shell_interactive", shell_sessions.INTERACTIVE_TOOL_SCHEMA, shell_sessions.interactive_run, approval_check=shell._interactive_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.interactive_notice, refusal_check=shell_sessions.interactive_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True))
+registry.register(ToolSpec("shell_interactive", shell_sessions.INTERACTIVE_TOOL_SCHEMA, shell_sessions.interactive_run, approval_check=shell._interactive_approval_check, prepare=shell.shell_prepare, approval_notice=shell_sessions.interactive_notice, refusal_check=shell_sessions.interactive_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, rationale_param="rationale", headline_param="command", opens_session=True, authority_params=("command",)))
 # Typing into a session is NOT a start, so `opens_session` is False: one
 # session would otherwise be the target of every line sent to it, which is
 # the same reason `shell_output` and `shell_kill` are not armed. It keeps
 # an approval_check because SS29's exception -- a line naming a protected
 # segment -- still asks, and a control key never does (SS30).
-registry.register(ToolSpec("shell_input", shell_sessions.INPUT_TOOL_SCHEMA, shell_sessions.input_run, approval_check=shell_sessions.input_approval_check, approval_notice=shell_sessions.input_notice, refusal_check=shell_sessions.input_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, headline_param="text"))
+registry.register(ToolSpec("shell_input", shell_sessions.INPUT_TOOL_SCHEMA, shell_sessions.input_run, approval_check=shell_sessions.input_approval_check, approval_notice=shell_sessions.input_notice, refusal_check=shell_sessions.input_refusal, available_check=shell_sessions.available, grant_policy=GRANT_NEVER, budget=BUDGET_IO, headline_param="text", authority_params=("text",)))
 # Reading and stopping need no approval (SS11): they act only on sessions
 # this conversation started, which someone already approved.
 registry.register(ToolSpec("shell_sessions", shell_sessions.SESSIONS_TOOL_SCHEMA, shell_sessions.sessions_run, available_check=shell_sessions.available, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))

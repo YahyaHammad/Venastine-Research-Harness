@@ -45,6 +45,10 @@ class _FakeMemory:
 
     def __init__(self, thread_id="t1"):
         self.thread_id = thread_id
+        # ROADMAP_v4 §173 (OT2): the registry reads the thread's messages to
+        # see whether a command carries outside text, and a memory it cannot
+        # read asks. An empty thread carries nothing.
+        self.messages = []
 
 
 @pytest.fixture
