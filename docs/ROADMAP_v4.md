@@ -955,7 +955,8 @@ the content policy.
 
 - **What a fold forgets is no longer outside.** The check reads the current messages, as §148 does,
   so a run copied from a page that a compaction fold has since summarised away runs unasked.
-  Whether to keep fingerprints that survive a fold is a question for the owner.
+  The owner chose on 2026-12-18 to keep it so: fingerprints that survive a fold would add a stored
+  column and change §148 too, and stay unbuilt unless asked for.
 - **Only external results count.** Text the model read with `read`, a shell command's output, a
   subagent's report or an `unfold` page is not outside, though any of them can hold text that came
   from a page.

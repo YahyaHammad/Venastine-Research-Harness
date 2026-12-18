@@ -38141,7 +38141,9 @@ when it reaches an argument that acts, strictly additive, with no model judging 
 **Decided with the owner.** The owner took the defaults on 2026-12-17: only external content counts
 as outside, as §148 counts it, plus MCP results (OT1); a copied run of 16 characters or any host name
 triggers it (OT2); it asks under every preset, the permissive one included (OT6); with nobody to ask
-the call is refused with a hint (OT5); on by default.
+the call is refused with a hint (OT5); on by default. On 2026-12-18 the owner chose to keep the check
+to the current messages, so text a fold has summarised away stops counting, as for §148; fingerprints
+that would survive a fold stay unbuilt unless asked for.
 
 **Built.** `tools/outside_text.py` reads the thread's current messages, splits them into outside
 results and the person's own words, and looks for a run or a host from the first in an argument,
