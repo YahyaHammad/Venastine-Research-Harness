@@ -244,6 +244,7 @@ class ToolPermissionsModel(_Model):
     fetch_url: StrictBool
     get_time: StrictBool
     arxiv_search: StrictBool
+    citations: StrictBool
     symbolic_math: StrictBool
     linear_algebra: StrictBool
     probability_stats: StrictBool
@@ -292,6 +293,7 @@ class ToolApprovalsModel(_Model):
     fetch_url: StrictBool
     get_time: StrictBool
     arxiv_search: StrictBool
+    citations: StrictBool
     symbolic_math: StrictBool
     linear_algebra: StrictBool
     probability_stats: StrictBool
@@ -411,6 +413,12 @@ class HarnessConfig(_Model):
     scholar_min_cohort_size: PositiveInt
     scholar_min_citation_age_days: NonNegativeInt
     scholar_retracted_authority: Unit
+
+    # -- The lineage of a run's papers (ROADMAP_v3 §112) -------------------
+    lineage_max_seeds: PositiveInt
+    lineage_citers_per_seed: PositiveInt
+    lineage_field_works: NonNegativeInt
+    lineage_field_min_citers: PositiveInt
 
     # -- Reasoning effort --------------------------------------------------
     default_effort: Optional[str]

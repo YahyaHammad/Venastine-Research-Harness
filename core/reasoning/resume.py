@@ -71,9 +71,12 @@ READABLE_RESUME_VERSIONS = (1, 2)
 
 #: The stages before and after the 6a/6b loop, in the order the pipeline
 #: runs them. Gate D0, Pass 5, gate D1, Pass 6c and Merge make no model call,
-#: and they are stages here because a resume must not run them twice.
-STAGES_BEFORE_LOOP = ("Pass 0", "Pass 1", "Pass 2", "D0", "Pass 3a",
-                      "Pass 3b", "Pass 3c", "Pass 4", "Pass 5", "D1")
+#: and they are stages here because a resume must not run them twice; so
+#: does Lineage (ROADMAP_v3 §112), whose OpenAlex requests a resume must not
+#: spend again. A point an older build saved names no Lineage: one saved at
+#: Pass 1 builds it on resume, one saved later goes on without it.
+STAGES_BEFORE_LOOP = ("Pass 0", "Pass 1", "Lineage", "Pass 2", "D0",
+                      "Pass 3a", "Pass 3b", "Pass 3c", "Pass 4", "Pass 5", "D1")
 LOOP_STAGES = ("Pass 6a", "Pass 6b")
 STAGES_AFTER_LOOP = ("Pass 6c", "Merge", "Final synthesis")
 
@@ -244,6 +247,8 @@ def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
         "source_asks": list(run.source_asks),
         # §113 (WT2). Absent from a point an older build wrote: not a scout.
         "scout": scout,
+        # §112 (LG7). Absent from a point an older build wrote: no lineage.
+        "lineage": run.lineage,
         # §104 (OC11). Absent from a version 1 point: no pass part way.
         "in_progress": dict(in_progress) if in_progress else None,
     }
@@ -462,6 +467,8 @@ def _from_point(record: dict, point: dict) -> ResumePoint:
     run.coverage_gaps = point.get("coverage_gaps") or []
     run.granted_calls = list(point.get("granted_calls") or [])
     run.source_asks = list(point.get("source_asks") or [])
+    lineage = point.get("lineage")
+    run.lineage = lineage if isinstance(lineage, dict) else {}
     recorded = int(point.get("threads") or 0)
     after = [e for e in run.pass_threads[recorded:] if isinstance(e, dict)]
     resume = ResumePoint(

@@ -1,0 +1,594 @@
+"""
+tests/test_lineage.py
+
+ROADMAP_v3 §112 (LG2 in part, LG3, LG5-LG9; batch 351): the lineage of the
+papers a research run read -- seeds, the one order for a list of works,
+what the field cites beyond the seeds, the stage after Pass 1, its record
+in the resume point, lineage.json and the report's section.
+
+NOTHING HERE TOUCHES THE NETWORK. The stage is driven through the REAL
+`ScholarLookup` with its transport replaced by `_World`, a scripted
+OpenAlex that answers by path and filter, so `_get`'s cache and its 404
+rule are the shipped ones. The status rules themselves are driven through
+real httpx in test_scholar.py (TestTheLists).
+
+Every work, title and identifier is invented.
+"""
+
+import json
+import logging
+import os
+from uuid import uuid4
+
+import pytest
+
+import config
+from core.reasoning import lineage, resume, scholar
+from core.reasoning.base import PipelineRun
+from core.reasoning.scholar import ScholarLookup
+from core.reasoning.source_corpus import SourceCorpus
+
+YEAR = 2026
+
+
+def _w(n):
+    return f"https://openalex.org/W{n}"
+
+
+def _work(n, cites=0, year=2020, pct=None, title=None, refs=None, doi=None,
+          **extra):
+    work = {"id": _w(n), "display_name": title or f"Work {n}",
+            "publication_year": year, "cited_by_count": cites,
+            "type": "article", "is_retracted": False,
+            "primary_location": {"source": {"display_name": "A Journal"}},
+            "citation_normalized_percentile": (
+                None if pct is None else {"value": pct})}
+    if doi:
+        work["doi"] = f"https://doi.org/{doi}"
+    if refs is not None:
+        work["referenced_works"] = [_w(r) for r in refs]
+    work.update(extra)
+    return work
+
+
+class _World:
+    """OpenAlex as a table. `works` by short id; `dois` maps a DOI to a
+    short id; `citers` maps a short id to the short ids citing it, most
+    cited first, as OpenAlex sorts them. Records every request."""
+
+    def __init__(self, works, dois, citers, budget_after=None):
+        self.works = {scholar.openalex_id(w["id"]): w for w in works}
+        self.dois = dois
+        self.citers = citers
+        self.sent = []
+        self.budget_after = budget_after
+
+    def __call__(self, path, params):
+        self.sent.append((path, dict(params)))
+        if self.budget_after is not None and len(self.sent) > self.budget_after:
+            raise scholar.OpenAlexStatus(429, path, reason=scholar.DAILY_BUDGET)
+        if path.startswith("works/doi:"):
+            key = self.dois.get(path[len("works/doi:"):])
+            if key is None:
+                raise scholar.OpenAlexStatus(404, path)
+            return self.works[key]
+        if path.startswith("works/W"):
+            key = path[len("works/"):]
+            if key not in self.works:
+                raise scholar.OpenAlexStatus(404, path)
+            return self.works[key]
+        assert path == "works", path
+        filters = params["filter"]
+        if filters.startswith("cites:"):
+            ids = self.citers.get(filters[len("cites:"):], [])
+            rows = [self.works[i] for i in ids]
+            return {"meta": {"count": len(rows) + 1000}, "results": rows}
+        assert filters.startswith("openalex_id:"), filters
+        ids = filters[len("openalex_id:"):].split("|")
+        assert len(ids) <= scholar.OR_LIMIT
+        rows = []
+        for key in ids:
+            work = self.works.get(key)
+            if work is None:
+                continue
+            if params["select"] == lineage.REFS_SELECT:
+                rows.append({"id": work["id"],
+                             "referenced_works": work.get("referenced_works", [])})
+            else:
+                rows.append({k: v for k, v in work.items()
+                             if k != "referenced_works"})
+        return {"meta": {"count": len(rows)}, "results": rows}
+
+    def lists(self):
+        return [p for p in self.sent if p[0] == "works"]
+
+
+def _world(**kwargs):
+    """Three seeds: W1 (most cited), W2 (an arXiv preprint) and W3. W1's
+    citers W21-W24, W2's W22 and W25. The citers cite W31 four times and
+    W32 three, and the seeds' own references W11-W13 and W1 itself."""
+    works = [
+        _work(1, cites=500, refs=[11, 12], doi="10.1111/a"),
+        _work(2, cites=50, refs=[12, 13]),
+        _work(3, cites=5, refs=[], doi="10.1111/c"),
+        _work(11, cites=900, year=2000, pct=0.99),
+        _work(12, cites=40, year=2010),
+        _work(13, cites=3, year=2019),
+        _work(21, cites=1000, year=2010, pct=0.9, refs=[31, 32, 11]),
+        _work(22, cites=100, year=2020, refs=[31, 32]),
+        _work(23, cites=30, year=2015, pct=0.5, refs=[31, 1]),
+        _work(24, cites=10, year=2024, refs=[32]),
+        _work(25, cites=40, year=2022, pct=0.7, refs=[31, 13]),
+        _work(31, cites=7000, year=1995, pct=1.0, title="A field's landmark"),
+        _work(32, cites=300, year=2007),
+    ]
+    dois = {"10.1111/a": "W1", "10.48550/arxiv.2005.14165": "W2", "10.1111/c": "W3"}
+    citers = {"W1": ["W21", "W22", "W23", "W24"], "W2": ["W22", "W25"], "W3": []}
+    return _World(works, dois, citers, **kwargs)
+
+
+def _lookup(world):
+    return ScholarLookup(enabled=True, fetch=world)
+
+
+CANDIDATES = [{"doi": "10.1111/a", "url": "https://doi.org/10.1111/a", "from": "read"},
+              {"doi": "10.48550/arxiv.2005.14165", "url": None, "from": "cited"},
+              {"doi": "10.1111/c", "url": None, "from": "question"}]
+
+
+def _build(world, candidates=CANDIDATES, **caps):
+    caps = {"max_seeds": 10, "citers_per_seed": 20, "field_limit": 15,
+            "field_min_citers": 3, **caps}
+    return lineage.build(_lookup(world), candidates, year=YEAR, **caps)
+
+
+# ---------------------------------------------------------------------------
+# ---- Seeds (LG5) -----------------------------------------------------------
+# ---------------------------------------------------------------------------
+
+class TestTheSeeds:
+
+    def _corpus(self):
+        corpus = SourceCorpus()
+        corpus.add("fetch_url", {"url": "https://doi.org/10.1111/a",
+                                 "content": "The paper's text. " * 5})
+        corpus.add("fetch_url", {"url": "https://example.org/blog",
+                                 "content": "A post with no DOI. " * 5})
+        corpus.add("arxiv_search", {"results": [{
+            "title": "Uncited", "summary": "An abstract. " * 3,
+            "arxiv_id": "2101.00001"}]})
+        return corpus
+
+    def test_full_reads_then_citations_then_the_question(self):
+        found = lineage.seed_candidates(
+            self._corpus(), "Is 10.1111/q right?",
+            ["As arXiv:2005.14165v2 and <https://doi.org/10.1111/a> show, and "
+             "https://arxiv.org/abs/1706.03762 too."])
+        assert [(c["doi"], c["from"]) for c in found] == [
+            ("10.1111/a", lineage.FROM_READ),
+            ("10.48550/arxiv.1706.03762", lineage.FROM_CITED),
+            ("10.48550/arxiv.2005.14165", lineage.FROM_CITED),
+            ("10.1111/q", lineage.FROM_QUESTION)]
+        assert found[0]["url"] == "https://doi.org/10.1111/a"
+
+    def test_an_abstract_nobody_cited_is_not_a_seed(self):
+        dois = [c["doi"] for c in lineage.seed_candidates(self._corpus())]
+        assert dois == ["10.1111/a"]
+        assert "10.48550/arxiv.2101.00001" not in dois
+
+    def test_nothing_to_find(self):
+        assert lineage.seed_candidates(SourceCorpus(), "", [None, ""]) == []
+
+
+# ---------------------------------------------------------------------------
+# ---- The order (LG8) -------------------------------------------------------
+# ---------------------------------------------------------------------------
+
+class TestTheOrder:
+
+    def test_openalex_percentile_where_there_is_one_pool_rank_otherwise(self):
+        works = [_work(21, cites=1000, year=2010, pct=0.9),
+                 _work(22, cites=100, year=2020),
+                 _work(23, cites=30, year=2015, pct=0.5),
+                 _work(24, cites=10, year=2024)]
+        scores = lineage.standings(works, YEAR)
+        assert scores["W21"] == (0.9, lineage.BASIS_OPENALEX)
+        assert scores["W23"] == (0.5, lineage.BASIS_OPENALEX)
+        # W22: 100/7 a year is above W23's 30/12 and W24's 10/3, of three others.
+        assert scores["W22"] == (pytest.approx(2 / 3), lineage.BASIS_POOL)
+        assert scores["W24"] == (pytest.approx(1 / 3), lineage.BASIS_POOL)
+        assert [w["id"] for w, _, _ in lineage.ranked(works, YEAR)] == [
+            _w(21), _w(22), _w(23), _w(24)]
+
+    def test_ties_count_half_and_a_list_of_one_says_nothing(self):
+        same = [_work(1, cites=10, year=2020), _work(2, cites=10, year=2020)]
+        assert lineage.standings(same, YEAR)["W1"] == (0.5, lineage.BASIS_POOL)
+        assert lineage.standings(same[:1], YEAR)["W1"] == (0.5, lineage.BASIS_POOL)
+
+    @pytest.mark.parametrize("held", [
+        {"value": float("nan")}, {"value": True}, {"value": 1.5},
+        {"value": "0.9"}, "0.9", None])
+    def test_a_percentile_that_is_not_one_is_not_used(self, held):
+        work = _work(1, cites=5)
+        work["citation_normalized_percentile"] = held
+        assert lineage.standings([work], YEAR)["W1"][1] == lineage.BASIS_POOL
+
+    def test_ties_on_standing_go_to_the_count_then_the_id(self):
+        works = [_work(3, cites=1, pct=0.5), _work(5, cites=9, pct=0.5),
+                 _work(4, cites=9, pct=0.5)]
+        assert [w["id"] for w, _, _ in lineage.ranked(works, YEAR)] == [
+            _w(4), _w(5), _w(3)]
+
+    def test_a_row_without_an_id_is_left_out(self):
+        assert lineage.ranked([{"id": "nonsense"}, "x", _work(1)], YEAR)[0][0]["id"] == _w(1)
+        assert len(lineage.ranked([{"id": "nonsense"}, "x", _work(1)], YEAR)) == 1
+
+
+class TestWhatTheFieldCites:
+
+    def test_counted_once_per_citer_seeds_and_their_references_left_out(self):
+        refs = {"W21": {"W31", "W32", "W11"}, "W22": {"W31", "W32"},
+                "W23": {"W31", "W1"}, "W25": {"W31", "W13"}}
+        assert lineage.field_works(refs, {"W1", "W11", "W13"}, 2, 15) == [
+            ("W31", 4), ("W32", 2)]
+        assert lineage.field_works(refs, {"W1", "W11", "W13"}, 3, 15) == [("W31", 4)]
+        assert lineage.field_works(refs, set(), 1, 2) == [("W31", 4), ("W32", 2)]
+
+    def test_a_tie_is_broken_by_id(self):
+        refs = {"W1": {"W9", "W8"}, "W2": {"W9", "W8"}}
+        assert lineage.field_works(refs, (), 2, 1) == [("W8", 2)]
+
+
+# ---------------------------------------------------------------------------
+# ---- A row: third-party text, bounded -----------------------------------------
+# ---------------------------------------------------------------------------
+
+class TestARow:
+
+    def test_the_fields_kept(self):
+        row = lineage.row(_work(7, cites=12, year=2001, doi="10.9/z"), 0.25,
+                          lineage.BASIS_POOL)
+        assert row == {"id": "W7", "doi": "10.9/z", "title": "Work 7",
+                       "year": 2001, "venue": "A Journal", "type": "article",
+                       "cited_by_count": 12, "retracted": False,
+                       "standing": 0.25, "basis": lineage.BASIS_POOL}
+        assert lineage.link(row) == "https://doi.org/10.9/z"
+        assert lineage.link({**row, "doi": None}) == "https://openalex.org/W7"
+
+    def test_a_long_title_is_cut_and_says_so(self):
+        row = lineage.row(_work(7, title="x" * 400))
+        assert len(row["title"]) == lineage.MAX_TITLE_CHARS + 3
+        assert row["title_cut"] is True
+
+    def test_control_and_format_characters_go(self):
+        row = lineage.row(_work(7, title="A\u202etitle\u200b\x1b[2J  on\ntwo"))
+        assert row["title"] == "Atitle[2J on two"
+
+    def test_a_credential_is_redacted_before_the_cut_and_said_once(self, caplog):
+        from tools.builtin._net_common import ThirdPartyText
+        token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+        third = ThirdPartyText("lineage")
+        with caplog.at_level(logging.WARNING):
+            row = lineage.row(_work(7, title=f"Leaked {token}"), third=third)
+            lineage.row(_work(8, title=f"Again {token}"), third=third)
+            third.report()
+        assert token not in row["title"]
+        warnings = [r for r in caplog.records if "Output policy altered" in r.message]
+        assert len(warnings) == 1
+
+    def test_wrong_types_are_absent_values(self):
+        row = lineage.row({"id": _w(7), "display_name": 5, "publication_year": True,
+                           "cited_by_count": "9", "primary_location": [],
+                           "type": None, "is_retracted": "yes"})
+        assert row["title"] is None and row["year"] is None
+        assert row["cited_by_count"] is None and row["venue"] is None
+        assert row["retracted"] is False
+
+
+# ---------------------------------------------------------------------------
+# ---- The stage (LG2 in part, LG9) ---------------------------------------------
+# ---------------------------------------------------------------------------
+
+class TestTheStage:
+
+    def test_the_whole_record(self):
+        world = _world()
+        record = _build(world)
+        assert record["status"] == lineage.COMPLETE
+        assert [s["id"] for s in record["seeds"]] == ["W1", "W2", "W3"]
+        first = record["seeds"][0]
+        assert first["from"] == "read" and first["url"] == "https://doi.org/10.1111/a"
+        # W21 0.9 (OpenAlex), W22 2/3 (pool), W23 0.5 (OpenAlex), W24 1/3.
+        assert first["citers"] == ["W21", "W22", "W23", "W24"]
+        assert first["citers_total"] == 1004 and first["citers_ranked"] == 4
+        # W11 has a percentile, 0.99; W12 is ranked against it in the pool.
+        assert first["references"] == ["W11", "W12"]
+        # Five citers read; W31 is cited by four, W32 by three (W21, W22,
+        # W24); W11, W13 and W1 are the seeds' own, and left out.
+        assert record["citers_read"] == 5
+        assert record["field"] == [{"id": "W31", "citers": 4},
+                                   {"id": "W32", "citers": 3}]
+        assert record["works"]["W31"]["title"] == "A field's landmark"
+        assert record["works"]["W22"]["basis"] == lineage.BASIS_POOL
+        assert record["requests"] == len(world.sent)
+
+    def test_the_requests_it_spends(self):
+        """Three seeds by DOI (free), one citer list each, one request for
+        the references, one for the citers' references, one to name the
+        field's works: three free lookups and six list requests."""
+        world = _world()
+        _build(world)
+        assert len(world.sent) - len(world.lists()) == 3
+        assert len(world.lists()) == 6
+
+    def test_the_most_cited_seeds_are_kept(self):
+        record = _build(_world(), max_seeds=2)
+        assert [s["id"] for s in record["seeds"]] == ["W1", "W2"]
+
+    def test_the_most_cited_whatever_order_they_came_in(self):
+        record = _build(_world(), candidates=list(reversed(CANDIDATES)),
+                        max_seeds=2)
+        assert [s["id"] for s in record["seeds"]] == ["W1", "W2"]
+
+    def test_the_seeds_own_references_are_never_listed(self):
+        """W11 and W13 are cited by one kept citer each, and the seeds cite
+        them: at a floor of one they are still not the field's news."""
+        record = _build(_world(), field_min_citers=1)
+        assert record["field"] == [{"id": "W31", "citers": 4},
+                                   {"id": "W32", "citers": 3}]
+
+    def test_the_best_citers_are_kept_and_only_theirs_are_read(self):
+        record = _build(_world(), citers_per_seed=3)
+        assert record["seeds"][0]["citers"] == ["W21", "W22", "W23"]
+        # W24 dropped, so W32 is cited by two (W21, W22) and misses the floor.
+        assert record["field"] == [{"id": "W31", "citers": 4}]
+
+    def test_the_field_list_is_capped(self):
+        record = _build(_world(), field_limit=1, field_min_citers=1)
+        assert record["field"] == [{"id": "W31", "citers": 4}]
+
+    def test_one_work_named_twice_is_one_seed(self):
+        twice = CANDIDATES[:1] + [{"doi": "10.1111/a", "url": "https://x.example/a",
+                                   "from": "read"}]
+        record = _build(_world(), candidates=twice)
+        assert [s["id"] for s in record["seeds"]] == ["W1"]
+
+    def test_no_seed_openalex_knows(self):
+        world = _world()
+        record = _build(world, candidates=[{"doi": "10.9/unknown", "url": None,
+                                            "from": "cited"}])
+        assert record["status"] == lineage.NO_SEEDS
+        assert record["seeds"] == [] and record["field"] == []
+        assert lineage.trace_line(record) == (
+            "Lineage: skipped -- OpenAlex has no record of the 1 paper the run "
+            "read or cited.")
+        assert lineage.section(record) == ""
+
+    def test_no_candidates_at_all(self):
+        world = _world()
+        record = _build(world, candidates=[])
+        assert world.sent == []
+        assert "has a DOI or an arXiv id" in lineage.trace_line(record)
+
+    def test_a_spent_budget_keeps_what_was_had(self):
+        world = _world(budget_after=4)
+        record = _build(world)
+        assert record["status"] == lineage.STOPPED
+        assert "daily budget is spent" in record["stopped"]
+        assert [s["id"] for s in record["seeds"]] == ["W1", "W2", "W3"]
+        assert record["seeds"][0]["citers"] == ["W21", "W22", "W23", "W24"]
+        assert record["field"] == []
+        assert "stopped answering part way" in lineage.trace_line(record)
+
+
+# ---------------------------------------------------------------------------
+# ---- What a person reads ------------------------------------------------------
+# ---------------------------------------------------------------------------
+
+class TestTheWords:
+
+    def test_the_trace_line(self):
+        assert lineage.trace_line(_build(_world())) == (
+            "Lineage: 3 seeds of the 3 papers the run read or cited; 3 "
+            "references and 5 citing works kept; 2 works the field cites "
+            "beyond them; 9 OpenAlex requests.")
+        assert lineage.trace_line({}) == ""
+
+    def test_the_section(self):
+        text = lineage.section(_build(_world()))
+        assert text.startswith(lineage.HEADING + "\n\n")
+        assert ("- *A field's landmark* (1995, A Journal). "
+                "<https://openalex.org/W31> Cited by 4 of the 5.") in text
+        assert "nothing in it is evidence" in text
+        assert f"`{lineage.FILENAME}`" in text
+
+    def test_a_title_cannot_write_markdown(self):
+        record = _build(_world())
+        record["works"]["W31"]["title"] = "[click](javascript:x) *bold* <b>"
+        text = lineage.section(record)
+        assert r"*\[click\](javascript:x) \*bold\* \<b\>*" in text
+
+    def test_a_doi_that_is_not_a_link_is_code(self):
+        assert lineage.cite({"id": "W1", "doi": "10.1111/a b"}).endswith(
+            "`https://doi.org/10.1111/a b`")
+
+    def test_a_retraction_is_said(self):
+        assert ", retracted." in lineage.cite(
+            {"id": "W1", "title": "T", "retracted": True})
+
+    def test_once_on_a_report(self):
+        record = _build(_world())
+        once = lineage.with_section("REPORT", record)
+        assert lineage.with_section(once, record) == once
+        assert lineage.with_section("REPORT", {}) == "REPORT"
+
+    def test_a_partial_list_says_so(self):
+        record = _build(_world())
+        record["status"] = lineage.STOPPED
+        record["stopped"] = "HTTP 401 Unauthorized from OpenAlex for works"
+        assert "so the list is partial" in lineage.section(record)
+
+
+# ---------------------------------------------------------------------------
+# ---- The pipeline -----------------------------------------------------------
+# ---------------------------------------------------------------------------
+
+def _passes(**kwargs):
+    from tests.test_wanted_sources import _empty_run_payloads, _Passes
+    return _Passes(_empty_run_payloads(pass1=(
+        "As arXiv:2005.14165 shows.",)), answered={
+            "Pass 1": [("https://doi.org/10.1111/a", "https://doi.org/10.1111/a")]},
+        **kwargs)
+
+
+def _go(mocker, monkeypatch, world, passes=None, **kwargs):
+    from core.loop import RunAgentLoop
+    from tests.conftest import run_pipeline
+    monkeypatch.setattr(ScholarLookup, "_http_get",
+                        lambda self, path, params: world(path, params))
+    mocker.patch.object(RunAgentLoop, "stream_deep_research_mode",
+                        side_effect=passes or _passes())
+    return run_pipeline(user_query="q", model="m", provider_name="ANTHROPIC",
+                        **kwargs)
+
+
+class TestThePipeline:
+
+    def test_after_pass_1_while_the_lookup_is_on(self, mocker, monkeypatch):
+        monkeypatch.setattr(config, "SCHOLAR_LOOKUP", True)
+        run = _go(mocker, monkeypatch, _world())
+        lines = [line for line in run.trace if line.startswith("Lineage:")]
+        assert lines == [
+            "Lineage: 2 seeds of the 2 papers the run read or cited; 3 "
+            "references and 5 citing works kept; 2 works the field cites "
+            "beyond them; 7 OpenAlex requests."]
+        index = run.trace.index(lines[0])
+        assert any(line.startswith("Pass 1") for line in run.trace[:index])
+        assert not any(line.startswith("Pass 2") for line in run.trace[:index])
+        assert run.lineage["field"] == [{"id": "W31", "citers": 4},
+                                        {"id": "W32", "citers": 3}]
+        assert run.final_report.rstrip().endswith(
+            f"in `{lineage.FILENAME}`.")
+        assert lineage.HEADING in run.final_report
+
+    def test_no_pass_is_handed_it(self, mocker, monkeypatch):
+        """LG7: the record is the harness's, and no pass input carries it."""
+        monkeypatch.setattr(config, "SCHOLAR_LOOKUP", True)
+        passes = _passes()
+        _go(mocker, monkeypatch, _world(), passes=passes)
+        for call in passes.calls:
+            assert "W31" not in str(call["input"])
+            assert "landmark" not in str(call["input"])
+
+    def test_nothing_while_the_lookup_is_off(self, mocker, monkeypatch):
+        monkeypatch.setattr(config, "SCHOLAR_LOOKUP", False)
+        world = _world()
+        run = _go(mocker, monkeypatch, world)
+        assert world.sent == []
+        assert run.lineage == {}
+        assert not any(line.startswith("Lineage") for line in run.trace)
+        assert lineage.HEADING not in run.final_report
+
+    def test_the_caps_come_from_config(self, mocker, monkeypatch):
+        monkeypatch.setattr(config, "SCHOLAR_LOOKUP", True)
+        monkeypatch.setattr(config, "LINEAGE_MAX_SEEDS", 1)
+        monkeypatch.setattr(config, "LINEAGE_CITERS_PER_SEED", 2)
+        monkeypatch.setattr(config, "LINEAGE_FIELD_WORKS", 1)
+        monkeypatch.setattr(config, "LINEAGE_FIELD_MIN_CITERS", 1)
+        run = _go(mocker, monkeypatch, _world())
+        assert [s["id"] for s in run.lineage["seeds"]] == ["W1"]
+        assert run.lineage["seeds"][0]["citers"] == ["W21", "W22"]
+        assert run.lineage["field"] == [{"id": "W31", "citers": 2}]
+        assert run.lineage["caps"] == {"max_seeds": 1, "citers_per_seed": 2,
+                                       "field_works": 1, "field_min_citers": 1}
+
+    def test_the_run_settings_record_the_caps(self):
+        from core.reasoning import run_settings
+        for name in ("LINEAGE_MAX_SEEDS", "LINEAGE_CITERS_PER_SEED",
+                     "LINEAGE_FIELD_WORKS", "LINEAGE_FIELD_MIN_CITERS"):
+            assert name in run_settings._SOURCE_POLICY
+
+
+class TestTheResumePoint:
+
+    def test_lineage_is_between_pass_1_and_pass_2(self):
+        assert resume.position("Pass 1") < resume.position("Lineage") < \
+            resume.position("Pass 2")
+
+    @pytest.fixture(autouse=True)
+    def no_pass_1_text(self, mocker):
+        """Pass 1's text is read back from its thread on a resume, which
+        these points have none of; what is under test is the record."""
+        mocker.patch.object(resume, "_restore_pass1")
+
+    def test_the_record_is_saved_and_restored(self):
+        run = PipelineRun(user_query="q")
+        run.lineage = {"version": 1, "field": [{"id": "W31", "citers": 4}]}
+        point = resume.snapshot(run, "Lineage")
+        assert point["lineage"] == run.lineage
+        record = {"id": uuid4(), "user_query": "q", "status": "failed"}
+        restored = resume._from_point(record, json.loads(json.dumps(point,
+                                                                    default=str)))
+        assert restored.run.lineage == run.lineage
+        assert restored.done("Lineage") and not restored.done("Pass 2")
+
+    @pytest.mark.parametrize("held", [None, [], "x"])
+    def test_a_point_an_older_build_saved_has_none(self, held):
+        run = PipelineRun(user_query="q")
+        point = json.loads(json.dumps(resume.snapshot(run, "Pass 1"), default=str))
+        if held is None:
+            point.pop("lineage")
+        else:
+            point["lineage"] = held
+        restored = resume._from_point(
+            {"id": uuid4(), "user_query": "q", "status": "failed"}, point)
+        assert restored.run.lineage == {}
+
+    def test_a_resume_past_it_asks_openalex_nothing(self, mocker, monkeypatch):
+        """A run resumed after the stage keeps the record its point saved
+        and spends no request on it again; the report still carries it."""
+        monkeypatch.setattr(config, "SCHOLAR_LOOKUP", True)
+        first = _go(mocker, monkeypatch, _world())
+        point = json.loads(json.dumps(resume.snapshot(first, "Lineage"),
+                                      default=str))
+        record = {"id": first.run_id, "user_query": "q", "status": "failed"}
+        prepared = resume._from_point(record, point)
+        mocker.patch.object(resume, "prepare", return_value=prepared)
+        mocker.patch("core.reasoning.orchestrator.reopen_pipeline_run",
+                     return_value=[])
+        world = _world()
+        run = _go(mocker, monkeypatch, world, resume=first.run_id)
+        assert world.sent == []
+        assert run.lineage == first.lineage
+        assert lineage.HEADING in run.final_report
+
+
+class TestTheFile:
+
+    def _run(self, record):
+        run = PipelineRun(user_query="q")
+        run.run_id = uuid4()
+        run.final_report = "REPORT"
+        run.lineage = record
+        return run
+
+    def test_written_when_the_stage_ran(self, tmp_path, monkeypatch):
+        from core.reasoning.output_writer import write_run_artifacts
+        monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+        record = _build(_world())
+        out = write_run_artifacts(self._run(record))
+        with open(os.path.join(out, lineage.FILENAME), encoding="utf-8") as handle:
+            assert json.load(handle) == record
+
+    def test_written_for_a_run_that_found_no_seed(self, tmp_path, monkeypatch):
+        from core.reasoning.output_writer import write_run_artifacts
+        monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+        record = _build(_world(), candidates=[])
+        out = write_run_artifacts(self._run(record))
+        assert os.path.exists(os.path.join(out, lineage.FILENAME))
+
+    def test_absent_when_it_did_not_run(self, tmp_path, monkeypatch):
+        from core.reasoning.output_writer import write_run_artifacts
+        monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+        out = write_run_artifacts(self._run({}))
+        assert not os.path.exists(os.path.join(out, lineage.FILENAME))

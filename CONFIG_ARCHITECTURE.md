@@ -796,6 +796,41 @@ renormalise, rather than being scored as low impact.
 A retracted paper is not evidence, whatever its venue or citation count
 -- and a heavily cited retraction is the most dangerous shape there is.
 
+## The lineage of a run's papers (ROADMAP_v3 §112)
+
+Read only while `scholar_lookup` is on: the Lineage stage after Pass 1
+asks OpenAlex through the run's own lookup, so each of these bounds
+requests the run spends of the same budget Pass 3a's scoring spends.
+Measured keyless (2026-12-20): a seed's record costs no credit, a list
+request one, and five seeds at these numbers took about six of the
+1,000 a day. Run settings record all four, because two runs that
+differ in them list different works.
+
+### `lineage_max_seeds`
+
+How many of the papers the run read or cited become seeds, the most
+cited kept (LG9, the owner's choice). Each seed costs one request for
+its citers and its share of the references' requests.
+
+### `lineage_citers_per_seed`
+
+How many of a seed's citing works are kept, the best of its 200 most
+cited by OpenAlex's own percentile or else citations per year (LG8).
+Twenty because the measured order changed four or five of the best
+twenty against the raw count, and the kept citers' references are
+the next request: 4.6 kB a row.
+
+### `lineage_field_works`
+
+How many works the report lists that the kept citers cite and no seed
+does. 0 lists none and still writes `lineage.json`.
+
+### `lineage_field_min_citers`
+
+How many of the kept citers must cite a work before it is listed. At
+three, five seeds' 58 citers left 433 candidates; the list is the
+most cited of them, so this is a floor, not the cut.
+
 ## Reasoning effort (ROADMAP_v2 §16; default changed batch 25, #139)
 
 ### `default_effort`
@@ -2440,6 +2475,13 @@ the tool was added. Allowed by default, matching web_search -- it is
 already constrained by policy_enforcement's blocked-domain list and
 its output goes through secret redaction like every other tool's.
 
+#### `tool_permissions.citations`  -- ships `true`
+
+ROADMAP_v3 §112 (LG1, the owner's choice): like `arxiv_search`. It
+asks OpenAlex for a paper's references or citers, sending the work the
+model names, and whatever `scholar_lookup` says: that switch decides
+whether a RUN looks papers up by itself.
+
 #### `tool_permissions.shell_background` / `shell_monitor`  -- ship `false`
 
 ROADMAP_v3 §49 (SS11). The two tools that START a background session,
@@ -2663,6 +2705,12 @@ from `remember`. A todo list is thread-scoped and reversible, and
 rewriting it costs some prompt budget inside a conversation the user
 can see. Gating it would also make it invisible in every research pass
 (§13), which is where a checklist across ten passes helps most.
+
+#### `tool_approvals.citations`  -- ships `false`
+
+ROADMAP_v3 §112 (LG1): UNGATED, as `arxiv_search` is. A gated tool is
+hidden from the research passes, which cannot ask (§13), and they are
+where following a citation matters.
 
 #### `tool_approvals.read_source`  -- ships `false`
 

@@ -510,6 +510,25 @@ scholar_min_citation_age_days: 60
 # scores.
 scholar_retracted_authority: 0.05
 
+# The lineage of a research run's papers (ROADMAP_v3 §112), built after
+# Pass 1 while scholar_lookup is on: what each paper the run read or
+# cited cites, what cites it, and what the field cites beyond them, in
+# lineage.json and a report section. No pass reads it and nothing is
+# scored from it. At most this many seed papers, the most cited kept.
+lineage_max_seeds: 10
+
+# How many of each seed's citing works are kept, the best by OpenAlex's
+# field-and-age citation percentile, or by citations per year where a
+# work has none. One request per seed ranks its 200 most cited.
+lineage_citers_per_seed: 20
+
+# How many works the report lists that the kept citing works cite and no
+# seed does, the most cited by them first...
+lineage_field_works: 15
+
+# ...each cited by at least this many of them.
+lineage_field_min_citers: 3
+
 # ======================================================================
 # Reasoning effort
 # ======================================================================
@@ -1393,6 +1412,9 @@ hf_oauth_client_id: "3a823316-767d-4abe-8e55-6c0354ce2c27"
 # providers.json before it is offered at all (ROADMAP_v3 §81, IM6).
 # read_source pages through the files you supplied for a research run, and
 # is offered only in a run that has some (ROADMAP_v3 §113, WT3).
+# citations asks OpenAlex what a paper cites or what cites it, whether or
+# not scholar_lookup is on, as arxiv_search asks arXiv (ROADMAP_v3 §112,
+# LG1); OPENALEX_API_KEY raises its daily budget as it does the lookup's.
 # Every registered tool must appear in BOTH tables or the harness refuses
 # to start (D24).
 tool_permissions:
@@ -1400,6 +1422,7 @@ tool_permissions:
   fetch_url: true
   get_time: true
   arxiv_search: true
+  citations: true
   symbolic_math: true
   linear_algebra: true
   probability_stats: true
@@ -1447,6 +1470,7 @@ tool_approvals:
   fetch_url: false
   get_time: false
   arxiv_search: false
+  citations: false
   symbolic_math: false
   linear_algebra: false
   probability_stats: false

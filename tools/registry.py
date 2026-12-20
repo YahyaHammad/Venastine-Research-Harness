@@ -56,6 +56,7 @@ from tools.base import (
 from tools.builtin import (
     arxiv,
     ask_user,
+    citations,
     discrete_math,
     fetch_url,
     file_ops,
@@ -1091,6 +1092,9 @@ registry.register(ToolSpec("web_search", web_search.TOOL_SCHEMA, web_search.run,
 registry.register(ToolSpec("fetch_url", fetch_url.TOOL_SCHEMA, fetch_url.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO, url_param="url"))
 registry.register(ToolSpec("get_time", get_time.TOOL_SCHEMA, get_time.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
 registry.register(ToolSpec("arxiv_search", arxiv.TOOL_SCHEMA, arxiv.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
+# ROADMAP_v3 §112 (LG1): a paper's references or its citers, from OpenAlex,
+# ungated as arxiv_search is; what it returns goes to the model only (LG10).
+registry.register(ToolSpec("citations", citations.TOOL_SCHEMA, citations.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_IO))
 registry.register(ToolSpec("symbolic_math", symbolic_math.TOOL_SCHEMA, symbolic_math.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_COMPUTE))
 registry.register(ToolSpec("linear_algebra", linear_algebra.TOOL_SCHEMA, linear_algebra.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_COMPUTE))
 registry.register(ToolSpec("probability_stats", probability_stats.TOOL_SCHEMA, probability_stats.run, grant_policy=GRANT_ANYWHERE, budget=BUDGET_COMPUTE))
