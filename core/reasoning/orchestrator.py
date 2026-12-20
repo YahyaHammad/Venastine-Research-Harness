@@ -78,13 +78,20 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from functools import partial
 
 import config
 from core import interaction, pipeline_models, usage_view
 from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
 from core.loop import MAX_TOKENS_STOP, RunAgentLoop
-from core.reasoning import claim_graph, run_settings, thin_evidence, wanted_sources
+from core.reasoning import (
+    claim_batches,
+    claim_graph,
+    run_settings,
+    thin_evidence,
+    wanted_sources,
+)
 from core.reasoning.base import Claim, PipelineRun, resolve_by_id
 from core.reasoning.confidence_scoring import (
     FLAGGED_TIERS,
@@ -94,6 +101,7 @@ from core.reasoning.confidence_scoring import (
 from core.reasoning.events import PipelineEvent
 from core.reasoning.json_retry import (
     MAX_JSON_RETRIES,
+    CutOffAnswer,
     stream_until_json,
     stream_until_text,
 )
@@ -257,14 +265,16 @@ class _Progress:
                            "run %s.", point.get("stage"), self.run.run_id,
                            exc_info=True)
 
-    def recorder(self, pass_id: str):
+    def recorder(self, pass_id: str, claims=None, halved: bool = False):
         """The `on_thread` a pass is given (ROADMAP_v3 §98, RS3): note the
         pass's thread on the run the moment it exists, and persist it then
         and there. A pass that raises, or a run a quit abandons, would
         otherwise leave a thread its record cannot name -- the abandoned
-        case reaches no `except` at all, so nothing later writes it."""
+        case reaches no `except` at all, so nothing later writes it.
+        `claims` and `halved` are a batch's (§104, OC11; `_note_thread`)."""
         def record(thread_id) -> None:
-            if _note_thread(pass_id, thread_id, self.run.pass_threads):
+            if _note_thread(pass_id, thread_id, self.run.pass_threads,
+                            claims=claims, halved=halved):
                 update_pipeline_run(self.run.run_id, self.run)
         return record
 
@@ -559,7 +569,10 @@ def _check_not_truncated(pass_id: str, response, trace: list[str] | None,
     text = (getattr(response, "text", "") or "").strip()
     if stop == MAX_TOKENS_STOP:
         if not text:
-            raise ValueError(
+            # CutOffAnswer, a ValueError: every caller that fails the pass
+            # on one still does, and a batched JSON pass (§104, OC2) can
+            # tell this cut from a pass that broke and ask for it in halves.
+            raise CutOffAnswer(
                 f"{pass_id} ended on 'max_tokens' with no text: its reply "
                 f"reached {output_ceiling(getattr(response, 'ceiling', None))}, "
                 f"which on some providers bounds "
@@ -909,20 +922,33 @@ def _record_pass_thread(pass_id: str, response, pass_threads) -> None:
     _note_thread(pass_id, getattr(response, "thread_id", None), pass_threads)
 
 
-def _note_thread(pass_id: str, thread_id, pass_threads) -> bool:
+def _note_thread(pass_id: str, thread_id, pass_threads, claims=None,
+                 halved: bool = False) -> bool:
     """Add one pass thread to the run's list, once. Returns whether it was
     new. Since ROADMAP_v3 §98 (RS3) a pass reports its thread when it
     STARTS and again when it returns, and a resumed pass reports the thread
     it continues, so the second report of an id must not be a second
     entry: §27 promises one entry per pass however many corrections it
-    took."""
+    took.
+
+    ROADMAP_v3 §104 (OC11): a pass that takes its claims in batches has a
+    thread per batch, and each entry names the claims its thread was asked
+    about (`claims`), and whether it is half of a cut batch (`halved`). A
+    resume continues a failed batch in its own thread with exactly those
+    claims, whatever the batches would be cut as now. A pass that asked
+    about every claim at once records neither, as before."""
     if pass_threads is None or thread_id is None:
         return False
     key = str(thread_id)
     if any(isinstance(e, dict) and e.get("thread_id") == key
            for e in pass_threads):
         return False
-    pass_threads.append({"pass": pass_id, "thread_id": key})
+    entry = {"pass": pass_id, "thread_id": key}
+    if claims is not None:
+        entry["claims"] = list(claims)
+    if halved:
+        entry["halved"] = True
+    pass_threads.append(entry)
     return True
 
 
@@ -962,6 +988,7 @@ def _run_pass_with_json_retry(
     on_thread=None,
     resume_thread=None,
     checkpoint=None,
+    cut_is_handled: bool = False,
 ):
     """Runs one JSON-emitting pass and recovers from malformed JSON.
 
@@ -1024,6 +1051,11 @@ def _run_pass_with_json_retry(
     resumed answer goes through the same retry loop as a fresh one, so the
     re-check with no model call and the corrective retries after it are
     this function's existing path rather than a second one.
+
+    `cut_is_handled` (ROADMAP_v3 §104, OC2) is a batched pass that will ask
+    for a cut batch again as two halves. Its CutOffAnswer still propagates,
+    and the pass's usage line says it was cut off, but no `pass_failed` is
+    emitted: the pass has not failed, and the halves start at once.
     """
     yield PipelineEvent(kind="pass_start", pass_id=pass_id)
     streamed = _Streamed()
@@ -1075,6 +1107,9 @@ def _run_pass_with_json_retry(
         )
         counted.settle(trace)
     except Exception as exc:
+        if cut_is_handled and isinstance(exc, CutOffAnswer):
+            counted.settle(trace, "was cut off")
+            raise
         # E14/#115: same uniform failure report as _run_pass -- a JSON
         # pass that exhausts its retries is a pass that ended badly,
         # whatever the exception class.
@@ -2007,11 +2042,27 @@ def stream_deep_research_pipeline(
     effective_n = point.effective_n if point else 0
     pass1_threads = list(point.pass1_threads) if point else []
 
+    # ROADMAP_v3 §104 (OC2, OC11). How many claims a JSON pass asks about
+    # in one call, read once so a run is cut the same way throughout and
+    # run_settings records the number it used. `in_progress` is the batched
+    # pass part way through, which every save point carries until that
+    # pass's own stage ends; `boundary` is the last stage saved, which a
+    # save point between two batches names.
+    claims_per_call = config.RESEARCH_CLAIMS_PER_CALL
+    in_progress = None
+    boundary = ((point.stage, point.round, list(point.flagged))
+                if point is not None else (None, 0, []))
+
     def mark(stage: str, round_no: int = 0, batch=()) -> dict:
+        nonlocal in_progress, boundary
         from core.reasoning.resume import snapshot
+        if (in_progress is not None and in_progress["pass"] == stage
+                and in_progress["round"] == round_no):
+            in_progress = None
+        boundary = (stage, round_no, list(batch))
         return snapshot(run, stage, round_no=round_no, flagged=batch,
                         effective_n=effective_n, pass1_threads=pass1_threads,
-                        scout=scout)
+                        scout=scout, in_progress=in_progress)
 
     def via(pass_id: str) -> dict:
         """The §98 arguments one pass is given: its thread is recorded as
@@ -2021,6 +2072,127 @@ def stream_deep_research_pipeline(
         return {"on_thread": progress.recorder(pass_id),
                 "resume_thread": point.take_thread(pass_id) if point else None,
                 "checkpoint": progress.checkpoint}
+
+    def batched(pass_id: str, claims, ask, apply, *, model: str,
+                provider_name: str, round_no: int = 0, did: str,
+                noun: str):
+        """ROADMAP_v3 §104 (OC2, OC11, OC12). One JSON pass over `claims`,
+        a batch at a time, one after another. Returns how many claims the
+        batches applied to, a resumed attempt's earlier batches included.
+
+        `ask(batch)` is the pass input for a batch and `apply(batch,
+        payload)` applies one batch's answer, scoped to that batch, and
+        returns how many of its claims it reached. `did` and `noun` word
+        the line each batch ends on.
+
+        A list of `research_claims_per_call` claims or fewer is ONE batch
+        holding every claim, asked exactly what the pass asked before OC2,
+        with no line or save point of its own. Several batches each end on
+        a save point naming the claims answered so far, so a resume asks
+        only for the claims left (OC11) and continues a failed batch in its
+        own thread. A batch the output ceiling cuts is asked again as two
+        halves, once: a half that is cut fails the pass, naming the ceiling
+        as OC1 does.
+        """
+        nonlocal in_progress
+        claims = list(claims)
+        answered, applied = (point.answered(pass_id, round_no)
+                             if point is not None else ([], 0))
+        finished = set(answered)
+        left = [c for c in claims if c.id not in finished]
+        units = []
+        pending = (point.pending_batch(pass_id)
+                   if point is not None and left else None)
+        if pending is not None:
+            ids, halved = pending
+            wanted = None if ids is None else set(ids)
+            first = [c for c in left if wanted is None or c.id in wanted]
+            if first:
+                units.append((first, point.take_thread(pass_id), not halved))
+                left = ([] if wanted is None
+                        else [c for c in left if c.id not in wanted])
+        units.extend((batch, None, True)
+                     for batch in claim_batches.batches(left, claims_per_call))
+        many = len(units) > 1 or bool(answered)
+        if answered:
+            in_progress = {"pass": pass_id, "round": round_no,
+                           "answered": list(answered), "applied": applied}
+            run.log(f"{pass_id} resumes with {len(answered)} of its "
+                    f"{len(claims)} {noun} answered before it stopped, and "
+                    f"asks about the {len(claims) - len(answered)} left.")
+        elif many:
+            run.log(f"{pass_id} takes its {len(claims)} {noun} in "
+                    f"{len(units)} batches of up to {claims_per_call} "
+                    f"(research_claims_per_call), each claim with the others "
+                    f"that name the same entity first.")
+        finished_batches = 0
+        while units:
+            batch, thread, halvable = units.pop(0)
+            number, total = finished_batches + 1, finished_batches + 1 + len(units)
+            ids = [c.id for c in batch]
+            # Halved only once, only with batching on, and only a batch that
+            # has two claims to split: any other cut fails the pass, as OC1.
+            halve = bool(claims_per_call) and halvable and len(batch) > 1
+            try:
+                text = yield from _run_pass_with_json_retry(
+                    pass_id, ask(batch), model, provider_name, run.trace,
+                    authorization=authorization, corpus=corpus,
+                    pass_threads=run.pass_threads, claim_ids=ids,
+                    effort=effort, activity=activity,
+                    on_thread=progress.recorder(
+                        pass_id, claims=ids if many else None,
+                        halved=not halvable),
+                    resume_thread=thread, checkpoint=progress.checkpoint,
+                    cut_is_handled=halve)
+            except CutOffAnswer:
+                if not halve:
+                    raise
+                first, second = claim_batches.halves(batch)
+                units[:0] = [(first, None, False), (second, None, False)]
+                many = True
+                # Saved under the same boundary, so the cut batch's thread
+                # is behind it: a resume continues the half that fails, not
+                # the batch the halves replaced.
+                yield from progress.checkpoint(
+                    f"{pass_id}, batch {number} of {total}: its {len(batch)} "
+                    f"{noun} were cut off at the output ceiling, so they are "
+                    f"asked again as two halves of {len(first)} and "
+                    f"{len(second)}.", done=mark(*boundary))
+                continue
+            reached = apply(batch, _parse_json_response(text))
+            applied += reached
+            answered.extend(ids)
+            finished_batches += 1
+            if many:
+                in_progress = {"pass": pass_id, "round": round_no,
+                               "answered": list(answered), "applied": applied}
+                yield from progress.checkpoint(
+                    f"{pass_id}, batch {number} of {total}: {did} {reached} "
+                    f"of {len(batch)} {noun}.", done=mark(*boundary))
+        return applied
+
+    def outside_scope(batch, every, scope: str, why: str) -> tuple:
+        """The `scope` and `why` a batch's dropped answers are traced with
+        (§66 A26): the pass's own when the batch is every claim it asks
+        about, and the batch's when the claims were split (§104, OC2) --
+        an answer about a claim in another batch is that batch's to give."""
+        if len(batch) == len(every):
+            return scope, why
+        return (f"its batch of {scope}",
+                "each claim is answered for in its own batch, and only that "
+                "batch's answer is applied to it.")
+
+    def dropped_note(later: list, batch, *entry_lists, pass_id: str,
+                     every, scope: str, asked: str, why: str) -> None:
+        """Hold a batch's "dropped" line (§66 A26) until the pass's result
+        line is written. The first line a pass's id begins is its RESULT to
+        every reader of a trace by prefix (`usage_view.pass_line` says why),
+        and each pass wrote its result before this line; a batch applied
+        before that result is written must not put it first."""
+        scope, why = outside_scope(batch, every, scope, why)
+        later.append(partial(_note_entries_outside_the_batch, run, batch,
+                             *entry_lists, pass_id=pass_id, scope=scope,
+                             asked=asked, why=why))
 
     # §98. A new run has a resume point before its first pass: "nothing
     # completed yet". Without it a run that failed in Pass 0 would carry no
@@ -2250,19 +2422,41 @@ def stream_deep_research_pipeline(
         if factual_claims:
             unique_entities = sorted({e for c in factual_claims for e in c.entities})
             if not done("Pass 3a"):
-                pass3a_input = (
-                    f"Factual claims:\n{json.dumps([vars(c) for c in factual_claims])}\n\n"
-                    f"Deduplicated entities to research (search each ONCE, map results back "
-                    f"to every claim referencing it):\n{json.dumps(unique_entities)}"
-                )
-                # SCOPED TO `factual_claims`, like 6b to its batch (batch 220,
-                # #247): 3a is shown the factual claims and nothing else, so an
-                # entry naming another claim is dropped and traced rather than
-                # marking a claim grounded that gate D0 routed past grounding.
-                grounding_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3a", pass3a_input, critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in factual_claims], effort=effort, activity=activity, **via("Pass 3a"))))
-                grounded = _ground_and_score(run, grounding_json, corpus, scorer,
-                                             scoring_knobs, scholar,
-                                             claims=factual_claims)
+                def ask_3a(batch):
+                    # A batch researches its own claims' entities (§104,
+                    # OC2); one batch of every claim is the pass as before.
+                    entities = sorted({e for c in batch for e in c.entities})
+                    return (
+                        f"Factual claims:\n{json.dumps([vars(c) for c in batch])}\n\n"
+                        f"Deduplicated entities to research (search each ONCE, map results back "
+                        f"to every claim referencing it):\n{json.dumps(entities)}"
+                    )
+
+                dropped_3a = []
+
+                def apply_3a(batch, grounding_json):
+                    # SCOPED TO THE BATCH, like 6b to its batch (batch 220,
+                    # #247): 3a is shown the factual claims and nothing
+                    # else, so an entry naming another claim is dropped and
+                    # traced rather than marking a claim grounded that
+                    # gate D0 routed past grounding -- or one another batch
+                    # answers for.
+                    grounded = _ground_and_score(run, grounding_json, corpus,
+                                                 scorer, scoring_knobs,
+                                                 scholar, claims=batch)
+                    dropped_note(
+                        dropped_3a, batch, grounding_json, pass_id="Pass 3a",
+                        every=factual_claims, scope="the factual claims",
+                        asked="factual claim(s)",
+                        why="Gate D0 routes every other claim past 3a/3b, so "
+                            "grounding one would record a check gate D0 says "
+                            "never ran.")
+                    return grounded
+
+                grounded = yield from batched(
+                    "Pass 3a", factual_claims, ask_3a, apply_3a,
+                    model=critic_model, provider_name=critic_provider,
+                    did="grounded", noun="factual claim(s)")
                 yield from progress.checkpoint(f"Pass 3a: grounded {grounded} of {len(factual_claims)} factual claim(s), across {len(unique_entities)} deduplicated entities.")
                 # ROADMAP_v3 §113 (WT5). What grounding could not read and
                 # claims cite, asked once; an answer that brings something
@@ -2291,11 +2485,8 @@ def stream_deep_research_pipeline(
                             f"Pass 3a: grounded {again} of {len(regrounded)} "
                             f"claim(s) again with what the answer brought.")
                 yield from progress.checkpoint(done=mark("Pass 3a"))
-                _note_entries_outside_the_batch(
-                    run, factual_claims, grounding_json, pass_id="Pass 3a",
-                    scope="the factual claims", asked="factual claim(s)",
-                    why="Gate D0 routes every other claim past 3a/3b, so grounding "
-                        "one would record a check gate D0 says never ran.")
+                for note in dropped_3a:
+                    note()
 
             if not done("Pass 3b"):
                 # E13/#77. Two or more survivors: the claims were extracted
@@ -2307,29 +2498,54 @@ def stream_deep_research_pipeline(
                 # asked an ill-posed question: find conflicts within a text
                 # much of your input did not come from.
                 if len(run.candidates) >= 2:
-                    pass3b_input = (
-                        "\n\n".join(
-                            f"Candidate {entry['candidate']}:\n{entry['text']}"
-                            for entry in run.candidates)
-                        + f"\n\nFactual claims with grounding:\n{json.dumps([vars(c) for c in factual_claims])}"
-                    )
+                    source_text = "\n\n".join(
+                        f"Candidate {entry['candidate']}:\n{entry['text']}"
+                        for entry in run.candidates)
                 else:
-                    pass3b_input = (
-                        f"Raw response:\n{run.raw_response}\n\n"
-                        f"Factual claims with grounding:\n{json.dumps([vars(c) for c in factual_claims])}"
-                    )
-                critic_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3b", pass3b_input, critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in factual_claims], effort=effort, activity=activity, **via("Pass 3b"))))
-                # The same scope as 3a, for a stronger reason: a non-factual
-                # claim's score IS its capped critic component, so a severity
-                # landing on one moved its tier (measured, batch 220).
-                critiqued = _apply_critic(factual_claims, critic_json)
+                    source_text = f"Raw response:\n{run.raw_response}"
+
+                def ask_3b(batch):
+                    if len(batch) == len(factual_claims):
+                        return (source_text + "\n\nFactual claims with grounding:\n"
+                                + json.dumps([vars(c) for c in factual_claims]))
+                    # §104 (OC3): a batch is checked against the run's other
+                    # factual claims, by their words alone, so a
+                    # contradiction across two batches is still found.
+                    asked = {c.id for c in batch}
+                    others = [c for c in factual_claims if c.id not in asked]
+                    return (
+                        source_text
+                        + f"\n\nFactual claims with grounding -- answer for these "
+                        f"{len(batch)}:\n{json.dumps([vars(c) for c in batch])}"
+                        + f"\n\nThe run's other {len(others)} factual claims, to "
+                        f"check the claims above against. Context only: return "
+                        f"no entry for any of these:\n"
+                        + json.dumps(claim_batches.context_listing(others)))
+
+                dropped_3b = []
+
+                def apply_3b(batch, critic_json):
+                    # The same scope as 3a, for a stronger reason: a
+                    # non-factual claim's score IS its capped critic
+                    # component, so a severity landing on one moved its tier
+                    # (measured, batch 220).
+                    critiqued = _apply_critic(batch, critic_json)
+                    dropped_note(
+                        dropped_3b, batch, critic_json, pass_id="Pass 3b",
+                        every=factual_claims, scope="the factual claims",
+                        asked="factual claim(s)",
+                        why="Gate D0 routes every other claim past 3a/3b, and "
+                            "a severity on one would lower the score Pass 5 "
+                            "gives it.")
+                    return critiqued
+
+                critiqued = yield from batched(
+                    "Pass 3b", factual_claims, ask_3b, apply_3b,
+                    model=critic_model, provider_name=critic_provider,
+                    did="critique applied to", noun="factual claim(s)")
                 yield from progress.checkpoint(f"Pass 3b: critique applied to {critiqued} of {len(factual_claims)} factual claim(s).", done=mark("Pass 3b"))
-                _note_entries_outside_the_batch(
-                    run, factual_claims, critic_json, pass_id="Pass 3b",
-                    scope="the factual claims", asked="factual claim(s)",
-                    why="Gate D0 routes every other claim past 3a/3b, and a "
-                        "severity on one would lower the score Pass 5 gives "
-                        "it.")
+                for note in dropped_3b:
+                    note()
         elif not done("Pass 3b"):
             # A stage, not a silence. "3a/3b did not run" is a fact about
             # the run's shape -- it means nothing was factual -- and a
@@ -2349,14 +2565,52 @@ def stream_deep_research_pipeline(
 
         # --- Pass 4: assumption audit -- ALL claims, plus completeness ---
         if not done("Pass 4"):
-            pass4_input = (
-                f"Original query:\n{user_query}\n\n"
-                f"All claims:\n{json.dumps([vars(c) for c in run.claims])}\n\n"
-                f"Completeness findings:\n{json.dumps(run.completeness)}"
-            )
-            run.assumptions = _parse_json_response((yield from _run_pass_with_json_retry("Pass 4", pass4_input, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in run.claims], effort=effort, activity=activity, **via("Pass 4"))))
+            def ask_4(batch):
+                if len(batch) == len(run.claims):
+                    heading = "All claims"
+                else:
+                    heading = (f"Claims -- {len(batch)} of this run's "
+                               f"{len(run.claims)}; the others are audited in "
+                               f"their own batches")
+                return (
+                    f"Original query:\n{user_query}\n\n"
+                    f"{heading}:\n{json.dumps([vars(c) for c in batch])}\n\n"
+                    f"Completeness findings:\n{json.dumps(run.completeness)}"
+                )
+
+            def apply_4(batch, answer):
+                # §104 (OC10). One batch of every claim is the answer as
+                # before. Several are folded together: the lists each batch
+                # found concatenated with exact repeats kept once, and the
+                # flags each batch gave its own claims -- a flag for a
+                # claim in another batch is dropped and traced, the rule
+                # every other batched pass follows.
+                if len(batch) == len(run.claims):
+                    run.assumptions = claim_batches.merge_answers({}, answer)
+                    return _apply_assumption_flags(batch, run.assumptions)
+                asked = {c.id for c in batch}
+                flags = answer.get("per_claim_flags") or {}
+                dropped_note(
+                    dropped_4, batch, [{"claim_id": key} for key in flags],
+                    pass_id="Pass 4", every=run.claims, scope="the claims",
+                    asked="claim(s)", why="")
+                scoped = dict(answer)
+                scoped["per_claim_flags"] = {key: value for key, value in flags.items()
+                                             if key in asked}
+                run.assumptions = claim_batches.merge_answers(run.assumptions, scoped)
+                return _apply_assumption_flags(batch, scoped)
+
+            dropped_4 = []
+            if not (point is not None and point.answered("Pass 4")[0]):
+                run.assumptions = {}
+            yield from batched(
+                "Pass 4", run.claims, ask_4, apply_4, model=model,
+                provider_name=provider_name, did="flags for",
+                noun="claim(s)")
             flagged_count = _apply_assumption_flags(run.claims, run.assumptions)
             yield from progress.checkpoint(f"Pass 4: assumption audit complete, {flagged_count} of {len(run.claims)} claim(s) flagged.", done=mark("Pass 4"))
+            for note in dropped_4:
+                note()
 
         # --- Pass 5: confidence tiering (0 LLM calls) ---
         if not done("Pass 5"):
@@ -2404,9 +2658,47 @@ def stream_deep_research_pipeline(
         while flagged:
             round_no += 1
             if not done("Pass 6a", round_no):
-                # --- Pass 6a: ONE batched call across every currently-flagged claim ---
-                pass6a_input = json.dumps([_revision_request(c) for c in flagged])
-                revisions = _parse_json_response((yield from _run_pass_with_json_retry("Pass 6a", pass6a_input, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in flagged], effort=effort, activity=activity, **via("Pass 6a"))))
+                # --- Pass 6a: every currently-flagged claim, in batches of
+                # research_claims_per_call (§104, OC2): one call when they fit ---
+                revised_now = []
+                dropped_6a = []
+
+                def ask_6a(batch):
+                    return json.dumps([_revision_request(c) for c in batch])
+
+                def apply_6a(batch, revisions):
+                    reached = 0
+                    for rev in revisions:
+                        # Resolved WITHIN the batch, first-wins like
+                        # PipelineRun.claim_by_id: 6a was only asked about
+                        # this batch, and a revision naming a claim outside
+                        # it would land on one already finished -- while
+                        # carrying a retry_count this round did not
+                        # increment, so the event below would report a stale
+                        # attempt number.
+                        claim = next((c for c in batch if c.id == rev["claim_id"]), None)
+                        if claim:
+                            reached += 1
+                            claim.revision_text = rev["revised_text"]
+                            revised_now.append(claim)
+                    # The count shows that something was dropped, not why
+                    # (#248). The comment on the loop bound is about the
+                    # BOUND, which the round counter settled; a reader of the
+                    # trace still needs to tell an omission from a
+                    # misdirected revision.
+                    dropped_note(
+                        dropped_6a, batch, revisions, pass_id="Pass 6a",
+                        every=flagged, scope="this round's batch",
+                        asked="flagged claim(s)",
+                        why="a revision to a claim D1 had already finished "
+                            "with would replace its text without "
+                            "re-validating it.")
+                    return reached
+
+                revised = yield from batched(
+                    "Pass 6a", flagged, ask_6a, apply_6a, model=model,
+                    provider_name=provider_name, round_no=round_no,
+                    did="revised", noun="flagged claim(s)")
 
                 # COUNT THE ROUND, NOT THE REVISION. The increment used to live
                 # inside the loop below, so only a claim Pass 6a NAMED counted --
@@ -2422,43 +2714,47 @@ def stream_deep_research_pipeline(
                 # Counting the round makes D2's cap bound the loop by
                 # construction, and since `flagged` only ever shrinks, every claim
                 # still in it exhausts on the same round.
+                # After EVERY batch, so a round counts once however many
+                # batches it took -- and a resume part way through 6a counts
+                # it here, once, after the batches left (§104, OC11).
                 for claim in flagged:
                     claim.retry_count += 1
 
-                revised = 0
-                for rev in revisions:
-                    # Resolved WITHIN the batch, first-wins like
-                    # PipelineRun.claim_by_id: 6a was only asked about `flagged`,
-                    # and a revision naming a claim outside it would land on one
-                    # already finished -- while carrying a retry_count this round
-                    # did not increment, so the event below would report a stale
-                    # attempt number.
-                    claim = next((c for c in flagged if c.id == rev["claim_id"]), None)
-                    if claim:
-                        revised += 1
-                        claim.revision_text = rev["revised_text"]
-                        # §22's "which claim, which attempt" -- emitted from the
-                        # claim retry loop, which is the retry the section means.
-                        # A JSON-parse retry is a different thing and reaches the
-                        # consumer as a trace_line, via json_retry.py's own line.
-                        yield PipelineEvent(kind="retry", claim_id=claim.id,
-                                            attempt=claim.retry_count)
+                for claim in revised_now:
+                    # §22's "which claim, which attempt" -- emitted from the
+                    # claim retry loop, which is the retry the section means.
+                    # A JSON-parse retry is a different thing and reaches the
+                    # consumer as a trace_line, via json_retry.py's own line.
+                    yield PipelineEvent(kind="retry", claim_id=claim.id,
+                                        attempt=claim.retry_count)
                 # §98: 6a has changed the claims (their retry counts above all),
                 # so this boundary is saved. A resume from here goes to 6b with
                 # this batch rather than running 6a again and counting twice.
                 yield from progress.checkpoint(f"Pass 6a: revised {revised} of {len(flagged)} claim(s) in this retry round.", done=mark("Pass 6a", round_no, flagged))
-                # The count above shows that something was dropped, not why
-                # (#248). The comment on the loop bound is about the BOUND,
-                # which the round counter settled; a reader of the trace still
-                # needs to tell an omission from a misdirected revision.
-                _note_entries_outside_the_batch(
-                    run, flagged, revisions, pass_id="Pass 6a",
-                    scope="this round's batch", asked="flagged claim(s)",
-                    why="a revision to a claim D1 had already finished with "
-                        "would replace its text without re-validating it.")
+                for note in dropped_6a:
+                    note()
 
             # --- Pass 6b: re-validate the revised subset only (batched, reuses Pass 5's code) ---
-            pass6b_input = json.dumps([vars(c) for c in flagged])
+            def ask_6b(batch):
+                return json.dumps([vars(c) for c in batch])
+
+            def apply_6b(batch, revalidation):
+                grounding_entries = revalidation.get("grounding", [])
+                critic_entries = revalidation.get("critic", [])
+                _ground_and_score(run, grounding_entries, corpus,
+                                  scorer, scoring_knobs, scholar, claims=batch)
+                _apply_critic(batch, critic_entries)
+                scope, why = outside_scope(
+                    batch, flagged, "this round's batch",
+                    "applying an answer to a claim D1 had already finished "
+                    "with would change its grounding without recomputing "
+                    "its tier.")
+                _note_entries_outside_the_batch(
+                    run, batch, grounding_entries, critic_entries,
+                    pass_id="Pass 6b", scope=scope,
+                    asked="flagged claim(s)", why=why)
+                return len(batch)
+
             # SCOPED TO `flagged`, ALL THREE OF THEM -- the ids validated
             # against, the claims the entries are applied to, and the
             # claims whose sources are rescored (§66 A26). 6a was already
@@ -2472,19 +2768,10 @@ def stream_deep_research_pipeline(
             # beside a breakdown still recording `source_count: 1` -- which
             # breaks B10's property that the breakdown alone lets a reader
             # recompute the score.
-            revalidation = _parse_json_response((yield from _run_pass_with_json_retry("Pass 6b", pass6b_input, critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in flagged], effort=effort, activity=activity, **via("Pass 6b"))))
-            grounding_entries = revalidation.get("grounding", [])
-            critic_entries = revalidation.get("critic", [])
-            _ground_and_score(run, grounding_entries, corpus,
-                              scorer, scoring_knobs, scholar, claims=flagged)
-            _apply_critic(flagged, critic_entries)
-            _note_entries_outside_the_batch(
-                run, flagged, grounding_entries, critic_entries,
-                pass_id="Pass 6b", scope="this round's batch",
-                asked="flagged claim(s)",
-                why="applying an answer to a claim D1 had already finished "
-                    "with would change its grounding without recomputing "
-                    "its tier.")
+            yield from batched(
+                "Pass 6b", flagged, ask_6b, apply_6b, model=critic_model,
+                provider_name=critic_provider, round_no=round_no,
+                did="re-validated", noun="flagged claim(s)")
             # 6b's own checkpoint below already reports an EFFECT -- how
             # many claims came out clean -- rather than what it was asked
             # about, so it needs no count from these two.

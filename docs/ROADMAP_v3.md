@@ -51,7 +51,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§101. Flags a full-screen launch dropped: `--effort`, `--thread` and `--ref` under `--tui`** - **(BUILT in batch 277; LF5 in batch 278)** (`run_tui()` received the provider and model and nothing else, so `--tui --effort low` ran at the shipped `high` with `high` in the sidebar, the `--thread` a `/config` restart writes was ignored by the TUI it relaunched, and `--ref` attached nothing. All three reach the TUI now: the flag's effort outranks `tui.effort`, the thread opens at mount through `switch_to_thread`, the references attach through `/ref`'s writer and a restart does not attach them twice; and a census read from the parser gives every flag one answer under `--tui`. Batch 278 refuses `--tui` with a data command such as `--memories`, which ran while `--tui` went unused, and names the slash command; LF1-LF5)
 - **§102. A model call that never answers is reported before half an hour has passed** - **(BUILT in batch 284)** (a stalled OpenAI-compatible or Anthropic endpoint took fifteen requests a turn, because the SDKs' two retries sat inside each of the harness's three attempts and inside the lookups before them, all at the call's 600 s, so the first warning came an hour in and the failure after two and a half; google-genai had no timeout at all; and a stop pressed while a call was silent still sent every remaining attempt and ended the turn failed. The SDKs retry nothing now, the harness reads the two headers they read, every provider waits `model_call_read_timeout_s` (600) for each byte and a lookup 30 s, a stop is never retried past, and a waiting chat turn says `waiting 4m12s` in both shells; MW1-MW4)
 - **§103. A reader who scrolls up stays where they scrolled, and the transcript can be selected** - **(BUILT in batch 281)** (every write scrolled the transcript to the bottom, because `RichLog.auto_scroll` follows every write: a reader at row 5 was at the bottom again after five streamed rows, and the run and session viewers, which repaint whole, did the same on every new entry. A drag selected nothing, because `RichLog` implements none of the selection the pinned textual's screen supports. A transcript now follows only while its reader is at the bottom, follows again there or on any submit, and counts in its border what arrived below them; all four panes keep a scrolled-up reader's place through a repaint; and a drag selects the rows as drawn, copied with ctrl+c; SV1-SV4)
-- **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3 stay proposals in `ROADMAP_v3_researcher_feedback.md`, after §106)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
+- **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3, with the owner's OC10, OC11 and OC12, BUILT in batch 350)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
 - **§105. A claim that ran out of rounds keeps the tier it earned** - **(BUILT in batch 280)** (D2 overwrote the tier of every claim that ran out of revision rounds with UNVERIFIED, so a partly grounded claim scoring 0.45 (LOW) was published as one nothing supports beside a breakdown still saying 0.45. D2 keeps the tier 6b scored and records `loop_exhausted`; a flagged claim names its largest deduction; an exhausted claim publishes the revision 6b scored with what it was first stated as beside it; and every shell's report ends with a code-rendered "Where the evidence is thin" section, built after the review; XR1-XR4)
 - **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 and SO5-SO7 BUILT in batch 324; SO4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (the corpus held the first 20,000 characters of a document `fetch_url` holds 200,000 of, so a genuine quote from character 40,000 of a paper read to its end was `quote_verified: false`, the fabricated-citation signal; the 24 similarity windows reached character 9,000; a page read out of order was dropped; and every pass downloaded the paper again. A research run's corpus now takes each fetch's whole text, by position; a later pass reads the run's copy through `fetch_url`, which says how old it is, and `fresh: true` fetches the live page, a changed page kept beside the earlier one; `false` means the whole source was held; and the windows are chosen from the whole text)
 - **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 in batch 323)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
@@ -7468,7 +7468,8 @@ outweighs "no source", and a test now covers that case.
 
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; OC1 accepted by the owner and built in
 batch 289 (2026-11-26), with four decisions of the owner's the proposal did not have (OC4-OC7).
-OC2 and OC3, batching the JSON passes, stay proposals there, after §106.** The researcher's Pass 3a
+OC2 and OC3, batching the JSON passes, were accepted by the owner and built in batch 350
+(2026-12-20), with three more decisions of the owner's (OC10-OC12), below; §104 is complete.** The researcher's Pass 3a
 failed on "Unterminated string starting at: line 755 column 16 (char 36142)": one call grounding all
 63 factual claims, retried with the corrective message, which took a long time. The proposal read
 the code and found why the retry could not work. A reply cut off by the output ceiling --
@@ -7520,7 +7521,8 @@ pass's treatment (OC1), and OC4-OC7 are the owner's choices (batch 289).
 
 - **Batching (OC2, OC3).** The JSON passes still take every claim in one call, so the researcher's
   63-claim Pass 3a now fails at once naming the ceiling instead of after three calls. Raising
-  `max_tokens` is the remedy until §106 makes batching affordable.
+  `max_tokens` is the remedy until §106 makes batching affordable. *(Built in batch 350: see
+  "Batching the JSON passes" below.)*
 - **`max_tokens` itself**, at 16,000, and `max_json_retries`, at 2. (`max_tokens` is 32,000 since batch 302, §127's OC9.)
 - **The corrective for an answer that finished.** A complete reply that does not parse is corrected
   as before.
@@ -7578,8 +7580,9 @@ are the controls and the endings that are not cuts. The mutation result is in `D
 
 ### Gap register (§104)
 
-- **The JSON passes still answer for every claim in one call** (OC2, OC3), so a long Pass 3a is cut
-  where it always was; it now fails at once and says which setting to raise.
+- ~~**The JSON passes still answer for every claim in one call** (OC2, OC3), so a long Pass 3a is cut
+  where it always was; it now fails at once and says which setting to raise.~~ Closed in batch 350:
+  they take `research_claims_per_call` claims a call, and a cut batch is asked again in halves.
 - **Google's function calls are not checked.** A Google reply that ends on `MAX_TOKENS` with a call
   in it runs the call: the wire hands calls over whole, and no cut one has been seen.
 - **A subagent cut by the ceiling** returns its text to its parent with nothing saying it was cut;
@@ -7589,6 +7592,101 @@ are the controls and the endings that are not cuts. The mutation result is in `D
 - **Nothing has seen a live cut** through this code. The branches' spellings are the pinned SDKs'
   own, and the cases above are offline.
 - **The wiki** (a separate repository) does not describe the stop.
+
+### Batching the JSON passes (batch 350: OC2, OC3, OC10, OC11, OC12)
+
+The owner chose this from the researcher-feedback proposals on 2026-12-20, and answered six
+questions about it, in two rounds, before any code was written.
+
+#### What the code did (main `8ad5480`, 0.3.50)
+
+- **Every claim in one call.** Passes 3a and 3b were asked about every factual claim, Pass 4 about
+  every claim, and 6a and 6b about every claim still flagged, each in one reply. OC1 made a cut
+  reply fail at once, naming `max_tokens`; nothing made the question smaller.
+- **A grouping by entity cannot hold every entity's claims together.** Measured on a stored run
+  of 77 factual claims and 41 entities: three entities name 23, 21 and 17 claims, and claims linked
+  by any shared entity form one group of 76 and one of 1. The proposal's "a deduplicated entity's
+  claims stay in one batch" would have been one batch of 76.
+- **The ceiling had already moved.** `max_tokens` went from 16,000 to 32,000 in batch 302 (OC9),
+  and that 77-claim run's grounding answer was 26,812 characters, which fit. The researcher's
+  63-claim answer was cut past character 36,142 at 16,000; thinking still shares the ceiling on
+  some providers.
+- **Pass 3a is a tool-using pass.** It researches each deduplicated entity once and maps the
+  result back, so batching it divides the searching too, not only the answer.
+- **A resume knew stages, not parts of one.** A point is saved at the end of a stage, and a
+  failed pass continues in its own thread when exactly one thread opened after the point (RS4).
+
+#### Decisions (OC2, OC3, OC10, OC11, OC12)
+
+| # | Decision |
+|---|---|
+| **OC2** | **The JSON passes that answer for claims take them `research_claims_per_call` at a time, grouped by each claim's first entity, and a batch the ceiling cuts is asked again as two halves, once** (owner: first-entity grouping, over packing by overlap or plain order; batching up front with one halving, over splitting only after a cut; and Passes 3a, 3b, 4, 6a and 6b, Pass 4 added to the proposal's four). Shipped 20, and 0 is one call per pass with no halving. Claims are grouped by the entity each names first, case and spacing folded, and whole groups are packed into batches in the order Pass 2 wrote them; only a group over the limit is cut, its last piece left open for the groups after it. A list within the limit is ONE batch, asked exactly what the pass asked before, with no line or save point of its own. A cut is OC1's `CutOffAnswer`, or a reply that spent the ceiling with no text (now a `CutOffAnswer` too, still a `ValueError`); a half that is cut, a one-claim batch, or a cut with batching off fails the pass as OC1 says. A halved batch emits no `pass_failed`, and its pass line says it `was cut off`. A batch's trace line begins `Pass 3a,`, never `Pass 3a:`, which is a pass's result to every reader of a trace by prefix, and a batch's "dropped" line (#247, #248) is written after the pass's result line, where it always was. |
+| **OC3** | **3b answers for its batch with the run's other factual claims as context, by id and text only** (owner, over the whole list with its grounding, which was 88,607 characters on the 77-claim run and would have been sent with every batch). The section says it is context only and asks for no entry about it; an entry about a context claim is dropped and traced, the rule every batched pass follows. |
+| **OC10** | **Pass 4 is batched too, and its lists are concatenated in batch order with an exact repeat kept once** (owner; new). `per_claim_flags` keeps each batch's flags for its own claims, and a flag for another batch's claim is dropped and traced. `hidden_premises`, `framing_issues` and `domain_gaps` are read by nothing but `04_assumptions.json`, so no merge rule could move a tier; one batch of every claim keeps the answer exactly as given. |
+| **OC11** | **A resume asks only for the claims a batched pass had not answered** (owner; new, over redoing the whole pass). A save point follows each batch, still naming the last stage completed and carrying `in_progress` (the pass, its round, the ids answered and the count applied); the resume point is version 2 and version 1 is read as before, while a build that reads only version 1 refuses a version 2 point rather than redo a batch it cannot see was done. A batch's pass-thread entry names its claims (`claims`) and whether it is half of a cut batch (`halved`), so a failed batch continues in its own thread with exactly the claims it was asked about, whatever `research_claims_per_call` is now, and a resumed half is not halved again. A round of 6a still counts once, after its last batch. |
+| **OC12** | **A pass's batches run one after another** (owner; new, over in parallel). A later batch reads pages an earlier one fetched from the run's corpus (§106), the panel shows one live call, and §135's pacing is untouched. |
+
+OC2's batching, halving and default, and OC3's context, are the proposal's; the grouping, OC3's
+id-and-text form, Pass 4 and OC10-OC12 are the owner's choices (batch 350).
+
+#### What batch 350 deliberately does not change
+
+- **A run of 20 claims or fewer.** Every input, save point and pass-thread entry is what it was:
+  `tests/test_claim_batches.py` compares them, at 6 and 20, with batching off.
+- **The pass prompts.** Each batch is told what it is answering for in its input, as batch 220
+  scoped 3a and 3b, so no prompt file changed and nothing here waits on §115 (ME4 is a proposal).
+- **§113's re-grounding** after the sources question, which asks once about the claims the
+  answer named, and **Final synthesis**, a prose pass whose cut is traced and used.
+- **OC1's rule for a cut that cannot be halved**, and `max_tokens`.
+
+#### Built (batch 350)
+
+- **`core/reasoning/claim_batches.py`** (new): `batches`, `halves`, `context_listing` and
+  `merge_answers`, pure code with the limit passed in.
+- **`core/reasoning/orchestrator.py`**: `batched` drives a pass a batch at a time, saves a point
+  after each and halves a cut batch once; `mark` keeps the last boundary and the pass in
+  progress; 3a, 3b, 4, 6a and 6b each give it their input and apply; `_run_pass_with_json_retry`'s
+  `cut_is_handled`; `_note_thread` and the recorder name a batch's claims; `_check_not_truncated`
+  raises `CutOffAnswer` for a reply with no text.
+- **`core/reasoning/resume.py`**: version 2 and `READABLE_RESUME_VERSIONS`, `in_progress` on the
+  point, `ResumePoint.answered` and `pending_batch`.
+- **`config.yaml`**, **`config_schema.py`**, **`CONFIG_ARCHITECTURE.md`**: `research_claims_per_call`;
+  **`core/reasoning/run_settings.py`** records it under `limits`.
+
+Tests: `tests/test_claim_batches.py`, through the real pipeline with only the model scripted, as
+`tests/test_research_resume.py` drives it:
+- the grouping, the packing order, a group over the limit, folded spellings, claims with no
+  entity, the halves, the context listing and Pass 4's merge, as pure code;
+- every batched pass asking about at most the limit and each claim once, the 77-claim shape kept
+  apart, the batches one after another, a round counted once, the trace's lines, a save point per
+  batch, the threads naming their claims, and the number in the run's settings;
+- a batched run ending with the same claims, tiers, flags and report as one call per pass;
+- within the limit, every input and save point exactly as before;
+- 3b's context by id and text, and an answer about another batch's claim dropped and traced after
+  the result line; Pass 4's lists joined and each claim keeping its own batch's flags;
+- a cut batch halved and the run ending as an uncut one, a reply that spent the ceiling thinking
+  halved too, a cut half, a one-claim batch and a cut with batching off each failing as OC1 says;
+- a failed batch of each of the five passes resumed alone in its own thread and the run ending as
+  an unbroken one, the resume's line, a changed limit, a failed half and a resumed half cut again;
+- version 1 points read, a newer version refused, and `in_progress` read only for its own pass
+  and round and only in the shape this build writes.
+
+Against 0.3.50's orchestrator, resume and run settings, 34 of the 60 fail, every one on an
+assertion; the 26 that pass are the 18 tests of the new pure module and the 8 controls.
+
+#### Gap register (batch 350)
+
+- **A secondary entity is researched once per batch that names it.** On the 77-claim run one
+  entity appears in 23 claims across groups. §106 serves a page a batch already fetched from the
+  run's own copy, but a search is a call each time.
+- **A resume loses the "dropped" lines of the batches it does not redo.** They are written after
+  the pass's result line, which the stopped attempt never reached; what they record was dropped
+  either way.
+- **The panel shows a batch as its pass starting again.** No event field says which batch (P1's
+  rule: a field argues for itself); the trace line does.
+- **No live run has been batched.** Every case above is the scripted model through the real
+  pipeline, and 20 is measured only against two stored answers' sizes.
+- **The wiki** does not describe `research_claims_per_call`.
 
 ---
 

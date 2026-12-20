@@ -45,9 +45,19 @@ def _json_pass_call_sites() -> list:
     same reason main.py's "no bare input(" test reads source (§29): a
     registry that has to be updated by hand is the thing that goes stale,
     and the failure mode -- an unvalidated pass -- is silent.
+
+    Since batch 350 (ROADMAP_v3 §104, OC2) a pass that answers for claims
+    reaches the wrapper through `batched("Pass 3a", ...)`, one call per
+    batch, so both spellings are call sites.
     """
-    return re.findall(r'_run_pass_with_json_retry\(\s*"([^"]+)"',
-                      _orchestrator_source())
+    source = _orchestrator_source()
+    return (re.findall(r'_run_pass_with_json_retry\(\s*"([^"]+)"', source)
+            + _batched_call_sites(source))
+
+
+def _batched_call_sites(source: str) -> list:
+    """The pass ids handed to the orchestrator's `batched` (§104, OC2)."""
+    return re.findall(r'\bbatched\(\s*"([^"]+)"', source)
 
 
 class TestEveryJsonPassHasASpec:
@@ -89,7 +99,18 @@ class TestEveryJsonPassHasASpec:
             or any(n.ids for n in spec.nested.values())
         )
         assert needs_ids == ["Pass 3a", "Pass 3b", "Pass 4", "Pass 6a", "Pass 6b"]
+        # §104 (OC2): a batched pass is checked through `batched`, whose
+        # ONE call to the wrapper must hand each batch its own ids.
+        inner = re.search(
+            r'def batched\(.*?_run_pass_with_json_retry\((.*?)\)\n', source,
+            re.S)
+        assert inner and "claim_ids=ids" in inner.group(1), (
+            "batched() calls the JSON wrapper without claim_ids=, so no "
+            "batched pass's id cross-check runs.")
+        batched = set(_batched_call_sites(source))
         for pass_id in needs_ids:
+            if pass_id in batched:
+                continue
             call = re.search(
                 r'_run_pass_with_json_retry\(\s*"' + re.escape(pass_id)
                 + r'"[^\n]*', source)

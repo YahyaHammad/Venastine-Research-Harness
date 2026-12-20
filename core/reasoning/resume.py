@@ -62,7 +62,12 @@ logger = logging.getLogger(__name__)
 
 #: The resume point's shape. A point with another version is refused rather
 #: than half read, because a field that moved would resume from wrong state.
-RESUME_VERSION = 1
+#: Version 2 (ROADMAP_v3 §104, OC11) added `in_progress`: the claims a batched
+#: pass had answered when the point was saved. A version 1 point has none and
+#: is read as before; a build that reads only version 1 refuses a version 2
+#: point rather than redo a batch it cannot see was done.
+RESUME_VERSION = 2
+READABLE_RESUME_VERSIONS = (1, 2)
 
 #: The stages before and after the 6a/6b loop, in the order the pipeline
 #: runs them. Gate D0, Pass 5, gate D1, Pass 6c and Merge make no model call,
@@ -165,6 +170,11 @@ class ResumePoint:
     # ROADMAP_v3 §139: when the run first started, in seconds since the
     # epoch, so a file its failed attempt wrote is still the run's own.
     started_at: Optional[float] = None
+    # ROADMAP_v3 §104 (OC11): the batched pass the run was part way through
+    # at its last save point -- {"pass", "round", "answered", "applied"} --
+    # or None. `stage` stays the last stage COMPLETED; this says how much of
+    # the next one was done, so a resume asks only for the claims left.
+    in_progress: Optional[dict] = None
 
     def done(self, stage: str, round_no: int = 0) -> bool:
         """Whether `stage` (of `round_no`, for a loop stage) completed
@@ -179,15 +189,43 @@ class ResumePoint:
         thread_id, self.pending = self.pending.get("thread_id"), None
         return _as_uuid(thread_id)
 
+    def answered(self, pass_id: str, round_no: int = 0) -> tuple[list, int]:
+        """The claim ids `pass_id` (of `round_no`) had answered for at the
+        last save point, and the count its batches had applied (OC11).
+        ([], 0) when the point was not saved part way through that pass."""
+        work = self.in_progress
+        if (not isinstance(work, dict) or work.get("pass") != pass_id
+                or int(work.get("round") or 0) != round_no):
+            return [], 0
+        return list(work.get("answered") or ()), int(work.get("applied") or 0)
+
+    def pending_batch(self, pass_id: str) -> Optional[tuple]:
+        """The claims the failed pass's thread was asked about, without
+        taking the thread: `(ids, halved)`, with `ids` None when the thread
+        was asked about the whole pass -- one recorded before OC2, or a
+        pass that took its claims in one call. None when the failed thread
+        is not this pass's. `halved` is True for a half of a cut batch,
+        which is not halved again (OC2)."""
+        if self.pending is None or self.pending.get("pass") != pass_id:
+            return None
+        ids = self.pending.get("claims")
+        return (list(ids) if isinstance(ids, list) else None,
+                self.pending.get("halved") is True)
+
 
 def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
              flagged=(), effective_n: int = 0, pass1_threads=(),
-             scout: bool = False) -> dict:
+             scout: bool = False, in_progress: Optional[dict] = None) -> dict:
     """The resume point the orchestrator saves at the end of `stage`
     (RS2). Everything a later stage reads that is not already in a
     column, plus the claims themselves: claims_json is also written on the
     failure path, so it can hold a stage's work half applied, and this copy
-    is the one that describes a boundary."""
+    is the one that describes a boundary.
+
+    `in_progress` (ROADMAP_v3 §104, OC11) is the batched pass part way
+    through: a point saved after one of its batches still names the last
+    stage completed, and carries the claims that batch and those before it
+    answered, so the claims already hold what they applied."""
     return {
         "version": RESUME_VERSION,
         "stage": stage,
@@ -206,6 +244,8 @@ def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
         "source_asks": list(run.source_asks),
         # §113 (WT2). Absent from a point an older build wrote: not a scout.
         "scout": scout,
+        # §104 (OC11). Absent from a version 1 point: no pass part way.
+        "in_progress": dict(in_progress) if in_progress else None,
     }
 
 
@@ -405,10 +445,11 @@ def _last_thread_of(pass_threads, pass_id: str) -> Optional[str]:
 
 
 def _from_point(record: dict, point: dict) -> ResumePoint:
-    if point.get("version") != RESUME_VERSION:
+    if point.get("version") not in READABLE_RESUME_VERSIONS:
         raise ResumeRefused(
             f"its resume point has version {point.get('version')!r}, and this "
-            f"build reads version {RESUME_VERSION}")
+            f"build reads versions "
+            f"{' and '.join(str(v) for v in READABLE_RESUME_VERSIONS)}")
     stage = point.get("stage")
     if stage is not None and stage not in (
             STAGES_BEFORE_LOOP + LOOP_STAGES + STAGES_AFTER_LOOP):
@@ -432,13 +473,33 @@ def _from_point(record: dict, point: dict) -> ResumePoint:
         # candidates run again rather than this guessing which to continue.
         pending=after[0] if len(after) == 1 else None,
         trace_length=len(run.trace),
-        scout=point.get("scout") is True)
+        scout=point.get("scout") is True,
+        in_progress=_in_progress_from(point.get("in_progress")))
     by_id = {c.id: c for c in run.claims}
     resume.flagged = [by_id[i] for i in point.get("flagged") or () if i in by_id]
     _restore_pass1(resume, record)
     if stage in ("Final synthesis",):
         run.final_report = record.get("final_report") or ""
     return resume
+
+
+def _in_progress_from(value) -> Optional[dict]:
+    """A point's `in_progress`, or None when it has none or its shape is not
+    one this build wrote: a pass named, a round, and a list of ids. A shape
+    that does not fit is read as no pass part way -- the pass then runs
+    whole, which repeats work and never skips any."""
+    if not isinstance(value, dict) or not isinstance(value.get("pass"), str):
+        return None
+    answered = value.get("answered")
+    if not isinstance(answered, list):
+        return None
+    try:
+        round_no = int(value.get("round") or 0)
+        applied = int(value.get("applied") or 0)
+    except (TypeError, ValueError):
+        return None
+    return {"pass": value["pass"], "round": round_no,
+            "answered": [str(i) for i in answered], "applied": applied}
 
 
 def _from_trace(record: dict) -> ResumePoint:
