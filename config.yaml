@@ -119,6 +119,13 @@ max_pipeline_retries: 2
 # Total attempts per pass is this plus one.
 max_json_retries: 2
 
+# How many claims Passes 3a, 3b, 4, 6a and 6b ask about in one call
+# (ROADMAP_v3 section 104, OC2). More claims than this are split into
+# batches, each claim with the others that name the same entity first, and
+# a batch the output ceiling cuts is asked again as two halves, once. 0
+# asks about every claim in one call, as before.
+research_claims_per_call: 20
+
 # ======================================================================
 # Ensemble mode
 # ======================================================================

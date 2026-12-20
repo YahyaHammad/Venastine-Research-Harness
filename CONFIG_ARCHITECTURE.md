@@ -226,9 +226,10 @@ every provider's spelling: a chat turn ends `[stopped early: max_tokens --
 the reply reached the 16,000-token output ceiling (max_tokens in
 config.yaml)]`, a research pass's JSON answer it cut is used only if it
 still parses and otherwise fails the pass naming this key, and a resume
-after raising it asks the pass once for the whole answer. It is the remedy
+after raising it asks the pass once for the whole answer. It was the remedy
 for a JSON pass that answers for many claims in one call until §104's
-batching (OC2) is built.
+batching (OC2) was built in batch 350; `research_claims_per_call` is the
+other half now.
 
 32,000 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure; 16,000
 from batch 16 until then. Nothing clamps it to a model, so a model capped
@@ -386,6 +387,33 @@ max corrective follow-up attempts when a pass returns malformed JSON
 Since batch 267 the same budget covers Pass 1 and Final synthesis coming back with no
 text at all: each is asked again that many times, then the pass fails (ROADMAP_v3 §95,
 RO6 amended).
+
+### `research_claims_per_call`
+
+How many claims Passes 3a, 3b, 4, 6a and 6b ask about in one call (ROADMAP_v3 §104, OC2,
+batch 350). Shipped **20**.
+
+Each of those passes answers for every claim it is given in one reply, and a long run's reply
+outgrew the provider's output ceiling: the researcher's Pass 3a grounded 63 claims in one
+answer and was cut at character 36,142. Since OC1 a cut answer fails the pass at once, naming
+`max_tokens`; this is the other half of the remedy, a smaller question. More claims than this
+are split into batches, run one after another (OC12), each claim with the others that name
+the same entity first, and a batch the ceiling still cuts is asked again as two halves, once.
+
+**20 is the proposal's number, and it is measured against the ceiling, not the model.** A
+stored 77-claim run's grounding answer was 26,812 characters, about 350 per claim, and the
+researcher's 63-claim answer was cut past character 36,142, at least 570 per claim. At those
+rates 20 claims is 7,000 to 11,500 characters, a few thousand tokens under the 32,000-token
+ceiling, which leaves the rest for thinking where a provider counts both against it. A run
+of 20 claims or fewer asks exactly what it asked before: one call, the same input.
+
+**0 turns batching off**: every claim in one call, and a cut answer fails the pass as OC1
+says, with no halves. Raising it trades calls for size; lowering it below about 10 mostly
+adds calls, since Pass 3a then researches more shared entities in more than one batch.
+
+A run records the number it used in its settings (`limits.research_claims_per_call`), so two
+runs compared under §115 say whether they were batched alike, and a resume continues with
+the claims a failed batch was asked about, whatever this number is now (OC11).
 
 ## Spend cap (batch 27, #4)
 

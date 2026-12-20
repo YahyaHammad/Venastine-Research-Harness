@@ -367,6 +367,7 @@ class HarnessConfig(_Model):
     # -- Deep research pipeline -------------------------------------------
     max_pipeline_retries: NonNegativeInt
     max_json_retries: NonNegativeInt
+    research_claims_per_call: NonNegativeInt
 
     # -- Ensemble mode -----------------------------------------------------
     ensemble_mode: StrictBool

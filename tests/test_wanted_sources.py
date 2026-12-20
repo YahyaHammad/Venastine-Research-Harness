@@ -1017,6 +1017,8 @@ class TestOncePerPoint:
         point.pass1_threads = []
         point.notes = []
         point.take_thread.return_value = None
+        point.answered.return_value = ([], 0)
+        point.pending_batch.return_value = None
         mocker.patch("core.reasoning.resume.prepare", return_value=point)
         mocker.patch("core.reasoning.resume.rebuild_corpus", return_value=(0, 0))
         mocker.patch("core.reasoning.resume.describe", return_value="Resuming.")
@@ -1460,6 +1462,8 @@ class TestTheWiring:
         point.pass1_threads = []
         point.notes = []
         point.take_thread.return_value = None
+        point.answered.return_value = ([], 0)
+        point.pending_batch.return_value = None
         mocker.patch("core.reasoning.resume.prepare", return_value=point)
         mocker.patch("core.reasoning.resume.rebuild_corpus", return_value=(0, 0))
         mocker.patch("core.reasoning.resume.describe", return_value="Resuming.")
@@ -1490,6 +1494,8 @@ class TestTheWiring:
         point.pass1_threads = []
         point.notes = []
         point.take_thread.return_value = None
+        point.answered.return_value = ([], 0)
+        point.pending_batch.return_value = None
         mocker.patch("core.reasoning.resume.prepare", return_value=point)
         mocker.patch("core.reasoning.resume.rebuild_corpus", return_value=(0, 0))
         mocker.patch("core.reasoning.resume.describe", return_value="Resuming.")
@@ -2225,6 +2231,8 @@ class TestResumingAScout:
         point.pass1_threads = []
         point.notes = []
         point.take_thread.return_value = None
+        point.answered.return_value = ([], 0)
+        point.pending_batch.return_value = None
         mocker.patch("core.reasoning.resume.prepare", return_value=point)
 
         def rebuild(corpus, threads):

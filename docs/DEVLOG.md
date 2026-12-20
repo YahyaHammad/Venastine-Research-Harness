@@ -37544,3 +37544,86 @@ dependencies. The PowerShell integration test passed. Live one-shot, background
 and monitor commands filtered harness variables and redacted a test credential
 with both scrubbed and inherited environments.
 
+
+## Batch 350 -- the JSON passes take their claims in batches (ROADMAP_v3 §104, OC2, OC3, OC10-OC12) (2026-12-20)
+
+The owner asked to take an open roadmap item. ROADMAP_v3 had one unbuilt section, §60 (the
+Unified Harness Protocol), and the checkout's `uhp-child-protocol` branch held an uncommitted entry
+choosing its slice 1. Read first: the protocol has moved twice since §60 was written (versions
+`2026-10-04` and `2026-10-19` after the pinned `2026-09-28`), and `2026-10-19` adds a way for a
+task to end by asking the person (`input_requests`) and exempts loopback development from TLS --
+the first undoes the caveat §60 calls "the whole of the risk". The owner set §60 aside and chose
+from the open proposals in `ROADMAP_v3_researcher_feedback.md`, of which four can ship without a
+§115 study run; they chose §104's OC2 and OC3, batching the JSON passes. The branch is
+`claim-batching`, new from main `8ad5480` (0.3.50) in its own worktree, with
+`uhp-child-protocol` left as it was.
+
+**Measured before deciding.**
+
+- On a stored 77-claim run (77 factual claims, 41 entities), three entities name 23, 21 and 17
+  claims, and claims linked by any shared entity form one group of 76. The proposal's "a
+  deduplicated entity's claims stay in one batch" would have been one batch of 76.
+- That run's grounding answer was 26,812 characters and fit: `max_tokens` has been 32,000 since
+  batch 302. The researcher's was cut past character 36,142 at 16,000.
+- Pass 3a is a tool-using pass, so a batch divides its searching as well as its answer; Pass 4's
+  three lists are read by nothing but `04_assumptions.json`; and a resume point is a stage
+  boundary, with a failed pass continued in its own thread when exactly one thread opened after it.
+
+**Decided with the owner** (two rounds; recorded in ROADMAP_v3 §104):
+
+- **OC2** as the owner shaped it: grouped by each claim's FIRST entity (over packing by overlap or
+  plain order), batched up front at `research_claims_per_call` (20) with one halving on a cut
+  (over splitting only after a cut), and Passes 3a, 3b, 4, 6a and 6b -- Pass 4 added.
+- **OC3**: 3b sees the other claims by id and text only, over the whole list with grounding
+  (88,607 characters on the 77-claim run, with every batch).
+- **OC10** (new): Pass 4's lists concatenated, an exact repeat kept once.
+- **OC11** (new): a resume redoes only the failed batch, over the whole pass.
+- **OC12** (new): batches one after another, over in parallel.
+
+**Built.**
+
+- `core/reasoning/claim_batches.py` (new): `batches`, `halves`, `context_listing`,
+  `merge_answers`.
+- `core/reasoning/orchestrator.py`: `batched` and `outside_scope`/`dropped_note` inside the
+  pipeline; `mark` keeps the last boundary and the pass in progress; the five passes give it an
+  input and an apply; `cut_is_handled`; `_note_thread`/`recorder` record a batch's `claims` and
+  `halved`; `_check_not_truncated` raises `CutOffAnswer` for a reply with no text.
+- `core/reasoning/resume.py`: version 2, `READABLE_RESUME_VERSIONS`, `in_progress`,
+  `ResumePoint.answered`/`pending_batch`.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `research_claims_per_call`;
+  `run_settings` records it.
+- Docs: ROADMAP_v3 §104 (its index row, opening, decisions, gap register), the feedback document,
+  AGENTS.md (documentation map and a paragraph of things not to undo), ARCHITECTURE.md (the pass
+  table, both trees, 195 settable scalars), README (the config table), BREAKING_CHANGES.
+
+**Found by the tests, before anything was committed.** The first draft of `batched` caught every
+`CutOffAnswer` and halved, including the cuts it had not armed: a one-claim batch halves into
+itself and an empty list, so a cut with batching off, or of one claim, looped for ever. Four tests
+hung rather than failed; a stack dump under `faulthandler_timeout` showed Pass 3a called again and
+again from `batched`. It re-raises any cut it did not arm now, and those four tests are the guard.
+The first draft also wrote a batch's "dropped" line before the pass's result line, which
+`test_the_checkpoint_line_still_comes_first` caught: the first line a pass id begins is its result.
+
+**Tests.** `tests/test_claim_batches.py` (60), through the real pipeline with only the model
+scripted. Against 0.3.50's orchestrator, resume and run settings, 34 fail, every one on an
+assertion; the 26 that pass are the 18 tests of the new module and 8 controls (the same outcome,
+a round counted once, the result line first, one call within the limit, an unbatched cut failing
+at once). Changed: `test_wanted_sources.py`'s four stand-in points answer the two new questions,
+and `test_config_edit.py`'s settable-scalar count is 195.
+
+**Verification.** The full suite in the pinned venv (Python 3.13, `AGENT_WORKSPACE` unset), with the
+new files intent-to-add so every gate reading `git ls-files` saw them: **13831 passed, 157 skipped**
+in 4:17, 13,988 collected against main's 13,928. The run before the docs were written failed nine:
+five gates read the orchestrator's source for `_run_pass_with_json_retry("Pass ..."` and now also
+read `batched("Pass ..."` (the JSON passes, the critic's passes, and each id-checking pass handed
+its ids, `batched`'s one call included), and four were the record's own gates.
+
+The branch-only CI checks: `ruff check .` clean (0.15.21); bandit on the changed files reports
+nothing, and `scripts/bandit-count-check.py` says none of the baseline's 62 pairs grew; `pip-audit`
+finds no known vulnerability in `requirements.txt` or `requirements-test.txt`; gitleaks 8.30.1
+over an export of `git ls-files` finds no leaks.
+
+The version is 0.3.50-b.1 (`claim-batching`, r8a62c72ff2ee). Not pushed. The wiki does not
+describe `research_claims_per_call`, and no live run has been batched (both in §104's gap
+register). The uncommitted batch 350 on `uhp-child-protocol` (marking §149 built) now shares this
+number; whichever lands second renumbers.
