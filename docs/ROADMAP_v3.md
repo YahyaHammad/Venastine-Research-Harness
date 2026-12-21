@@ -61,7 +61,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers, no clusters or ring flag; LG2's clusters and ring flag and LG4 stay proposals in `ROADMAP_v3_researcher_feedback.md`, LG4 gated on §115)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. No pass reads it and nothing is scored from it)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
-- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms and ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, and run a user's own case set under the pipeline and an agent on the same budget, graded blind)
+- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; ME4 remains a proposal)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, and under the pipeline with one model pass removed, branched from the case's pipeline run)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
@@ -6294,9 +6294,9 @@ and it ranks no model; it reports what the runs recorded.
 
 ## §115. Comparing research runs and keeping their settings
 
-**ME1 BUILT in batch 311, ME2 in batch 321, ME3's first part in batch 326.** The owner chose
-configured embeddings and asked the harness to retain every attempt's settings. ME3's knock-out
-arms and ME4 remain proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
+**ME1 BUILT in batch 311, ME2 in batch 321, ME3's first part in batch 326, and its knock-out arms
+in batch 353 (ME5-ME9).** The owner chose configured embeddings and asked the harness to retain
+every attempt's settings. ME4 remains a proposal in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
 
 Before this work, completed run records held the exact question, final claims
 and tiers, and partial model information. They could not establish that two runs
@@ -6459,7 +6459,7 @@ hitting the cap stops it mid-step with `token_budget_exceeded`.
 **What ME3 does not do yet.**
 
 - **No knock-out arms.** The pipeline with one pass removed is the next part; §98's resume
-  points could make it cheap.
+  points could make it cheap. *(Built in batch 353, below.)*
 - **No model grader.** The expert grades every answer.
 - **Blinding is partial.** Confidence a model wrote into its own prose stays, and an answer's
   shape can still give its arm away.
@@ -6469,13 +6469,90 @@ hitting the cap stops it mid-step with `token_budget_exceeded`.
 - **Not run against a real provider.** The baseline prompt and the push follow-up are a first
   choice, recorded by digest in every cell, not a tuned one.
 
-### Design Decisions Record — §115 (ME1, ME2, ME3)
+### ME3's knock-out arms: the pipeline with one pass removed (batch 353)
+
+**Asked for.** On 2026-12-21 the owner asked for one of the roadmap items, and chose this one
+from three that no measurement gated. It is the instrument six proposals wait on: §114's
+falsification pass, §106 SO4, §110 AD3, §111 DG3, §112 LG4 and §116 QA3 are each "built only
+behind §115", and a pass can only be shown to earn its place beside a run without it.
+
+**What the code did (main `a7f47ad`, 0.3.52).** A study had a `pipeline` arm and two agent arms.
+Nothing ran the pipeline without one of its passes. A run kept one resume point, its latest
+(RS2), so nothing could start a run from an earlier stage of another; and `snapshot` holds each
+claim's own `vars()`, safe for a resume point only because it is written as JSON at once.
+
+**The owner's answers.**
+
+- **Which passes:** every model pass but the draft and the claims, so seven arms (ME5).
+- **What a knock-out cell runs:** it branches from its case's pipeline run at the last boundary
+  before the removed pass, so the draft and the claims are that run's, and a fresh run only
+  where no point was kept (ME6). Recommended, and chosen.
+- **What the passes after it receive:** they are told the pass did not run (ME7). The
+  recommendation was to leave the removed pass's output empty and tell nothing, so the arm
+  measured one change; the owner chose telling.
+- **Where:** studies only, no flag (ME8).
+
+**Built.**
+
+- **`core/reasoning/knockout.py`** names the seven arms, what each removes and the line each
+  later pass is told, chooses the point a branch starts from, and says which runs are knock-out
+  runs. It imports nothing of the project at load, so every module below can read it.
+- **The orchestrator** takes `knock_out`, `branch` and `keep_points`, all three a study's. A
+  removed pass's stage ends on a line saying so (`Pass 3a: removed in this run ...`, which a
+  reader of the trace by prefix finds as the pass's result) and leaves what it would have made
+  empty; gate D1 sends nothing to a removed loop; with no synthesis the report is the annotated
+  draft, drawn once the run knows what it could not read. Every later pass's input ends with the
+  arm's line, in brackets so a pass reading a draft or claims does not take it for part of them.
+  A knock-out run has no §20 review, however it is called. `keep_points` is handed a JSON copy of
+  the save point at D0, Pass 3a, Pass 3b, Pass 3c, Pass 5 and Merge.
+- **`resume.branch`** rebuilds a run as it stood at a kept point -- the parent's trace and pass
+  threads cut to the boundary, nothing spent, no run id -- and refuses before any record is made
+  when the parent or the point cannot be read back. The orchestrator then goes through its own
+  body as for a resume, as a new run with a record of its own, whose first point is its boundary.
+  Every resume point carries the arm, and a resume keeps it.
+- **The study.** The seven arms join `ARMS`, off unless named and each needing `pipeline`. A
+  pipeline cell keeps its points in `<stem>.study/points/<case>.json`, whatever arms the file
+  names, so an arm added later can still branch. A knock-out cell runs on the setup its pipeline
+  run recorded; it is resumed when stopped, and started again fresh when its run cannot be
+  resumed or its parent branched from. The packet grades a knock-out run's report: from a
+  without-synthesis report it takes the annotated draft back to the draft Pass 1 wrote, and from
+  any answer it removes the told line where a model copied it. The results count how many of an
+  arm's cells branched, and `status` says branched or fresh.
+- **What reads every run.** `run_settings` records the arm (only on a knock-out run, so a full
+  run's settings are unchanged) and a branch's attempt as `branch`, naming its parent, so
+  `--compare-runs` refuses a knock-out run beside a full one by its own rule. The model table
+  and the constants sweep's every-run default leave knock-out runs out and say how many.
+
+**Measured.** Every arm was driven through the real pipeline on the real loop with a scripted
+model (`tests/test_knockout_arms.py`): the removed pass made no call, every later pass and no
+earlier one was told, and a branch from a full run's kept point ended with the same claims,
+tiers and report as a fresh run of the same arm, calling no pass before its boundary. The first
+run of those tests found the kept D0 point already carrying Pass 3a's grounding: `snapshot`'s
+claims are the live claims' dicts, so a point kept by reference changed with the run. `keep`
+hands over a JSON copy taken at the boundary.
+
+**What the knock-out arms do not do.**
+
+- **ME4 is not built**, and nothing grades with a model.
+- **A told model can say so.** The packet removes the told line copied word for word; in a
+  model's own words it stays, and gives the arm away.
+- **A pipeline cell that ran before this kept no points**, so its knock-out arms are fresh runs.
+  The points live beside the case file: a study moved without its folder loses them too.
+- **A branch's spend is only what it spent after its boundary**; the results say so.
+- **Not run against a real provider or the stand-in server.**
+
+### Design Decisions Record — §115 (ME1, ME2, ME3, ME5-ME9)
 
 | id | decision |
 |---|---|
 | **ME1** | Compare completed same-question, same-settings runs using the configured embedder, and retain the resolved settings and provider adjustments for each research attempt. |
 | **ME2** | Sweep each confidence constant alone over the published claims of the named completed runs, or of every completed run, by ±0.05, ±0.10 and ±0.15 from each run's recorded value, re-scored by Pass 5's own formula with a tier it does not reproduce left out; in both shells, with no model call. |
-| **ME3** | Run the user's own case file, kept outside the repository, each case under the `pipeline` arm (an unattended research run, nothing granted, no review, resumed when stopped) and the `agent` arm (one agent loop with the same main model, effort and research tools, capped at the tokens that case's pipeline run spent, counted the same way); `agent-pushed`, asked to check and improve its answer while another round fits, is available and off by default. Grade blind from a packet of shuffled answers under random codes, the key kept in the study's record, with what code can find of the harness's own marks removed and the blinding called partial; a case file may set its own rubric, the proposal's four by default. The held-out half is shown only when asked, and every showing is recorded. Both shells. The arms that remove one pass, and a model grader, are not built. |
+| **ME3** | Run the user's own case file, kept outside the repository, each case under the `pipeline` arm (an unattended research run, nothing granted, no review, resumed when stopped) and the `agent` arm (one agent loop with the same main model, effort and research tools, capped at the tokens that case's pipeline run spent, counted the same way); `agent-pushed`, asked to check and improve its answer while another round fits, is available and off by default. Grade blind from a packet of shuffled answers under random codes, the key kept in the study's record, with what code can find of the harness's own marks removed and the blinding called partial; a case file may set its own rubric, the proposal's four by default. The held-out half is shown only when asked, and every showing is recorded. Both shells. The arms that remove one pass, and a model grader, are not built (the arms were built in batch 353: ME5-ME9). |
+| **ME5** | Seven knock-out arms, each off unless a case file names it and each needing `pipeline`: `without-plan` (Pass 0), `without-grounding` (Pass 3a), `without-critique` (Pass 3b), `without-completeness` (Pass 3c), `without-assumptions` (Pass 4), `without-revision` (the 6a/6b loop: a claim gate D1 flags keeps the tier Pass 5 gave it) and `without-synthesis` (no final synthesis: the report is the annotated draft, graded as the draft Pass 1 wrote). Pass 1, Pass 2 and the code stages are not arms. A removed pass's stage ends on a line saying so, and what it would have produced is left empty. Batch 353, the owner's choice. |
+| **ME6** | A knock-out run branches from its case's pipeline run at the newest kept save point before the removed pass (D0, Pass 3a, Pass 3b, Pass 3c, Pass 5 or Merge): a new run whose earlier stages are that run's, read back from its record and threads and never written. A study's pipeline cell keeps those points in the study's folder whatever arms the case file names. With no point -- the plan's arm, or a pipeline run that kept none -- it is a fresh run, and its first line and the study's record say which. A branch's spend is its own. Batch 353, the owner's choice. |
+| **ME7** | Every model pass after the removed one is told: its input ends with a bracketed line naming the removed pass. The owner's choice over leaving the removed pass's output empty and telling nothing. The grading packet removes the line where a model copied it word for word; in a model's own words it stays, and the blinding stays partial. Batch 353. |
+| **ME8** | Studies only: no flag or command starts a knock-out run. The arm is recorded in the run's settings, only on a knock-out run, and in every resume point, so a resume -- the study's or `--resume` -- goes on without the same pass; a knock-out run has no §20 review. `--compare-runs` refuses to set one beside a full run, and the model table and the constants sweep's every-run default leave knock-out runs out and say how many. Batch 353, the owner's choice. |
+| **ME9** | A knock-out cell runs on the main model and effort its case's pipeline run recorded, unattended, nothing granted, and is skipped with the reason when that run has not finished, is gone from the store, or ran on more than one main model. A cell stopped part way is resumed; one whose run cannot be resumed, or whose parent cannot be branched from, starts again as a fresh run. Batch 353, following ME3's agent arms. |
 
 ---
 

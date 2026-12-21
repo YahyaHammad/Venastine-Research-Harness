@@ -25,6 +25,15 @@ the cap alone is the default). `agent-pushed` sends `BASELINE_PUSH` after
 each answer, while the next round would fit in what is left, and keeps the
 last complete answer. An agent cell stopped part way runs again from the
 start: nothing of an unfinished cell is kept.
+
+A KNOCK-OUT CELL (ROADMAP_v3 §115, ME5-ME9) is a research run without one
+pass, run as the pipeline cell is -- unattended, nothing granted, no
+review -- on the main model and effort its case's pipeline run recorded
+(ME9). It branches from that run at the newest save point before the
+removed pass, which the pipeline cell kept in the study's folder (ME6), so
+only the stages from there on run; with no such point it is a fresh run,
+and both its line and the record say which. Stopped part way, it is
+resumed as a pipeline cell is, still without its pass.
 """
 
 from __future__ import annotations
@@ -36,7 +45,7 @@ from uuid import UUID
 
 from core import usage_view
 from core.loop import RunAgentLoop
-from core.reasoning import model_table, study
+from core.reasoning import knockout, model_table, study
 from core.reasoning.events import PipelineEvent
 from prompts import system_prompts
 
@@ -99,6 +108,12 @@ def run(st: study.Study, *, provider_name: str, model: str, effort=None,
                 write_artifacts=write_artifacts, provider_name=provider_name,
                 model=model, effort=effort, ensemble_mode=ensemble_mode,
                 ensemble_n=ensemble_n, activity=activity)
+        elif arm in knockout.BY_ARM:
+            ran = yield from _knockout_cell(
+                st, state, case, arm, pipeline=pipeline,
+                write_artifacts=write_artifacts, ensemble_mode=ensemble_mode,
+                ensemble_n=ensemble_n, activity=activity)
+            skipped += not ran
         else:
             ran = yield from _agent_cell(st, state, case, arm, activity=activity)
             skipped += not ran
@@ -124,6 +139,10 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
     key = study.cell_key(case.id, study.PIPELINE)
     found = study.cell(state, case.id, study.PIPELINE)
     resume = None
+
+    def keep(stage, point):
+        # ROADMAP_v3 §115 (ME6): for a knock-out arm to branch from.
+        study.keep_point(st, case.id, stage, point)
     if found and found.get("run_id"):
         stored = _stored_run(load_pipeline_run, found["run_id"])
         if stored is not None and stored.get("status") == "complete":
@@ -148,7 +167,7 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
                 provider_name=provider_name, ensemble_mode=ensemble_mode,
                 ensemble_n=ensemble_n, authorization=None, review=None,
                 subagent_review=False, effort=effort, activity=activity,
-                resume=resume, ask=None, unattended=True))
+                resume=resume, ask=None, unattended=True, keep_points=keep))
     except ResumeRefused as refused:
         # Refused before anything changed, and the run stays in the store
         # as it was; the cell starts again rather than ending the study.
@@ -165,14 +184,18 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
                 provider_name=provider_name, ensemble_mode=ensemble_mode,
                 ensemble_n=ensemble_n, authorization=None, review=None,
                 subagent_review=False, effort=effort, activity=activity,
-                resume=None, ask=None, unattended=True))
+                resume=None, ask=None, unattended=True, keep_points=keep))
+    yield from _write_files(st, run, write_artifacts)
+    _complete_pipeline(st, state, key, case, str(run.run_id))
+
+
+def _write_files(st, run, write_artifacts):
     try:
         write_artifacts(run)
     except Exception:  # noqa: BLE001 -- a disk failure must not lose the cell
         logger.exception("Could not write a study cell's run files")
         yield _line(f"Study {st.name}: could not write the files of run "
                     f"{str(run.run_id)[:8]}; the run itself is stored.")
-    _complete_pipeline(st, state, key, case, str(run.run_id))
 
 
 def _pipeline_events(st, state, key, case, events):
@@ -204,11 +227,125 @@ def _stored_run(load, run_id: str):
 
 
 def _complete_pipeline(st, state, key, case, run_id: str) -> None:
+    """Record a run cell -- the pipeline's or a knock-out arm's -- as
+    complete, keeping what its entry already says."""
     entry = dict(state["cells"].get(key) or {})
     entry.update(status="complete", run_id=run_id, finished_at=study.now(),
                  question_sha256=study.question_digest(case.question))
     state["cells"][key] = entry
     study.save_state(st, state)
+
+
+# ---------------------------------------------------------------------------
+# The knock-out arms (ROADMAP_v3 §115, ME5-ME9)
+# ---------------------------------------------------------------------------
+
+def _knockout_cell(st, state, case, arm, *, pipeline, write_artifacts,
+                   ensemble_mode, ensemble_n, activity):
+    """Run one knock-out cell; returns whether it ran (False when its
+    case's pipeline run is not there to match, which is said why)."""
+    from core.reasoning.pipeline_storage import load_pipeline_run
+    from core.reasoning.resume import ResumeRefused, describe_stage
+
+    knock = knockout.BY_ARM[arm]
+    key = study.cell_key(case.id, arm)
+    pipeline_cell = study.cell(state, case.id, study.PIPELINE)
+    if not study.is_complete(state, case.id, study.PIPELINE):
+        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: its "
+                    "pipeline run has not finished, and this arm is matched "
+                    "to it.")
+        return False
+    parent = pipeline_cell["run_id"]
+    record = _stored_run(load_pipeline_run, parent)
+    if record is None:
+        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
+                    f"pipeline run {parent[:8]} is no longer in the run store.")
+        return False
+    # ME9: the setup the pipeline run recorded, which a branch's earlier
+    # stages ran on, never whatever the shell has now.
+    setup = matched_setup(record)
+    if setup is None:
+        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
+                    f"pipeline run {parent[:8]} recorded no single main model "
+                    "and effort to match.")
+        return False
+    provider_name, model, effort = setup
+
+    found = study.cell(state, case.id, arm)
+    resume = None
+    if found and found.get("run_id"):
+        stored = _stored_run(load_pipeline_run, found["run_id"])
+        if stored is not None and stored.get("status") == "complete":
+            _complete_pipeline(st, state, key, case, found["run_id"])
+            yield _line(f"Study {st.name}: case {case.id}'s {arm} run "
+                        f"{found['run_id'][:8]} had already finished.")
+            return True
+        if stored is not None:
+            resume = UUID(found["run_id"])
+            yield _line(f"Study {st.name}: resuming case {case.id}'s {arm} run "
+                        f"{found['run_id'][:8]} where it stopped.")
+        else:
+            yield _line(f"Study {st.name}: case {case.id}'s {arm} run "
+                        f"{found['run_id'][:8]} is no longer in the run "
+                        "store; starting the cell again.")
+
+    def started(branch):
+        """The cell's entry before its run starts, saying how it begins."""
+        stage = branch[1]["stage"] if branch else None
+        state["cells"][key] = {
+            "status": "started",
+            "question_sha256": study.question_digest(case.question),
+            "branched_from": parent if branch else None,
+            "after_stage": stage,
+            "replaced": list((found or {}).get("replaced", []))
+                        + ([found["run_id"]] if found and found.get("run_id")
+                           and resume is None else []),
+        }
+        study.save_state(st, state)
+
+    def call(resume_id, branch):
+        return pipeline(
+            user_query=case.question, model=model, provider_name=provider_name,
+            ensemble_mode=ensemble_mode, ensemble_n=ensemble_n,
+            authorization=None, review=None, subagent_review=False,
+            effort=effort, activity=activity, resume=resume_id, ask=None,
+            unattended=True, knock_out=arm, branch=branch)
+
+    branch = None
+    if resume is None:
+        chosen = knock.branch_point(study.kept_points(st, case.id, parent))
+        if chosen is not None:
+            stage, point = chosen
+            branch = (parent, point)
+            yield _line(f"Study {st.name}: case {case.id}, arm {arm} branches "
+                        f"from pipeline run {parent[:8]} "
+                        f"{describe_stage(stage)}.")
+        else:
+            yield _line(f"Study {st.name}: case {case.id}, arm {arm} is a fresh "
+                        "run: " + ("the plan is the first pass"
+                                   if knock.first == "Pass 0" else
+                                   f"pipeline run {parent[:8]} kept no save "
+                                   f"point before {knock.what}") + ".")
+        started(branch)
+    try:
+        run = yield from _pipeline_events(st, state, key, case,
+                                          call(resume, branch))
+    except ResumeRefused as refused:
+        # Refused before anything changed: a run that cannot be resumed, or
+        # a pipeline run that cannot be read back to branch from. The cell
+        # starts again as a fresh run rather than ending the study.
+        what = (f"its run {str(resume)[:8]} cannot be resumed" if resume
+                else f"pipeline run {parent[:8]} cannot be branched from")
+        yield _line(f"Study {st.name}: case {case.id}, arm {arm}: {what} "
+                    f"({refused}); starting it again as a fresh run.")
+        resume = None
+        started(None)
+        run = yield from _pipeline_events(st, state, key, case, call(None, None))
+    yield from _write_files(st, run, write_artifacts)
+    _complete_pipeline(st, state, key, case, str(run.run_id))
+    yield _line(f"Study {st.name}: case {case.id}, arm {arm}: run "
+                f"{str(run.run_id)[:8]} complete.")
+    return True
 
 
 # ---------------------------------------------------------------------------

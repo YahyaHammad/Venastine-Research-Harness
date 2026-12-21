@@ -39,6 +39,7 @@ from core.reasoning import (
     annotated_draft,
     claim_graph,
     claim_graph_page,
+    knockout,
     lineage,
     run_settings,
     wanted_sources,
@@ -367,6 +368,10 @@ def _write_reports(run: PipelineRun, write) -> str:
     rendered is skipped with a warning, and report.md is then the synthesis
     whatever the style says, with no link to a file that was not written."""
     style = getattr(config, "REPORT_STYLE", "synthesis")
+    if getattr(run, "knock_out", None) == knockout.WITHOUT_SYNTHESIS:
+        # ROADMAP_v3 §115 (ME5). No synthesis was written: the report the
+        # run ended with is the annotated draft and the sections after it.
+        style = annotated_draft.NO_SYNTHESIS
     try:
         draft = annotated_draft.render(run, style)
     except Exception as e:
@@ -376,6 +381,9 @@ def _write_reports(run: PipelineRun, write) -> str:
         write("report.md", run.final_report)
         return run.final_report
     write(annotated_draft.FILENAME, draft)
+    if style == annotated_draft.NO_SYNTHESIS:
+        write("report.md", run.final_report)
+        return run.final_report
     if style == annotated_draft.DRAFT_FIRST:
         write(annotated_draft.SYNTHESIS_FILENAME, run.final_report)
         write("report.md", draft)

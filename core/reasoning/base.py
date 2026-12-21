@@ -245,6 +245,11 @@ class PipelineRun:
     # holds. Built after Pass 1 while scholar_lookup is on, saved in every
     # later resume point, and read by no pass. `{}` is a run that built none.
     lineage: dict = field(default_factory=dict)
+    # ROADMAP_v3 §115 (ME5). The study's knock-out arm this run is, by name
+    # (core/reasoning/knockout.py), or None for the whole pipeline. Not a
+    # column: the settings and every resume point carry it (ME8); the
+    # output writer and the shown report read it here.
+    knock_out: Optional[str] = None
     final_report: str = ""
     # ROADMAP_v3 §108 (PW5): the run's calls, tokens and wall time, by pass
     # and then by model -- `usage_view.RunUsage.to_dict`'s form, refreshed

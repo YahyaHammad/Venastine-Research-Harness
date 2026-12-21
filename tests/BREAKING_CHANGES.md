@@ -15,6 +15,17 @@ other name.
 
 ---
 
+## A study's knock-out arms (batch 353, ROADMAP_v3 §115)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new model pass, or a new site that hands a pass its input** | `test_a_pass_after_the_removed_one_is_told_and_none_before`, `test_it_makes_no_call_and_every_later_pass_is_told` | ME7. Every model pass after a removed one ends its input with the arm's line through `told(pass_id, text)` in the orchestrator. A pass or call site added without it tells a knock-out run nothing there. The tests' scripted model answers by the pass id their patched `pass_prompt` returns, so a pass it has no answer for fails loudly (`no scripted answer`) rather than passing |
+| **A save point handed on by reference** | `test_each_point_is_the_run_as_it_stood_at_its_boundary` | ME6. `snapshot` holds each claim's own `vars()`, the live dict, so a point kept by reference changes as later passes change the claims. `keep` hands `keep_points` a JSON copy taken at the boundary |
+| **A branch that carries its parent past the point** | `test_its_record_starts_with_the_parent_s_trace_and_says_so` | ME6. `resume.branch` cuts the parent's trace and its pass threads at the point. Batch 353's revert pass found the first form of this test blind to both cuts: the parent's prefix still matched, and the branch's own line still followed it |
+| **A stage inserted before a removable pass** | `test_every_branch_stage_is_a_stage_a_resume_point_names`, `test_every_arm_but_the_plan_has_a_boundary_right_before_its_pass` | ME6. `knockout.BRANCH_STAGES` names the last boundary before each removable pass. A stage that moves that boundary adds its own entry, or the arm branches from a point before the new stage and runs it again |
+| **A resume point the suite builds from a MagicMock** | `test_a_stand_in_s_attribute_names_no_arm`, and `TestResumingAScout` in `test_wanted_sources.py` | ME8. A stand-in point answers `knock_out` with a truthy MagicMock. The orchestrator reads only a string as an arm, as it reads only True as a scout; a check written as `point.knock_out is not None` refuses every such resume as an arm this build does not have, which failed 13 tests in batch 353's first full run |
+| **Replacing `write_text_atomic` under `file_ops`'s name** | `test_file_link_escape.py`, `test_tool_failure_lines.py` | Batch 352. `file_ops` calls `json_store.write_text_atomic` through the module (one import form per module), so a test replaces it on `json_store`; `file_ops` has no such name to patch |
+
 ## Native host shell (§151)
 
 | Change | Test | Fix |

@@ -178,6 +178,13 @@ class ResumePoint:
     # or None. `stage` stays the last stage COMPLETED; this says how much of
     # the next one was done, so a resume asks only for the claims left.
     in_progress: Optional[dict] = None
+    # ROADMAP_v3 §115 (ME8): the study's knock-out arm the run was started
+    # as, or None. A resume goes on without the same pass, as a scout goes
+    # on as one; core/reasoning/knockout.py names the arms.
+    knock_out: Optional[str] = None
+    # (ME6) The run a branch starts from, for its first line; None for a
+    # resume, which picks its own run up.
+    branched_from: Optional[str] = None
 
     def done(self, stage: str, round_no: int = 0) -> bool:
         """Whether `stage` (of `round_no`, for a loop stage) completed
@@ -218,7 +225,8 @@ class ResumePoint:
 
 def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
              flagged=(), effective_n: int = 0, pass1_threads=(),
-             scout: bool = False, in_progress: Optional[dict] = None) -> dict:
+             scout: bool = False, in_progress: Optional[dict] = None,
+             knock_out: Optional[str] = None) -> dict:
     """The resume point the orchestrator saves at the end of `stage`
     (RS2). Everything a later stage reads that is not already in a
     column, plus the claims themselves: claims_json is also written on the
@@ -251,6 +259,9 @@ def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
         "lineage": run.lineage,
         # §104 (OC11). Absent from a version 1 point: no pass part way.
         "in_progress": dict(in_progress) if in_progress else None,
+        # §115 (ME8). Absent from a point an older build wrote: the whole
+        # pipeline.
+        "knock_out": knock_out,
     }
 
 
@@ -481,7 +492,9 @@ def _from_point(record: dict, point: dict) -> ResumePoint:
         pending=after[0] if len(after) == 1 else None,
         trace_length=len(run.trace),
         scout=point.get("scout") is True,
-        in_progress=_in_progress_from(point.get("in_progress")))
+        in_progress=_in_progress_from(point.get("in_progress")),
+        knock_out=(point.get("knock_out")
+                   if isinstance(point.get("knock_out"), str) else None))
     by_id = {c.id: c for c in run.claims}
     resume.flagged = [by_id[i] for i in point.get("flagged") or () if i in by_id]
     _restore_pass1(resume, record)
@@ -608,6 +621,49 @@ def prepare(run_id) -> ResumePoint:
     return resume
 
 
+def branch(parent_id, kept: dict) -> ResumePoint:
+    """A knock-out run's start (ROADMAP_v3 §115, ME6): run `parent_id` as it
+    stood at the boundary `kept` was saved at, for a NEW run to go on from.
+
+    `kept` is a save point the parent's pipeline cell kept (`snapshot`'s
+    dict, with `trace_length`: how much of the parent's trace was written
+    then). The run is rebuilt as a resume rebuilds one -- the claims and
+    the small outputs from the point, Pass 1's text from its threads -- with
+    the parent's trace and pass threads cut to what they were at the
+    boundary, nothing spent yet, and no run id: the caller makes its record.
+    The parent's record and threads are read, never written. Raises
+    ResumeRefused when they cannot be read back."""
+    uid = _as_uuid(parent_id)
+    if uid is None:
+        raise ResumeRefused(f"{parent_id!r} is not a run id")
+    if not isinstance(kept, dict) or not isinstance(kept.get("stage"), str):
+        raise ResumeRefused("the save point to branch from names no stage")
+    try:
+        record = load_pipeline_run(uid)
+    except ValueError as e:
+        raise ResumeRefused(f"there is no research run with id {uid}") from e
+    try:
+        trace_length = int(kept.get("trace_length"))
+        threads = int(kept.get("threads"))
+    except (TypeError, ValueError):
+        raise ResumeRefused("the save point to branch from does not say how much "
+                            "of its run it covers") from None
+    trace = list(record.get("trace") or [])
+    passes = [e for e in record.get("pass_threads") or [] if isinstance(e, dict)]
+    if not (0 <= trace_length <= len(trace) and 0 <= threads <= len(passes)):
+        raise ResumeRefused(f"the save point to branch from covers more of run "
+                            f"{uid} than its record holds")
+    cut = dict(record, trace=trace[:trace_length], pass_threads=passes[:threads],
+               usage={})
+    point = dict(kept, in_progress=None, knock_out=None)
+    resume = _from_point(cut, point)
+    resume.run.run_id = None
+    resume.pending = None
+    resume.started_at = _epoch(record.get("started_at"))
+    resume.branched_from = str(uid)
+    return resume
+
+
 def describe(point: ResumePoint, provider_name: str, model: str) -> str:
     """The trace line a resume opens with."""
     where = describe_stage(point.stage, point.round)
@@ -700,7 +756,7 @@ def find_stored_run(text: str, runs=None) -> UUID:
 
 __all__ = [
     "RESUME_VERSION", "ResumePoint", "ResumeRefused", "RunNotFound",
-    "describe", "describe_stage", "find_run", "find_stored_run",
+    "branch", "describe", "describe_stage", "find_run", "find_stored_run",
     "last_answer", "legacy_stage", "position", "prepare", "rebuild_corpus",
     "resumable_runs", "snapshot", "thread_tail",
 ]
