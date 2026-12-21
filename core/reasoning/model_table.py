@@ -201,10 +201,10 @@ def table(runs=None) -> str:
                for attempt in history for item in attempt.get("adjustments") or ()):
             row.effort_adjusted += 1
 
-    lines = ["Research runs by setup, from this machine's run store. Nothing "
-             "was sent.",
-             "Each row is the setup a run started with; every figure is a "
-             "whole-run figure."]
+    lines = [("Research runs by setup, from this machine's run store. "
+              "Nothing was sent."),
+             ("Each row is the setup a run started with; every figure is a "
+              "whole-run figure.")]
     if not rows:
         lines.append("No stored run can be placed under a setup yet.")
     for setup, row in sorted(rows.items(),

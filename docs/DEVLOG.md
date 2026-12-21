@@ -37718,3 +37718,66 @@ The version is 0.3.51-b.1 (`citation-lineage`, r77c25eb10dca). Not pushed. No li
 had a Lineage stage, no shipped agent lists `citations`, and the wiki describes neither (all in §112's
 gap register). The uncommitted batch 350 on `uhp-child-protocol` shares a number with main's batch
 350 already; this batch is 351 on main's numbering.
+
+## Batch 352 -- every open code scanning alert triaged again (2026-12-21)
+
+**The owner's request:** take a roadmap item and, on the same branch, check the code scanning alerts
+and fix them. The branch is `knockout-arms`, from main `a7f47ad` (0.3.52) in its own worktree; the
+checkout's `uhp-child-protocol` and its uncommitted batch were left as they were. Eighty-seven alerts
+were open, all on `main`, all quality notes and warnings from the weekly runs of 2026-11-30,
+2026-12-07 and 2026-12-14, and every one of them found on `a9c9466`. None was a security alert.
+Thirty-six are fixed here, and the rest are dismissed with their reasons (below). Batch 170's and
+batch 236's rulings decided the form of each.
+
+The line numbers had moved since the scan, so each alert was mapped to the code now by the text of
+its line at `a9c9466` before anything was changed.
+
+### Fixed in code, with no change in behaviour
+
+- **One import form per module (16, `py/import-and-import-from`).** `tui/app.py` imported
+  `credentials` by name in seven functions and as a module in nine, and `provider_store` both ways
+  in five; `main.py` did the same with `credentials`, and `tools/builtin/file_ops.py` with
+  `json_store`. Each now imports the module and names what it uses through it. Batch 236 went the
+  other way for #92, when one `import credentials` stood among nine imports by name. The modules
+  have since gained more of the first form, so it is the one kept. `file_ops`
+  now calls `json_store.write_text_atomic`, so the two tests that replaced the function under
+  `file_ops`'s name replace it on `json_store` (`test_file_link_escape.py`,
+  `test_tool_failure_lines.py`). (#181-#189, #207-#212, #257)
+- **A sentence wrapped across lines inside a list is in parentheses (12,
+  `py/implicit-string-concatenation-in-list`)**, in `model_table.py`, `question_guide.py`,
+  `study_grading.py` and `wanted_sources.py`. Batches 170 and 236 dismissed this shape as a false
+  positive; the query skips a parenthesised string, so here the intent is written down instead and
+  the alert closes. Every string is the same text as before. (#176-#180, #200-#206)
+- **Two empty `except` blocks say why** on the `pass` line, the form the owner chose in batch 170:
+  a folder another writer made between the check and the `mkdir` in `json_store`, and a git
+  directory with no `commondir` in `security/git_hooks.py`. (#272, #273)
+- **Two names nothing read are gone**: `_TIERS` in `claim_graph_page.py` and `_PASSWORD_SUFFIXES`
+  in `security/askpass.py`. (#175, #254)
+- **`ssh_targets` puts this launch's pick back through one function.** The assignment before the
+  `raise` in `_write_moving_pick` was the one CodeQL read as never used; `_set_launch` makes it an
+  assignment that reaches a function's end, as the others do. (#255)
+- **The SSH unlock drops the typed passphrase with `del`**, not by assigning `None` to a name
+  nothing reads afterwards. (#256)
+- **`SessionRows` says what its equality is.** It adds `generation` to a list and kept the list's
+  `__eq__`, which is right (two sets holding the same rows are equal whenever each was taken), so
+  `__eq__` is now written out with that reason. (#198)
+- **The study worker re-raises inside its handler.** It caught `BaseException`, posted the ending,
+  and raised the exception after the `try`; it now raises in the handler, which CodeQL reads as a
+  re-raise. The three other workers of that shape were dismissed in batch 170 and were not
+  re-raised as alerts. (#249)
+
+### Dismissed
+
+- **Won't fix, 49 (`py/cyclic-import`), on the owner's word.** Each is a cycle closed by a
+  function-level import, batch 236's ruling for this rule. Measured rather than read: a script built
+  the load-time import graph of every first-party module (module-level imports, including those
+  under a module-level `if`, `try` or `with`, excluding `TYPE_CHECKING` blocks and function
+  bodies), and found no cycle among the 167 modules on this branch or the 163 at `a9c9466`. It
+  found the one cycle in a control repository built with a load-time cycle, a function-level
+  import and a `TYPE_CHECKING` import. And each of the 31 modules the alerts name imports first in
+  a fresh interpreter.
+- **Two came back from earlier rulings, under new numbers, because their lines moved, and are put
+  to the owner:** `json_store`'s `0o666` (#253; batch 170 dismissed it as #15, won't fix: it is
+  `open()`'s own mode and the umask decides) and `provider_store._with_deadline`'s hand-off of an
+  exception across its thread (#197; a false positive: the worker stores whatever it raised,
+  `SystemExit` included, and the caller raises it, so a narrower `except` would lose one).

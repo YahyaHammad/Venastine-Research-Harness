@@ -526,7 +526,7 @@ class TestWithoutHandles:
         the handler's own check (LE6)."""
         monkeypatch.setattr(json_store, "beneath_supported", lambda: False)
         called = []
-        monkeypatch.setattr(file_ops, "write_text_atomic",
+        monkeypatch.setattr(json_store, "write_text_atomic",
                             lambda path, text: called.append(path))
         file_ops.write_run({"path": "x.txt", "content": "x"})
         assert called == [os.path.join(file_ops.WORKSPACE_ROOT, "x.txt")]

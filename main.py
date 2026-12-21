@@ -5141,8 +5141,8 @@ def main(argv=None) -> int:
         store_lines = credentials.prepare_store(ask=_store_passphrase_ask())
     if not (args.memories or args.forget or args.secrets or args.ssh
             or args.tui):
-        from credentials import provider_startup_issues
-        for warning in provider_startup_issues(provider):
+        import credentials
+        for warning in credentials.provider_startup_issues(provider):
             print(f"[warning] {ansi.for_display(warning)}")
 
     # §21b M15. AFTER load_project_config, because scoping needs the

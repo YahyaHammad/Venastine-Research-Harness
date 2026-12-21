@@ -191,9 +191,10 @@ def _readme(st: study.Study, number: int, listing, answers: int) -> str:
         "answer, named by its code. They were written in different ways, "
         "and which way wrote which is not in this packet: grade each answer "
         "on its own.", "",
-        "Some formatting the software adds to one kind of answer was removed "
-        "so that the answers look alike. Labels a writer put in its own text "
-        "may remain; please grade the content, not the labels.", "",
+        ("Some formatting the software adds to one kind of answer was "
+         "removed so that the answers look alike. Labels a writer put in "
+         "its own text may remain; please grade the content, not the "
+         "labels."), "",
         "## How to grade", "",
         f"Fill in `{GRADES_FILE}`: one row per answer, one column per question "
         "below. Leave a cell empty to skip it. `note` is free text. Keep the "
