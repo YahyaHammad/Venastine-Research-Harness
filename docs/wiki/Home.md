@@ -29,14 +29,14 @@ This wiki holds guides for people using the harness. The [README](https://github
 ## Tools and permissions
 
 - **[Tool Permissions](Tool-Permissions)**: every tool the model can call, what it does, whether it is on, and when it asks you first.
-- **[Shell and Sandbox](Shell-and-Sandbox)**: turning on the shell, its approval modes, where each command runs, and background sessions.
+- **[Shell and Sandbox](Shell-and-Sandbox)**: turning on the shell, its approval modes, where each command runs, running commands on your own machine, setting up an SSH target, and background sessions.
 - **[Presets](Presets)**: `hardened`, `permissive` and the shipped default, picked before launch, what each sets and breaks, and what `custom` means.
 - **[MCP Servers](MCP-Servers)**: connecting third-party tools through the Model Context Protocol.
 
 ## Making it yours
 
 - **[Writing Agents and Skills](Writing-Agents-and-Skills)**: the file format, every field, background subagents, and worked examples.
-- **[Configuration](Configuration)**: which file holds what, which value wins, `/config`, and the environment variables.
+- **[Configuration](Configuration)**: which file holds what, seeing what is in force with `/doctor`, which value wins, `/config`, and the environment variables.
 
 ## Understanding it
 

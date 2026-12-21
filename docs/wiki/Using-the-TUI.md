@@ -19,7 +19,7 @@ Launch it from your project folder, as [Getting Started](Getting-Started#run-it-
 | `--trust-project` | Trust the project without asking, printing what it trusts |
 | `--preset <name>` | Write a [preset](Presets) into `config.yaml` and run on it; later launches keep it |
 
-The flags for one-off jobs are refused with `--tui`, and the error names the slash command to use inside instead: a research query or `--mode research` (`/research`), `--resume` (`/research --resume`), `--research-settings`, `--compare-runs`, `--sweep-constants`, `--model-table` and `--study` (`/research --settings`, `--compare`, `--sweep`, `--models` and `--study`), `--memories`, `--forget`, `--summary`, `--secrets`, and `--init` with its options (`/init`).
+The flags for one-off jobs are refused with `--tui`, and the error names the slash command to use inside instead: a research query or `--mode research` (`/research`), `--resume` (`/research --resume`), `--research-settings`, `--compare-runs`, `--sweep-constants`, `--model-table` and `--study` (`/research --settings`, `--compare`, `--sweep`, `--models` and `--study`), `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh` (`/ssh`), `--doctor` (`/doctor`), and `--init` with its options (`/init`).
 
 ## Typing
 
@@ -73,7 +73,7 @@ From the top, each part appearing once it has something to show:
 | Part | Shows |
 |---|---|
 | Preset | The [preset](Presets) this launch runs, `hardened`, `permissive` or `custom (from ...)`; hidden for the shipped default |
-| Badge | Any security setting weaker than the shipped default, such as a shell approval mode that asks less than `tiered`, a writable `.git` or a container protection turned off, for the whole session |
+| Badge | Any security setting weaker than the shipped default, such as a shell approval mode that asks less than `tiered`, commands allowed on your own machine, the WSL or SSH backend, a writable `.git` or a container protection turned off, for the whole session |
 | Agents | The active agent and subagents as a tree, running ones spinning, then the five most recent finished ones marked ☑ or ☒ |
 | Sessions | Running background sessions, then the five most recent finished ones, marked `☑` (exit 0), `☒` with the exit code, `killed`, `timed out` or `failed` |
 | Usage | `usage · ctx 40k/200k (fold 180k) · billed 118k`: the conversation's size against the model's window and the point where it is condensed, and what it has billed. `~` and `estimated` mark a size no call has measured yet, as right after a fold. See [Usage and Limits](Usage-and-Limits) |
@@ -110,6 +110,6 @@ The remembered choices live in files of their own in `~/.config/venastine/`, nev
 
 ## Commands the CLI does not have
 
-The CLI has most commands. These are the TUI's alone: `/connect`, `/disconnect`, `/providers`, `/config`, `/copy`, `/critic`, `/embedder`, `/research`, `/init`, `/kill`, `/secrets`, `/theme`, `/thinking`, `/trigger`, `/window` and `/mentions`. The CLI's `/help` lists each one and where to find it instead, such as a launch flag. The CLI has one the TUI lacks, `/call`, which lists the conversation's tool calls and shows one in full, its answer to ctrl+clicking a tool line.
+The CLI has most commands. These are the TUI's alone: `/connect`, `/disconnect`, `/providers`, `/config`, `/copy`, `/critic`, `/embedder`, `/research`, `/init`, `/kill`, `/secrets`, `/ssh`, `/theme`, `/thinking`, `/trigger`, `/window` and `/mentions`. The CLI's `/help` lists each one and where to find it instead, such as a launch flag. The CLI has one the TUI lacks, `/call`, which lists the conversation's tool calls and shows one in full, its answer to ctrl+clicking a tool line.
 
 *Checked against release {release} (commit `{commit}`). The README's [The TUI](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/README.md#the-tui) section is the reference.*

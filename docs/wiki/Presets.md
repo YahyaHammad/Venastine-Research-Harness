@@ -6,7 +6,7 @@ The settings the harness ships with are a balance: safe enough to leave on, and 
 |---|---|---|
 | `default` | Everyone, to start with | The shipped settings: read, write, edit and shell off until you turn them on |
 | `hardened` | People who take security seriously, on a fresh setup | Every protection that ships off because it can break a setup, turned on. Every shell command, write and edit asks first |
-| `permissive` | People who were going to turn the file and shell tools on anyway | Read, write, edit and shell on, contained commands run without asking. The insecure host fallback stays off |
+| `permissive` | People who were going to turn the file and shell tools on anyway | Read, write, edit and shell on, contained commands run without asking. Commands on your own machine stay off |
 
 ## Picking one
 
@@ -36,8 +36,8 @@ A preset covers the security and tool settings, and nothing else: your model, yo
 | `sandbox_max_file_mb` | `0` (no cap) | **`1024`** | `0` |
 | `sandbox_no_new_privileges`, `sandbox_drop_mknod_setfcap` | on | on | on |
 | `sandbox_min_free_disk_mb` | `1024` | `1024` | `1024` |
-| `allow_insecure_sandbox_fallback`, `auto_approve_sandbox_fallback` | off | off | **off** |
-| `allow_wsl_backend`, `allow_ssh_backend` | off | off | off |
+| `allow_host_backend`, `allow_insecure_sandbox_fallback`, `auto_approve_host_commands`, `allow_unisolated_host_commands` | off | off | **off** |
+| `allow_wsl_backend`, `auto_approve_wsl_commands`, `allow_ssh_backend` | off | off | off |
 | `allow_git_writes` | off | off | **on** |
 | `file_link_escape` | `ask` | **`refuse`** | `ask` |
 | `file_outside_warning` | off | **on** | off |
@@ -56,7 +56,7 @@ Each protection hardened adds ships off because it was measured to break somethi
 - **The container runs as you, not root**, with **no capabilities** and **its own files read-only**. So `chown` fails, a file an earlier root command made cannot be changed, and `pip install` into the image fails. A virtual environment in the workspace or in `/tmp` works.
 - **A command is stopped once it has used 4,096 MB of disk**, and **no file it writes may grow past 1,024 MB**. A large download or install can be stopped part way.
 - **Every shell command asks first**, read-only ones included, and so does every `write` and `edit` once you turn those tools on.
-- **A file path a link leads out of the workspace is refused**, and so is a `write` or `edit` to a file git runs at a commit, such as a hook. A project that keeps its hooks in the repository has to change them outside the harness.
+- **The file tools refuse a path a link leads out of the workspace**, and **a `write` or `edit` to a file git runs at a commit** (a hooks folder, `.husky`, a pre-commit or lefthook configuration). Every question about a path outside the workspace carries a warning. See [Tool Permissions](Tool-Permissions#file-tools).
 
 That is why it suits a fresh setup better than a project that already depends on root in the container.
 
@@ -95,6 +95,7 @@ A custom config runs exactly as `config.yaml` says, and keeps every hardened set
 
 - **A project cannot pick a preset for you.** A project's `.venastine/settings.json` is refused if it names one, because a project's settings outrank yours and a cloned repository must not be able to turn the shell on.
 - **Updates keep your preset.** When an update adds a new setting to the presets, an install on `hardened` gets hardened's value for it, not the shipped default. If an update changes what a preset sets for a setting you already have, your config shows as `custom` naming that setting, and `--preset hardened` applies the new value.
+- **Every preset turns the SSH backend off**, so `--ssh-target` is refused beside `--preset`.
 - **An install you cannot write** (a global npm prefix owned by root, say) refuses `--preset` and starts nothing, rather than running a preset `config.yaml` does not hold.
 
 *Checked against release {release} (commit `{commit}`). The README's [Presets](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/README.md#presets-hardened-permissive-and-the-shipped-default) section is the reference.*

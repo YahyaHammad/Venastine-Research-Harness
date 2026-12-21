@@ -110,6 +110,7 @@ These are the TUI's. The CLI has most of them (`/connect`, `/disconnect`, `/prov
 | `/memories`, `/forget` | Lists or deletes durable memories |
 | `/research <query>` | Runs the research pipeline; `--scout` stops after the first draft on the sources it could not read, `--resume` picks up a run that stopped, and `--help` prints the question guide |
 | `/usage` | Shows the tokens this conversation has used, by model |
+| `/doctor` | Prints the settings this launch runs on and where each came from, without changing anything; `venastine --doctor` does it before a launch |
 | `/config [key] [value]` | Browses and changes the harness's own settings in `config.yaml`; `/config preset <name>` switches [preset](Presets) |
 | `/copy` | Copies the last answer, the report or the conversation; `--file <path>` writes it to a file |
 | `/quit` | Leaves |
