@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.3.52-b.2.knockout-arms.r328b5722bc29",
+  "version": "0.3.52-b.3.knockout-arms.r328b5722bc29",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",

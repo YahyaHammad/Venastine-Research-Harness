@@ -37878,3 +37878,46 @@ four tests, the one written for it among them. Results of the other checks:
 The version is 0.3.52-b.2 (`knockout-arms`, r328b5722bc29). Not pushed. Not run against a real
 provider or the stand-in server, and ME4, a model grader, is not built. The two alerts that came
 back in batch 352 (#253, #197) are still the owner's to rule on.
+
+## Batch 354 -- the two alerts batch 352 put to the owner, dismissed (2026-12-22)
+
+**The owner's ruling** on the two alerts batch 352 found back from earlier rulings under new
+numbers: dismiss both. Same branch and worktree as batches 352 and 353. No code changed.
+
+Each reason was measured again against `main` (`a7f47ad`) before anything was sent:
+
+- **#253, won't fix** (`py/overly-permissive-file`, `json_store.py:273`). The `0o666` is the mode
+  `open()` passes, so the umask decides, which is right for the files the agent writes in a
+  workspace. Every production caller of the atomic writers was listed: the stores that hold a
+  secret, a consent or a trust decision all pass `0o600` (`credentials`, `core/chatgpt_auth`,
+  `core/workspace_trust`, `security/secrets`, and both of `mcp_client/config`'s stores),
+  `provider_store` opens its own file at `0o600`, and the writers that pass no mode hold none
+  (`ssh_targets` records only which secrets the secrets store has; the rest are preferences, launch
+  notices, model windows, pipeline models, the project generator, the run's outputs and the files
+  the tools write). Batch 170's ruling on the same line, then #15.
+- **#197, false positive** (`py/catch-base-exception`, `provider_store.py:178`). `_with_deadline`
+  runs the keystore call on a daemon thread, and the worker hands whatever it raised to the caller,
+  which raises `KeystoreUnavailable` from it. Batch 352 said the caller raises the exception
+  itself; it wraps it, and the reason holds either way. Measured with a thread of the same shape:
+  under `except BaseException` a `SystemExit` reaches the caller; under `except Exception` the
+  thread ends silently (`threading` ignores a `SystemExit`), nothing is stored, and the call would
+  return `None` as though the keystore had answered.
+
+Both were dismissed through the code scanning API with those reasons as their comments, and read
+back dismissed.
+
+**Found while checking: 18 new alerts, put to the owner.** The weekly scan of 2026-12-21 ran on
+`a7f47ad`, after batch 352's triage, and opened #274-#291, all `py/cyclic-import`: six in the two
+modules PR #358 added (the citations tool, the Lineage stage) and twelve in six modules they reach
+(`core/presets`, `tools/registry`, `core/reasoning/scholar`, `tools/builtin/shell`,
+`tools/builtin/shell_sessions`, `core/reasoning/source_corpus`), some on lines an earlier
+dismissal covered (`shell_sessions.py:52` was #143). Batch 352's measurement, run again on
+`a7f47ad` read from git and on this branch, finds no load-time cycle among 167 and 168 modules:
+every cycle the rule follows passes through an import made inside a function (#285, `scholar`'s
+import of `source_corpus`, is itself one). Each of the eight modules imports first in a fresh
+interpreter. The owner's word in batch 352 covered the 49 open then, so these wait for theirs.
+
+Still open after this: the 36 batch 352 fixed in code, which close at the first Monday scan after
+the merge, and the 18 above.
+
+The version is 0.3.52-b.3 (`knockout-arms`). Not pushed.
