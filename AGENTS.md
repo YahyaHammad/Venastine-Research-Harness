@@ -93,7 +93,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 14101 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 14105 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -444,9 +444,18 @@ run.
 **The copyright year keeps itself** (ROADMAP_v3 §80, batch 169). `.github/workflows/copyright-year.yml`
 runs `scripts/bump_copyright_year.py` at 23:59 UTC on December 31 and again early on January 1, in
 case GitHub delayed or dropped the first run. It writes a range from the first year
-(`Copyright 2026-2027`), to LICENSE's appendix and NOTICE together. It and `release.yml` are
+(`Copyright 2026-2027`), to LICENSE's appendix and NOTICE together. It, `release.yml` and `wiki.yml` are
 the only workflows with `contents: write`. Its push uses `GITHUB_TOKEN`, which starts no workflow, so that commit gets no CI
 and no demo deploy. Edit the two copyright lines together or the job refuses.
+
+**The wiki is published from `docs/wiki/`** on each release tag. `.github/workflows/wiki.yml`
+runs `scripts/build_wiki.py`, which stamps every page with the release and commit and refuses a
+tag that `package.json` does not carry, then copies the pages into the wiki's own repository and
+deletes any page `docs/wiki/` no longer has. Its one job holds `contents: write` with
+`GITHUB_TOKEN`, by the owner's choice: GitHub has no wiki-only permission, so the token also
+reaches this repository while the job runs. The build runs before any credential is on disk, and
+only the wiki's checkout keeps the token. Edit the pages here, never on github.com, or the next
+release overwrites the edit. `tests/test_wiki_docs.py` holds their links, anchors and stamps.
 
 ## Documentation map
 

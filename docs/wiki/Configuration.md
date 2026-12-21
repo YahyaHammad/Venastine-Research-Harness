@@ -9,7 +9,7 @@ The harness reads its settings from a few files, each with one job, plus a handf
 | `config.yaml` | The harness's own settings: which tools exist, what asks for approval, the shell and its sandbox, models for research, limits and timeouts | One copy, in the install. `venastine --venastine-doctor` prints where |
 | `settings.json` | Your preferences: default model, effort, spending cap, compaction, research defaults, the TUI's look | `~/.config/venastine/settings.json`, and a project's `.venastine/settings.json` once you trust the project |
 | `providers.db` | Model provider entries: keys, encrypted, with their URLs and flags | `~/.config/venastine/providers.db`, or a plaintext `providers.json` that `AGENT_PROVIDERS_FILE` names. `/connect` and `/providers` change it. See [Models and Providers](Models-and-Providers#where-the-keys-live) |
-| `.env` | Keys for tools that reach third parties, such as a GitHub token, and the OpenAlex key | The directory you launch from, or the nearest one above it with a `.env`. There is no user-level copy |
+| `.env` | Keys for tools that reach third parties, such as a GitHub token, and the OpenAlex key | The directory you launch from, or the nearest one above it with a `.env`, or the file `AGENT_ENV_FILE` names. There is no user-level copy, so a key every project needs belongs in your environment |
 | `mcp.json` | MCP servers | `~/.config/venastine/mcp.json`, and a project's `.venastine/mcp.json`. See [MCP Servers](MCP-Servers) |
 | `AGENTS.md` | What the model is told about the project | The project's root, once trusted |
 

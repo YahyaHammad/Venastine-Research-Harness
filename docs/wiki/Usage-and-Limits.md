@@ -56,7 +56,7 @@ For a metered connection, `config.yaml` can cap what the harness sends and recei
 
 | Key | Counts |
 |---|---|
-| `network_limit_tools_mb` | `fetch_url`, `arxiv_search`, `web_search` and the scholarly lookup |
+| `network_limit_tools_mb` | `fetch_url`, `arxiv_search`, `citations`, `web_search` and the scholarly lookup |
 | `network_limit_provider_mb` | Every model call: chat, research passes, the embedder. The upload is the large part, since every step sends the thread again |
 | `network_limit_mcp_mb` | MCP servers reached over HTTP or SSE |
 | `network_window_hours` | The window, 24 hours as shipped |
@@ -69,6 +69,7 @@ Each ceiling is in decimal megabytes and covers both directions. Each meter is t
 |---|---|---|
 | Steps in one turn or pass | 100 | `max_iterations` |
 | Output of one model call | 32,000 tokens | `max_tokens` |
+| Claims a research pass asks about in one call | 20 | `research_claims_per_call` |
 | Time for one maths tool call | 20 seconds | `tool_compute_timeout_s` |
 | Waiting for a model's next byte | 600 seconds | `model_call_read_timeout_s` |
 | Retries of a failed model call | 2, so 3 tries | `model_call_max_retries` |

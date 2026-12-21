@@ -1,0 +1,99 @@
+# The GitHub wiki, published from docs/wiki/ when a release is tagged.
+#
+# The wiki's pages are reviewed in pull requests like any other document;
+# this copies them to the wiki once the release they describe exists.
+# scripts/build_wiki.py stamps each page with the release and commit, and
+# refuses a tag that package.json does not carry, so no page can claim a
+# release it was not built from. tests/test_wiki_docs.py holds the pages'
+# links and anchors to the repository on every pull request.
+#
+# ON A TAG ONLY. release.yml pushes each `v*` tag with its deploy key, which
+# (unlike GITHUB_TOKEN) does start workflows, as it starts publish.yml. A
+# tags-only trigger also keeps this out of the demo's deploy gate, which
+# waits for every workflow a push to main runs (scripts/deploy_gate.py).
+#
+# WRITE ACCESS: the built-in token, in one job, by the owner's choice.
+# GitHub has no wiki-only permission, so `contents: write` is the narrowest
+# scope that reaches the wiki; the token also reaches this repository, for
+# the few seconds the job runs, and expires when it ends. Two things keep
+# that small: the repository's own code (the build script) runs BEFORE any
+# credential is on disk, and the only checkout that keeps the token is the
+# wiki's, whose clone nothing but git touches afterwards. A push made with
+# GITHUB_TOKEN starts no workflows.
+#
+# A page deleted from docs/wiki/ is deleted from the wiki too, and the log
+# names it, because a page that outlives its source is the drift this file
+# exists to end. Only top-level .md pages are touched.
+
+name: wiki
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Not on a fork, whose wiki is not this one.
+    if: github.repository == 'YahyaHammad/Venastine-Research-Harness'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The wiki is a git repository of its own, and this is the only
+    # permission that can push to it. See the header.
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Build the pages for this release
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python scripts/build_wiki.py --tag "$TAG" --commit "$SHA" --out "$RUNNER_TEMP/wiki-built"
+
+      # From here on the token is on disk, in wiki/.git only, and nothing
+      # from this repository runs.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: wiki
+          fetch-depth: 1
+
+      - name: Publish
+        working-directory: wiki
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          built="$RUNNER_TEMP/wiki-built"
+          for page in *.md; do
+            [ -e "$page" ] || continue
+            if [ ! -e "$built/$page" ]; then
+              echo "Deleting $page: docs/wiki/ no longer has it"
+              git rm -q -- "$page"
+            fi
+          done
+          cp -- "$built"/*.md .
+          git add -- *.md
+          if git diff --cached --quiet; then
+            echo "The wiki already matches $TAG"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Publish the wiki for $TAG"
+          git push origin HEAD

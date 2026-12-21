@@ -237,3 +237,58 @@ def test_the_command_line_reports_a_refusal_without_a_traceback(tmp_path,
     assert build_wiki.main(["--tag", "v0.0.0", "--commit", "a9c9466",
                             "--out", str(tmp_path / "out")]) == 1
     assert "build_wiki:" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# wiki.yml: the one job that publishes, and how narrowly it holds its token.
+# The owner chose GitHub's built-in token in one job. GitHub has no
+# wiki-only permission, so `contents: write` also reaches this repository
+# while the job runs; these hold the order that keeps that small.
+# ---------------------------------------------------------------------------
+
+def _wiki_workflow() -> dict:
+    import yaml  # the suite's own dependency, as test_docs_consistency uses
+
+    with open(ROOT / ".github" / "workflows" / "wiki.yml",
+              encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _on(doc: dict):
+    # PyYAML reads the bare key `on` as True.
+    return doc.get("on", doc.get(True))
+
+
+def test_the_wiki_publishes_on_a_release_tag_and_nothing_else():
+    """A tags-only trigger is what keeps it out of the demo's deploy gate,
+    and what makes the stamp's release true."""
+    assert _on(_wiki_workflow()) == {"push": {"tags": ["v*"]}}
+
+
+def test_only_the_publishing_job_can_write():
+    doc = _wiki_workflow()
+    assert doc["permissions"] == {}
+    assert list(doc["jobs"]) == ["publish"]
+    assert doc["jobs"]["publish"]["permissions"] == {"contents": "write"}
+    assert "github.repository ==" in doc["jobs"]["publish"]["if"]
+
+
+def test_the_build_runs_before_any_credential_is_on_disk():
+    """The repository's own code runs with no token persisted; the only
+    checkout that keeps one is the wiki's, after the build."""
+    steps = _wiki_workflow()["jobs"]["publish"]["steps"]
+    checkouts = [i for i, s in enumerate(steps)
+                 if s.get("uses", "").startswith("actions/checkout@")]
+    build = next(i for i, s in enumerate(steps)
+                 if "scripts/build_wiki.py" in s.get("run", ""))
+    assert len(checkouts) == 2
+    first, wiki = (steps[i] for i in checkouts)
+    assert first["with"]["persist-credentials"] is False
+    assert "repository" not in first["with"]
+    assert wiki["with"]["repository"] == "${{ github.repository }}.wiki"
+    assert checkouts[0] < build < checkouts[1]
+    after = steps[checkouts[1] + 1:]
+    assert after and all("python" not in s.get("run", "") and
+                         "uses" not in s for s in after), (
+        "something other than git runs after the token is on disk")
+    assert all(s.get("working-directory") == "wiki" for s in after)

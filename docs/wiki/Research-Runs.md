@@ -46,7 +46,7 @@ After Pass 1, and again after Pass 3a, a run that could not read some of its sou
 
 A pass whose answer is the wrong shape is sent back with the problem named, up to `max_json_retries` times (2), and if it is still wrong the run stops, saying which pass and which field. An empty answer from Pass 1 or the final synthesis is asked for again the same way.
 
-**A JSON answer the output ceiling cut off fails at once**, saying to raise `max_tokens` in `config.yaml` (32,000), rather than asking twice more for the same answer at the same size; a resumed pass asks once for the whole answer. **A number with no finite value earns nothing**: a source scored `NaN` or `Infinity` counts as unusable, and a critic's severity written that way is asked for again.
+**The claim passes ask about claims in batches.** Passes 3a, 3b, 4, 6a and 6b ask about up to `research_claims_per_call` claims in one call (20), grouped by the first thing each claim names, and the run saves its place after each batch, so a resume asks only for the claims left. A batch the output ceiling cuts is asked again as two halves, once. Any other JSON answer the ceiling cut off fails at once, saying to raise `max_tokens` in `config.yaml` (32,000), rather than asking twice more for the same answer at the same size. **A number with no finite value earns nothing**: a source scored `NaN` or `Infinity` counts as unusable, and a critic's severity written that way is asked for again.
 
 ## Tiers and scores
 
@@ -111,6 +111,7 @@ Every run writes `output/<run_id>/` in your project:
 | `02_claims.json` to `06_revisions.json` | Each pass's own output: claims, grounding, critique, completeness, assumptions, scores, revisions |
 | `07_review.json` | The review's findings, when one ran |
 | `report_synthesis.md` | The synthesis, under `report_style: draft-first` only |
+| `lineage.json` | What the field cites beyond the run's papers, when `scholar_lookup` is on. See [Different models checking each other](#different-models-checking-each-other) |
 | `wanted_sources.json` | The sources the run could not read, and the questions it asked about them, when there are any |
 | `supplied/` | Where you put the files the run could not fetch. See [Putting files in supplied/](#putting-files-in-supplied) |
 | `trace.md` | What happened, in order, with what each pass used |
@@ -274,6 +275,7 @@ A model checking its own output brings its own blind spots to the inspection, so
 - **An ensemble** (`ensemble_models` in `config.yaml`, with `ensemble_mode` on) writes Pass 1 once per listed model and pools the claims. Fewer than two different models is refused. A factual claim no more than half the candidates made is marked contested and goes through revision to be checked.
 - **An embedder** (`/embedder`) measures how closely each source matches its claim. Without one, the grounding model estimates it, and every run says so in its first trace line.
 - **Scholarly lookup** (`scholar_lookup: true` in `config.yaml`) scores a cited arXiv or DOI paper on its venue, its citations within its own field and year, and its authors, using OpenAlex. It is off by default, because it is the one network call the harness makes outside its tools. Without a key it runs on OpenAlex's small daily budget (measured at $0.10 a day, about a thousand counting queries; each paper takes a few), and a free OpenAlex key in `OPENALEX_API_KEY`, in the environment or `.env`, raises that to $1. The key is sent only to OpenAlex, as a header and never in a URL. A DOI OpenAlex does not index is asked once and the lookup carries on, a rate limit is waited out as the server says, and once the day's budget is spent the run stops looking papers up and its trace says when it resets, at 00:00 UTC. Papers not looked up keep their domain's score.
+- **What the field cites beyond these sources.** While `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, and any the question names, asks OpenAlex for each one's references and its 20 best citing works, and lists the works those citing works cite most that none of the run's papers do: often a field's landmark, or a neighbouring field's. They are in `lineage.json` and the report's last section. No pass reads the list and nothing is scored from it, because a citation count says what to read, not what to believe. `lineage_max_seeds`, `lineage_citers_per_seed`, `lineage_field_works` and `lineage_field_min_citers` in `config.yaml` set its reach.
 
 ## Having it review itself
 
