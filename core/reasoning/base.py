@@ -240,6 +240,11 @@ class PipelineRun:
     # ROADMAP_v3 §113 (WT2): a scout that stopped after Pass 1 on that
     # record. Its report is the list, and it ends 'scouted', to be resumed.
     scouted: bool = False
+    # ROADMAP_v3 §112 (LG5-LG8): the papers the run read, what they cite
+    # and what cites them -- `lineage.build`'s record, which lineage.json
+    # holds. Built after Pass 1 while scholar_lookup is on, saved in every
+    # later resume point, and read by no pass. `{}` is a run that built none.
+    lineage: dict = field(default_factory=dict)
     final_report: str = ""
     # ROADMAP_v3 §108 (PW5): the run's calls, tokens and wall time, by pass
     # and then by model -- `usage_view.RunUsage.to_dict`'s form, refreshed

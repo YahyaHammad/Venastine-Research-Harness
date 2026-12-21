@@ -37627,3 +37627,94 @@ The version is 0.3.50-b.1 (`claim-batching`, r8a62c72ff2ee). Not pushed. The wik
 describe `research_claims_per_call`, and no live run has been batched (both in §104's gap
 register). The uncommitted batch 350 on `uhp-child-protocol` (marking §149 built) now shares this
 number; whichever lands second renumbers.
+
+## Batch 351 -- the citations tool and the lineage of a run's papers (ROADMAP_v3 §112, LG1, LG3, LG5-LG10, LG2 in part) (2026-12-20)
+
+The owner asked how many roadmap items were left, counted with the researcher proposals and without
+§60: fifteen, in eight sections, of which four could be built before §115's measurement (§112's
+first three decisions and §113's WT4). The count turned up a collision: §112's proposed decision
+ids were LN1-LN4, and §133 took LN1-LN6 for the dependency notices in batch 308, so either would have
+named two decisions once §112 entered the record. The owner asked to fix it and start §112 on a new
+branch from main. The branch is `citation-lineage`, from main `2e34e2b` (0.3.51) in its own
+worktree; the checkout's `uhp-child-protocol` and its uncommitted batch were left as they were.
+
+**Renamed.** §112's ids are LG1-LG4 in the feedback document, which says why; nothing else used LG.
+
+**Measured before deciding** (against OpenAlex, keyless, no `mailto`; recorded in §112):
+
+- What it costs: a lookup by id or DOI no credit, a list request one, a search ten, of the 1,000 a
+  day OpenAlex gives an address without a key -- shared with everyone on it, its own notice says.
+  One hop each way on five seeds was about six credits for what the design keeps.
+- One filter ORs 100 values, not the proposal's 50; OpenAlex has no citation context; references are
+  there for a preprint and a 1953 paper alike.
+- Pass 0's plan names no works, so the proposal's seeds did not exist.
+- Ranking by citations per year changed four or five of a seed's best twenty against the raw count;
+  a newest-first list added none. OpenAlex's percentile was missing on 3 of 356 works in one field
+  and on 18 and 38 of 200 citers of a preprint, nearly all preprints.
+- The five seeds' neighbourhood was one connected component of 333 of 357 works.
+- The citers' references held 140 works cited by at least five citers and no seed, led by the
+  field's landmark reviews and a 1995 theory paper from a neighbouring discipline.
+
+**Decided with the owner** (three rounds; LG5-LG10 are theirs): seeds are the papers the run read or
+cited, so the stage runs after Pass 1 (LG5); it rides on `scholar_lookup` and its client (LG6); the
+tool ships on, like `arxiv_search` (LG1); the lineage goes to a file and a report section (LG7); the
+order is OpenAlex's percentile where there is one and citations per year otherwise, the two combined
+by ranking the second within its list (LG8, the third round, asked once the two scales were seen to
+need one order); clusters and the ring flag wait (LG2 in part); the caps are four `config.yaml`
+keys at 10, 20, 15 and 3 (LG9); and the tool's rows go to the model only (LG10).
+
+**Asked mid-batch:** whether an OpenAlex key can be supplied to go past the keyless budget. It can:
+`OPENALEX_API_KEY` in the environment, a `.env` found from the launch folder up, or the file
+`AGENT_ENV_FILE` names; nothing in the app sets it, and by design there is no user-level fallback.
+OpenAlex reads it as the harness sends it: a made-up key in `Authorization: Bearer` was HTTP 401,
+as in `api_key=`. README now says where to put it, and that the environment variable is the one that
+covers every project.
+
+**Built.**
+
+- `core/reasoning/scholar.py`: `record` (by DOI or OpenAlex id), `works` (a hundred to a request),
+  `citers` (one request, most cited first), `openalex_id`, `OR_LIMIT`, `PAGE_LIMIT`.
+- `core/reasoning/lineage.py` (new): seeds, the one order, a row's bounded third-party text, what the
+  field cites beyond the seeds, `build`, the trace line and the report section.
+- `core/reasoning/orchestrator.py`: the `Lineage` stage between Pass 1 and Pass 2, and its section
+  last in the report; `PipelineRun.lineage`; `resume.py`'s stage list and the point's record;
+  `output_writer.py`'s `lineage.json`; `run_settings`' source policy.
+- `tools/builtin/citations.py` (new), registered `GRANT_ANYWHERE`; `url_supply.SUPPLYING_TOOLS`
+  (a row's link is an address the model did not compose); `tui/ravens.py`.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `citations` in both tool tables and
+  the four `lineage_*` keys.
+- Docs: ROADMAP_v3 §112 (moved from the feedback document, with its index row), the feedback
+  document, AGENTS.md (the map and a paragraph of things not to undo), ARCHITECTURE.md (both trees,
+  the tool table, 33 registered tools and 201 settable scalars), README, PRIVACY.md, `.env.example`
+  and TECHNICAL_DEBT 56: the `citations` tool is the first shipped tool to read `.env`, so the
+  sentences saying none does were no longer true.
+
+**Found by the tests, before anything was committed.** The first fixtures used DOIs like `10.1/a`,
+which `doi_for` rightly does not read -- a DOI's registrant has four to nine digits -- so the seeds
+test found nothing. And `_plain` dropped control characters before collapsing whitespace, so a title
+with a line break in it lost the space; whitespace is kept until it is collapsed now.
+
+**Run live**, keyless, HOME redirected, outside a pipeline: two real seeds and a made-up DOI gave 2
+seeds, 182 references, 40 citers and 15 listed works in 9 requests and 9.7 s; the tool returned a
+preprint's 94 references and ranked 200 of its 131,891 citers. All 40 kept citers had OpenAlex's
+percentile at 1.0, so among a famous paper's most cited citers the order is the raw count, its
+tiebreak (in §112's gap register).
+
+**Tests.** `tests/test_lineage.py` (52) and `tests/test_citations_tool.py` (28), and
+`TestTheLists` in `test_scholar.py` (13), which drives the lists through the real transport.
+Changed: `test_config_edit.py`'s counts (33 tools, 62 table leaves, 201 settable scalars).
+
+**Verified.** 26 reverts, one per guard, against a green control. 25 were killed, each by the test
+written for it. One test was strengthened first: its ties sorted the same way by id as by count, so
+dropping the raw-count tiebreak passed. The 26th, `works` stopping after a spent budget, survived
+because `_get` already sends nothing then; the redundant check was removed, not tested. Full suite
+13923 passed, 158 skipped (14081 collected) in 4:59, on Python 3.13 with `AGENT_WORKSPACE` unset;
+the one warning is `test_installers.py`'s deliberate duplicate zip entry, as on main. ruff clean;
+bandit finds nothing the baseline does not hold and `bandit-count-check.py` none grown; pip-audit
+2.10.1 none known; gitleaks 8.30.1 on a `git ls-files` export, from inside it with CI's `-c`, no
+leaks.
+
+The version is 0.3.51-b.1 (`citation-lineage`, r77c25eb10dca). Not pushed. No live research run has
+had a Lineage stage, no shipped agent lists `citations`, and the wiki describes neither (all in §112's
+gap register). The uncommitted batch 350 on `uhp-child-protocol` shares a number with main's batch
+350 already; this batch is 351 on main's numbering.

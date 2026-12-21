@@ -109,7 +109,7 @@ class TestTheCatalogueCoversTheFile:
 
         names = set(rows)
         tools = list(config_schema.ToolPermissionsModel.model_fields)
-        assert len(tools) == 32
+        assert len(tools) == 33
         for tool in tools:
             assert f"tool_permissions.{tool}" in names
             if tool in APPROVAL_BY_SHELL_MODE:
@@ -139,8 +139,8 @@ class TestTheCatalogueCoversTheFile:
         marked = {row.name for row in config_edit.catalogue() if row.authority}
         expected = set(config_schema.HARNESS_AUTHORITY_KEYS)
         leaves = {name for name in marked if "." in name}
-        assert len(leaves) == 60, (
-            "tool_permissions holds all 32 tools and tool_approvals holds "
+        assert len(leaves) == 62, (
+            "tool_permissions holds all 33 tools and tool_approvals holds "
             "all but the four whose approval lives solely in "
             "shell_approval_mode")
         assert marked - leaves == expected
@@ -337,8 +337,9 @@ class TestTheRoundTripIsLossless:
         # 190 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 191 since batch 331:
         # `file_hook_write` (ROADMAP_v3 §143, HK2). 192:
-        # `allow_unisolated_host_commands`.
-        assert touched == 195, f"{touched} settable scalars, expected 195"
+        # `allow_unisolated_host_commands`. 201 since batch 351: ROADMAP_v3
+        # §112's four `lineage_*` keys and `citations` in each tool table.
+        assert touched == 201, f"{touched} settable scalars, expected 201"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -455,7 +456,7 @@ class TestTheTablesCanBeAskedAbout:
     def test_a_table_is_found_and_explained(self):
         row = config_edit.find("tool_permissions")
         assert row is not None
-        assert "32 tools" in row.values
+        assert "33 tools" in row.values
         lines = " ".join(config_edit.explain("tool_permissions"))
         assert "not a key" not in lines
         assert "AUTHORITY" in lines

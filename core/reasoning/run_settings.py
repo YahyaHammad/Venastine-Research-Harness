@@ -47,6 +47,10 @@ _SOURCE_POLICY = (
     # Which pages fetch_url may read (ROADMAP_v3 §136), so two runs that
     # differ in it read different sources.
     "RESPECT_ROBOTS_TXT",
+    # How far the lineage reaches (ROADMAP_v3 §112, LG9): two runs that
+    # differ in it list different works in lineage.json and the report.
+    "LINEAGE_MAX_SEEDS", "LINEAGE_CITERS_PER_SEED", "LINEAGE_FIELD_WORKS",
+    "LINEAGE_FIELD_MIN_CITERS",
 )
 
 

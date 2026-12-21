@@ -3310,6 +3310,8 @@ re-breaks; and the `usecwd=True` fix it carries is correct and worth keeping.
 
 **The second answer arrived in batch 288, for one name** (ROADMAP_v3 §107, OA1). `core/reasoning/scholar.py` asks `get_env_secret` for `OPENALEX_API_KEY`, so this entry's title is no longer true of the code: `.env` is read by the scholarly lookup while `scholar_lookup` is on. Still by no shipped TOOL, and the three documents above now say both: AGENTS.md's credentials paragraph, PRIVACY.md's local-storage row and deletion section, and `.env.example`, which lists the key first and calls the other two names stored for nothing.
 
+**And a shipped tool reads it since batch 351** (ROADMAP_v3 §112, LG1): the `citations` tool asks OpenAlex through a `ScholarLookup` of its own, which reads `OPENALEX_API_KEY` through `get_env_secret` at its first request, whatever `scholar_lookup` says. AGENTS.md's credentials paragraph, PRIVACY.md's row and deletion section and `.env.example` say so.
+
 ## 57. `env_secrets` turns an untrusted `.env` into process environment at import (closed, batch 160 -- read, never loaded)
 
 **Issue:** #211.

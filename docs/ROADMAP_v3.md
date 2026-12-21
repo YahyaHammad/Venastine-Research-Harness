@@ -59,6 +59,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§109. A launch you can read before it runs** - **(BUILT in batch 348: LC1, LC3 and LC5-LC7; LC2 declined; LC4 superseded by §124)** (nothing showed a resolved launch before it ran -- provider/model/effort/window provenance, per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and their grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. `/doctor` in both shells and `--doctor` at launch now print the resolved view read-only from the real resolvers, with zero network calls, zero prompts, no database or log files created, launch-preview flags supported, and a redacted session view in shared hosted mode; `read`/`write`/`edit` stay off without a new first-run prompt (LC2 declined), `remember` is unchanged and reported as on, approval-gated and `GRANT_NEVER`, and provider keys already live in §124's encrypted store)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
+- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers, no clusters or ring flag; LG2's clusters and ring flag and LG4 stay proposals in `ROADMAP_v3_researcher_feedback.md`, LG4 gated on §115)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. No pass reads it and nothing is scored from it)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms and ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, and run a user's own case set under the pipeline and an agent on the same budget, graded blind)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
@@ -6646,6 +6647,164 @@ tests whose contract changed are listed in `tests/BREAKING_CHANGES.md`.
   Linux.
 - **The wiki** (a separate repository) does not yet describe `wanted_sources.json`, the question,
   `supplied/`, `--unattended` or `--scout`.
+
+---
+
+## §112. Looking where the paper would not have looked: citations, both ways, and out of network
+
+**LG1, LG3 and LG5-LG10 BUILT in batch 351 (2026-12-20), with LG2 in part: each paper's
+references and citers, without clusters or a ring flag. LG2's clusters and ring flag, and LG4,
+stay proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#112-looking-where-the-paper-would-not-have-looked-citations-both-ways-and-out-of-network),
+LG4 gated on §115.** An assessment the researcher passed on found a run's prior-art survey possibly
+circular, the seed paper's own reference list re-sorted, and the researcher found the run had
+followed citations toward the high-level work and missed the cross-disciplinary work, whose lines
+often do not cite each other. They suggested building the citation network itself: who cites a
+paper, and what it cites.
+
+### What the code did (main `2e34e2b`, 0.3.51)
+
+- **Nothing returned a work's references or citers.** `scholar.py` asked OpenAlex about a cited
+  paper's venue, citation percentile and authors, for authority scoring, and no stage read a graph.
+- **A model that wanted the graph built it through `fetch_url`**, composing `api.openalex.org`
+  addresses, as the researcher's run did. Since §148 such an address asks, and is refused where
+  nobody can answer.
+- **Pass 0's plan names no works.** Its JSON holds claim types, entities, source domains and gaps,
+  so the proposal's "seed works the plan names" did not exist; and Pass 0 reads nothing.
+- **The proposal's decision ids were LN1-LN4**, which §133 took for the dependency notices in
+  batch 308. They are LG1-LG4 now, renamed in the feedback document in this batch.
+
+### What was measured (2026-12-20, against OpenAlex, keyless)
+
+- **What it costs.** A lookup by id or DOI costs no credit, a list request one and a search ten,
+  of the 1,000 a day ($0.10) OpenAlex gives a network's address without a key, shared with everyone
+  on it. A free key is its own $1 a day. One hop each way on five seeds spent 26 credits and 1.3
+  MB, ten of them on a search and ten on newest-first lists the design below does not make: about
+  six for what it keeps. The proposal's "possibly the whole keyless day" was two orders too high.
+- **One filter ORs at most 100 values**; 101 is HTTP 400. The proposal had 50.
+- **OpenAlex gives no citation context.** The full record has no field naming a citation's
+  context or intent, so the proposal's "sentence-level context where a source provides it" has
+  nothing to read from.
+- **References are there for a preprint and an old paper alike**: an arXiv DOI resolved to the
+  merged record with its 94 references, and a 1953 paper had its 6.
+- **The order.** Over three seeds' citers, ranking by citations per year changed four or five of
+  the best twenty against the raw count; a second, newest-first list of 200 added none of the
+  per-year best twenty. OpenAlex's own `citation_normalized_percentile` was null on 3 of 356
+  neighbours of five biology seeds, and on 18 of the 200 most cited and 38 of the 200 newest
+  citers of one preprint, nearly all of them preprints.
+- **Clusters.** The five seeds' neighbourhood of 357 works was one connected component of 333,
+  with 10% of their references landing inside it: grouping by connection finds nothing.
+- **What the field cites beyond the seeds.** The 58 best citers read cited 5,828 works; 140 of them
+  were cited by at least five and by no seed. The first were the field's landmark reviews and a
+  1995 theory paper from a neighbouring discipline -- the kind of work the researcher missed.
+- **The key.** OpenAlex reads `Authorization: Bearer`: a key it does not know is HTTP 401 there,
+  as in `api_key=`. The harness takes `OPENALEX_API_KEY` from the environment, or a `.env` found
+  from the launch folder up, or the file `AGENT_ENV_FILE` names; nothing in the app sets it.
+- **Seeds a real run would have.** The three completed runs in the checkout's own store cited 9,
+  0 and 0 papers with a DOI or an arXiv id.
+
+### The owner's answers (2026-12-20)
+
+- **The seeds are the papers the run read**, not a new Pass 0 field (a prompt change, behind §115)
+  and not an OpenAlex search on the question's words (the circularity §112 is about): what Pass 1
+  read in full or cited, and any paper the question names. So the stage runs after Pass 1.
+- **It runs while `scholar_lookup` is on**, through that lookup's client, rather than under a key of
+  its own or on every run.
+- **The `citations` tool ships allowed with no approval**, as `arxiv_search` does, in research
+  passes and chat, whether or not `scholar_lookup` is on.
+- **The lineage goes to a file and a report section**, not into §113's wanted sources, until §115
+  can measure LG4.
+- **The order is OpenAlex's percentile where a work has one, and citations per year otherwise**,
+  including when the budget runs out. Asked how the two scales combine in one list: a work without
+  the percentile takes its citations-per-year rank among the same list's works, as a 0-1 figure.
+- **Clusters and the ring flag wait for a later slice**, measured on several topics first.
+- **The caps are 10 seeds, 20 citers a seed and a list of 15 works cited by at least three**, each a
+  `config.yaml` key.
+- **The tool's rows go to the model only**, not into `lineage.json`.
+- Asked mid-batch whether an OpenAlex key can be supplied to go past the keyless budget: it can,
+  as above, and OpenAlex reads it as the harness sends it (measured).
+
+### Design Decisions Record — §112
+
+| id | decision |
+|---|---|
+| **LG1** | **A `citations` tool over OpenAlex** (owner: allowed with no approval, like `arxiv_search`): a paper named by DOI, arXiv id, OpenAlex id or an address holding one; `references` or `cited_by`; up to 50 rows, 20 by default, best first by LG8, each with its title, year, venue, type, citation count, standing, basis, retraction and link. Asked through a `ScholarLookup` of its own, so §107's key, pace, cache and status rules hold, and whatever `scholar_lookup` says. Its links are supplied addresses for §148. A title or venue is redacted, then cut (300 and 200 characters), with control and format characters dropped |
+| **LG2** | **A lineage stage, one hop each way, capped** -- BUILT in part: each seed's references and its best citers. **Clusters, and a ring flag where a cluster's members mostly cite each other, remain proposed** (owner), because the measured neighbourhood was one component |
+| **LG3** | **Citation counts choose what is read and never enter the confidence score**: the stage moves no score, tier or route, and no pass reads its record |
+| **LG4** | **Plan and completeness passes see the lineage and are asked for out-of-network searches** (proposed, gated on §115) |
+| **LG5** | **The seeds are the papers the run read** (owner): every source Pass 1 read in full that has a DOI or an arXiv id, then every paper Pass 1's draft cites by address, DOI or `arXiv:` id, then every one the question names, each once, through `doi_for`. A search snippet or an abstract the draft does not cite is not a seed. The stage is `Lineage`, after Pass 1 and before Pass 2, a resume stage of its own, and a scout ends before it |
+| **LG6** | **It runs only while `scholar_lookup` is on, through the run's own `ScholarLookup`** (owner), so the stage and Pass 3a's scoring share one key, one cache and one failure state, and it is still the one network call outside the tool layer |
+| **LG7** | **The record is `lineage.json` and a report section, `What the field cites beyond these sources`**, written in code after the sources the run could not read (owner). The record rides in every later resume point, so a resumed run spends no request on it again. A run with no seed still writes the file, saying so; a run with the lookup off writes neither |
+| **LG8** | **One order for a list of works** (owner): OpenAlex's own field-and-age `citation_normalized_percentile` where the work has one; otherwise its citations per year, ranked among every work in the same list as the share it is above, ties counting half, a list of one being 0.5. Then the raw count, then the id. Each row says its `basis`. A spent budget leaves no row rather than a row without its percentile, since both come in one request |
+| **LG9** | **Caps in `config.yaml`** (owner): `lineage_max_seeds` 10 (the most cited kept), `lineage_citers_per_seed` 20 (of the 200 most cited, one request a seed), `lineage_field_works` 15 and `lineage_field_min_citers` 3. A seed's references are all kept. Run settings record the four |
+| **LG10** | **The tool's rows go to the model only** (owner): `lineage.json` holds what the stage found, never what the model chose to look up |
+
+### What it does not change
+
+No prompt and no pass input: Passes 0-6, final synthesis and the review see what they saw.
+Scoring, tiers and routing are untouched, and so is the scholarly lookup's authority scoring. With
+`scholar_lookup` off, as shipped, a run makes no request it did not make before. The `citations`
+tool is a new call to `api.openalex.org` that a model can make unasked, sending the work it names;
+PRIVACY.md says so.
+
+### Built (batch 351)
+
+- `core/reasoning/scholar.py`: `ScholarLookup.record`, `works` and `citers`, `openalex_id`,
+  `OR_LIMIT`, `PAGE_LIMIT`.
+- `core/reasoning/lineage.py` (new): `seed_candidates`, `standings`, `ranked`, `row`, `link`,
+  `field_works`, `build`, `trace_line`, `section`, `with_section`.
+- `core/reasoning/orchestrator.py`: the `Lineage` stage after Pass 1, and the report section last;
+  `base.PipelineRun.lineage`; `resume.py`'s stage list and the point's `lineage`;
+  `output_writer.py`'s `lineage.json`; `run_settings`' source policy.
+- `tools/builtin/citations.py` (new) and its registration; `tools/url_supply.SUPPLYING_TOOLS`;
+  `tui/ravens.py`.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `citations` in both tool tables and
+  the four `lineage_*` keys.
+
+### Measured after
+
+- **Live, keyless, outside a pipeline** (2026-12-20): `lineage.build` on the 2015 deep-learning
+  review and the transformer preprint, with a third, made-up DOI, kept 2 seeds of 3 (the made-up one
+  was a 404, asked once), 182 references and 40 citers, and listed 15 works, in 9 requests and 9.7 s.
+  The `citations` tool on `1706.03762` returned its 94 references and the 200 most cited of its
+  131,891 citers, ranked.
+- **OpenAlex's percentile saturates at the top.** All 40 kept citers had one, and all 40 read 1.0,
+  so among a famous paper's most cited citers the order is in practice the raw count, its tiebreak.
+  Of the 184 references named, 32 had no percentile and were ranked in their list, and 19 read
+  1.0. The order discriminates in the middle of a field, not at its peak.
+- **The list reads as intended**: for those two seeds, the first entries were the ImageNet papers,
+  a 2018 language-representation paper, a 1989 approximation theorem and batch normalisation -- what a deep-learning field cites and
+  neither seed does. OpenAlex holds one paper as two works in places (the 2012 and 2017 ImageNet
+  records), and the list shows both.
+- In the suite, through the real pipeline with only the model and OpenAlex scripted: the stage
+  after Pass 1 and before Pass 2, its trace line, its section last in the report, no pass input
+  carrying anything it found, nothing at all with `scholar_lookup` off, the caps read from
+  `config.yaml`, and a run resumed past the stage asking OpenAlex nothing and keeping the record.
+- **Mutations:** 25, one per guard, against a green control, all killed, each by the test
+  written for it: the seeds, the order and its tiebreaks, the field list's floor and exclusions,
+  redaction and Markdown, the stage's switch, its resume guard and its place, the report section,
+  the file, the lists' batching and sort, and the tool's switch, arXiv ids, links and shipped
+  approval. One test was strengthened first: its ties ordered the same by id as by count. A 26th,
+  stopping `works` after a spent budget, survived because `_get` already sends nothing then, and
+  the redundant check was removed.
+
+### Gaps
+
+- **Clusters and the ring flag** (LG2's other half), and **LG4**, as above.
+- **No shipped agent lists `citations`.** Five agents narrow `allowed_tools` to a list that names
+  `arxiv_search`, so a subagent cannot call the new tool; adding it is a change to the roster.
+- **The seeds are what Pass 1 read.** A paper only a later pass read is not a seed, because the stage
+  sits where LG4 will need it, before Pass 3c.
+- **Seeds are looked up one at a time.** A lookup by DOI is free, and a DOI may hold a `,` or a `|`,
+  which a filter of ORed DOIs would read as syntax.
+- **No live research run has had a Lineage stage.** The stage was run live outside a pipeline (see
+  above) and is tested in the pipeline against a scripted OpenAlex; the first run with
+  `scholar_lookup` on will be the first in a pipeline.
+- **The order saturates among the most cited** (measured above): there it is the raw count.
+- **A `.env` in the launch folder can supply the key** (OA1's rule, unchanged), and the tool now
+  reads it on every install, not only where `scholar_lookup` is on. A cloned repository's `.env`
+  could name a key of its owner's, under which OpenAlex would count this user's lookups. Whether
+  that matters depends on what OpenAlex shows a key's owner, which was not measured.
+- **The wiki does not describe the tool or the keys.**
 
 ---
 

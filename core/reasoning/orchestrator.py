@@ -88,6 +88,7 @@ from core.loop import MAX_TOKENS_STOP, RunAgentLoop
 from core.reasoning import (
     claim_batches,
     claim_graph,
+    lineage,
     run_settings,
     thin_evidence,
     wanted_sources,
@@ -2390,6 +2391,27 @@ def stream_deep_research_pipeline(
             yield PipelineEvent(kind="run_complete", run=run)
             return
 
+        # --- §112 (LG5-LG9): the lineage of the papers Pass 1 read ---
+        # Code and OpenAlex, no model call, and only while scholar_lookup is
+        # on (LG6): through the run's own lookup, so its key, pace, cache
+        # and failure state are the ones Pass 3a's scoring then meets. No
+        # pass reads the record (LG7); lineage.json and the report's
+        # section are where it goes.
+        if scholar.enabled and not done("Lineage"):
+            yield from _stage("Lineage")
+            drafts = ([entry.get("text") for entry in run.candidates]
+                      if run.candidates else [run.raw_response])
+            run.lineage = lineage.build(
+                scholar, lineage.seed_candidates(corpus, user_query, drafts),
+                max_seeds=config.LINEAGE_MAX_SEEDS,
+                citers_per_seed=config.LINEAGE_CITERS_PER_SEED,
+                field_limit=config.LINEAGE_FIELD_WORKS,
+                field_min_citers=config.LINEAGE_FIELD_MIN_CITERS)
+            for notice in scholar.take_notices():
+                run.log(f"Lineage: {notice}")
+            yield from progress.checkpoint(lineage.trace_line(run.lineage),
+                                           done=mark("Lineage"))
+
         # --- Pass 2: claim extraction & classification ---
         if not done("Pass 2"):
             claims_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 2", _pass2_input(run, effective_n), model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, ensemble=effective_n >= 2, effort=effort, activity=activity, **via("Pass 2"))))
@@ -2861,6 +2883,11 @@ def stream_deep_research_pipeline(
         closing = wanted_sources.summary(run.wanted_sources["sources"])
         if closing:
             run.log(closing)
+
+        # --- §112 (LG7): what the field cites beyond the run's papers ---
+        # Last, after the sources it could not read: a list of what to read
+        # next, written from the record the Lineage stage kept.
+        run.final_report = lineage.with_section(run.final_report, run.lineage)
 
         # §108 (PW5): the run's total, last in its trace, shown like any
         # other line before the run is announced.
