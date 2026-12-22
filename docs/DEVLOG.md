@@ -38061,3 +38061,30 @@ pip-audit on both requirements files and gitleaks are clean.
 
 The version is 0.3.54-b.1 (`neighbourhood-clusters`). Not pushed. No live research run has written the
 section into a finished report, and the wiki does not describe it.
+
+## Batch 358 -- Zotero through a read-only MCP server (ROADMAP_v3 §113, WT4) (2026-12-22)
+
+**The request** was to take an open roadmap item. §60 was left alone: batch 350's entry records an
+uncommitted branch on its slice 1. SO4, AD3, DG3, LG4, §114 and QA3 wait on §115. WT4 waited on nothing, and
+no branch or pull request had it.
+
+**Built as the proposal words it**: a documented, tested, read-only server config, and no code in the
+harness. `docs/ZOTERO.md` is the guide and `docs/zotero-mcp.json` the entry.
+
+**Chosen here, for the owner to confirm:** the server. `zotero-fulltext` over `kujenga/zotero-mcp`, because
+the second returns a paper whole and A79 cuts it. The cost is a young package with one author, so its
+version is pinned, what it depends on is held to a date, and its code was read: the client whole, the
+rest searched for network, process and file use. The published wheel matched the tag.
+
+**The measurement changed the entry.** Under the server's defaults the harness cut a page of 65,004
+characters to 49,998, and the page still said to go on from the end of the uncut one: paragraphs
+lost in the middle of a paper, with only the cut note to say so. And the server listed the whole library
+before it answered, inside the 20 seconds a server has to connect. Two settings answer both. §113 has
+the figures.
+
+**Not done:** no real Zotero was used, only a stand-in written from its documentation; and a paper read
+this way is not in the run's corpus, so its quotes are not checked. Both are in §113's gap register.
+
+**Tests.** 15 offline in `tests/test_zotero_config.py`, and 3 marked `integration` that run the real
+server. Eight breakages of the entry and the guide, one at a time against a green
+control, were each caught.

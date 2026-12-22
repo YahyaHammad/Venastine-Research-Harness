@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.3.55",
+  "version": "0.3.55-b.1.zotero-mcp.r04f4a4aa9c4d",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",
@@ -317,6 +317,8 @@
     "docs/ASKING.md",
     "docs/STUDIES.md",
     "docs/study-example.yaml",
+    "docs/ZOTERO.md",
+    "docs/zotero-mcp.json",
     "providers.json.example",
     ".env.example",
     "!**/__pycache__",

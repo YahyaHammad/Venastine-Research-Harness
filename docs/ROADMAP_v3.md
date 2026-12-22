@@ -60,7 +60,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
-- **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
+- **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 358)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; ME4 remains a proposal)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, and under the pipeline with one model pass removed, branched from the case's pipeline run)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
@@ -6562,7 +6562,7 @@ hands over a JSON copy taken at the boundary.
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`. WT1 accepted, WT3 and WT5 reshaped by the
 owner, and WT6 added by the owner, all built in batch 286 (2026-11-23). WT2 (`--scout`) built in batch
 287 (2026-11-23) as the owner shaped it, with WT7-WT10, the owner's answers to four entries of batch
-286's gap register. WT4 (Zotero through MCP) stays a proposal there.** The researcher would rather a run said which paper it
+286's gap register. WT4 (Zotero through MCP) built in batch 358 (2026-12-22).** The researcher would rather a run said which paper it
 could not get than carry on as if it had: where a paper matters to a line of evidence it is worth
 digging up, and nobody accepts an answer whose excuse is a missing source. The owner asked for the
 run to stop and ask, with a few set answers and room for their own, and to wait for the answer; and for
@@ -6618,7 +6618,8 @@ feedback document now points here.
 - **`read` stays off,** and nothing hands the model a path. `read_source` reads the harness's copy.
 - **`01_raw_response.md` is the draft the run went on with.** After a redraft that is the second
   draft; the first stays in its pass thread, named in `pass_threads.json`.
-- **WT4 (Zotero through MCP)** stays a proposal.
+- **`fetch_url` still refuses this machine.** WT4 reaches Zotero through an MCP server the user adds,
+  and no code of the harness's knows it is there.
 - **A scout is not a setting.** There is no settings.json or config.yaml key for it: it is a run you
   choose to make light, and a persisted one would quietly cut every run short.
 - **A match is never a guess.** An ambiguous file is matched to nothing, and a file the identifiers do
@@ -6705,8 +6706,56 @@ flag; the listing; and both shells' flag, refusals, header, usage and splitter. 
 by four: the census row, the refusal in chat, the refusal with `--resume`, and the launch. Existing
 tests whose contract changed are listed in `tests/BREAKING_CHANGES.md`.
 
+### WT4, the user's own library (batch 358)
+
+| # | Decision |
+|---|---|
+| **WT4** | **Zotero is reached through a documented read-only MCP server**, not by widening `fetch_url`: [ZOTERO.md](ZOTERO.md) and the entry it hands out, [zotero-mcp.json](zotero-mcp.json). The server is `zotero-fulltext`, pinned exactly, with what it depends on held to a date. Nothing ships connected, no entry carries `autoApprove`, and a research run needs `--grant` as for any MCP tool |
+
+**Which server, and what was read** (2026-12-22). Three were looked at, by their code or their own
+description:
+
+| server | why, or why not |
+|---|---|
+| `zotero-fulltext` 0.6.2 | five tools, all reads; pages a paper. Its client sends `GET` and nothing else, never asks Zotero for the key a write needs, starts no process, and writes one file, its list of the library. The published wheel is the tagged source, compared file by file. It is young and has one author, which is what the pin is for |
+| `kujenga/zotero-mcp` 0.3.3 | better known, three tools, all reads, but returns a paper whole. An MCP result is cut at `max_read_chars` (A79), so a long paper's end could not be reached |
+| `54yyyu/zotero-mcp` 0.18.0 | describes itself as read-write |
+
+**Read-only twice over.** Zotero's local API takes a write only from version 10, and only with a key
+the user grants in a dialog; the entry carries none, and the server has no code to ask.
+
+**Measured through the harness's own `MCPClient`**, against a stand-in for Zotero's API and a paper of
+135,000 characters:
+
+| | the server's defaults | the entry |
+|---|---|---|
+| one page of the paper | 65,004 characters, cut to 49,998 | 43,690, whole |
+| what the page says to read next | the paragraph after the UNCUT page, so the ones between are never read | the next paragraph |
+| requests to Zotero before the server answers | the whole library's list; one that took 9 s made connecting take 14.2 s of the 20 | none |
+
+So the entry sets `ZOTERO_MAX_FULLTEXT_CHARS` to 40000 and turns `ZOTERO_STARTUP_SYNC` off. At 40,000 a
+page reaches the model once: the structured copy does not fit beside the text and is dropped, with
+a note. At 20,000 both copies fit and the model is sent every page twice.
+
+**Built:** the guide, the entry, and `tests/test_zotero_config.py` (15, offline): the entry is read by the
+harness's own parser, asks about every call, pins what it runs and carries no key; its page passes
+`_normalize` whole where the server's own does not; and the guide's copy, commands and tool names are
+the entry's. `tests/test_zotero_integration.py` (3, `integration`) runs the real server under the entry
+against `tests/zotero_local_fixture.py`: the paper read to its last sentence with no paragraph missed,
+only `GET` seen after every tool was called, every tool offered to a research run's grant, and
+Zotero closed said in the answer.
+
 ### Gap register (§113)
 
+- **No real Zotero was used.** The stand-in follows Zotero's documentation; a real library's first
+  sync, and an index with gaps in it, are unmeasured.
+- **A paper read through Zotero is not in the run's corpus**, which takes `fetch_url`, `arxiv_search`,
+  `web_search` and supplied files. A quote from it reads `quote_verified: None`, and a source the run
+  wanted stays wanted. The guide says to put a paper a claim rests on in `supplied/`.
+- **A `fulltext_search` with many long matches can pass the bound** and is cut, with the note. Asking
+  for fewer matches is the way round.
+- **The entry's page is sized for the shipped `max_read_chars`.** A user who lowers that must lower the
+  page too; the guide says so and nothing checks it.
 - **Matching is by identifiers only.** A file named otherwise and holding no DOI or arXiv id on its
   first page (a preprint under another title, a scan with no text layer) is read as it is and cited
   by its name; an ambiguous one is left to the pass.
