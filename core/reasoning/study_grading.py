@@ -11,9 +11,10 @@ the study's state.json, never in the packet. Codes are new for every
 packet, so two packets cannot be lined up against each other.
 
 BLINDING IS PARTIAL, AND SAYS SO (the owner's choice). Code removes what
-the harness itself adds to a pipeline report: the two sections appended
-after synthesis ("Where the evidence is thin", "Sources it could not
-read") and confidence tags written as `[HIGH]` and the like. Tiers a model
+the harness itself adds to a pipeline report: the sections appended after
+synthesis ("Where the evidence is thin", "Sources it could not read" and,
+with `scholar_lookup` on, the lineage's: ROADMAP_v3 §112) and confidence
+tags written as `[HIGH]` and the like. Tiers a model
 wrote into its own prose stay, and an answer's shape can still tell a
 reader which arm wrote it. The same function runs on every arm's answer.
 ROADMAP_v3 §115 (ME5, ME7): it also takes the annotated draft a
@@ -41,6 +42,7 @@ from uuid import UUID
 from core.reasoning import (
     annotated_draft,
     knockout,
+    lineage,
     study,
     thin_evidence,
     wanted_sources,
@@ -51,7 +53,11 @@ _TIER_TAG = re.compile(
     r"[ \t]?\[(?:HIGH|MEDIUM|LOW|UNVERIFIED_COVERAGE|UNVERIFIED)\]")
 
 #: The sections the harness appends to a pipeline report after synthesis.
-APPENDED_HEADINGS = (thin_evidence.HEADING, wanted_sources.HEADING)
+#: The lineage's are here since batch 357: a run whose `scholar_lookup` is on
+#: ends with them, and one with no thin claim and nothing unread ended with
+#: nothing before them, so a packet carried them and gave the arm away.
+APPENDED_HEADINGS = (thin_evidence.HEADING, wanted_sources.HEADING,
+                     *lineage.HEADINGS)
 
 #: What an empty answer is shown as, so a grader sees it was empty.
 NO_ANSWER = "(no answer)"

@@ -1,11 +1,13 @@
 """
 tests/test_lineage.py
 
-ROADMAP_v3 §112 (LG2 in part, LG3, LG5-LG9, batch 351; LG11, LG13 and LG14,
-batch 355; LG15, batch 356): the lineage of the papers a research run read -- seeds, the one
-order for a list of works, what the field cites beyond the seeds, whether
-the seeds are one literature or several and the work one hangs on, the stage after Pass 1, its record
-in the resume point, lineage.json and the report's sections.
+ROADMAP_v3 §112 (LG2, LG3, LG5-LG9, batch 351; LG11, LG13 and LG14, batch
+355; LG15, batch 356; LG16-LG19, batch 357): the lineage of the papers a
+research run read -- seeds, the one order for a list of works, what the
+field cites beyond the seeds, whether the seeds are one literature or
+several and the work one hangs on, the lines of work around them, the stage
+after Pass 1, its record in the resume point, lineage.json and the report's
+sections. How works are grouped is test_citation_groups.py's.
 
 NOTHING HERE TOUCHES THE NETWORK. The stage is driven through the REAL
 `ScholarLookup` with its transport replaced by `_World`, a scripted
@@ -90,17 +92,10 @@ class _World:
         assert filters.startswith("openalex_id:"), filters
         ids = filters[len("openalex_id:"):].split("|")
         assert len(ids) <= scholar.OR_LIMIT
-        rows = []
-        for key in ids:
-            work = self.works.get(key)
-            if work is None:
-                continue
-            if params["select"] == lineage.REFS_SELECT:
-                rows.append({"id": work["id"],
-                             "referenced_works": work.get("referenced_works", [])})
-            else:
-                rows.append({k: v for k, v in work.items()
-                             if k != "referenced_works"})
+        # Only the fields asked for, as OpenAlex answers.
+        asked = params["select"].split(",")
+        rows = [{field: self.works[key][field] for field in asked
+                 if field in self.works[key]} for key in ids if key in self.works]
         return {"meta": {"count": len(rows)}, "results": rows}
 
     def lists(self):
@@ -143,7 +138,7 @@ CANDIDATES = [{"doi": "10.1111/a", "url": "https://doi.org/10.1111/a", "from": "
 def _build(world, candidates=CANDIDATES, **caps):
     caps = {"max_seeds": 10, "citers_per_seed": 20, "field_limit": 15,
             "field_min_citers": 3, "group_min_share": 0.02,
-            "group_min_works": 5, **caps}
+            "group_min_works": 5, "nearby_groups": 12, **caps}
     return lineage.build(_lookup(world), candidates, year=YEAR, **caps)
 
 
@@ -837,7 +832,7 @@ class TestTheLiteratureSection:
 
     def test_a_record_an_older_build_kept_has_none(self):
         record = _build(_two_fields())
-        del record["literatures"]
+        del record["literatures"], record["nearby"]
         assert lineage.literature_section(record) == ""
         assert lineage.section(record).startswith(lineage.HEADING)
         assert "seeds are" not in lineage.trace_line(record)
@@ -859,6 +854,282 @@ class TestTheLiteratureSection:
 # ---------------------------------------------------------------------------
 # ---- What a person reads ------------------------------------------------------
 # ---------------------------------------------------------------------------
+
+def _line(first, topic="A topic", cite_from=1000, size=9, **extra):
+    """`size` works numbered from `first` that cite one pool of twelve
+    references, each ten of them, and the works before it: one line of work.
+    The first is what the others cite most."""
+    return [_work(first + i, cites=100 - i,
+                  refs=[*(cite_from + (i + j) % 12 for j in range(10)),
+                        *range(first, first + i)],
+                  primary_topic={"display_name": topic}, **extra)
+            for i in range(size)]
+
+
+def _lines(*, read=(1,), more=(), **kwargs):
+    """Two lines of work, W1-W9 and W101-W109, and thirty loose works like
+    nothing else. The run read a survey, W600, which cites all of them and is
+    in neither line, and the works `read` numbers."""
+    near, far = _line(1, "Near topic"), _line(101, "Far topic", cite_from=2000)
+    loose = [_work(500 + i, refs=[5000 + 20 * i + j for j in range(12)])
+             for i in range(30)]
+    survey = _work(600, cites=5000, refs=[
+        *range(1, 10), *range(101, 110), *range(500, 530)])
+    works = [*near, *far, *loose, survey, *more]
+    dois = {f"10.1111/{n}": f"W{n}" for n in (600, *read)}
+    return (_World(works, dois, {}, **kwargs),
+            [{"doi": doi, "url": None, "from": "read"} for doi in dois])
+
+
+class TestTheLinesOfWork:
+    """LG16-LG19: every work around the run's papers, grouped."""
+
+    def test_the_record(self):
+        world, candidates = _lines()
+        record = _build(world, candidates)
+        held = record["nearby"]
+        assert record["version"] == 3
+        assert (held["status"], held["reason"]) == (lineage.COMPARED, None)
+        assert held["works"] == 49 and held["ungrouped"] == 31
+        near, far = held["groups"]
+        assert near["works"] == [f"W{n}" for n in range(1, 10)]
+        assert far["works"] == [f"W{n}" for n in range(101, 110)]
+        assert (near["papers"], far["papers"]) == (["W1"], [])
+        assert near["topics"] == [{"name": "Near topic", "works": 9}]
+
+    def test_the_topics_most_works_carry_come_first(self):
+        refs = {f"W{n}": [f"W{r}" for r in range(1000, 1012)] for n in range(1, 11)}
+        refs.update({f"W{900 + n}": [f"W{3000 + 20 * n + j}" for j in range(12)]
+                     for n in range(40)})
+        names = ["d", "c", "c", "b", "b", "z", "z", "z", "z", None]
+        held = lineage.nearby(refs, dict(zip(refs, names)))
+        assert held["groups"][0]["topics"] == [
+            {"name": "z", "works": 4}, {"name": "b", "works": 2},
+            {"name": "c", "works": 2}]
+
+    def test_the_examples_are_what_the_line_itself_cites_most(self):
+        """LG19, against LG8: W104 is the most cited work anywhere, and only
+        five of its own line cite it."""
+        world, candidates = _lines()
+        world.works["W104"]["cited_by_count"] = 99999
+        far = _build(world, candidates)["nearby"]["groups"][1]
+        assert far["examples"] == [{"id": "W101", "cited_by": 8},
+                                   {"id": "W102", "cited_by": 7},
+                                   {"id": "W103", "cited_by": 6}]
+
+    def test_equally_cited_examples_go_by_the_count_then_the_id(self):
+        refs = {f"W{n}": [f"W{r}" for r in range(1000, 1012)] for n in range(1, 10)}
+        for n in range(1, 6):
+            refs[f"W{n}"] += ["W7", "W8", "W9"]
+        refs.update({f"W{900 + n}": [f"W{3000 + 20 * n + j}" for j in range(12)]
+                     for n in range(40)})
+        held = lineage.nearby(refs, {}, cited={"W8": 5, "W7": 1, "W9": 1})
+        assert [e["id"] for e in held["groups"][0]["examples"]] == ["W8", "W7", "W9"]
+
+    def test_the_counts_that_settle_a_tie_are_openalexs(self):
+        """Seven of its line cite W101 and seven cite W102."""
+        world, candidates = _lines()
+        world.works["W102"]["referenced_works"].remove(_w(101))
+        world.works["W102"]["cited_by_count"] = 5000
+        far = _build(world, candidates)["nearby"]["groups"][1]
+        assert far["examples"][:2] == [{"id": "W102", "cited_by": 7},
+                                       {"id": "W101", "cited_by": 7}]
+
+    def test_every_paper_openalex_knows_is_the_runs_not_only_the_seeds(self):
+        """The most cited paper alone is a seed; the run read the others too."""
+        world, candidates = _lines(read=(1, 101))
+        record = _build(world, candidates, max_seeds=1)
+        assert [seed["id"] for seed in record["seeds"]] == ["W600"]
+        assert [group["papers"] for group in record["nearby"]["groups"]] == \
+            [["W1"], ["W101"]]
+
+    def test_a_kept_citer_is_one_of_the_works(self):
+        world, candidates = _lines(more=[
+            _work(50, cites=9, primary_topic={"display_name": "Near topic"},
+                  refs=[1, *range(1000, 1010)])])
+        world.citers = {"W1": ["W50"]}
+        held = _build(world, candidates)["nearby"]
+        assert "W50" in held["groups"][0]["works"] and held["works"] == 50
+        assert held["groups"][0]["topics"] == [{"name": "Near topic", "works": 10}]
+
+    def test_it_takes_no_request_of_its_own(self):
+        """The same requests with it on and off; on, the references are asked
+        for what they cite and their topic too."""
+        sent = {}
+        for number in (12, 0):
+            scholar._cache.clear()
+            world, candidates = _lines()
+            record = _build(world, candidates, nearby_groups=number)
+            sent[number] = world.sent
+            assert (record["nearby"] is None) == (number == 0)
+        assert [(p, q.get("filter")) for p, q in sent[12]] == \
+            [(p, q.get("filter")) for p, q in sent[0]]
+        asked = {number: [q["select"] for p, q in sent[number]
+                          if lineage.ROW_SELECT in q.get("select", "")
+                          and str(q.get("filter", "")).startswith("openalex_id:")]
+                 for number in sent}
+        assert asked[12][0] == lineage.SEED_SELECT
+        assert asked[0] and lineage.SEED_SELECT not in asked[0]
+
+    def test_a_stopped_lookup_groups_nothing(self):
+        """The budget goes on the citers, after the references came back."""
+        world, candidates = _lines(more=[_work(50, refs=[1])], budget_after=5)
+        world.citers = {"W1": ["W50"]}
+        record = _build(world, candidates)
+        assert record["status"] == lineage.STOPPED
+        assert record["nearby"]["status"] == lineage.NOT_COMPARED
+        assert record["nearby"]["groups"] == []
+        assert "Not looked for: OpenAlex stopped answering part way" in \
+            lineage.nearby_section(record)
+
+    def test_the_reason_is_escaped(self):
+        record = _nearby(12)
+        record["nearby"].update(status=lineage.NOT_COMPARED, reason="a *bold* claim")
+        assert "a \\*bold\\* claim" in lineage.nearby_section(record)
+
+    @pytest.mark.parametrize("held, said", [
+        ([_w(2), _w(1), _w(2)], ["W2", "W1"]), ([None, 5, _w(1)], ["W1"]),
+        (None, []), ("W1", [])])
+    def test_what_a_work_cites(self, held, said):
+        assert lineage._references({"referenced_works": held}) == said
+
+    def test_no_seed_no_lines(self):
+        record = _build(_world(), [])
+        assert record["nearby"] is None
+        assert lineage.nearby_section(record) == ""
+
+    def test_a_topic_is_bounded_and_redacted(self):
+        name = "sk-ant-api03-" + "a" * 95 + " " + "Long " * 60
+        held = lineage._topic({"primary_topic": {"display_name": name}})
+        assert "sk-ant" not in held and len(held) <= lineage.MAX_TOPIC_CHARS + 3
+
+    def test_a_redacted_topic_is_said(self, caplog):
+        world, candidates = _lines()
+        world.works["W5"]["primary_topic"]["display_name"] = \
+            "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+        with caplog.at_level(logging.WARNING):
+            _build(world, candidates)
+        assert len([r for r in caplog.records
+                    if "Output policy altered" in r.message]) == 1
+
+    @pytest.mark.parametrize("held", [None, "a topic", {}, {"display_name": 3},
+                                      {"display_name": " "}])
+    def test_a_work_with_no_topic(self, held):
+        assert lineage._topic({"primary_topic": held}) is None
+
+
+def _nearby(*sizes, cap=12, papers=(), topics=None, works=None, ungrouped=5):
+    """A record with one line of work per size, its first work the example."""
+    groups, at = [], 1
+    for number, size in enumerate(sizes, 1):
+        members = [f"W{n}" for n in range(at, at + size)]
+        groups.append({"works": members,
+                       "papers": [m for m in members if m in papers],
+                       "topics": topics if topics is not None else
+                       [{"name": f"Topic {number}", "works": size}],
+                       "examples": [{"id": members[0], "cited_by": size - 1}]})
+        at += size
+    return {"status": lineage.COMPLETE, "seeds": [{"id": "W1"}],
+            "works": works or {}, "candidates": 1,
+            "caps": {"nearby_groups": cap, "nearby_together": 0.9, "nearby_runs": 30,
+                     "nearby_min_works": 8},
+            "nearby": {"status": lineage.COMPARED, "reason": None,
+                       "works": sum(sizes) + ungrouped, "groups": groups,
+                       "ungrouped": ungrouped}}
+
+
+class TestTheLinesInTheReport:
+
+    def test_every_line_is_listed_and_the_unread_ones_are_named(self):
+        """LG18, the owner's choice."""
+        text = lineage.nearby_section(_nearby(12, 10, 9, 8, papers=("W1", "W23")))
+        assert text.startswith(lineage.NEARBY_HEADING + "\n\nThe 44 works around "
+                               "this run's papers")
+        assert "They hold **4 lines of work**: groups that stayed together in " \
+            "at least 90% of 30 tries" in text
+        assert "**None of this run's papers are in lines 2 and 4.** The other " \
+            "5 works belong to no line." in text
+        assert "Line 1: mostly *Topic 1* (12 works, 1 of them this run's):" in text
+        assert "Line 4: mostly *Topic 4* (8 works, none of them this run's):" in text
+        assert "more, smaller" not in text
+
+    @pytest.mark.parametrize("papers, said", [
+        (("W1", "W13", "W23"), "This run read or cited a paper in every one."),
+        (("W1", "W13"), "**None of this run's papers are in line 3.**"),
+        ((), "**None of this run's papers are in any of them.**"),
+    ])
+    def test_which_are_unread(self, papers, said):
+        assert said in lineage.nearby_section(_nearby(12, 10, 9, papers=papers))
+
+    @pytest.mark.parametrize("papers, said", [
+        (("W1",), "This run read or cited a paper in it."),
+        ((), "None of this run's papers are in it.")])
+    def test_one_line(self, papers, said):
+        text = lineage.nearby_section(_nearby(12, papers=papers))
+        assert "They hold **1 line of work**" in text and said in text
+        assert "The other 1 work belongs to no line." in \
+            lineage.nearby_section(_nearby(12, papers=papers, ungrouped=1))
+
+    def test_past_the_cap_the_rest_are_counted_and_still_named_as_unread(self):
+        text = lineage.nearby_section(_nearby(12, 10, 9, cap=2, papers=("W1",)))
+        assert "Line 2:" in text and "Line 3:" not in text
+        assert "1 more, smaller, is in `lineage.json`." in text
+        assert "2 more, smaller, are in" in lineage.nearby_section(
+            _nearby(12, 10, 9, cap=1))
+        assert "in lines 2 and 3.**" in text
+
+    def test_none_hold_together(self):
+        text = lineage.nearby_section(_nearby())
+        assert "No 8 or more of them stayed together, so no line of work is " \
+            "named. That does not mean they share nothing" in text
+        assert "Line 1" not in text
+
+    @pytest.mark.parametrize("topics, called", [
+        ([], "Line 1: no topic on OpenAlex (12"),
+        ([{"name": "A", "works": 2}], "Line 1: mostly *A* (12"),
+        ([{"name": "A", "works": 6}, {"name": "B", "works": 4}],
+         "Line 1: mostly *A* (12"),
+        ([{"name": "A", "works": 5}, {"name": "B", "works": 4}],
+         "Line 1: *A* and *B*, among others (12"),
+        ([{"name": "A*b", "works": 12}], "Line 1: mostly *A\\*b* (12"),
+    ])
+    def test_what_a_line_is_called(self, topics, called):
+        """LG17: the topic half of its works carry, or else the first two."""
+        assert called in lineage.nearby_section(_nearby(12, topics=topics))
+
+    def test_an_example_says_who_cites_it_and_whether_the_run_read_it(self):
+        works = {"W1": {"id": "W1", "title": "A [title]", "doi": "10.1/x"},
+                 "W13": {"id": "W13", "title": "Another"}}
+        text = lineage.nearby_section(_nearby(12, 10, papers=("W1",), works=works))
+        assert ("- *A \\[title\\]*. <https://doi.org/10.1/x> Cited by 11 of the "
+                "line's works. One of this run's papers.\n") in text
+        assert ("- *Another*. <https://openalex.org/W13> Cited by 9 of the "
+                "line's works.\n") in text
+
+    def test_a_record_an_older_build_kept_has_none(self):
+        record = _nearby(12)
+        del record["nearby"]
+        assert lineage.nearby_section(record) == ""
+        assert "work around them" not in lineage.trace_line(record)
+
+    @pytest.mark.parametrize("sizes, papers, said", [
+        ((12, 10), ("W1",), " 2 lines of work around them, 1 without any of the "
+                            "run's papers."),
+        ((12,), ("W1",), " 1 line of work around them, none without any of the "
+                         "run's papers."),
+        ((), (), None)])
+    def test_the_trace_line(self, sizes, papers, said):
+        line = lineage.trace_line(_nearby(*sizes, papers=papers))
+        assert line.endswith(said) if said else "around them" not in line
+
+    def test_it_sits_between_the_other_two(self):
+        world, candidates = _lines()
+        record = _build(world, candidates)
+        record["field"] = [{"id": "W500", "citers": 3}]
+        text = lineage.section(record)
+        places = [text.index(heading) for heading in lineage.HEADINGS]
+        assert places == sorted(places) and places[0] == 0
+
 
 class TestTheWords:
 
@@ -974,6 +1245,7 @@ class TestThePipeline:
         monkeypatch.setattr(config, "LINEAGE_FIELD_MIN_CITERS", 1)
         monkeypatch.setattr(config, "LINEAGE_GROUP_MIN_SHARE", 0.5)
         monkeypatch.setattr(config, "LINEAGE_GROUP_MIN_WORKS", 7)
+        monkeypatch.setattr(config, "LINEAGE_NEARBY_GROUPS", 4)
         run = _go(mocker, monkeypatch, _world())
         assert [s["id"] for s in run.lineage["seeds"]] == ["W1"]
         assert run.lineage["seeds"][0]["citers"] == ["W21", "W22"]
@@ -983,13 +1255,18 @@ class TestThePipeline:
                                        "group_min_share": 0.5,
                                        "group_min_works": 7,
                                        "group_min_surroundings": 50,
-                                       "group_min_side": 2}
+                                       "group_min_side": 2,
+                                       "nearby_groups": 4, "nearby_runs": 30,
+                                       "nearby_left_out": 0.1992,
+                                       "nearby_together": 0.9,
+                                       "nearby_min_works": 8}
 
     def test_the_run_settings_record_the_caps(self):
         from core.reasoning import run_settings
         for name in ("LINEAGE_MAX_SEEDS", "LINEAGE_CITERS_PER_SEED",
                      "LINEAGE_FIELD_WORKS", "LINEAGE_FIELD_MIN_CITERS",
-                     "LINEAGE_GROUP_MIN_SHARE", "LINEAGE_GROUP_MIN_WORKS"):
+                     "LINEAGE_GROUP_MIN_SHARE", "LINEAGE_GROUP_MIN_WORKS",
+                     "LINEAGE_NEARBY_GROUPS"):
             assert name in run_settings._SOURCE_POLICY
 
 

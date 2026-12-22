@@ -862,6 +862,22 @@ breaks into pieces. Groups from two runs with different values cannot
 be compared. `lineage.json` records both, and every pair's overlap, so
 a reader can see how near a pair was to the line.
 
+### `lineage_nearby_groups`
+
+How many lines of work the report lists around the run's papers (LG18,
+the owner's choice of one key): groups of all the works the stage asked
+about that cite the same literature and hold still when a fifth of the
+works is left out. Twelve because the owner asked for every group and no
+topic measured had more; past it the report counts the rest, and
+`lineage.json` has them all. 0 turns the grouping off, and the
+references are then asked for without their own reference lists. On, it
+adds no request: only longer answers, about 4.6 kB a reference, and a
+second or so of work where a run's papers have hundreds of works around
+them.
+
+The rule's own numbers are not here (LG20). They were measured together
+over 24 topics, no others were, and `lineage.json` records them.
+
 ## Reasoning effort (ROADMAP_v2 §16; default changed batch 25, #139)
 
 ### `default_effort`

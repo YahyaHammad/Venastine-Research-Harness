@@ -2517,7 +2517,8 @@ def stream_deep_research_pipeline(
                 field_limit=config.LINEAGE_FIELD_WORKS,
                 field_min_citers=config.LINEAGE_FIELD_MIN_CITERS,
                 group_min_share=config.LINEAGE_GROUP_MIN_SHARE,
-                group_min_works=config.LINEAGE_GROUP_MIN_WORKS)
+                group_min_works=config.LINEAGE_GROUP_MIN_WORKS,
+                nearby_groups=config.LINEAGE_NEARBY_GROUPS)
             for notice in scholar.take_notices():
                 run.log(f"Lineage: {notice}")
             yield from progress.checkpoint(lineage.trace_line(run.lineage),
@@ -3054,9 +3055,10 @@ def stream_deep_research_pipeline(
         if closing:
             run.log(closing)
 
-        # --- §112 (LG7, LG13): whether the run's papers are one literature,
-        # and what the field cites beyond them. Last, after the sources it
-        # could not read, written from the record the Lineage stage kept.
+        # --- §112 (LG7, LG13, LG18): whether the run's papers are one
+        # literature, the lines of work around them, and what the field
+        # cites beyond them. Last, after the sources it could not read,
+        # written from the record the Lineage stage kept.
         run.final_report = lineage.with_section(run.final_report, run.lineage)
 
         # §108 (PW5): the run's total, last in its trace, shown like any

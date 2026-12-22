@@ -421,6 +421,7 @@ class HarnessConfig(_Model):
     lineage_field_min_citers: PositiveInt
     lineage_group_min_share: Unit
     lineage_group_min_works: PositiveInt
+    lineage_nearby_groups: NonNegativeInt
 
     # -- Reasoning effort --------------------------------------------------
     default_effort: Optional[str]
