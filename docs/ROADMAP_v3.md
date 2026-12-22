@@ -73,7 +73,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- BUILT in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- BUILT in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- BUILT in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- BUILT in batch 343; the words -- ST11 and ST42-ST45 -- BUILT in batch 344, the wiki's page held for the release that ships `/ssh`)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
 - **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
-- **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
+- **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334, and BN6-BN9 in batch 358)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5. Python 3.11's `shutil.which` ignores that variable and an MCP server does not inherit it, so the first is corrected and the second is given it; BN6-BN9)
 - **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
 - **§144. Under `classified`, a call the harness knows uses the network is the harness's to judge** - **(BUILT in batch 332)** (found by the same security review: the decision model is told the command and the project path and nothing else, so a call that declared `requires_network` was judged local from its text, and `make`, `pytest`, `npm test` and `python build.py` ran unasked with the network on a PASS where `tiered` asked. A call the harness knows uses the network -- declared, or a command it recognises -- now counts as networkedness 1, which below a threshold of 1 fails without the model being asked, and `shell_classifier_on_fail` decides what that does; NK1-NK4)
 - **§143. The files in a repository's working tree that git runs on this machine** - **(BUILT in batch 331)** (found by the same security review: `.git` was the only part of a repository the agent could not write, and a project whose `core.hooksPath` points into the tree took `write .husky/pre-commit` unasked, which the next commit ran on the host. The folder a hooks path names, `.husky`, and pre-commit's and lefthook's configuration now count as files git runs: a `write` or `edit` to one asks with a warning whatever `tool_approvals` says, or is refused under `file_hook_write: refuse`, which hardened sets; a shell command naming one asks; and the container mounts the ones that exist read-only beside `.git`; git is asked where its hooks are, by absolute path; HK1-HK6)
@@ -3536,6 +3536,10 @@ default.
 | **BN3** | **One setting for the whole process, not a resolver per call site** (the owner's choice, of the two the review offered). It covers every start by bare name, including ones added later, and every child that inherits the environment |
 | **BN4** | **What does not change.** §143's `_host_git` still finds git in absolute PATH entries, `.exe` only; `_ssh_binary` still prefers the system's OpenSSH; a host command's scrubbed environment is not given the variable, because its shell is PowerShell, measured above |
 | **BN5** | **Nothing is set on POSIX**, where a bare name is looked up in PATH alone |
+| **BN6** | **On Windows with Python 3.11, `keep_current_folder_out()` also replaces `shutil.which` with one that follows the variable** (the owner's choice, batch 358, over a helper used at each call site and over requiring Python 3.12). 3.11's own never reads it. One replacement covers the file index's `git`, `ssh` where Windows' own is missing, the MCP SDK's lookup of a server's command, and lookups added later, which is BN3's reason. The search is still the standard library's: it is given PATH with the current folder named last, so 3.11 does not put it first, and an answer from there is dropped. What 3.12 leaves alone is left alone. The isolated tool child makes the same call before it imports a tool's module. This goes when 3.11 does |
+| **BN7** | **An MCP server is given the variable, and its `mcp.json` entry has the last word** (the owner's choice, batch 358). The SDK starts a server with twelve variables of the harness's environment, and this is not one, so on every Python a server's launch script looked in the launch folder first for what it named. `program_lookup.server_env` adds it on Windows. An entry that names the variable is passed as written, and an empty value there takes it out: an empty one in a child's environment still counts as set (measured), so passing it on would have been a switch that does nothing. That is for a server that starts a helper by name from its own `cwd`. The name shows in the consent prompt, as every `env` name does |
+| **BN8** | **`scripts/install.py` holds its own copy of BN6's rule**, `find_program`, for `uv` and for its own command. It runs alone, before anything is installed, so it cannot import the module. This replaces the gap register's note that it was not changed here |
+| **BN9** | **compat.yml's Windows job runs `tests/test_program_lookup.py`.** Windows with Python 3.11 is the pair the variable does not cover, and batch 334 measured 3.13 only. Its own test failed on 3.11, and no job ran it there |
 
 ### Built (batch 334)
 
@@ -3548,12 +3552,42 @@ default.
   `main.py` has the variable at every program it starts; the npm launcher has it at its first start,
   recorded by a module preloaded with `--import`.
 
+### Measured again, and what was missing (2026-12-22, Windows, Python 3.11.15 and 3.13.13)
+
+Two findings reported to the owner, both reproduced before anything was changed, with a program
+that only writes down that it ran.
+
+| From a launch folder holding a copy of the program | 3.11 | 3.13 |
+|---|---|---|
+| Opening the TUI, default preset: `git` for the file index | the copy ran, twice | PATH's |
+| An MCP server started by npm's launch script: its `node` | the copy ran | the copy ran |
+| The server's own command, looked up by the SDK | the copy ran | PATH's |
+| `scripts/install.py`: `uv` | the copy was chosen | PATH's |
+| `subprocess.run` of a bare name, with the variable set | PATH's | PATH's |
+
+After batch 358 every row is PATH's on both. An entry's `"NoDefaultCurrentDirectoryInExePath": ""` runs the copy
+again, as BN7 says, and `"0"` does not.
+
+### Built (batch 358)
+
+- **`security/program_lookup.py`**: `following_the_variable`, `WHICH_IGNORES_IT` and `server_env`.
+- **`mcp_client/client.py`**: a server's environment through `server_env`.
+- **`tools/isolation.py`**: the child's own call, before the tool's module.
+- **`scripts/install.py`**: `find_program`.
+- **`.github/workflows/compat.yml`**: the test file, on Windows with Python 3.11.
+- **`tests/test_program_lookup.py`**: 29 more tests. 3.11's order is stood in for, so the correction is checked
+  on every Python and system; the server's start is the real SDK's.
+
 ### Gap register (§146)
 
 - **A PATH with an empty or `.` entry** brings the current folder back on any system, and it is the
-  user's PATH. The harness does not edit it.
-- **`scripts/install.py`** looks `uv` up with `shutil.which` from wherever the installer is run. It is
-  run by a person, once, outside any session, and is not changed here.
+  user's PATH. The harness does not edit it. Measured in batch 358 with the variable set, on both
+  Pythons: with a `;` at the end or `;;` in the middle, `shutil.which` answers from the current folder for a
+  program no earlier entry has; CreateProcess does only for the `;;`; `cmd.exe` for neither.
+- **A server's own code** looks programs up as it likes. One running on Python 3.11 that calls
+  `shutil.which` ignores the variable it was given.
+- **`scripts/build_demo_bundle.py` and `scripts/deploy_demo.py`** call `shutil.which` for a
+  maintainer, from the repository, and are not changed.
 - **The inert route's disclosure** names `shutil.which`'s answer, which reads PATH in order, while
   CreateProcess reads `System32` before PATH. For a program both hold, such as `whoami`, the two can
   name different files. This was so before §146 and is not changed by it.

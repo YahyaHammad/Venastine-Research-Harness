@@ -38061,3 +38061,51 @@ pip-audit on both requirements files and gitleaks are clean.
 
 The version is 0.3.54-b.1 (`neighbourhood-clusters`). Not pushed. No live research run has written the
 section into a finished report, and the wiki does not describe it.
+
+## Batch 358 -- a program's name is looked up on PATH in the two places batch 334 missed (ROADMAP_v3 §146, BN6-BN9) (2026-12-22)
+
+**Two findings from another agent's work on the harness, checked first at the owner's request.** Both are
+about what §146 closed: on Windows a program named without a folder is found in the launch folder
+before PATH, unless `NoDefaultCurrentDirectoryInExePath` is set. Both are true. The real TUI and the real
+MCP transport were run from a launch folder holding a program that only writes down that it ran.
+
+**Python 3.11.** Its `shutil.which` never reads the variable; 3.12 is the first that does. The file
+index asks it for `git`, so opening the TUI was enough, on the default preset. The MCP SDK's lookup of a
+server's command and the installer's lookup of `uv` go through it as well. Batch 334 measured 3.13 only. Its own test fails on Windows with 3.11, and had since it was written:
+the suite's CI runs 3.11 on Linux, where that test skips, and the Windows job named two other files.
+
+**MCP servers, on every Python.** The SDK starts a server with twelve variables from the harness's
+environment and this is not among them. npm's launch script for a package names `node` without a folder
+when none is beside it, so the server's first step was the lookup §146 is about.
+
+**Decided with the owner:** on 3.11 the harness corrects `shutil.which` itself, once, at startup, rather
+than changing each call or requiring 3.12 (BN6); a server is given the variable and its `mcp.json` entry
+can take it out (BN7).
+
+**Measuring the second answer changed how it was built.** Passing an entry's empty value on did not turn the
+variable off: in a child's environment an empty one still counts as set. The entry would have had a
+switch that does nothing, so an empty value removes the variable.
+
+**Built.** `security/program_lookup.py` gains `following_the_variable` and `server_env`; the isolated tool
+child makes the startup call too; `scripts/install.py`, which cannot import the module, has
+`find_program`; and compat.yml's Windows job runs the test file on 3.11 (BN9).
+
+**Found while testing.** The installer's helper named the current folder itself when PATH was empty; a
+test caught it. And `%~dp0` is the current folder in a batch file started by a quoted name with no
+folder, so the server tests' first marker signed the wrong folder.
+
+**Left as it was, and measured:** an empty entry in PATH, a `;;` or a `;` at the end, still names the current
+folder for `shutil.which`, on both Pythons. §146 records PATH as the user's and not edited. The
+register now has the measurement, because such entries are common.
+
+**Checked.** After the change the same runs find PATH's program on 3.11.15 and 3.13.13. 29 new tests, run on
+both and in WSL. 30 reverts against a green control, 26 on Windows with 3.11 and 4 on Linux, all killed.
+
+The full suite on Windows, with `AGENT_WORKSPACE` unset: 14155 passed, 159 skipped on Python 3.13; 14152
+passed, 161 skipped, 1 failed on 3.11. The failure is
+`test_a_panel_that_grows_is_laid_out_again`, which reads the panel's height before its first layout: its
+class failed 3 runs of 8 on 3.11 with this change and 3 of 8 on main without it. It is not fixed
+here. The integration tests, run on 3.11: 10 passed, and the bundle image's skipped for want of Docker. Ruff,
+both bandit checks, pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.55-b.1 (`program-lookup-on-path`). Not pushed.

@@ -117,6 +117,24 @@ def run(argv, **kwargs):
     subprocess.run(argv, check=True, **kwargs)  # nosec B603 - explicit interpreter and argument list, no shell
 
 
+def find_program(name, path=None):
+    """shutil.which, never answering from the current directory on Windows.
+
+    Python 3.11's looks there first whatever NoDefaultCurrentDirectoryInExePath
+    says, unless the path it is given already names it. Naming it last puts
+    PATH first; an answer from it is then dropped (ROADMAP_v3 §146, BN8). The
+    harness's own copy is security/program_lookup.py, which this file, run
+    before anything is installed, cannot import.
+    """
+    if not _is_windows():
+        return shutil.which(name, path=path)
+    path = os.environ.get("PATH", "") if path is None else path
+    if not path:  # with the separator added it would name the current directory
+        return None
+    found = shutil.which(name, path=f"{path}{os.pathsep}{os.curdir}")
+    return None if found and os.path.dirname(found) == os.curdir else found
+
+
 def runtime_python(runtime):
     return runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -302,7 +320,7 @@ def put_on_path(bin_dir, command, modify):
             notes.append(f"To use it in this terminal: export PATH={shlex.quote(str(bin_dir))}:\"$PATH\"")
         # Windows reads the user PATH after the system's; a shell block prepends.
         path = f"{path}{os.pathsep}{bin_dir}" if windows else f"{bin_dir}{os.pathsep}{path}"
-    found = shutil.which("venastine", path=path)
+    found = find_program("venastine", path=path)
     if found and not same_dir(found, command):
         notes.append(f"Another 'venastine' comes first on PATH: {found}. Remove it, or run "
                      f"{command} by its full path.")
@@ -396,8 +414,8 @@ def install(ref, root, bin_dir, modify_path=False, uv=None):
 
 def main(argv=None):
     if _is_windows():
-        # Prevent Windows shutil.which / child processes from resolving bare
-        # executables (e.g. `uv`) out of an untrusted current directory.
+        # Prevent child processes from resolving bare executables out of an
+        # untrusted current directory. find_program is the same for `uv`.
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default=os.environ.get("VENASTINE_REF", "main"), help="GitHub branch, tag, or full commit ID (default: main)")
@@ -414,7 +432,7 @@ def main(argv=None):
         parser.error("Python 3.11+ is required")
     try:
         install(args.ref, args.install_dir, args.bin_dir, modify_path=not args.no_modify_path,
-                uv=None if args.no_uv else shutil.which("uv"))
+                uv=None if args.no_uv else find_program("uv"))
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Installation failed: {error}", file=sys.stderr)
         return 1

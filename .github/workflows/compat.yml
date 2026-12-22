@@ -16,12 +16,15 @@
 # windows-latest covers the platform split for ~2 min instead of a second
 # 15-minute suite. Same fresh-clone steps (providers.json is needed even
 # here), same `python -m pytest` rule. Since batch 226 it also runs the
-# `integration` tests, whose Windows half nothing else runs.
+# `integration` tests, whose Windows half nothing else runs. Since batch 358
+# it runs test_program_lookup.py too: Windows with Python 3.11 is the one
+# pair whose `shutil.which` ignores the variable §146 sets, and that file's
+# own test had been failing there with no job to say so.
 #
 # Every job here takes pytest.ini's parallel default. For windows-subset
-# that is nearly a no-op and the arithmetic says why: it names two files,
+# that is nearly a no-op and the arithmetic says why: it names three files,
 # and `--dist loadscope` splits a file only at its CLASS boundaries, so
-# the ceiling is however many classes those two files have between them
+# the ceiling is however many classes those files have between them
 # rather than the core count. (Before batch 110 the mode was loadfile and
 # the ceiling was two workers flat.)
 
@@ -97,7 +100,7 @@ jobs:
         run: cp providers.json.example providers.json
 
       - name: Run platform-sensitive tests
-        run: python -m pytest tests/test_shell.py tests/test_posture.py -q
+        run: python -m pytest tests/test_shell.py tests/test_posture.py tests/test_program_lookup.py -q
 
       # #230 (batch 226): the integration tests on Windows, where the
       # fallback shell's wait test means something, the three MCP orphan

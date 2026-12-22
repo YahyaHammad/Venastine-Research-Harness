@@ -495,7 +495,7 @@ class TestUvBuildsTheRuntime:
     def test_main_hands_over_the_uv_on_path_unless_told_not_to(self, monkeypatch):
         seen = []
         monkeypatch.setattr(install, "install", lambda ref, root, bin_dir, modify_path, uv: seen.append(uv))
-        monkeypatch.setattr(install.shutil, "which", lambda name: f"/found/{name}")
+        monkeypatch.setattr(install.shutil, "which", lambda name, path=None: f"/found/{name}")
         monkeypatch.delenv(install.NO_UV, raising=False)
         install.main([])
         install.main(["--no-uv"])
@@ -1083,7 +1083,7 @@ class TestInstallerHardening:
         monkeypatch.setattr(install, "_is_windows", lambda: True)
         monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
 
-        def fake_which(name):
+        def fake_which(name, path=None):
             observed_before_which.append(
                 os.environ.get("NoDefaultCurrentDirectoryInExePath")
             )

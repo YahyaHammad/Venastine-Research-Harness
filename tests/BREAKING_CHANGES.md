@@ -169,10 +169,14 @@ other name.
 | **The npm doctor says a launch-folder file is not imported** | ~~`test_a_local_file_is_said_to_be_imported`~~ → `test_a_local_file_is_said_not_to_be_imported` | LI2 |
 | **13000 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 9 of `TestTheLaunchFoldersFileIsNamedNotImported` |
 
-## A program named without a folder is never found in the current folder (batch 334, ROADMAP_v3 §146)
+## A program named without a folder is never found in the current folder (batches 334 and 358, ROADMAP_v3 §146)
 
 | Change | Test | Fix |
 |---|---|---|
+| **On Windows with Python 3.11, importing `main.py` replaces `shutil.which`** | none changed | Batch 358 (BN6). It answers as before while the variable is unset. A test that calls `keep_current_folder_out()` itself records `shutil.which` through monkeypatch first, as `_unset` in `test_program_lookup.py` does, or leaves the replacement for every later test |
+| **On Windows an MCP server's `env` is never empty** | none changed | Batch 358 (BN7). `StdioServerParameters` carries `NoDefaultCurrentDirectoryInExePath` beside the entry's own names. A test comparing the whole of it allows for that, and does not patch `os.name` for longer than the call |
+| **The installer looks programs up through `find_program`** | `test_windows_installer_disables_cwd_executable_search`, `test_main_hands_over_the_uv_on_path_unless_told_not_to` | Batch 358 (BN8). It passes `path=` to `shutil.which`, so a stand-in for that takes it |
+| **14314 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 29 batch 358 adds to `test_program_lookup.py` |
 | **Importing `main.py` sets `NoDefaultCurrentDirectoryInExePath` on Windows** | none changed | BN1. A test that imports `main.py` on Windows has the variable in its process afterwards; a test that needs the current folder searched unsets it, as `test_a_git_planted_in_the_current_folder_is_never_run` does |
 | **12991 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 6 of `test_program_lookup.py` |
 
