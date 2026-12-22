@@ -37879,7 +37879,7 @@ The version is 0.3.52-b.2 (`knockout-arms`, r328b5722bc29). Not pushed. Not run 
 provider or the stand-in server, and ME4, a model grader, is not built. The two alerts that came
 back in batch 352 (#253, #197) are still the owner's to rule on.
 
-## Batch 354 -- the two alerts batch 352 put to the owner, dismissed (2026-12-22)
+## Batch 354 -- the alerts left open after batch 352, dismissed on the owner's word (2026-12-22)
 
 **The owner's ruling** on the two alerts batch 352 found back from earlier rulings under new
 numbers: dismiss both. Same branch and worktree as batches 352 and 353. No code changed.
@@ -37906,7 +37906,7 @@ Each reason was measured again against `main` (`a7f47ad`) before anything was se
 Both were dismissed through the code scanning API with those reasons as their comments, and read
 back dismissed.
 
-**Found while checking: 18 new alerts, put to the owner.** The weekly scan of 2026-12-21 ran on
+**Found while checking: 18 new alerts, dismissed on the owner's second word.** The weekly scan of 2026-12-21 ran on
 `a7f47ad`, after batch 352's triage, and opened #274-#291, all `py/cyclic-import`: six in the two
 modules PR #358 added (the citations tool, the Lineage stage) and twelve in six modules they reach
 (`core/presets`, `tools/registry`, `core/reasoning/scholar`, `tools/builtin/shell`,
@@ -37915,9 +37915,11 @@ dismissal covered (`shell_sessions.py:52` was #143). Batch 352's measurement, ru
 `a7f47ad` read from git and on this branch, finds no load-time cycle among 167 and 168 modules:
 every cycle the rule follows passes through an import made inside a function (#285, `scholar`'s
 import of `source_corpus`, is itself one). Each of the eight modules imports first in a fresh
-interpreter. The owner's word in batch 352 covered the 49 open then, so these wait for theirs.
+interpreter. The owner's word in batch 352 covered the 49 open then, so these were put to them,
+and they said dismiss all 18: won't fix, with batch 352's comment naming this measurement and
+the scanned commit. All 18 read back dismissed.
 
-Still open after this: the 36 batch 352 fixed in code, which close at the first Monday scan after
-the merge, and the 18 above.
+Still open after this: 36, exactly the alerts batch 352 fixed in code, which close at the first
+Monday scan after the merge.
 
 The version is 0.3.52-b.3 (`knockout-arms`). Not pushed.
