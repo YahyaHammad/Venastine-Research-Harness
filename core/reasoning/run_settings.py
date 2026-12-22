@@ -48,11 +48,11 @@ _SOURCE_POLICY = (
     # differ in it read different sources.
     "RESPECT_ROBOTS_TXT",
     # How far the lineage reaches and what links two papers in it
-    # (ROADMAP_v3 §112, LG9 and LG14): two runs that differ in these list
-    # different works and groups in lineage.json and the report.
+    # (ROADMAP_v3 §112, LG9, LG14 and LG18): two runs that differ in these
+    # list different works and groups in lineage.json and the report.
     "LINEAGE_MAX_SEEDS", "LINEAGE_CITERS_PER_SEED", "LINEAGE_FIELD_WORKS",
     "LINEAGE_FIELD_MIN_CITERS", "LINEAGE_GROUP_MIN_SHARE",
-    "LINEAGE_GROUP_MIN_WORKS",
+    "LINEAGE_GROUP_MIN_WORKS", "LINEAGE_NEARBY_GROUPS",
 )
 
 

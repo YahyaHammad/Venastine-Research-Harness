@@ -38009,3 +38009,55 @@ The full suite: 14056 passed, 158 skipped, with `AGENT_WORKSPACE` unset. Ruff, b
 pip-audit on both requirements files and gitleaks are clean.
 
 The version is 0.3.53-b.2 (`lineage-clusters`). Not pushed.
+
+## Batch 357 -- the lines of work around a run's papers (ROADMAP_v3 §112, LG16-LG20, the rest of LG2) (2026-12-22)
+
+**The owner's pick** from a survey of what the roadmap has left. Batch 355 had left clusters of the
+whole neighbourhood open: every method it tried disagreed with itself when rerun, so a reader would
+have been shown groups the next run did not have.
+
+**Measured first, and the question turned round.** Each of those methods had to put every work
+somewhere, and the works lying between two groups were what moved. So this asked what is left when
+a work may belong to nothing: group by shared references 30 times, a fifth of the works left out
+each time, and keep two together only where nine in ten agree. Two steps were needed on top. A work
+tied to under half of its group leaves it, because one work between two groups joined them
+(agreement 0.83, and 0.98 with the step). And two works are alike only beyond what luck gives,
+because shuffled references had made a third as many groups as real ones. The rule was fixed on
+batch 355's first 12 topics and run on its other 12: 96 groups, 0.97 agreement on 80% of the works
+against batch 355's best of 0.61-0.72, and none from 36 shuffles. The price is that about six works in ten
+are in no group. §112 has the table.
+
+**Decided with the owner:** groups named by the topic OpenAlex gives most of their works (LG17); the
+report lists every one, not only those the run read nothing in (LG18); the works shown for a group are
+the ones it cites most itself, an exception to LG8's order (LG19); one key, how many to list (LG18,
+LG20). The question about the key gave 5 as its default, which would have cut the "every group" just
+chosen, so it ships at 12, the most any topic had.
+
+**Built.** `core/reasoning/citation_groups.py` is the rule, on the standard library alone and with
+nothing drawn at random: a work's own hash says which tries leave it out, so one answer from OpenAlex always
+gives one grouping. `lineage.nearby` applies it to the papers, their references and their kept citers,
+and the report gains *Lines of work around these sources* between its other two lineage sections. No
+request is added; the references are asked for with their own reference lists and topics. No pass sees
+it and nothing is scored from it.
+
+**Found on the way: a study's blind packet could give an arm away.** `study_grading.blind` cuts a report
+at the sections the harness appends, and batch 351 had added the lineage's without telling it. A
+pipeline run with `scholar_lookup` on could carry them to the grader. `lineage.HEADINGS` now names them
+all and the packet is cut at the first.
+
+**And a limit the tests turned up.** A single close set of works with little around it can be cut in a
+different place on every try and end in no group: 15 of 144 neighbourhoods of one paper have such a
+set. The rule was left as measured. The report's sentence for no groups, which had said that nothing
+hung together, now says what was seen and that such a set can be missed.
+
+**Checked.** The built module gives the same 193 groups on the 24 topics as the measured rule, in any
+order and any process. The stored live run on fish oil and Raynaud's phenomenon, replayed keyless,
+has 7 lines of work, three of which the run read nothing in. 71 new tests. 88 reverts against a green
+control: twenty were not caught at first, seventeen of them gaps in the tests, now filled, two guards that
+could never act, now removed, and one revert that changed nothing, replaced. All 88 are killed.
+
+The full suite: 14127 passed, 158 skipped, with `AGENT_WORKSPACE` unset. Ruff, both bandit checks,
+pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.54-b.1 (`neighbourhood-clusters`). Not pushed. No live research run has written the
+section into a finished report, and the wiki does not describe it.

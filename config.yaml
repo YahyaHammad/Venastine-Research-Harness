@@ -544,6 +544,14 @@ lineage_group_min_share: 0.02
 # ...and at least this many works. Both must hold.
 lineage_group_min_works: 5
 
+# How many lines of work the report lists around the run's papers: groups of
+# works that cite the same literature, the largest first, saying which hold
+# none of the papers the run read or cited. All of them are in lineage.json.
+# Twelve is the most any of the 24 topics measured had. 0 turns the grouping
+# off; it takes no extra request, and seconds of time where a run's papers
+# have a thousand or more works around them.
+lineage_nearby_groups: 12
+
 # ======================================================================
 # Reasoning effort
 # ======================================================================

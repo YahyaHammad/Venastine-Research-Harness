@@ -175,7 +175,8 @@ arm stays in `state.json`.
 
 **Blinding is partial.** The packet removes what the harness adds to a
 pipeline report: the "Where the evidence is thin" and "Sources it could
-not read" sections, and confidence tags written as `[HIGH]`. From a
+not read" sections, the lineage's sections when `scholar_lookup` was on,
+and confidence tags written as `[HIGH]`. From a
 `without-synthesis` report it removes what the annotated draft adds -- the
 claim marks, the list of claims and the heading -- leaving the draft Pass 1
 wrote. It removes the line a knock-out run's passes were told wherever a
