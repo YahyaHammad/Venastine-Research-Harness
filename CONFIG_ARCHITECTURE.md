@@ -836,7 +836,8 @@ most cited of them, so this is a floor, not the cut.
 When two of the run's papers count as one literature (LG11): the works
 around them -- a paper, its references, its kept citers and what those
 cite -- share at least `lineage_group_min_works`, and at least
-`lineage_group_min_share` of the smaller set. Both must hold.
+`lineage_group_min_share` of the smaller set. Both must hold. The check
+for one work that holds a group together (LG15) uses the same two.
 
 **Change them only to experiment** (LG14, the owner's choice: keys, with
 this said). They are measured values rather than preferences, and no

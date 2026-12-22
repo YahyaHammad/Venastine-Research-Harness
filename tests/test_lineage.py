@@ -2,9 +2,9 @@
 tests/test_lineage.py
 
 ROADMAP_v3 §112 (LG2 in part, LG3, LG5-LG9, batch 351; LG11, LG13 and LG14,
-batch 355): the lineage of the papers a research run read -- seeds, the one
+batch 355; LG15, batch 356): the lineage of the papers a research run read -- seeds, the one
 order for a list of works, what the field cites beyond the seeds, whether
-the seeds are one literature or several, the stage after Pass 1, its record
+the seeds are one literature or several and the work one hangs on, the stage after Pass 1, its record
 in the resume point, lineage.json and the report's sections.
 
 NOTHING HERE TOUCHES THE NETWORK. The stage is driven through the REAL
@@ -568,6 +568,220 @@ class TestTheComparison:
         assert lineage.section(record) == ""
 
 
+def _seed(n, *refs, citers=()):
+    return {"id": f"W{n}", "references": sorted(_set(*refs)),
+            "citers": [f"W{c}" for c in citers], "citers_total": len(citers)}
+
+
+#: Two subjects of two papers each, which share nothing.
+LEFT, RIGHT = range(100, 160), range(200, 260)
+#: What a work citing both subjects brings to a paper it cites.
+BOTH = [*range(100, 110), *range(200, 210)]
+
+
+def _hold(seeds, citer_refs=None, groups=None):
+    """The bridges among `seeds`, all in one group unless told otherwise."""
+    refs = {f"W{key}": _set(value) for key, value in (citer_refs or {}).items()}
+    around = {s["id"]: lineage.surroundings(s, refs) for s in seeds}
+    found = lineage.literatures(around, 0.02, 5)["groups"]
+    assert groups or len(found) == 1, found
+    return lineage.bridges(seeds, refs, found, 0.02, 5)
+
+
+class TestTheWorkAGroupHangsOn:
+    """LG15. A live run on fish oil and Raynaud's was one group only through
+    the paper that first joined the two."""
+
+    def test_a_work_citing_both_sides(self):
+        assert _hold([_seed(1, LEFT, citers=[50]), _seed(3, RIGHT, citers=[50]),
+                      _seed(2, LEFT), _seed(4, RIGHT)], {50: BOTH}) == [
+            {"id": "W50", "group": 1, "sides": [["W1", "W2"], ["W3", "W4"]],
+             "alone": []}]
+
+    def test_one_of_the_runs_own_papers(self):
+        assert _hold([_seed(1, LEFT), _seed(2, LEFT), _seed(5, BOTH),
+                      _seed(3, RIGHT), _seed(4, RIGHT)]) == [
+            {"id": "W5", "group": 1, "sides": [["W1", "W2"], ["W3", "W4"]],
+             "alone": []}]
+
+    def test_an_own_paper_is_taken_away_as_a_citer_too(self):
+        """W5 cites W1, so what it cites is around W1 as well."""
+        held = _hold([_seed(1, LEFT, citers=[5]), _seed(2, LEFT), _seed(5, BOTH),
+                      _seed(3, RIGHT), _seed(4, RIGHT)], {5: BOTH})
+        assert [b["id"] for b in held] == ["W5"]
+
+    def test_two_works_that_join_the_sides_are_no_bridge(self):
+        """Either is enough, so the group hangs on neither."""
+        assert _hold([_seed(1, LEFT, citers=[50, 51]), _seed(2, LEFT),
+                      _seed(3, RIGHT), _seed(4, RIGHT)],
+                     {50: BOTH, 51: BOTH}) == []
+
+    def test_one_paper_cut_loose_is_not_a_side(self):
+        assert _hold([_seed(1, LEFT, citers=[50]), _seed(2, LEFT),
+                      _seed(3, LEFT), _seed(4, RIGHT)], {50: BOTH}) == []
+
+    def test_a_paper_then_linked_to_nothing_is_said(self):
+        held = _hold([_seed(1, LEFT, citers=[50]), _seed(2, LEFT),
+                      _seed(6, range(300, 360)), _seed(3, RIGHT), _seed(4, RIGHT)],
+                     {50: [*BOTH, *range(300, 310)]})
+        assert held == [{"id": "W50", "group": 1, "alone": ["W6"],
+                         "sides": [["W1", "W2"], ["W3", "W4"]]}]
+
+    def test_a_work_the_sides_only_cite_counts_as_one_shared_work(self):
+        """W50 cites W2 alone, and W1 and W3 both cite it: the fifth of the
+        five works they share."""
+        held = _hold([_seed(1, LEFT, range(1, 5), 50), _seed(2, LEFT, citers=[50]),
+                      _seed(3, RIGHT, range(1, 5), 50), _seed(4, RIGHT)], {50: []})
+        assert [b["id"] for b in held] == ["W50"]
+
+    def test_the_larger_side_is_first(self):
+        held = _hold([_seed(1, LEFT, citers=[50]), _seed(2, LEFT), _seed(3, RIGHT),
+                      _seed(4, RIGHT), _seed(5, RIGHT)], {50: BOTH})
+        assert held[0]["sides"] == [["W3", "W4", "W5"], ["W1", "W2"]]
+
+    def test_the_order_is_group_then_the_smaller_side_then_id(self):
+        """W80 joins three papers to five and W70 two to six; W60, in the
+        other group, was found first."""
+        far = range(300, 360)
+        seeds = [_seed(11, range(500, 560), citers=[60]), _seed(12, range(500, 560)),
+                 _seed(13, range(600, 660)), _seed(14, range(600, 660)),
+                 _seed(1, LEFT, citers=[80]), _seed(2, LEFT), _seed(3, LEFT),
+                 _seed(4, RIGHT, citers=[80]), _seed(5, RIGHT, citers=[70]),
+                 _seed(6, RIGHT, citers=[70]), _seed(7, far), _seed(8, far)]
+        held = _hold(seeds, {60: [*range(500, 510), *range(600, 610)], 80: BOTH,
+                             70: [*range(200, 210), *range(300, 310)]}, groups=2)
+        assert [(b["group"], b["id"], [len(s) for s in b["sides"]])
+                for b in held] == [(1, "W80", [5, 3]), (1, "W70", [6, 2]),
+                                   (2, "W60", [2, 2])]
+
+    def test_equal_ones_are_in_id_order(self):
+        """Three subjects in a chain, the later id joining the first two."""
+        far = range(300, 360)
+        held = _hold([_seed(1, LEFT, citers=[90]), _seed(2, LEFT, citers=[90]),
+                      _seed(3, RIGHT, citers=[80]), _seed(4, RIGHT, citers=[80]),
+                      _seed(5, far), _seed(6, far)],
+                     {90: BOTH, 80: [*range(200, 210), *range(300, 310)]})
+        assert [b["id"] for b in held] == ["W80", "W90"]
+
+    def test_the_thresholds_are_the_ones_given(self):
+        seeds = [_seed(1, LEFT, citers=[50]), _seed(2, LEFT), _seed(3, RIGHT),
+                 _seed(4, RIGHT)]
+        refs = {"W50": _set(BOTH)}
+        groups = [["W1", "W2", "W3", "W4"]]
+        assert lineage.bridges(seeds, refs, groups, 0.02, 5)
+        # W1 now shares one work with W3 and W4, which can be enough.
+        seeds[0]["references"] += ["W250"]
+        assert lineage.bridges(seeds, refs, groups, 0.0, 1) == []
+        assert lineage.bridges(seeds, refs, groups, 0.05, 1)
+
+
+def _one_bridge(**kwargs):
+    """W1 and W2 on one subject, W3 and W4 on another, and W21, which cites
+    W1 and W3, joining them."""
+    works = [
+        _work(1, cites=50, refs=LEFT, doi="10.1111/a"),
+        _work(2, cites=40, refs=LEFT, doi="10.1111/b"),
+        _work(3, cites=30, refs=RIGHT, doi="10.1111/c"),
+        _work(4, cites=20, refs=RIGHT, doi="10.1111/d"),
+        _work(21, cites=9, refs=BOTH, title="The paper that joined them"),
+        *[_work(n, cites=5) for n in [*LEFT, *RIGHT]]]
+    dois = {f"10.1111/{c}": f"W{n}" for n, c in enumerate("abcd", 1)}
+    return _World(works, dois, {"W1": ["W21"], "W3": ["W21"]}, **kwargs)
+
+
+FOUR = [{"doi": f"10.1111/{c}", "url": None, "from": "read"} for c in "abcd"]
+
+
+class TestTheBridgeInTheRecordAndTheReport:
+
+    def _record(self, *more, **held):
+        record = _build(_one_bridge(), candidates=FOUR)
+        record["literatures"]["bridges"] += more
+        record["literatures"].update(held)
+        return record
+
+    def test_the_stage_records_it_and_asks_nothing_for_it(self):
+        world = _one_bridge()
+        record = _build(world, candidates=FOUR)
+        assert record["literatures"]["groups"] == [["W1", "W2", "W3", "W4"]]
+        assert record["literatures"]["bridges"] == [
+            {"id": "W21", "group": 1, "sides": [["W1", "W2"], ["W3", "W4"]],
+             "alone": []}]
+        # Four lookups, four citer lists, the 120 references in two requests
+        # and the citer's references: none to name the bridge.
+        assert len(world.sent) == 4 + 4 + 2 + 1
+        assert record["works"]["W21"]["title"] == "The paper that joined them"
+
+    def test_a_stopped_lookup_names_none(self):
+        held = _build(_one_bridge(budget_after=10), candidates=FOUR)["literatures"]
+        assert held["status"] == lineage.NOT_COMPARED and held["bridges"] == []
+
+    def test_the_report_names_it_and_the_sides(self):
+        text = lineage.literature_section(self._record())
+        assert ("They are **one connected literature, held together by one "
+                "work**:\n\n- *The paper that joined them* (2020, A Journal). "
+                "<https://openalex.org/W21> It cites at least 2 of them.\n\n"
+                "Without it they fall into 2 sides whose citations hardly "
+                "overlap:\n\nSide 1 (2 papers):\n\n- *Work 1*") in text
+        assert text.index("Side 1") < text.index("*Work 2*") < \
+            text.index("Side 2 (2 papers):\n\n- *Work 3*") < text.index("*Work 4*")
+        assert "worth reading closely" in text
+        # What a literature nobody questions is told, and what was not found.
+        assert "does not cite would not show here" not in text
+        assert "Linked to no other" not in text and "any one of these" not in text
+        assert "\n\n\n" not in text
+
+    def test_an_own_paper_is_called_one(self):
+        record = self._record()
+        record["literatures"]["bridges"][0]["id"] = "W2"
+        text = lineage.literature_section(record)
+        assert "It is one of this run's own papers." in text
+        assert "It cites at least" not in text
+
+    def test_a_paper_left_alone_is_listed(self):
+        record = self._record()
+        record["literatures"]["bridges"][0].update(
+            sides=[["W1", "W2"], ["W3"]], alone=["W4"])
+        assert ("Linked to no other paper then:\n\n- *Work 4*"
+                in lineage.literature_section(record))
+
+    def test_the_others_it_hangs_on_are_named_to_the_cap(self):
+        side = {"group": 1, "sides": [["W1", "W2"], ["W3", "W4"]], "alone": []}
+        two = [{"id": f"W10{n}", **side} for n in (1, 2)]
+        text = lineage.literature_section(self._record(*two))
+        assert ("They also fall apart without any one of these:\n\n"
+                "- *Work 101*") in text
+        assert "- *Work 102*" in text and " more, in" not in text
+        assert text.count("Side 1") == 1
+        four = [{"id": f"W10{n}", **side} for n in (1, 2, 3, 4)]
+        text = lineage.literature_section(self._record(*four))
+        assert "*Work 102*" in text and "*Work 103*" not in text
+        assert "- And 2 more, in `lineage.json`." in text
+
+    def test_one_group_of_several_can_hang_on_a_work(self):
+        record = self._record(groups=[["W1", "W2", "W3"], ["W4"]], between=[])
+        record["literatures"]["bridges"][0]["sides"] = [["W1", "W2"], ["W3"]]
+        text = lineage.literature_section(record)
+        assert "**2 groups whose citations hardly overlap**" in text
+        assert text.index("Group 1 (3 papers)") < \
+            text.index("One work holds group 1 together:\n\n- *The paper that") \
+            < text.index("Group 2 (1 paper)")
+        assert "holds group 2" not in text and "\n\n\n" not in text
+
+    def test_the_trace_line(self):
+        record = self._record()
+        assert lineage.trace_line(record).endswith(
+            "The seeds are one connected literature, held together by one work.")
+        record["literatures"]["bridges"] = []
+        assert lineage.trace_line(record).endswith(
+            "The seeds are one connected literature.")
+
+    def test_a_record_without_the_check_reads_as_before(self):
+        record = self._record()
+        del record["literatures"]["bridges"]
+        assert "**one connected literature**" in lineage.literature_section(record)
+
+
 class TestTheLiteratureSection:
 
     def _with(self, candidates=None, **held):
@@ -768,7 +982,8 @@ class TestThePipeline:
                                        "field_works": 1, "field_min_citers": 1,
                                        "group_min_share": 0.5,
                                        "group_min_works": 7,
-                                       "group_min_surroundings": 50}
+                                       "group_min_surroundings": 50,
+                                       "group_min_side": 2}
 
     def test_the_run_settings_record_the_caps(self):
         from core.reasoning import run_settings

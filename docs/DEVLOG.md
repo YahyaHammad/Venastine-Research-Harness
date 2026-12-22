@@ -37978,3 +37978,34 @@ The full suite: 14036 passed, 158 skipped, with `AGENT_WORKSPACE` unset. Ruff, b
 pip-audit on both requirements files and gitleaks are clean.
 
 The version is 0.3.53-b.1 (`lineage-clusters`). Not pushed.
+
+## Batch 356 -- the one work a literature hangs on, named in the report (ROADMAP_v3 §112, LG15) (2026-12-22)
+
+**On the owner's answer to batch 355's open question.** Its live run on fish oil and Raynaud's
+phenomenon came out as one literature through a single citing work, and the report did not say so.
+Asked whether it should name such a work, the owner said to name the bridge.
+
+**Measured first, on batch 355's data.** Take one work away with what only it brings, group the rest
+again, and see what falls apart. Over 506 sets of 3 to 6 papers on one subject, a single paper came
+loose in up to 36, so that is not a sign of anything; two sides of two or more papers came apart in
+none. And the work can be one of the run's own papers: citing works alone found two of the three
+pairs of subjects the rule wrongly joins, and with the run's own papers all three are found.
+
+**Built.** `lineage.bridges` tries every kept citer and every one of the run's papers in each group,
+by the same rule that made the groups, whose overlap and grouping are now functions both use. The
+report says "one connected literature, held together by one work", names it, says whether it is the
+run's own or how many of the papers it cites, and lists the sides; up to two more works it also
+hangs on are named, and `lineage.json` has them all. The trace line says it too. The group stays
+one group, no pass sees it and nothing is scored from it. It asks OpenAlex nothing: a kept citer is
+already in the record.
+
+**Checked.** The built code marks 0 of the 506 sets and all three wrong joins, and gives the live
+run as the 1986 paper with five papers on each side. Its stored comparison came out of the changed
+code as it went in. 20 new tests (100 in `tests/test_lineage.py`). 43 reverts against a green
+control: one survived, because the ids in the ordering test were already in the order it asserts.
+Fixed, all 43 are killed.
+
+The full suite: 14056 passed, 158 skipped, with `AGENT_WORKSPACE` unset. Ruff, both bandit checks,
+pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.53-b.2 (`lineage-clusters`). Not pushed.
