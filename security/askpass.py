@@ -112,7 +112,6 @@ _KEY_PROMPT_PREFIX = "Enter passphrase for key "
 #: Measured: the `password` method and the `keyboard-interactive` method.
 _PASSWORD_SUFFIX = "'s password: "
 _KBDINT_SUFFIX = ") Password: "
-_PASSWORD_SUFFIXES = (_PASSWORD_SUFFIX, _KBDINT_SUFFIX)
 
 #: Characters that `cmd.exe` treats as command separators, redirections,
 #: quoting escapes, or variable expansion delimiters inside a `.cmd` shim.

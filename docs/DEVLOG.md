@@ -37718,3 +37718,208 @@ The version is 0.3.51-b.1 (`citation-lineage`, r77c25eb10dca). Not pushed. No li
 had a Lineage stage, no shipped agent lists `citations`, and the wiki describes neither (all in §112's
 gap register). The uncommitted batch 350 on `uhp-child-protocol` shares a number with main's batch
 350 already; this batch is 351 on main's numbering.
+
+## Batch 352 -- every open code scanning alert triaged again (2026-12-21)
+
+**The owner's request:** take a roadmap item and, on the same branch, check the code scanning alerts
+and fix them. The branch is `knockout-arms`, from main `a7f47ad` (0.3.52) in its own worktree; the
+checkout's `uhp-child-protocol` and its uncommitted batch were left as they were. Eighty-seven alerts
+were open, all on `main`, all quality notes and warnings from the weekly runs of 2026-11-30,
+2026-12-07 and 2026-12-14, and every one of them found on `a9c9466`. None was a security alert.
+Thirty-six are fixed here, and the rest are dismissed with their reasons (below). Batch 170's and
+batch 236's rulings decided the form of each.
+
+The line numbers had moved since the scan, so each alert was mapped to the code now by the text of
+its line at `a9c9466` before anything was changed.
+
+### Fixed in code, with no change in behaviour
+
+- **One import form per module (16, `py/import-and-import-from`).** `tui/app.py` imported
+  `credentials` by name in seven functions and as a module in nine, and `provider_store` both ways
+  in five; `main.py` did the same with `credentials`, and `tools/builtin/file_ops.py` with
+  `json_store`. Each now imports the module and names what it uses through it. Batch 236 went the
+  other way for #92, when one `import credentials` stood among nine imports by name. The modules
+  have since gained more of the first form, so it is the one kept. `file_ops`
+  now calls `json_store.write_text_atomic`, so the two tests that replaced the function under
+  `file_ops`'s name replace it on `json_store` (`test_file_link_escape.py`,
+  `test_tool_failure_lines.py`). (#181-#189, #207-#212, #257)
+- **A sentence wrapped across lines inside a list is in parentheses (12,
+  `py/implicit-string-concatenation-in-list`)**, in `model_table.py`, `question_guide.py`,
+  `study_grading.py` and `wanted_sources.py`. Batches 170 and 236 dismissed this shape as a false
+  positive; the query skips a parenthesised string, so here the intent is written down instead and
+  the alert closes. Every string is the same text as before. (#176-#180, #200-#206)
+- **Two empty `except` blocks say why** on the `pass` line, the form the owner chose in batch 170:
+  a folder another writer made between the check and the `mkdir` in `json_store`, and a git
+  directory with no `commondir` in `security/git_hooks.py`. (#272, #273)
+- **Two names nothing read are gone**: `_TIERS` in `claim_graph_page.py` and `_PASSWORD_SUFFIXES`
+  in `security/askpass.py`. (#175, #254)
+- **`ssh_targets` puts this launch's pick back through one function.** The assignment before the
+  `raise` in `_write_moving_pick` was the one CodeQL read as never used; `_set_launch` makes it an
+  assignment that reaches a function's end, as the others do. (#255)
+- **The SSH unlock drops the typed passphrase with `del`**, not by assigning `None` to a name
+  nothing reads afterwards. (#256)
+- **`SessionRows` says what its equality is.** It adds `generation` to a list and kept the list's
+  `__eq__`, which is right (two sets holding the same rows are equal whenever each was taken), so
+  `__eq__` is now written out with that reason. (#198)
+- **The study worker re-raises inside its handler.** It caught `BaseException`, posted the ending,
+  and raised the exception after the `try`; it now raises in the handler, which CodeQL reads as a
+  re-raise. The three other workers of that shape were dismissed in batch 170 and were not
+  re-raised as alerts. (#249)
+
+### Dismissed
+
+- **Won't fix, 49 (`py/cyclic-import`), on the owner's word.** Each is a cycle closed by a
+  function-level import, batch 236's ruling for this rule. Measured rather than read: a script built
+  the load-time import graph of every first-party module (module-level imports, including those
+  under a module-level `if`, `try` or `with`, excluding `TYPE_CHECKING` blocks and function
+  bodies), and found no cycle among the 167 modules on this branch or the 163 at `a9c9466`. It
+  found the one cycle in a control repository built with a load-time cycle, a function-level
+  import and a `TYPE_CHECKING` import. And each of the 31 modules the alerts name imports first in
+  a fresh interpreter.
+- **Two came back from earlier rulings, under new numbers, because their lines moved, and are put
+  to the owner:** `json_store`'s `0o666` (#253; batch 170 dismissed it as #15, won't fix: it is
+  `open()`'s own mode and the umask decides) and `provider_store._with_deadline`'s hand-off of an
+  exception across its thread (#197; a false positive: the worker stores whatever it raised,
+  `SystemExit` included, and the caller raises it, so a narrower `except` would lose one).
+
+## Batch 353 -- a study's knock-out arms: the pipeline with one pass removed (ROADMAP_v3 §115, ME5-ME9) (2026-12-21)
+
+**The owner's request** was batch 352's: take one of the roadmap items. Of the three that no
+measurement gated, the owner chose §115's knock-out arms, the instrument six proposals are held
+behind (§114's falsification pass, §106 SO4, §110 AD3, §111 DG3, §112 LG4, §116 QA3): a pass can
+only be shown to earn its place beside a run made without it. Same branch and worktree as batch 352.
+
+**Decided with the owner** (one round of four questions; ME5-ME9 record them):
+
+- **Which passes:** every model pass but the draft and the claims, so seven arms --
+  `without-plan`, `without-grounding`, `without-critique`, `without-completeness`,
+  `without-assumptions`, `without-revision` (the 6a/6b loop) and `without-synthesis` (ME5).
+  Recommended.
+- **What a cell runs:** a branch from its case's pipeline run at the last kept boundary before the
+  removed pass, so the draft and the claims are the full run's own, and a fresh run only where no
+  point was kept (ME6). Recommended.
+- **What the passes after it receive:** they are told the pass did not run (ME7). The
+  recommendation was to leave the removed pass's output empty and tell nothing, so that an arm
+  measured one change; the owner chose telling. A model that is told can say so in its own words,
+  and the packet removes the line only where it was copied word for word, so for these arms the
+  blinding stays partial.
+- **Where:** studies only, with no flag (ME8). Recommended.
+
+ME9 follows ME3's agent arms: a knock-out cell runs on the setup its pipeline run recorded, is
+skipped with the reason when it cannot, and starts again fresh when its run cannot be resumed.
+
+**Built.**
+
+- **`core/reasoning/knockout.py`** (new) names the arms, what each removes, the line each later pass
+  is told and the lines the trace gets, and chooses the kept point a branch starts from. It imports
+  nothing of the project at load, so every module below can read it.
+- **The orchestrator** takes `knock_out`, `branch` and `keep_points`. A removed pass's stage ends on
+  `<pass>: removed in this run (study arm ...)` and leaves its output empty. Gate D1 sends nothing
+  to a removed loop, and a flagged claim keeps the tier Pass 5 gave it. With no synthesis the
+  report is the annotated draft (`annotated_draft.NO_SYNTHESIS`), drawn once the run knows what it
+  could not read. Every model pass after the removed one gets the arm's line, bracketed, at the end
+  of its input. A knock-out run has no §20 review. `keep_points` is handed a JSON copy of the save
+  point at gate D0, Pass 3a, Pass 3b, Pass 3c, Pass 5 and Merge.
+- **`resume.branch`** rebuilds a run as it stood at a kept point: the parent's trace and pass
+  threads cut to the boundary, nothing spent, no run id. It refuses before any record is made when
+  the parent or the point cannot be read back. The run then takes the orchestrator's resume path as
+  a new run with a record of its own. Every resume point carries the arm. A resume keeps it, and
+  refuses to change it.
+- **The study** (`study.py`, `study_run.py`, `study_grading.py`). The seven arms join `ARMS`. Each
+  is off unless named, and each needs `pipeline`. A pipeline cell keeps its points in
+  `<stem>.study/points/<case>.json` whatever arms are named, so an arm added later can still
+  branch. The packet grades a knock-out run's report: it takes a without-synthesis report back to
+  the draft Pass 1 wrote (`annotated_draft.unannotated`), and removes the told line from every
+  answer. The results count how many of an arm's cells branched, and `status` says whether each
+  branched or ran fresh.
+- **What reads every run.** `run_settings` records the arm, only on a knock-out run, and records a
+  branch's attempt as kind `branch`, naming its parent. So `--compare-runs` refuses one beside a
+  full run by its own rule. The model table and the constants sweep's every-run default leave
+  knock-out runs out and say how many.
+
+**Found by the tests, before anything was committed.** The first branch test ended with different
+claims from a fresh run of the same arm. The point kept at gate D0 carried Pass 3a's grounding by
+the end of the run: `snapshot` stores each claim's own `vars()`, the live dict, which is safe for a
+resume point only because it is written as JSON at once. `keep` hands over a JSON copy taken at the
+boundary.
+
+**Tests.** `tests/test_knockout_arms.py` (85) drives every arm through the real pipeline on the
+real loop. The model is scripted, and records each call's pass and input. Three things are tested:
+
+- the removed pass makes no call;
+- every later pass is told, and no earlier one is;
+- a branch from a full run's kept point ends with the same claims, tiers and report as a fresh run
+  of the same arm, and calls no pass before its boundary.
+
+The study tests use `test_study.py`'s stand-ins, and bind the call to the real signature once. No
+existing test changed. `docs/STUDIES.md` names every arm, as `test_study.py` requires.
+`tests/BREAKING_CHANGES.md` has a section for the five new rules and for batch 352's patch point.
+
+**Found by the full suite.** Its first run failed 13 tests in `test_wanted_sources.py`. They
+resume from a point built as a `MagicMock`, whose `knock_out` reads as a truthy stand-in, and
+the new check refused each resume as an arm this build does not have. The orchestrator now reads
+only a string as an arm, as it reads only `True` as a scout, and
+`test_a_stand_in_s_attribute_names_no_arm` pins it. No existing test changed for it.
+
+**Verified.** 24 reverts were run, one per guard, against a green control, and all 24 were killed.
+Two were killed only after their test was strengthened. A branch that kept the parent's whole trace,
+or all its pass threads, still began with the parent's prefix and still logged its own line. The
+test now asserts the cut itself: one synthesis in the branch's trace, and no thread that the parent
+opened after the point. One row timed out because the machine slept during it; run again, it failed
+four tests, the one written for it among them. Results of the other checks:
+
+- full suite: 14008 passed, 158 skipped (14166) in 5:22, on Python 3.13 with `AGENT_WORKSPACE`
+  unset; the one warning is `test_installers.py`'s deliberate duplicate zip entry, as on main;
+- ruff: clean;
+- bandit: 47 findings, none new against the baseline, and `bandit-count-check.py` finds none grown;
+- pip-audit 2.10.1: none known in the three requirement files;
+- gitleaks 8.30.1: no leaks, on an export of the tracked files with CI's config.
+
+The version is 0.3.52-b.2 (`knockout-arms`, r328b5722bc29). Not pushed. Not run against a real
+provider or the stand-in server, and ME4, a model grader, is not built. The two alerts that came
+back in batch 352 (#253, #197) are still the owner's to rule on.
+
+## Batch 354 -- the alerts left open after batch 352, dismissed on the owner's word (2026-12-22)
+
+**The owner's ruling** on the two alerts batch 352 found back from earlier rulings under new
+numbers: dismiss both. Same branch and worktree as batches 352 and 353. No code changed.
+
+Each reason was measured again against `main` (`a7f47ad`) before anything was sent:
+
+- **#253, won't fix** (`py/overly-permissive-file`, `json_store.py:273`). The `0o666` is the mode
+  `open()` passes, so the umask decides, which is right for the files the agent writes in a
+  workspace. Every production caller of the atomic writers was listed: the stores that hold a
+  secret, a consent or a trust decision all pass `0o600` (`credentials`, `core/chatgpt_auth`,
+  `core/workspace_trust`, `security/secrets`, and both of `mcp_client/config`'s stores),
+  `provider_store` opens its own file at `0o600`, and the writers that pass no mode hold none
+  (`ssh_targets` records only which secrets the secrets store has; the rest are preferences, launch
+  notices, model windows, pipeline models, the project generator, the run's outputs and the files
+  the tools write). Batch 170's ruling on the same line, then #15.
+- **#197, false positive** (`py/catch-base-exception`, `provider_store.py:178`). `_with_deadline`
+  runs the keystore call on a daemon thread, and the worker hands whatever it raised to the caller,
+  which raises `KeystoreUnavailable` from it. Batch 352 said the caller raises the exception
+  itself; it wraps it, and the reason holds either way. Measured with a thread of the same shape:
+  under `except BaseException` a `SystemExit` reaches the caller; under `except Exception` the
+  thread ends silently (`threading` ignores a `SystemExit`), nothing is stored, and the call would
+  return `None` as though the keystore had answered.
+
+Both were dismissed through the code scanning API with those reasons as their comments, and read
+back dismissed.
+
+**Found while checking: 18 new alerts, dismissed on the owner's second word.** The weekly scan of 2026-12-21 ran on
+`a7f47ad`, after batch 352's triage, and opened #274-#291, all `py/cyclic-import`: six in the two
+modules PR #358 added (the citations tool, the Lineage stage) and twelve in six modules they reach
+(`core/presets`, `tools/registry`, `core/reasoning/scholar`, `tools/builtin/shell`,
+`tools/builtin/shell_sessions`, `core/reasoning/source_corpus`), some on lines an earlier
+dismissal covered (`shell_sessions.py:52` was #143). Batch 352's measurement, run again on
+`a7f47ad` read from git and on this branch, finds no load-time cycle among 167 and 168 modules:
+every cycle the rule follows passes through an import made inside a function (#285, `scholar`'s
+import of `source_corpus`, is itself one). Each of the eight modules imports first in a fresh
+interpreter. The owner's word in batch 352 covered the 49 open then, so these were put to them,
+and they said dismiss all 18: won't fix, with batch 352's comment naming this measurement and
+the scanned commit. All 18 read back dismissed.
+
+Still open after this: 36, exactly the alerts batch 352 fixed in code, which close at the first
+Monday scan after the merge.
+
+The version is 0.3.52-b.3 (`knockout-arms`). Not pushed.

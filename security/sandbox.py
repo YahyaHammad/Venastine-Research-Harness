@@ -1587,7 +1587,7 @@ def ssh_unlock_for(as_root: bool, ask) -> Optional[str]:
                     f"nothing was sent to {record.address}. `/secrets status` "
                     f"says what state it is in.")
         finally:
-            answer = None
+            del answer  # the passphrase is not held past the unlock
         logger.info("ssh: the secrets store was opened for target %s",
                     record.name)
         return None

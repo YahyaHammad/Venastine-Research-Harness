@@ -66,7 +66,7 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 
 **Measurement — before any of the above changes a number**
 
-- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321 and ME3's runner, agent baseline and blind grading in batch 326, now in `ROADMAP_v3.md`; ME3's knock-out arms and ME4 remain proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
+- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326 and its knock-out arms in batch 353, now in `ROADMAP_v3.md`; ME4 remains proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325, each as the owner shaped it: now `ROADMAP_v3.md` §116; QA3 still proposed here, gated on §115)** (the gap the researcher put first: no guidance on what questions the harness is good at, which models suit it, or what effort to choose. Documentation and two prompt sentences, the prompt half gated on §115)
 
 **Dependencies, read once.** §101–§105 are independent and small. §106 makes §112's graph cheap and
@@ -603,7 +603,7 @@ falsify the hypothesis", and the consultation notes' second point, on what the l
 
 ## §115. Measuring whether a pass, a weight or a prompt earns its place
 
-**ME1 shipped in batch 311, ME2 in batch 321, and ME3's runner, agent baseline and blind grading in batch 326.** See [the implementation record](ROADMAP_v3.md#115-comparing-research-runs-and-keeping-their-settings) for run settings history, the comparison methods and the study. ME3's knock-out arms and ME4 remain proposals here.
+**ME1 shipped in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, and its knock-out arms in batch 353 (ME5-ME9).** See [the implementation record](ROADMAP_v3.md#115-comparing-research-runs-and-keeping-their-settings) for run settings history, the comparison methods and the study. ME4 remains a proposal here.
 
 **Proposed 2026-11-20, from the researcher, who put it more sharply than anyone has.** The
 confidence formula's constants were set by a little testing and judgement, and the researcher named that
