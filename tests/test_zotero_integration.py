@@ -6,8 +6,9 @@ stand-in, over invented papers, so no library is read and none is needed.
 
     pytest -m integration tests/test_zotero_integration.py
 
-The entry is the file users copy, with two things changed: where Zotero is,
-and where the server keeps its cache.
+The entry is the file users copy, with three things changed: where Zotero is,
+where the server keeps its cache, and where uv keeps what it downloads, which
+on Linux is the home folder that no test may write to.
 """
 
 import contextlib
@@ -15,7 +16,7 @@ import json
 import os
 import shutil
 import socket
-import subprocess
+import subprocess  # nosec B404 - fetches the pinned server before the handshake is timed
 
 import pytest
 from test_zotero_config import TOOLS, entry
@@ -29,7 +30,15 @@ from tools.registry import registry
 pytestmark = pytest.mark.integration
 
 
-def _fetched():
+@pytest.fixture(scope="module")
+def uv_env(tmp_path_factory):
+    """uv's own folders, one set for the file so the server is fetched once."""
+    root = tmp_path_factory.mktemp("uv")
+    return {"UV_CACHE_DIR": str(root / "cache"),
+            "UV_TOOL_DIR": str(root / "tools")}
+
+
+def _fetched(uv_env):
     """The guide's step 3: fetched before the 20-second handshake starts."""
     if shutil.which("uvx") is None:
         if os.environ.get("GITHUB_ACTIONS"):
@@ -38,14 +47,16 @@ def _fetched():
     args = entry().args
     subprocess.run(  # nosec B603 B607 - the pinned argv of a file in this repository
         ["uvx", *args[:-1], "--from", args[-1], "python", "-c", "print('ready')"],
-        check=True, capture_output=True, timeout=300)
+        check=True, capture_output=True, timeout=300,
+        env={**os.environ, **uv_env})
 
 
 @contextlib.contextmanager
-def _connected(base_url, cache):
-    _fetched()
+def _connected(base_url, cache, uv_env):
+    _fetched(uv_env)
     cfg = entry()
-    cfg.env = {**cfg.env, "ZOTERO_API_BASE_URL": base_url,
+    # In the entry's env too: a server does not inherit this process's.
+    cfg.env = {**cfg.env, **uv_env, "ZOTERO_API_BASE_URL": base_url,
                "ZOTERO_CACHE_DIR": str(cache)}
     client = MCPClient({"zotero": cfg})
     client.connect_all()
@@ -56,9 +67,9 @@ def _connected(base_url, cache):
         client.disconnect_all()
 
 
-def test_a_long_paper_is_read_to_its_end_and_nothing_is_written(tmp_path):
+def test_a_long_paper_is_read_to_its_end_and_nothing_is_written(tmp_path, uv_env):
     with FakeZotero() as zotero, \
-            _connected(zotero.base_url, tmp_path) as client:
+            _connected(zotero.base_url, tmp_path, uv_env) as client:
         assert zotero.requests == [], "it read the library before answering"
         assert {t.name for t in client.list_tools("zotero")} == set(TOOLS)
 
@@ -87,9 +98,9 @@ def test_a_long_paper_is_read_to_its_end_and_nothing_is_written(tmp_path):
         assert zotero.methods == {"GET"}
 
 
-def test_a_research_run_can_be_granted_every_tool(tmp_path):
+def test_a_research_run_can_be_granted_every_tool(tmp_path, uv_env):
     with FakeZotero() as zotero, \
-            _connected(zotero.base_url, tmp_path) as client:
+            _connected(zotero.base_url, tmp_path, uv_env) as client:
         names = registration.register_all(client, registry)
         try:
             assert len(names) == len(TOOLS)
@@ -100,10 +111,10 @@ def test_a_research_run_can_be_granted_every_tool(tmp_path):
             registration.unregister_all(registry)
 
 
-def test_with_zotero_closed_the_answer_says_so(tmp_path):
+def test_with_zotero_closed_the_answer_says_so(tmp_path, uv_env):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    with _connected(f"http://127.0.0.1:{port}/api", tmp_path) as client:
+    with _connected(f"http://127.0.0.1:{port}/api", tmp_path, uv_env) as client:
         result = client.call_tool("zotero", "search", {"query": "marsh"})
     assert "Unable to reach the Zotero local API" in str(result)
