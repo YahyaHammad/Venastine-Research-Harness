@@ -59,7 +59,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§109. A launch you can read before it runs** - **(BUILT in batch 348: LC1, LC3 and LC5-LC7; LC2 declined; LC4 superseded by §124)** (nothing showed a resolved launch before it ran -- provider/model/effort/window provenance, per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and their grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. `/doctor` in both shells and `--doctor` at launch now print the resolved view read-only from the real resolvers, with zero network calls, zero prompts, no database or log files created, launch-preview flags supported, and a redacted session view in shared hosted mode; `read`/`write`/`edit` stay off without a new first-run prompt (LC2 declined), `remember` is unchanged and reported as on, approval-gated and `GRANT_NEVER`, and provider keys already live in §124's encrypted store)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
-- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers, no clusters or ring flag; LG2's clusters and ring flag and LG4 stay proposals in `ROADMAP_v3_researcher_feedback.md`, LG4 gated on §115)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. No pass reads it and nothing is scored from it)
+- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; clusters of the whole neighbourhood and LG4 stay proposals in `ROADMAP_v3_researcher_feedback.md`, LG4 gated on §115)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does. No pass reads it and nothing is scored from it)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; ME4 remains a proposal)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, and under the pipeline with one model pass removed, branched from the case's pipeline run)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
@@ -6730,8 +6730,10 @@ tests whose contract changed are listed in `tests/BREAKING_CHANGES.md`.
 ## §112. Looking where the paper would not have looked: citations, both ways, and out of network
 
 **LG1, LG3 and LG5-LG10 BUILT in batch 351 (2026-12-20), with LG2 in part: each paper's
-references and citers, without clusters or a ring flag. LG2's clusters and ring flag, and LG4,
-stay proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#112-looking-where-the-paper-would-not-have-looked-citations-both-ways-and-out-of-network),
+references and citers. LG11, LG13 and LG14 BUILT in batch 355 (2026-12-22): the run's papers
+grouped into literatures. The ring flag was measured and refused there (LG12). LG15 BUILT in
+batch 356 (2026-12-22): the one work a group hangs on is named. Clusters of the
+whole neighbourhood, and LG4, stay proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#112-looking-where-the-paper-would-not-have-looked-citations-both-ways-and-out-of-network),
 LG4 gated on §115.** An assessment the researcher passed on found a run's prior-art survey possibly
 circular, the seed paper's own reference list re-sorted, and the researcher found the run had
 followed citations toward the high-level work and missed the cross-disciplinary work, whose lines
@@ -6800,12 +6802,85 @@ paper, and what it cites.
 - Asked mid-batch whether an OpenAlex key can be supplied to go past the keyless budget: it can,
   as above, and OpenAlex reads it as the harness sends it (measured).
 
+### What was measured for clusters and rings (2026-12-22, batch 355, keyless)
+
+The owner had asked for several topics first. Twelve were fetched with six search results each as
+seeds, through the shipped `ScholarLookup`: Raynaud's phenomenon, fish oil and platelets, migraine,
+magnesium and vessels, attention in translation models, epidemics on networks, perovskite cells,
+the minimum wage, slime-mould networks, modified gravity, working memory training and no-till
+soils. Two pairs of them are the textbook case of literatures that do not cite each other. Twelve
+more, fetched after the rule below was fixed, tested it.
+
+- **Clusters of the whole neighbourhood exist and do not hold still.** With the seeds taken out,
+  Louvain on the citations beats a rewired graph (modularity 0.27-0.61 against 0.21-0.50), but
+  two runs of it agreed 0.57 (adjusted Rand, 1.0 being the same groups; 0.35 on the worst topic),
+  and a run on 80% of the works agreed 0.47 with the whole.
+- **Shared references hold better than citations.** Linking works by the references they share, 10
+  nearest each, gave 0.77-0.81 between runs and 0.61-0.72 on 80% of the works, with the worst
+  topic at 0.40-0.61. It needs every reference's own reference list: no request more, since the
+  stage already asks for those works, but about 4.6 kB for each. Without them it can place 20% of
+  the works. A consensus of 20 runs did no better.
+- **Two fields put together come apart.** Over the 66 pairs of the first twelve topics, a cluster
+  was 99.9% one topic on average and 99.3% at worst.
+- **Six papers are enough to see that.** Two papers' surroundings -- the paper, its references, its
+  20 kept citers and what they cite -- overlap by 15% of the smaller at the median within a topic
+  and by nothing across topics; the two sets of pairs separate all but completely (AUC 1.000).
+- **The rule was fixed, then tested.** Linked at five shared works and 2% of the smaller, all of the
+  first 12 topics stayed in one group and 65 of 66 pairs stayed apart. On the 12 fetched
+  afterwards, 10 stayed in one group and 64 of 66 pairs stayed apart. The merges are neighbours:
+  epidemics on networks with slime-mould networks, gut and brain in depression with
+  antidepressants, and gene editing with protein structure. The splits were a paper about
+  screen layouts among pooling designs, which is not about them; one with 33 works around it; and
+  one on herbal medicine beside antidepressants, which is arguable.
+- **Citers are what it rests on.** With 5 citers a seed instead of 20, 20 of 24 topics stayed whole;
+  with none, 11. One seed alone without its citers, as a new preprint would be, still
+  found its topic 139 times in 144, and four of the five that did not had 18 to 43 works around
+  them.
+- **The two numbers are a plateau, not a point.** `CONFIG_ARCHITECTURE.md` has the table: from 0.015
+  to 0.03 with 3 to 10 works little changes; lower, fields run together (35 of 132 pairs apart at
+  one shared work and no share); at 0.05 or 20 works, topics break up.
+- **A ring marks nothing.** The proposal's sign of a field-staking review was members that mostly
+  cite each other. Over 32 pairs of a well-cited review and an article of the same subfield, within
+  three years and nearest in reference count, the density of citation among a review's own
+  references was 0.074 and an article's 0.080, the review higher in 10 of 32. Among 82 clusters,
+  60 kept inside them more than half of the references they made to these works, and how much
+  they kept did not follow
+  their share of reviews (rank correlation 0.06).
+
+### The owner's answers (2026-12-22, batch 355)
+
+- **Group the run's papers, by default**; clusters of the whole neighbourhood are still worth
+  exploring, so they stay a proposal, with shared references as the method to start from.
+- **The ring flag is dropped**, and the measurement kept so nobody rebuilds it from the proposal.
+- **The report says it always**, one group or several.
+- **The two numbers are `config.yaml` keys**, with it said beside them that changing them is not
+  supported and makes the groups unreliable, if that is so: it is, outside the range above.
+
+### The work a group hangs on (2026-12-22, batch 356)
+
+One of batch 355's live runs came out as one literature through a single citing work (*Measured
+after*, below), and the report did not say so. **The owner's answer: name it.** Two things about how
+were measured first, by taking away each kept citer and each of the run's own papers in turn, with
+what only it brings, and grouping the rest again:
+
+| What counts as falling apart | One subject, 506 sets of 3 to 6 papers | Two subjects wrongly joined, 3 pairs |
+|---|---|---|
+| any paper cut loose, citing works only | 12 marked | 2 marked |
+| any paper cut loose, own papers only | 24 marked | 3 marked |
+| two sides of two or more papers, citing works only | 0 marked | 2 marked |
+| two sides of two or more papers, own papers only | 0 marked | 3 marked |
+
+So a side takes two papers, and the run's own papers are tried too, or the pair joined only by one
+of them (epidemic models and slime mould) would be missed. Of the 24 topics one is marked: the one
+the rule already splits in three, in its largest group. The live run is marked, by the one work and
+into the five and five. It takes under a tenth of a second and no request.
+
 ### Design Decisions Record — §112
 
 | id | decision |
 |---|---|
 | **LG1** | **A `citations` tool over OpenAlex** (owner: allowed with no approval, like `arxiv_search`): a paper named by DOI, arXiv id, OpenAlex id or an address holding one; `references` or `cited_by`; up to 50 rows, 20 by default, best first by LG8, each with its title, year, venue, type, citation count, standing, basis, retraction and link. Asked through a `ScholarLookup` of its own, so §107's key, pace, cache and status rules hold, and whatever `scholar_lookup` says. Its links are supplied addresses for §148. A title or venue is redacted, then cut (300 and 200 characters), with control and format characters dropped |
-| **LG2** | **A lineage stage, one hop each way, capped** -- BUILT in part: each seed's references and its best citers. **Clusters, and a ring flag where a cluster's members mostly cite each other, remain proposed** (owner), because the measured neighbourhood was one component |
+| **LG2** | **A lineage stage, one hop each way, capped** -- BUILT in part: each seed's references and its best citers. **Clusters, and a ring flag where a cluster's members mostly cite each other, remain proposed** (owner), because the measured neighbourhood was one component. (Batch 355: the ring flag is refused, LG12, and the seeds are grouped instead, LG11; clusters of the whole neighbourhood remain proposed) |
 | **LG3** | **Citation counts choose what is read and never enter the confidence score**: the stage moves no score, tier or route, and no pass reads its record |
 | **LG4** | **Plan and completeness passes see the lineage and are asked for out-of-network searches** (proposed, gated on §115) |
 | **LG5** | **The seeds are the papers the run read** (owner): every source Pass 1 read in full that has a DOI or an arXiv id, then every paper Pass 1's draft cites by address, DOI or `arXiv:` id, then every one the question names, each once, through `doi_for`. A search snippet or an abstract the draft does not cite is not a seed. The stage is `Lineage`, after Pass 1 and before Pass 2, a resume stage of its own, and a scout ends before it |
@@ -6814,6 +6889,11 @@ paper, and what it cites.
 | **LG8** | **One order for a list of works** (owner): OpenAlex's own field-and-age `citation_normalized_percentile` where the work has one; otherwise its citations per year, ranked among every work in the same list as the share it is above, ties counting half, a list of one being 0.5. Then the raw count, then the id. Each row says its `basis`. A spent budget leaves no row rather than a row without its percentile, since both come in one request |
 | **LG9** | **Caps in `config.yaml`** (owner): `lineage_max_seeds` 10 (the most cited kept), `lineage_citers_per_seed` 20 (of the 200 most cited, one request a seed), `lineage_field_works` 15 and `lineage_field_min_citers` 3. A seed's references are all kept. Run settings record the four |
 | **LG10** | **The tool's rows go to the model only** (owner): `lineage.json` holds what the stage found, never what the model chose to look up |
+| **LG11** | **The run's papers are grouped into literatures by how much the works around them overlap** (owner): a seed, its references, its kept citers and what those cite. Two seeds are linked at `lineage_group_min_works` shared works and `lineage_group_min_share` of the smaller set, and a group is what links connect, so one answer from OpenAlex always gives one grouping. A seed linked to none is a group of its own only with 50 works around it and an answer about its citers; otherwise it is `not_placed`. A lookup that stopped compares nothing. Up to five works around papers of more than one group are kept as lying between them. It spends no request of its own but, where the field list has none, one to name those |
+| **LG12** | **No ring flag** (owner): refused, not waiting. A review's references cite each other no more than an article's, and most clusters would have carried it |
+| **LG13** | **The report says whichever it is** (owner), in `Whether these sources are one literature`, before what the field cites: one connected literature is said with what it cannot show, a parallel line it never cites, because that is the circularity this section is about; several are listed with their papers and the works between them, as separate literatures or a paper that is not about the question; and one paper, too little to say and a stopped lookup each say so. Every pair's overlap is in `lineage.json` |
+| **LG14** | **The two numbers are `config.yaml` keys** (owner), recorded in the run settings, with the range they hold in said beside them and that other values are not supported. The floor of 50 works is a constant, written into `lineage.json` |
+| **LG15** | **The one work a group hangs on is named** (owner): a kept citer, or one of the run's own papers, without which the rest of its group falls into two or more sides of at least two papers by LG11's rule. The group stays one group. The report says it is held together by one work, names the work and whether it is the run's own or how many of the group's papers it cites, lists the sides and any paper then linked to nothing, and names up to two more works the group also hangs on; `lineage.json` has them all under `literatures.bridges`, the ones that leave the largest second side first. The trace line says it when the run is one group. The two papers a side takes are a constant, written into `lineage.json` |
 
 ### What it does not change
 
@@ -6864,18 +6944,68 @@ PRIVACY.md says so.
   stopping `works` after a spent budget, survived because `_get` already sends nothing then, and
   the redundant check was removed.
 
+### Built (batch 355)
+
+- `core/reasoning/lineage.py`: `surroundings`, `literatures`, `_compare`, `literature_section`;
+  `section` is that and `field_section`; the trace line says how many groups; the record is version
+  2 and holds `literatures`. A record an older build kept has none, and its report says nothing of
+  it.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `lineage_group_min_share` 0.02 and
+  `lineage_group_min_works` 5, passed by `orchestrator.py` and recorded by `run_settings`.
+- **Mutations:** 35, one per guard, against a green control. Two survived at first, both gaps in the
+  tests: a small paper that is linked was never the first seed, and no work near fewer groups was
+  near more papers. Both tests were changed and all 35 are killed.
+
+### Measured after (batch 355)
+
+Two live research runs (2026-12-22, one OpenAI-compatible provider, keyless OpenAlex), the first to
+have the stage in a pipeline. Both were stopped once it had answered, to spare the tokens, so no live
+run has yet written the section into a finished report: it was rendered from the two stored records.
+
+| Run | Papers compared | Pairs linked | Groups | Requests |
+|---|---|---|---|---|
+| Whether working memory training raises intelligence | 10 of 49 | 45 of 45, the least overlap 5.7% | 1 | 45 |
+| Whether fish oil could help Raynaud's phenomenon | 10 of 13 | 32 of 45 | 1 | 28 |
+
+The first is what it should be. **The second was picked to come out as two**, being the textbook
+case of two literatures that did not cite each other. One is true today, and it rests on one work:
+Swanson's 1986 *Fish Oil, Raynaud's Syndrome, and Undiscovered Public Knowledge*, the paper that
+joined them, is a kept citer of papers on both sides. Without it the ten papers split five and five,
+the fish oil papers and the Raynaud's papers. The report says "one connected literature" and does
+not say what it hangs on.
+
+So the same check was run on the 24 topics: take away each kept citer in turn and group again.
+None of the 22 topics that are one group comes apart. Of the three pairs of topics wrongly joined,
+one does, into exactly its two topics. Batch 356 built on this (LG15).
+
+### Built (batch 356)
+
+- `core/reasoning/lineage.py`: `bridges` and `_bridge_lines`; `surroundings` takes `without`, and
+  `literatures`' overlap and grouping are functions of their own (`_overlap`, `_connected`) that
+  `bridges` uses too, so there is one rule. The live run's stored comparison came out unchanged. The
+  record stays version 2, which no release has written, and a record without `bridges` reads as before.
+- **The built check over the measured data**: 0 of 506 one-subject sets marked, and all three wrong
+  joins.
+- **Mutations:** 43, one per guard, against a green control, batch 355's guards that moved among
+  them. One survived at first, a gap in the tests: the ids in the ordering test were already in the
+  order it asserts. Fixed, all 43 are killed.
+
 ### Gaps
 
-- **Clusters and the ring flag** (LG2's other half), and **LG4**, as above.
+- **Clusters of the whole neighbourhood** (LG2), and **LG4**, as above. The method to start from is
+  shared references; what stands against it is that the worst topic still agreed with itself only
+  0.4-0.6. Its cost is about 4.6 kB for each reference, in a request the stage already makes.
+- **A grouping is as good as OpenAlex's reference lists**, and was measured on searches for one
+  topic at a time. A run whose question is about two neighbouring fields can see them as one
+  group.
 - **No shipped agent lists `citations`.** Five agents narrow `allowed_tools` to a list that names
   `arxiv_search`, so a subagent cannot call the new tool; adding it is a change to the roster.
 - **The seeds are what Pass 1 read.** A paper only a later pass read is not a seed, because the stage
   sits where LG4 will need it, before Pass 3c.
 - **Seeds are looked up one at a time.** A lookup by DOI is free, and a DOI may hold a `,` or a `|`,
   which a filter of ORed DOIs would read as syntax.
-- **No live research run has had a Lineage stage.** The stage was run live outside a pipeline (see
-  above) and is tested in the pipeline against a scripted OpenAlex; the first run with
-  `scholar_lookup` on will be the first in a pipeline.
+- **A group two works hold together, each enough alone, names neither** (LG15): taking one away
+  leaves the other. Trying every pair of works was not measured.
 - **The order saturates among the most cited** (measured above): there it is the raw count.
 - **A `.env` in the launch folder can supply the key** (OA1's rule, unchanged), and the tool now
   reads it on every install, not only where `scholar_lookup` is on. A cloned repository's `.env`

@@ -1,9 +1,11 @@
 """
 core/reasoning/lineage.py
 
-ROADMAP_v3 §112 (LG1-LG3, LG5-LG10; batch 351). The papers a research run
-read, with what each one cites and what cites it, and the works the field
-around them cites that none of them do.
+ROADMAP_v3 §112 (LG1-LG3, LG5-LG10, batch 351; LG11-LG14, batch 355; LG15,
+batch 356). The
+papers a research run read, with what each one cites and what cites it, the
+works the field around them cites that none of them do, and whether those
+papers are one literature or several that hardly meet.
 
 THE PROBLEM IT ANSWERS. A researcher found a run's prior-art survey
 possibly circular -- the seed paper's own reference list re-sorted -- and
@@ -32,10 +34,25 @@ row says which basis it used. A spent budget leaves no row at all rather
 than a row without its percentile, because the percentile comes in the
 same request.
 
-WHAT IT DOES NOT DO YET (the owner's choice). Clusters and the ring flag
-LG2 asks for: measured on five seeds, the neighbourhood was one connected
-component of 333 of 357 works, so grouping by connection finds nothing and
-a ring needs a method and a threshold nothing has measured.
+ONE LITERATURE OR SEVERAL (LG11, the owner's choice). Two papers are linked
+when their surroundings -- a paper, its references, its kept citers and what
+those cite -- share enough works, and the groups are what the links connect.
+Measured on 24 topics: each stayed in one group 22 times, and two topics put
+together stayed apart in 129 of 132 pairs. Nothing is drawn at random, so one
+answer from OpenAlex always gives one grouping, and it costs no request but,
+at most, one to name the works between groups.
+
+THE WORK A GROUP HANGS ON (LG15). A live run on fish oil and Raynaud's came
+out as one literature through a single citing work, the paper that first
+joined the two. So each kept citer and each of the run's papers is taken
+away in turn, and one without which its group falls into two sides is
+named, with the sides.
+
+WHAT IT DOES NOT DO. No clusters of the whole neighbourhood: a rerun agreed
+with itself only 0.6-0.8 (adjusted Rand), so a reader would be shown groups
+the next run does not have (§112's gaps). And no ring flag: a review's
+references cite each other no more than an article's, over 32 matched
+pairs, so it is refused rather than waiting (LG12).
 
 Pure functions take plain dicts; `build` is the only one that asks
 OpenAlex, and only through the ScholarLookup it is handed.
@@ -55,7 +72,9 @@ from tools.builtin._net_common import ThirdPartyText
 
 FILENAME = "lineage.json"
 HEADING = "## What the field cites beyond these sources"
-VERSION = 1
+LITERATURE_HEADING = "## Whether these sources are one literature"
+#: 2 since batch 355: `literatures`, and the caps it is read with.
+VERSION = 2
 
 #: What a seed is asked for: a row's fields and what it cites.
 SEED_SELECT = ("id,doi,display_name,publication_year,cited_by_count,type,"
@@ -77,6 +96,26 @@ MAX_VENUE_CHARS = 200
 #: Which number a row's `standing` is (LG8).
 BASIS_OPENALEX = "openalex_percentile"
 BASIS_POOL = "pool_rank"
+
+#: The fewest works around a paper before it can stand as a group of its own
+#: (LG11). With its citers taken away, 5 of 144 papers came loose from their
+#: own topic, 4 of them with 18 to 43 works around them: too little to say
+#: anything, which is not the same as standing apart.
+MIN_SURROUNDINGS = 50
+#: The most works listed as lying between groups.
+MAX_BETWEEN = 5
+#: The fewest papers on each side of a work said to hold a group together
+#: (LG15). Over 506 sets of 3 to 6 papers on one subject, taking one work
+#: away cut a single paper loose in up to 36 and left two sides of two or
+#: more in none.
+MIN_SIDE = 2
+#: The most such works the report names for one group; the record has all.
+MAX_BRIDGES = 3
+
+#: Whether the papers were compared (`literatures`' status).
+COMPARED = "compared"
+ONE_PAPER = "one_paper"
+NOT_COMPARED = "not_compared"
 
 #: Where a seed came from.
 FROM_READ = "read"
@@ -299,11 +338,170 @@ def field_works(citer_refs: dict, exclude, min_citers: int,
 
 
 # ---------------------------------------------------------------------------
+# ---- One literature or several (LG11) ---------------------------------------
+# ---------------------------------------------------------------------------
+
+def surroundings(seed: dict, citer_refs: dict, without: str | None = None) -> set:
+    """The works around one seed: itself, its references, its kept citers
+    and everything those citers cite. `without` leaves one work out, and
+    what only it brings."""
+    around = {seed["id"]} | set(seed.get("references") or ())
+    for citer in seed.get("citers") or ():
+        if citer != without:
+            around.add(citer)
+            around |= citer_refs.get(citer) or set()
+    around.discard(without)
+    return around
+
+
+def _overlap(a: set, b: set, min_share: float, min_works: int) -> tuple:
+    """(works shared, their share of the smaller set, whether that links)."""
+    shared = len(a & b)
+    share = shared / max(1, min(len(a), len(b)))
+    return shared, share, shared >= min_works and share >= min_share
+
+
+def _connected(ids, linked: dict) -> list:
+    """What the links connect: lists of ids, each in the order of `ids`."""
+    parts, seen = [], set()
+    for start in ids:
+        if start in seen:
+            continue
+        reached, waiting = {start}, [start]
+        while waiting:
+            for other in linked[waiting.pop()] - reached:
+                reached.add(other)
+                waiting.append(other)
+        seen |= reached
+        parts.append([key for key in ids if key in reached])
+    return parts
+
+
+def literatures(around: dict, min_share: float, min_works: int,
+                unanswered=()) -> dict:
+    """{"groups", "not_placed", "between", "pairs", "surroundings"} for
+    {seed id: the works around it}, in the order the seeds came.
+
+    Two seeds are linked when the works around them share at least
+    `min_works`, and at least `min_share` of the smaller of the two; a group
+    is what links connect, the largest first. A seed linked to nothing is a
+    group of its own only when there is enough around it to say so: under
+    MIN_SURROUNDINGS works, or with its citers never answered for
+    (`unanswered`), it is `not_placed`.
+
+    `between` is the works around papers of more than one group, those near
+    the most groups first, then the most papers, then by id.
+    """
+    ids = list(around)
+    pairs, linked = [], {key: set() for key in ids}
+    for at, a in enumerate(ids):
+        for b in ids[at + 1:]:
+            shared, share, link_ = _overlap(around[a], around[b],
+                                            min_share, min_works)
+            if link_:
+                linked[a].add(b)
+                linked[b].add(a)
+            pairs.append({"a": a, "b": b, "shared": shared,
+                          "share": round(share, 4), "linked": link_})
+
+    groups, not_placed = [], []
+    for part in _connected(ids, linked):
+        if len(part) == 1 and (part[0] in set(unanswered)
+                               or len(around[part[0]]) < MIN_SURROUNDINGS):
+            not_placed.append(part[0])
+        else:
+            groups.append(part)
+    groups.sort(key=lambda group: (-len(group), ids.index(group[0])))
+
+    near: dict = {}
+    for number, group in enumerate(groups, 1):
+        for key in group:
+            for work in around[key]:
+                spot = near.setdefault(work, [set(), 0])
+                spot[0].add(number)
+                spot[1] += 1
+    between = [{"id": work, "groups": sorted(numbers), "papers": papers}
+               for work, (numbers, papers) in near.items() if len(numbers) > 1]
+    between.sort(key=lambda e: (-len(e["groups"]), -e["papers"], e["id"]))
+    return {"groups": groups, "not_placed": not_placed,
+            "between": between[:MAX_BETWEEN], "pairs": pairs,
+            "surroundings": {key: len(works) for key, works in around.items()}}
+
+
+def bridges(seeds, citer_refs: dict, groups, min_share: float,
+            min_works: int) -> list:
+    """The works a group hangs on (LG15): [{"id", "group", "sides",
+    "alone"}], by group, the ones with the most papers on both sides first.
+
+    A kept citer or one of the run's papers holds its group together when,
+    without it and what only it brings, the group's other papers make two or
+    more groups of at least MIN_SIDE. Those are `sides`, the largest first;
+    `alone` is any paper then linked to nothing.
+    """
+    by_id = {seed["id"]: seed for seed in seeds}
+    held = []
+    for number, group in enumerate(groups, 1):
+        if len(group) < 2 * MIN_SIDE:
+            continue
+        around = {key: surroundings(by_id[key], citer_refs) for key in group}
+        whole = {(a, b): _overlap(around[a], around[b], min_share, min_works)[2]
+                 for at, a in enumerate(group) for b in group[at + 1:]}
+        tried = dict.fromkeys([*(citer for key in group
+                                 for citer in by_id[key].get("citers") or ()),
+                               *group])
+        for work in tried:
+            rest = [key for key in group if key != work]
+            # Only the papers it is around can change; the others' links hold.
+            less = {key: surroundings(by_id[key], citer_refs, without=work)
+                    for key in rest if work in around[key]}
+            linked: dict = {key: set() for key in rest}
+            for at, a in enumerate(rest):
+                for b in rest[at + 1:]:
+                    if (_overlap(less.get(a, around[a]), less.get(b, around[b]),
+                                 min_share, min_works)[2]
+                            if a in less or b in less else whole[a, b]):
+                        linked[a].add(b)
+                        linked[b].add(a)
+            parts = _connected(rest, linked)
+            sides = sorted((p for p in parts if len(p) >= MIN_SIDE),
+                           key=len, reverse=True)
+            if len(sides) > 1:
+                held.append({"id": work, "group": number, "sides": sides,
+                             "alone": [p[0] for p in parts if len(p) < MIN_SIDE]})
+    held.sort(key=lambda b: (b["group"], -len(b["sides"][1]), b["id"]))
+    return held
+
+
+def _compare(seeds, citer_refs: dict, min_share: float, min_works: int,
+             stopped: str | None) -> dict:
+    """The record's `literatures`. A lookup that ended early compares
+    nothing: with only their references to go by, 13 of 24 topics came
+    apart, so missing answers would read as separate literatures."""
+    blank = {"status": NOT_COMPARED, "reason": stopped, "groups": [],
+             "not_placed": [], "between": [], "bridges": [], "pairs": [],
+             "surroundings": {}}
+    if stopped:
+        return blank
+    if len(seeds) < 2:
+        return {**blank, "status": ONE_PAPER}
+    unanswered = {seed["id"] for seed in seeds if seed["citers_total"] is None
+                  or (seed["citers"] and not any(c in citer_refs
+                                                 for c in seed["citers"]))}
+    found = literatures(
+        {seed["id"]: surroundings(seed, citer_refs) for seed in seeds},
+        min_share, min_works, unanswered)
+    return {"status": COMPARED, "reason": None, **found,
+            "bridges": bridges(seeds, citer_refs, found["groups"], min_share,
+                               min_works)}
+
+
+# ---------------------------------------------------------------------------
 # ---- The stage --------------------------------------------------------------
 # ---------------------------------------------------------------------------
 
 def build(scholar, candidates, *, max_seeds: int, citers_per_seed: int,
           field_limit: int, field_min_citers: int,
+          group_min_share: float, group_min_works: int,
           year: int | None = None) -> dict:
     """The run's lineage record, asked of OpenAlex through `scholar`.
 
@@ -318,9 +516,14 @@ def build(scholar, candidates, *, max_seeds: int, citers_per_seed: int,
         "version": VERSION, "status": COMPLETE, "stopped": None,
         "caps": {"max_seeds": max_seeds, "citers_per_seed": citers_per_seed,
                  "field_works": field_limit,
-                 "field_min_citers": field_min_citers},
+                 "field_min_citers": field_min_citers,
+                 "group_min_share": group_min_share,
+                 "group_min_works": group_min_works,
+                 "group_min_surroundings": MIN_SURROUNDINGS,
+                 "group_min_side": MIN_SIDE},
         "candidates": len(candidates), "seeds": [], "works": {},
         "field": [], "citers_read": 0, "requests": 0,
+        "literatures": None,
     }
     works = record["works"]
 
@@ -404,15 +607,27 @@ def build(scholar, candidates, *, max_seeds: int, citers_per_seed: int,
         citer_refs[key] = {r for r in (openalex_id(x) for x in refs or ()) if r} \
             if isinstance(refs, list) else set()
     record["citers_read"] = len(citer_refs)
+    # Read here, before the naming request below can end the lookups: by
+    # now everything the comparison rests on was either had or refused.
+    record["literatures"] = _compare(
+        record["seeds"], citer_refs, group_min_share, group_min_works,
+        None if scholar.usable else scholar.failed_reason or "the lookup is off")
     exclude = set(seed_ids) | set(every_ref)
     picks = field_works(citer_refs, exclude, field_min_citers, field_limit)
-    named = scholar.works([work for work, _ in picks], ROW_SELECT) if picks else {}
-    scores = standings(list(named.values()), year)
+    between = [entry["id"] for entry in record["literatures"]["between"]]
+    asked = [work for work, _ in picks] + [w for w in between if w not in works]
+    named = scholar.works(asked, ROW_SELECT) if asked else {}
+    # The field list is ranked among itself (LG8), so a work named only
+    # because it lies between groups moves no one's standing.
+    scores = standings([named[w] for w, _ in picks if w in named], year)
     for work_id, citers in picks:
         if work_id in named:
             kept = row(named[work_id], *scores.get(work_id, (None, None)), third)
             works.setdefault(work_id, kept)
         record["field"].append({"id": work_id, "citers": citers})
+    for work_id in between:
+        if work_id in named:
+            works.setdefault(work_id, row(named[work_id], third=third))
     return finish()
 
 
@@ -443,6 +658,14 @@ def trace_line(record) -> str:
             f"{_s(references, 'reference')} and {_s(citers, 'citing work')} "
             f"kept; {_s(len(record.get('field') or []), 'work')} the field "
             f"cites beyond them; {_s(record.get('requests') or 0, 'OpenAlex request')}.")
+    held = record.get("literatures") or {}
+    if held.get("status") == COMPARED and _placed(held) > 1:
+        groups = len(held["groups"])
+        one = " The seeds are one connected literature" + (
+            ", held together by one work." if held.get("bridges") else ".")
+        line += (one if groups == 1 else
+                 f" The seeds fall into {groups} groups whose citations "
+                 f"hardly overlap.")
     if record.get("status") == STOPPED:
         line += f" OpenAlex stopped answering part way: {record.get('stopped')}"
     return line
@@ -476,8 +699,134 @@ def cite(entry: dict) -> str:
     return f"{text}. {_autolink(link(entry))}"
 
 
+def _placed(held: dict) -> int:
+    return sum(len(group) for group in held.get("groups") or ())
+
+
+def _bridge_lines(record, number: int) -> list:
+    """The work group `number` hangs on and how its papers fall without it,
+    or [] when it hangs on none."""
+    held = [b for b in record["literatures"].get("bridges") or ()
+            if b["group"] == number]
+    if not held:
+        return []
+    works, seeds = record.get("works") or {}, record.get("seeds") or []
+    papers = set(record["literatures"]["groups"][number - 1])
+
+    def named(key):
+        return f"- {cite(works.get(key) or {'id': key})}"
+
+    def role(key):
+        if any(seed["id"] == key for seed in seeds):
+            return "It is one of this run's own papers."
+        citing = sum(key in (seed.get("citers") or ()) for seed in seeds
+                     if seed["id"] in papers)
+        return f"It cites at least {citing} of them."
+
+    first = held[0]
+    lines = ["", f"{named(first['id'])} {role(first['id'])}", "",
+             f"Without it they fall into {len(first['sides'])} sides whose "
+             f"citations hardly overlap:"]
+    for at, side in enumerate(first["sides"], 1):
+        lines += ["", f"Side {at} ({_s(len(side), 'paper')}):", ""]
+        lines += [named(key) for key in side]
+    if first["alone"]:
+        lines += ["", "Linked to no other paper then:", ""]
+        lines += [named(key) for key in first["alone"]]
+    lines += ["", "The sides may be literatures that rarely meet, which makes "
+                  "that work worth reading closely."]
+    others = held[1:]
+    if others:
+        lines += ["", "They also fall apart without any one of these:", ""]
+        lines += [f"{named(b['id'])} {role(b['id'])}"
+                  for b in others[:MAX_BRIDGES - 1]]
+        if len(others) > MAX_BRIDGES - 1:
+            lines.append(f"- And {len(others) - MAX_BRIDGES + 1} more, in "
+                         f"`{FILENAME}`.")
+    return lines
+
+
+def literature_section(record) -> str:
+    """Whether the run's papers are one literature (LG13: said whichever it
+    is), or "" for a run with no seed and for a record an older build kept."""
+    held = (record or {}).get("literatures")
+    seeds = (record or {}).get("seeds") or []
+    if not held or not seeds:
+        return ""
+    works = record.get("works") or {}
+
+    def named(key):
+        return cite(works.get(key) or {"id": key})
+
+    lines = [LITERATURE_HEADING, ""]
+    if held.get("status") == NOT_COMPARED:
+        lines.append(f"Not compared: OpenAlex stopped answering part way: "
+                     f"{_md(str(held.get('reason')))}")
+        return "\n".join(lines) + "\n"
+    if held.get("status") == ONE_PAPER:
+        lines.append("OpenAlex has a record of only one paper this run read "
+                     "or cited, so there is nothing to compare it with.")
+        return "\n".join(lines) + "\n"
+
+    total = max(record.get("candidates") or 0, len(seeds))
+    which = (f"The {len(seeds)} papers" if total == len(seeds)
+             else f"{len(seeds)} of the {total} papers")
+    intro = (f"{which} this run read or cited were compared by the works "
+             f"around each one on OpenAlex: what it cites, its best citing "
+             f"works, and what those cite.")
+    groups = held.get("groups") or []
+    if _placed(held) < 2:
+        lines.append(f"{intro} OpenAlex holds too little around them to say "
+                     f"whether they belong together.")
+    elif len(groups) == 1 and held.get("bridges"):
+        lines.append(f"{intro} They are **one connected literature, held "
+                     f"together by one work**:")
+        lines += _bridge_lines(record, 1)
+    elif len(groups) == 1:
+        lines.append(
+            f"{intro} They are **one connected literature**: the works around "
+            f"each paper overlap those around another. A parallel line of "
+            f"work that this literature does not cite would not show here, "
+            f"so it is worth asking whether another field has studied the "
+            f"same question.")
+    else:
+        lines.append(
+            f"{intro} They fall into **{len(groups)} groups whose citations "
+            f"hardly overlap**: separate literatures on the question, or a "
+            f"paper that is not about it.")
+        for number, group in enumerate(groups, 1):
+            lines += ["", f"Group {number} ({_s(len(group), 'paper')}):", ""]
+            lines += [f"- {named(key)}" for key in group]
+            bridge = _bridge_lines(record, number)
+            if bridge:
+                lines += ["", f"One work holds group {number} together:", *bridge]
+        if held.get("between"):
+            lines += ["", "Works near papers in more than one group, where "
+                          "they may meet:", ""]
+            for entry in held["between"]:
+                numbers = [str(n) for n in entry["groups"]]
+                lines.append(f"- {named(entry['id'])} Near groups "
+                             f"{', '.join(numbers[:-1])} and {numbers[-1]}.")
+    if held.get("not_placed") and _placed(held) >= 2:
+        lines += ["", "Not placed, because OpenAlex holds too few works "
+                      "around it to compare:", ""]
+        lines += [f"- {named(key)}" for key in held["not_placed"]]
+    lines += ["", f"This is a rule of thumb about citations, not evidence for "
+                  f"any claim above. Every pair's overlap is in `{FILENAME}`."]
+    return "\n".join(lines) + "\n"
+
+
 def section(record) -> str:
-    """The report's section, or "" when the field list is empty."""
+    """What the report says of the lineage: the two sections that have
+    something to say, or ""."""
+    parts = [text.rstrip() for text in (literature_section(record),
+                                        field_section(record)) if text]
+    return "\n\n".join(parts) + "\n" if parts else ""
+
+
+def field_section(record) -> str:
+    """The works the field cites beyond the run's papers, or "" when there
+    are none to list."""
     if not record or not record.get("field"):
         return ""
     works = record.get("works") or {}
