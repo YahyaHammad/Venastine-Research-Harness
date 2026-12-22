@@ -37923,3 +37923,58 @@ Still open after this: 36, exactly the alerts batch 352 fixed in code, which clo
 Monday scan after the merge.
 
 The version is 0.3.52-b.3 (`knockout-arms`). Not pushed.
+
+## Batch 355 -- a run's papers, one literature or several, and the ring flag refused (ROADMAP_v3 §112, LG11-LG14) (2026-12-22)
+
+**The owner asked for one roadmap item on a new branch, and picked §112's clusters and ring flag**
+over §60's child protocol and §113's Zotero server. They had left both parts of LG2 for a slice
+"measured on several topics first", so the measurement came before the design and changed it.
+
+**Measured, keyless, through the shipped `ScholarLookup`**: 12 topics of six papers, and 12 more
+fetched once the rule was fixed. §112 has the figures. In short:
+
+- Clusters of the whole neighbourhood beat a rewired graph and do not agree with themselves: 0.57
+  (adjusted Rand) between two runs on citations, 0.77-0.81 on shared references.
+- The run's own papers, compared by the works around each, separate cleanly. The rule fixed on the
+  first 12 topics kept 64 of 66 pairs of the next 12 apart, and 10 of the 12 whole.
+- A ring marks nothing: over 32 matched pairs a review's references cite each other no more than
+  an article's.
+
+**The owner's decisions**: group the run's papers by default, with whole-neighbourhood clusters
+still worth exploring (LG11); drop the ring flag and record why (LG12); say it in every report, one
+group or several (LG13); and make the two numbers `config.yaml` keys, saying that changing them is
+not supported and makes the groups unreliable, if it does (LG14). It does, outside 0.015-0.03 of
+the smaller set and 3-10 works, and the comment says that range and what goes wrong on each side.
+
+**Built.** `lineage.literatures` links two papers whose surroundings share at least five works and
+2% of the smaller set, and groups what the links connect. A paper linked to none stands alone only
+with 50 works around it and an answer about its citers; otherwise it is not placed. A lookup that
+stopped compares nothing: with their citers missing, 13 of 24 topics came apart, so a gap in the
+answers would have read as a finding. The report gains *Whether these sources are one literature*
+before what the field cites, the trace line says how many groups, and `lineage.json` (version 2)
+holds the groups, the works between them and every pair's overlap. It spends no request but, where
+the field list has none, one to name the works between groups. No pass sees it and nothing is
+scored from it (LG3).
+
+**Corrected on the way.** The owner was told that whole-neighbourhood clusters need extra requests.
+They do not: the stage already asks for the references by id, and their own reference lists would
+ride in the same request, at about 4.6 kB each. §112's gap says so.
+
+**Two live research runs**, the first with the stage in a pipeline, both stopped once it had
+answered (so no live run has yet written the section into a finished report). Ten papers on working memory
+training came out as one literature, every pair linked. Ten on fish oil and Raynaud's phenomenon,
+picked to come out as two, came out as one, and the reason is worth more than the expected answer
+would have been: the two sides are joined by one citing work, Swanson's 1986 paper that first joined
+them, and split five and five without it. The same check over the 24 topics takes none of the 22
+real groups apart, and one of the three wrong joins. The rule was left as decided and the gap
+recorded: the report does not say when a group hangs on one work.
+
+**Tests.** 28 new in `tests/test_lineage.py` (80), against the scripted OpenAlex. 35 reverts, one
+per guard, against a green control: two survived, and both were gaps in the tests (a small linked
+paper was never the first seed, and no work near fewer groups was near more papers). Fixed, all 35
+are killed.
+
+The full suite: 14036 passed, 158 skipped, with `AGENT_WORKSPACE` unset. Ruff, both bandit checks,
+pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.53-b.1 (`lineage-clusters`). Not pushed.

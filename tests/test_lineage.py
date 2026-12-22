@@ -1,10 +1,11 @@
 """
 tests/test_lineage.py
 
-ROADMAP_v3 §112 (LG2 in part, LG3, LG5-LG9; batch 351): the lineage of the
-papers a research run read -- seeds, the one order for a list of works,
-what the field cites beyond the seeds, the stage after Pass 1, its record
-in the resume point, lineage.json and the report's section.
+ROADMAP_v3 §112 (LG2 in part, LG3, LG5-LG9, batch 351; LG11, LG13 and LG14,
+batch 355): the lineage of the papers a research run read -- seeds, the one
+order for a list of works, what the field cites beyond the seeds, whether
+the seeds are one literature or several, the stage after Pass 1, its record
+in the resume point, lineage.json and the report's sections.
 
 NOTHING HERE TOUCHES THE NETWORK. The stage is driven through the REAL
 `ScholarLookup` with its transport replaced by `_World`, a scripted
@@ -56,12 +57,13 @@ class _World:
     short id; `citers` maps a short id to the short ids citing it, most
     cited first, as OpenAlex sorts them. Records every request."""
 
-    def __init__(self, works, dois, citers, budget_after=None):
+    def __init__(self, works, dois, citers, budget_after=None, refuse=()):
         self.works = {scholar.openalex_id(w["id"]): w for w in works}
         self.dois = dois
         self.citers = citers
         self.sent = []
         self.budget_after = budget_after
+        self.refuse = refuse    # a filter holding one of these is HTTP 400
 
     def __call__(self, path, params):
         self.sent.append((path, dict(params)))
@@ -79,6 +81,8 @@ class _World:
             return self.works[key]
         assert path == "works", path
         filters = params["filter"]
+        if any(part in filters for part in self.refuse):
+            raise scholar.OpenAlexStatus(400, path)
         if filters.startswith("cites:"):
             ids = self.citers.get(filters[len("cites:"):], [])
             rows = [self.works[i] for i in ids]
@@ -138,7 +142,8 @@ CANDIDATES = [{"doi": "10.1111/a", "url": "https://doi.org/10.1111/a", "from": "
 
 def _build(world, candidates=CANDIDATES, **caps):
     caps = {"max_seeds": 10, "citers_per_seed": 20, "field_limit": 15,
-            "field_min_citers": 3, **caps}
+            "field_min_citers": 3, "group_min_share": 0.02,
+            "group_min_works": 5, **caps}
     return lineage.build(_lookup(world), candidates, year=YEAR, **caps)
 
 
@@ -382,6 +387,262 @@ class TestTheStage:
 
 
 # ---------------------------------------------------------------------------
+# ---- One literature or several (LG11) -----------------------------------------
+# ---------------------------------------------------------------------------
+
+def _set(*parts):
+    """{"W<n>"} of ints and ranges."""
+    return {f"W{n}" for part in parts
+            for n in ([part] if isinstance(part, int) else part)}
+
+
+def _read(around, share=0.02, works=5, unanswered=()):
+    return lineage.literatures(around, share, works, unanswered)
+
+
+class TestTheGroups:
+
+    def test_a_link_takes_both_the_count_and_the_share(self):
+        # 5 of 250 is exactly both floors; one work fewer, or one more
+        # around the smaller paper, misses one of them.
+        a = _set(range(1000, 1250))
+        assert len(_read({"W1": a, "W2": _set(range(1245, 1600))})["groups"]) == 1
+        assert len(_read({"W1": a, "W2": _set(range(1246, 1600))})["groups"]) == 2
+        assert len(_read({"W1": a | {"W1"},
+                          "W2": _set(range(1245, 1600))})["groups"]) == 2
+
+    def test_the_share_is_of_the_smaller_paper(self):
+        small, large = _set(range(100)), _set(range(90, 5000))
+        held = _read({"W1": large, "W2": small})
+        assert held["pairs"] == [{"a": "W1", "b": "W2", "shared": 10,
+                                  "share": 0.1, "linked": True}]
+        assert held["groups"] == [["W1", "W2"]]
+
+    def test_links_chain(self):
+        """W1 and W3 share nothing; W2 overlaps both, so all are one."""
+        held = _read({"W1": _set(range(100)), "W3": _set(range(200, 300)),
+                      "W2": _set(range(90, 210))})
+        assert held["groups"] == [["W1", "W3", "W2"]]
+        assert held["between"] == []
+
+    def test_the_largest_group_is_first_then_the_seeds_own_order(self):
+        held = _read({"W1": _set(range(60)), "W2": _set(range(100, 160)),
+                      "W3": _set(range(200, 260)), "W4": _set(range(200, 270))})
+        assert held["groups"] == [["W3", "W4"], ["W1"], ["W2"]]
+
+    def test_too_little_around_a_paper_is_not_standing_apart(self):
+        held = _read({"W4": _set(range(10)), "W1": _set(range(100)),
+                      "W2": _set(range(200, 249)), "W3": _set(range(300, 350))})
+        # W4 is small and first, and linked: being linked is what counts.
+        assert held["groups"] == [["W4", "W1"], ["W3"]]
+        assert held["not_placed"] == ["W2"]
+        assert held["surroundings"] == {"W4": 10, "W1": 100, "W2": 49, "W3": 50}
+
+    def test_a_paper_nobody_answered_for_is_not_standing_apart(self):
+        around = {"W1": _set(range(100)), "W2": _set(range(200, 300))}
+        assert _read(around)["groups"] == [["W1"], ["W2"]]
+        held = _read(around, unanswered={"W2"})
+        assert held["groups"] == [["W1"]] and held["not_placed"] == ["W2"]
+
+    def test_what_lies_between_groups(self):
+        """Near the most groups first, then the most papers, then by id;
+        a paper that was not placed brings nothing."""
+        held = _read({"W1": _set(range(100), 901, 902, 903),
+                      "W2": _set(range(100), 902),
+                      "W6": _set(range(100), 902),
+                      "W3": _set(range(200, 300), 901, 902, 903),
+                      "W4": _set(range(300, 400), 903),
+                      "W5": _set(range(500, 510), 50)})
+        assert held["groups"] == [["W1", "W2", "W6"], ["W3"], ["W4"]]
+        assert held["not_placed"] == ["W5"]
+        assert held["between"] == [
+            {"id": "W903", "groups": [1, 2, 3], "papers": 3},
+            {"id": "W902", "groups": [1, 2], "papers": 4},
+            {"id": "W901", "groups": [1, 2], "papers": 2}]
+
+    def test_the_list_between_is_capped(self):
+        shared = range(900, 900 + lineage.MAX_BETWEEN + 2)
+        held = _read({"W1": _set(range(100), shared),
+                      "W2": _set(range(200, 300), shared)}, works=50)
+        assert len(held["groups"]) == 2
+        assert [e["id"] for e in held["between"]] == [
+            f"W{n}" for n in shared][:lineage.MAX_BETWEEN]
+
+
+def _two_fields(**kwargs):
+    """W1 and W2 in one field, W3 in another. W150 and W151 are cited by
+    all three citers, W300 by one of each field: three works between the
+    fields, under the five a link takes. W150 is read most a year, then
+    W151, then W300."""
+    works = [
+        _work(1, cites=50, refs=range(100, 130), doi="10.1111/a"),
+        _work(2, cites=40, refs=range(100, 130)),
+        _work(3, cites=30, refs=range(200, 230), doi="10.1111/c"),
+        _work(21, cites=9, refs=[*range(100, 160), 300]),
+        _work(22, cites=9, refs=range(100, 160)),
+        _work(23, cites=9, refs=[*range(200, 260), 150, 151, 300]),
+        *[_work(n, cites=5) for n in [*range(100, 130), *range(200, 230)]],
+        _work(150, cites=900), _work(151, cites=90),
+        _work(300, cites=9, title="A bridge")]
+    dois = {"10.1111/a": "W1", "10.48550/arxiv.2005.14165": "W2", "10.1111/c": "W3"}
+    return _World(works, dois, {"W1": ["W21"], "W2": ["W22"], "W3": ["W23"]},
+                  **kwargs)
+
+
+class TestTheComparison:
+
+    def test_two_fields(self):
+        held = _build(_two_fields())["literatures"]
+        assert held["status"] == lineage.COMPARED and held["reason"] is None
+        assert held["groups"] == [["W1", "W2"], ["W3"]]
+        assert held["not_placed"] == []
+        assert held["between"] == [
+            {"id": "W150", "groups": [1, 2], "papers": 3},
+            {"id": "W151", "groups": [1, 2], "papers": 3},
+            {"id": "W300", "groups": [1, 2], "papers": 2}]
+        # The paper, its citer, the 60 works they cite, and W300; W3's
+        # citer also cites W150 and W151.
+        assert held["surroundings"] == {"W1": 63, "W2": 62, "W3": 65}
+
+    def test_the_thresholds_are_the_ones_given(self):
+        assert len(_build(_two_fields(), group_min_works=2)
+                   ["literatures"]["groups"]) == 1
+        assert len(_build(_two_fields(), group_min_works=2, group_min_share=0.05)
+                   ["literatures"]["groups"]) == 2
+
+    def test_a_work_between_groups_is_named_in_the_field_request(self):
+        world = _two_fields()
+        record = _build(world)
+        assert record["works"]["W300"]["title"] == "A bridge"
+        naming = [p["filter"] for _, p in world.lists()][-1]
+        assert naming == "openalex_id:W150|W151|W300"
+        # Three lookups, three citer lists, the references, the citers'
+        # references, and that one.
+        assert len(world.sent) == 9
+
+    def test_naming_it_moves_no_standing_in_the_field_list(self):
+        works = _build(_two_fields())["works"]
+        assert [works[w]["standing"] for w in ("W150", "W151")] == [1.0, 0.0]
+        assert "standing" not in works["W300"]
+
+    def test_a_stopped_lookup_compares_nothing(self):
+        """Without the citers' references half of the measured topics came
+        apart, so a missing answer must not read as a separate literature."""
+        record = _build(_two_fields(budget_after=7))
+        held = record["literatures"]
+        assert held["status"] == lineage.NOT_COMPARED and held["groups"] == []
+        assert "daily budget is spent" in held["reason"]
+        assert "hardly overlap" not in lineage.trace_line(record)
+        text = lineage.section(record)
+        assert text.startswith(lineage.LITERATURE_HEADING)
+        assert "Not compared: OpenAlex stopped answering part way" in text
+
+    def test_a_budget_spent_on_the_names_leaves_the_comparison(self):
+        record = _build(_two_fields(budget_after=8))
+        assert record["status"] == lineage.STOPPED
+        assert record["literatures"]["status"] == lineage.COMPARED
+        assert record["literatures"]["groups"] == [["W1", "W2"], ["W3"]]
+        assert "OpenAlex work W300" in lineage.section(record)
+
+    @pytest.mark.parametrize("refused", ["cites:W3", "W23"])
+    def test_a_paper_whose_citers_went_unanswered_is_not_placed(self, refused):
+        """An HTTP 400 is about one request and ends nothing, so the rest
+        is still compared: the citer list, or what the citers cite."""
+        world = _two_fields(refuse=[refused])
+        works = world.works["W3"]
+        works["referenced_works"] = [_w(n) for n in range(200, 260)]
+        record = _build(world)
+        assert record["status"] == lineage.COMPLETE
+        held = record["literatures"]
+        assert held["surroundings"]["W3"] >= lineage.MIN_SURROUNDINGS
+        assert "W3" in held["not_placed"]
+
+    def test_one_paper_has_nothing_to_be_compared_with(self):
+        record = _build(_two_fields(), candidates=CANDIDATES[:1])
+        assert record["literatures"]["status"] == lineage.ONE_PAPER
+        assert "nothing to compare it with" in lineage.section(record)
+
+    def test_no_seed_no_comparison(self):
+        record = _build(_two_fields(), candidates=[])
+        assert record["literatures"] is None
+        assert lineage.section(record) == ""
+
+
+class TestTheLiteratureSection:
+
+    def _with(self, candidates=None, **held):
+        record = _build(_two_fields())
+        record["candidates"] = candidates or record["candidates"]
+        record["literatures"].update(held)
+        return lineage.literature_section(record)
+
+    def test_several(self):
+        text = self._with()
+        assert text.startswith(lineage.LITERATURE_HEADING + "\n\nThe 3 papers "
+                               "this run read or cited were compared")
+        assert "**2 groups whose citations hardly overlap**" in text
+        assert ("Group 1 (2 papers):\n\n- *Work 1* (2020, A Journal). "
+                "<https://doi.org/10.1111/a>\n- *Work 2*") in text
+        assert "Group 2 (1 paper):\n\n- *Work 3*" in text
+        assert ("- *A bridge* (2020, A Journal). <https://openalex.org/W300> "
+                "Near groups 1 and 2.") in text
+        assert "not evidence for any claim above" in text
+        assert "Not placed" not in text
+
+    def test_three_groups_are_all_named(self):
+        text = self._with(between=[{"id": "W300", "groups": [1, 2, 3],
+                                    "papers": 3}])
+        assert "Near groups 1, 2 and 3." in text
+
+    def test_one_says_what_it_cannot_show(self):
+        """LG13: one literature is said too, since a run whose sources all
+        cite one another is the circularity §112 is about."""
+        text = self._with(groups=[["W1", "W2", "W3"]], between=[])
+        assert "They are **one connected literature**" in text
+        assert "does not cite would not show here" in text
+        assert "Group 1" not in text and "where they may meet" not in text
+
+    def test_not_placed(self):
+        text = self._with(groups=[["W1", "W2"]], between=[], not_placed=["W3"])
+        assert "Not placed, because OpenAlex holds too few works" in text
+        assert text.index("Not placed") < text.index("- *Work 3*")
+
+    def test_too_little_to_say(self):
+        text = self._with(groups=[["W1"]], between=[], not_placed=["W2", "W3"])
+        assert "too little around them to say" in text
+        assert "literature**" not in text and "Not placed" not in text
+
+    def test_the_papers_left_out_are_counted(self):
+        assert "3 of the 9 papers this run read or cited were compared" in \
+            self._with(candidates=9)
+
+    def test_a_title_cannot_write_markdown(self):
+        record = _build(_two_fields())
+        record["works"]["W3"]["title"] = "[click](javascript:x)"
+        assert r"*\[click\](javascript:x)*" in lineage.literature_section(record)
+
+    def test_a_record_an_older_build_kept_has_none(self):
+        record = _build(_two_fields())
+        del record["literatures"]
+        assert lineage.literature_section(record) == ""
+        assert lineage.section(record).startswith(lineage.HEADING)
+        assert "seeds are" not in lineage.trace_line(record)
+
+    def test_it_comes_before_what_the_field_cites(self):
+        text = lineage.section(_build(_two_fields()))
+        assert 0 == text.index(lineage.LITERATURE_HEADING) < \
+            text.index("\n\n" + lineage.HEADING)
+
+    def test_the_trace_line(self):
+        record = _build(_two_fields())
+        assert lineage.trace_line(record).endswith(
+            "The seeds fall into 2 groups whose citations hardly overlap.")
+        record["literatures"]["groups"] = [["W1", "W2", "W3"]]
+        assert lineage.trace_line(record).endswith(
+            "The seeds are one connected literature.")
+
+
+# ---------------------------------------------------------------------------
 # ---- What a person reads ------------------------------------------------------
 # ---------------------------------------------------------------------------
 
@@ -395,7 +656,7 @@ class TestTheWords:
         assert lineage.trace_line({}) == ""
 
     def test_the_section(self):
-        text = lineage.section(_build(_world()))
+        text = lineage.field_section(_build(_world()))
         assert text.startswith(lineage.HEADING + "\n\n")
         assert ("- *A field's landmark* (1995, A Journal). "
                 "<https://openalex.org/W31> Cited by 4 of the 5.") in text
@@ -470,6 +731,8 @@ class TestThePipeline:
         assert run.final_report.rstrip().endswith(
             f"in `{lineage.FILENAME}`.")
         assert lineage.HEADING in run.final_report
+        assert run.final_report.index(lineage.LITERATURE_HEADING) < \
+            run.final_report.index(lineage.HEADING)
 
     def test_no_pass_is_handed_it(self, mocker, monkeypatch):
         """LG7: the record is the harness's, and no pass input carries it."""
@@ -495,17 +758,23 @@ class TestThePipeline:
         monkeypatch.setattr(config, "LINEAGE_CITERS_PER_SEED", 2)
         monkeypatch.setattr(config, "LINEAGE_FIELD_WORKS", 1)
         monkeypatch.setattr(config, "LINEAGE_FIELD_MIN_CITERS", 1)
+        monkeypatch.setattr(config, "LINEAGE_GROUP_MIN_SHARE", 0.5)
+        monkeypatch.setattr(config, "LINEAGE_GROUP_MIN_WORKS", 7)
         run = _go(mocker, monkeypatch, _world())
         assert [s["id"] for s in run.lineage["seeds"]] == ["W1"]
         assert run.lineage["seeds"][0]["citers"] == ["W21", "W22"]
         assert run.lineage["field"] == [{"id": "W31", "citers": 2}]
         assert run.lineage["caps"] == {"max_seeds": 1, "citers_per_seed": 2,
-                                       "field_works": 1, "field_min_citers": 1}
+                                       "field_works": 1, "field_min_citers": 1,
+                                       "group_min_share": 0.5,
+                                       "group_min_works": 7,
+                                       "group_min_surroundings": 50}
 
     def test_the_run_settings_record_the_caps(self):
         from core.reasoning import run_settings
         for name in ("LINEAGE_MAX_SEEDS", "LINEAGE_CITERS_PER_SEED",
-                     "LINEAGE_FIELD_WORKS", "LINEAGE_FIELD_MIN_CITERS"):
+                     "LINEAGE_FIELD_WORKS", "LINEAGE_FIELD_MIN_CITERS",
+                     "LINEAGE_GROUP_MIN_SHARE", "LINEAGE_GROUP_MIN_WORKS"):
             assert name in run_settings._SOURCE_POLICY
 
 

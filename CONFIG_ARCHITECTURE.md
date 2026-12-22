@@ -803,8 +803,8 @@ asks OpenAlex through the run's own lookup, so each of these bounds
 requests the run spends of the same budget Pass 3a's scoring spends.
 Measured keyless (2026-12-20): a seed's record costs no credit, a list
 request one, and five seeds at these numbers took about six of the
-1,000 a day. Run settings record all four, because two runs that
-differ in them list different works.
+1,000 a day. Run settings record them all, because two runs that
+differ in them list different works or groups.
 
 ### `lineage_max_seeds`
 
@@ -830,6 +830,36 @@ does. 0 lists none and still writes `lineage.json`.
 How many of the kept citers must cite a work before it is listed. At
 three, five seeds' 58 citers left 433 candidates; the list is the
 most cited of them, so this is a floor, not the cut.
+
+### `lineage_group_min_share` and `lineage_group_min_works`
+
+When two of the run's papers count as one literature (LG11): the works
+around them -- a paper, its references, its kept citers and what those
+cite -- share at least `lineage_group_min_works`, and at least
+`lineage_group_min_share` of the smaller set. Both must hold.
+
+**Change them only to experiment** (LG14, the owner's choice: keys, with
+this said). They are measured values rather than preferences, and no
+others are supported. Over 24 topics of six papers each, how many
+topics stayed in one group, and how many of 132 pairs of topics stayed
+apart when put together:
+
+| share | 1 work | 3 works | 5 works | 10 works | 20 works |
+|---|---|---|---|---|---|
+| 0 | 23, 35 | 23, 92 | 23, 101 | 23, 113 | 18, 126 |
+| 0.01 | 23, 112 | 23, 118 | 23, 119 | 23, 121 | 18, 127 |
+| 0.015 | 22, 115 | 22, 123 | 22, 125 | 22, 126 | 16, 128 |
+| **0.02** | 22, 120 | 22, 125 | **22, 129** | 22, 129 | 16, 129 |
+| 0.03 | 22, 124 | 22, 127 | 22, 130 | 22, 130 | 16, 130 |
+| 0.05 | 20, 128 | 20, 129 | 20, 131 | 20, 131 | 16, 131 |
+| 0.1 | 15, 131 | 15, 131 | 15, 131 | 15, 131 | 13, 131 |
+
+So from 0.015 to 0.03 with 3 to 10 works the groups hardly change, and
+outside that they stop being reliable, in a known direction: lower,
+unrelated fields run together; at 0.05, or at 20 works, one subject
+breaks into pieces. Groups from two runs with different values cannot
+be compared. `lineage.json` records both, and every pair's overlap, so
+a reader can see how near a pair was to the line.
 
 ## Reasoning effort (ROADMAP_v2 §16; default changed batch 25, #139)
 
