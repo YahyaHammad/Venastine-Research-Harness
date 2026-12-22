@@ -117,14 +117,24 @@ def run(argv, **kwargs):
     subprocess.run(argv, check=True, **kwargs)  # nosec B603 - explicit interpreter and argument list, no shell
 
 
+def full_paths(path):
+    """PATH without the entries read against the current directory: empty ones,
+    `.`, and any other that is not a full path (ROADMAP_v3 §146, BN10)."""
+    if not _is_windows():
+        return ":".join(entry for entry in path.split(":") if entry.startswith("/"))
+    entries = re.findall(r'(?:[^;"]|"[^"]*"?)+', path)
+    return ";".join(entry for entry in entries
+                    if re.match(r"[A-Za-z]:[\\/]|[\\/]{2}", entry.replace('"', "")))
+
+
 def find_program(name, path=None):
     """shutil.which, never answering from the current directory on Windows.
 
     Python 3.11's looks there first whatever NoDefaultCurrentDirectoryInExePath
     says, unless the path it is given already names it. Naming it last puts
     PATH first; an answer from it is then dropped (ROADMAP_v3 §146, BN8). The
-    harness's own copy is security/program_lookup.py, which this file, run
-    before anything is installed, cannot import.
+    harness's own copy of both rules is security/program_lookup.py, which this
+    file, run before anything is installed, cannot import.
     """
     if not _is_windows():
         return shutil.which(name, path=path)
@@ -413,6 +423,10 @@ def install(ref, root, bin_dir, modify_path=False, uv=None):
 
 
 def main(argv=None):
+    # Read by every lookup below and inherited by every child.
+    searched = full_paths(os.environ.get("PATH", "")) or full_paths(os.defpath)
+    if searched:  # an empty PATH would itself name the current directory
+        os.environ["PATH"] = searched
     if _is_windows():
         # Prevent child processes from resolving bare executables out of an
         # untrusted current directory. find_program is the same for `uv`.

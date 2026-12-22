@@ -1,5 +1,5 @@
-"""ROADMAP_v3 §146 (BN1-BN9), batches 334 and 358: on Windows, a program named
-without a folder is never found in the current folder.
+"""ROADMAP_v3 §146 (BN1-BN10), batches 334, 358 and 359: a program named without
+a folder is never found in the current folder.
 
 Windows' CreateProcess and Python's `shutil.which` both look in the current
 folder before PATH unless `NoDefaultCurrentDirectoryInExePath` is in the
@@ -14,6 +14,9 @@ Batch 358 added the two places the variable alone did not reach: Python
 answer is checked on every Python and system), and an MCP server, which the
 SDK starts without it. compat.yml runs this file on Windows with Python 3.11,
 where batch 334's own test had been failing unseen.
+
+Batch 359 (BN10) closed the way back in through PATH, which can name the
+current folder on any system: `TestPathKeepsOnlyFullPaths` runs everywhere.
 """
 
 import asyncio
@@ -190,17 +193,15 @@ class TestWhichFollowsTheVariable:
         monkeypatch.delenv(VARIABLE)
         assert self.which("both") == _which_311("both")
 
-    def test_a_path_naming_the_current_folder_is_the_users(
-            self, two_folders, monkeypatch):
-        """§146's gap register: the harness does not edit PATH. The place PATH
-        gives the folder is kept as well."""
-        monkeypatch.setenv(
-            "PATH", os.pathsep.join([os.curdir, str(two_folders)]))
-        assert self.which("both") == os.path.join(os.curdir, "both")
-        monkeypatch.setenv(
-            "PATH", os.pathsep.join([str(two_folders), os.curdir]))
-        assert self.which("both") == str(two_folders / "both")
-        assert self.which("here") == os.path.join(os.curdir, "here")
+    def test_a_path_handed_to_it_may_name_the_current_folder(
+            self, two_folders):
+        """As 3.12 answers it, and in the place it was given. This process's
+        own PATH never does (BN10)."""
+        first = os.pathsep.join([os.curdir, str(two_folders)])
+        assert self.which("both", path=first) == os.path.join(os.curdir, "both")
+        last = os.pathsep.join([str(two_folders), os.curdir])
+        assert self.which("both", path=last) == str(two_folders / "both")
+        assert self.which("here", path=last) == os.path.join(os.curdir, "here")
 
     def test_what_is_not_a_bare_program_name_is_left_alone(self, two_folders):
         named = os.path.join(os.curdir, "both")
@@ -211,6 +212,132 @@ class TestWhichFollowsTheVariable:
         monkeypatch.setenv("PATH", "")
         assert self.which("here") is None
         assert self.which("here", path="") is None
+
+
+#: PATH as someone might have it, and what BN10 leaves of it.
+_WINDOWS_PATHS = {
+    r"C:\a;D:/b;\\server\share\c;\\?\C:\d": r"C:\a;D:/b;\\server\share\c;\\?\C:\d",
+    r"C:\a;": r"C:\a",
+    r";C:\a;;D:\b;;": r"C:\a;D:\b",
+    r".;C:\a;.\;./;..\x;bin;node_modules\.bin": r"C:\a",
+    r"C:;C:bin;\tools;%USERPROFILE%\bin;~\bin; ": "",
+    r'"";".";"bin";"C:\a;b";C:\c': r'"C:\a;b";C:\c',
+    "": "",
+}
+_POSIX_PATHS = {
+    "/usr/bin:/bin": "/usr/bin:/bin",
+    "/usr/bin:": "/usr/bin",
+    ":/usr/bin::/bin": "/usr/bin:/bin",
+    ".:/usr/bin:./:../x:bin:./node_modules/.bin:~/bin: ": "/usr/bin",
+    "": "",
+}
+
+
+class TestPathKeepsOnlyFullPaths:
+    """BN10, on every system."""
+
+    def test_the_rule(self):
+        for path, kept in _WINDOWS_PATHS.items():
+            assert program_lookup.full_paths(path, True) == kept, path
+        for path, kept in _POSIX_PATHS.items():
+            assert program_lookup.full_paths(path, False) == kept, path
+
+    @pytest.fixture
+    def program(self, tmp_path, monkeypatch):
+        """`demo-program` in the current folder and in `tools` inside it, and
+        not on PATH. Returns whether a lookup and a start find one."""
+        launch, elsewhere = tmp_path / "launch", tmp_path / "elsewhere"
+        (launch / "tools").mkdir(parents=True)
+        elsewhere.mkdir()
+        for folder in (launch, launch / "tools"):
+            if os.name == "nt":
+                shutil.copyfile(_hostname_exe(), folder / "demo-program.exe")
+            else:
+                script = folder / "demo-program"
+                script.write_text("#!/bin/sh\n", encoding="utf-8")
+                script.chmod(0o755)
+        monkeypatch.chdir(launch)
+        _unset(monkeypatch)
+
+        def found(*entries):
+            monkeypatch.setenv(
+                "PATH", os.pathsep.join([*entries, str(elsewhere)]))
+            program_lookup.keep_current_folder_out()
+            try:
+                subprocess.run(["demo-program"], capture_output=True, timeout=60)  # nosec B603 B607 - the bare name IS the test
+                started = True
+            except FileNotFoundError:
+                started = False
+            return shutil.which("demo-program") is not None, started
+        return found
+
+    @pytest.mark.parametrize(
+        "entry", ["", os.curdir, os.curdir + os.sep, "./", "tools",
+                  os.path.join(os.curdir, "tools")])
+    def test_a_program_beside_the_harness_is_not_found_through_path(
+            self, program, entry, monkeypatch):
+        assert program(entry) == (False, False)
+        with monkeypatch.context() as without:
+            without.setattr(program_lookup, "_keep_full_paths", lambda: None)
+            # The start alone: on Python 3.11 BN6's `which` already refuses an
+            # answer from the current folder, however PATH spells it.
+            assert program(entry)[1], "the control started nothing"
+
+    def test_one_on_a_full_path_is(self, program):
+        assert program("", str(Path.cwd() / "tools")) == (True, True)
+
+    def _path_after(self, monkeypatch, path):
+        _unset(monkeypatch)
+        monkeypatch.setenv("PATH", "recorded")
+        if path is None:
+            monkeypatch.delenv("PATH")
+        else:
+            monkeypatch.setenv("PATH", path)
+        program_lookup.keep_current_folder_out()
+        return os.environ.get("PATH")
+
+    def test_nothing_left_falls_back_to_pythons_own_default(self, monkeypatch):
+        """An empty PATH would itself be an empty entry."""
+        default = program_lookup.full_paths(os.defpath, os.name == "nt")
+        assert default
+        for path in (os.curdir, os.pathsep, "bin"):
+            assert self._path_after(monkeypatch, path) == default, path
+
+    def test_a_path_that_is_not_set(self, monkeypatch):
+        """Python's default is safe on POSIX, and stays unwritten; on Windows
+        it begins with the current folder."""
+        after = self._path_after(monkeypatch, None)
+        assert after == (
+            program_lookup.full_paths(os.defpath, True)
+            if os.name == "nt" else None)
+
+    def test_the_installer_holds_the_same_rule(self, monkeypatch):
+        for windows, paths in ((True, _WINDOWS_PATHS), (False, _POSIX_PATHS)):
+            monkeypatch.setattr(install, "_is_windows", lambda w=windows: w)
+            for path, kept in paths.items():
+                assert install.full_paths(path) == kept, path
+
+    def test_the_installer_never_writes_an_empty_path(self, two_folders,
+                                                      monkeypatch):
+        monkeypatch.setattr(install, "install", lambda *args, **kwargs: None)
+        monkeypatch.setattr(install, "full_paths", lambda path: "")
+        assert install.main([]) == 0
+        assert os.environ["PATH"] == str(two_folders)
+
+    def test_the_installer_looks_nothing_up_before_it(self, two_folders,
+                                                      monkeypatch):
+        """`main` cleans PATH for every lookup and child after it."""
+        chosen = []
+        monkeypatch.setattr(
+            install, "install",
+            lambda *args, uv, **kwargs: chosen.append((uv, os.environ["PATH"])))
+        name = "uv.exe" if os.name == "nt" else "uv"
+        (Path.cwd() / name).write_text("", encoding="utf-8")
+        (Path.cwd() / name).chmod(0o755)
+        monkeypatch.setenv("PATH", os.pathsep.join(
+            ["", os.curdir, str(two_folders), ""]))
+        assert install.main([]) == 0
+        assert chosen == [(None, str(two_folders))]
 
 
 @windows_only
@@ -471,7 +598,8 @@ sys.addaudithook(hook)
 sys.path.insert(0, {repo!r})
 import main
 print("RECORD" + json.dumps({{"starts": starts, "after": os.environ.get(VARIABLE),
-                             "found": shutil.which("whoami")}}))
+                             "found": shutil.which("whoami"),
+                             "path": os.environ["PATH"]}}))
 """
 
 
@@ -485,14 +613,18 @@ class TestTheHarnessSetsItFirst:
         if os.name == "nt":
             shutil.copyfile(_hostname_exe(), launch / "whoami.exe")
         script = _IMPORT_MAIN.format(variable=VARIABLE, repo=str(REPO))
+        env = _scratch_env(tmp_path)
+        full = program_lookup.full_paths(env["PATH"], os.name == "nt")
+        env["PATH"] = os.pathsep.join(["", os.curdir, "bin", full])
         result = subprocess.run(  # nosec B603 - this interpreter, a fixed script
             [sys.executable, "-c", script], cwd=launch,
-            env=_scratch_env(tmp_path), capture_output=True, text=True,
+            env=env, capture_output=True, text=True,
             timeout=300)
         lines = [line for line in result.stdout.splitlines()
                  if line.startswith("RECORD")]
         assert lines, result.stdout + result.stderr
         record = json.loads(lines[-1][len("RECORD"):])
+        assert record["path"] == full  # BN10
         if os.name == "nt":
             assert record["starts"], "nothing was started at import to check"
             assert [value for _, value in record["starts"]] == \
@@ -510,16 +642,17 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 cp.spawnSync = (cmd) => {
   fs.writeFileSync(process.env.LOOKUP_RECORD, JSON.stringify({
-    cmd, value: process.env.NoDefaultCurrentDirectoryInExePath ?? null }));
+    cmd, value: process.env.NoDefaultCurrentDirectoryInExePath ?? null,
+    path: process.env.PATH ?? null }));
   process.exit(0);
 };
 syncBuiltinESMExports();
 """
 
 
-def test_the_npm_launcher_sets_it_before_it_looks_for_python(tmp_path):
-    """BN2. The launcher's first start is a bare `py` or `python3` from the
-    launch folder; a preloaded module records the variable at that moment."""
+def _launchers_first_start(tmp_path, path=None) -> dict:
+    """What the npm launcher's first start is and the environment it has,
+    started with PATH as *path*."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not on PATH")
@@ -530,11 +663,28 @@ def test_the_npm_launcher_sets_it_before_it_looks_for_python(tmp_path):
     launch.mkdir()
     env = _scratch_env(tmp_path)
     env["LOOKUP_RECORD"] = str(record)
+    if path is not None:
+        env["PATH"] = path
     result = subprocess.run(  # nosec B603 - node and the repo's launcher
         [node, "--import", recorder.as_uri(),
          str(REPO / "bin" / "venastine.mjs"), "--venastine-doctor"],
         cwd=launch, env=env, capture_output=True, text=True, timeout=120)
     assert record.exists(), result.stdout + result.stderr
-    seen = json.loads(record.read_text(encoding="utf-8"))
+    return json.loads(record.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("path", [
+    os.pathsep.join(_WINDOWS_PATHS if os.name == "nt" else _POSIX_PATHS),
+    os.pathsep.join(["", os.curdir, "bin"])], ids=["mixed", "nothing left"])
+def test_the_npm_launcher_holds_path_to_the_same_rule(tmp_path, path):
+    """BN10, in JavaScript: the first program it looks up is Python."""
+    kept = program_lookup.full_paths(path, os.name == "nt")
+    assert _launchers_first_start(tmp_path, path)["path"] == (kept or None)
+
+
+def test_the_npm_launcher_sets_it_before_it_looks_for_python(tmp_path):
+    """BN2. The launcher's first start is a bare `py` or `python3` from the
+    launch folder; a preloaded module records the variable at that moment."""
+    seen = _launchers_first_start(tmp_path)
     assert not os.path.isabs(seen["cmd"]), seen
     assert seen["value"] == ("1" if os.name == "nt" else None)

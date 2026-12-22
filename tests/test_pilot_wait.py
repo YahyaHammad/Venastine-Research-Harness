@@ -284,6 +284,30 @@ class TestPump:
 # ---- The stall-vs-fail fixture --------------------------------------------
 # ---------------------------------------------------------------------------
 
+def test_a_pause_is_not_cut_short_on_a_busy_loop():
+    """Batch 359. What a pause sleeps for, on a loop that is never idle: on
+    Windows with Python 3.11 every one of these was short, by up to 14 ms,
+    until conftest gave the loop a finer clock."""
+    async def measure() -> list:
+        spinning = True
+
+        async def spin():
+            while spinning:
+                await asyncio.sleep(0)
+
+        busy = asyncio.ensure_future(spin())
+        took = []
+        for _ in range(10):
+            start = time.perf_counter()
+            await asyncio.sleep(0.02)
+            took.append(time.perf_counter() - start)
+        spinning = False
+        await busy
+        return took
+
+    assert min(asyncio.run(measure())) >= 0.019
+
+
 def test_the_approval_timeout_is_shrunk_for_tests():
     """`shrink_approval_timeout` has no other pin, by its nature.
 

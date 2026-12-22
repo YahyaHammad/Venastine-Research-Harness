@@ -4679,7 +4679,9 @@ class TestTheModalsSubjectIsOnScreen:
             await pilot.pause()
             focused = app.screen.focused
             await pilot.press("end")
-            await pilot.pause()
+            # The scroll is animated, so where it LANDS is waited for: one
+            # pause read it a row into the move (batch 359).
+            await settle(pilot, lambda: box.scroll_offset.y == reachable)
             landed = box.scroll_offset.y
             app.screen.dismiss(False)
             await pilot.pause()

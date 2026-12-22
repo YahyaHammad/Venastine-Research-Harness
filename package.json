@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.3.55-b.1.program-lookup-on-path.r5b71695bb4b3",
+  "version": "0.3.55-b.2.program-lookup-on-path.r5b71695bb4b3",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",

@@ -38109,3 +38109,50 @@ here. The integration tests, run on 3.11: 10 passed, and the bundle image's skip
 both bandit checks, pip-audit on both requirements files and gitleaks are clean.
 
 The version is 0.3.55-b.1 (`program-lookup-on-path`). Not pushed.
+
+## Batch 359 -- PATH keeps only its full paths, and a sidebar test waits for what it reads (ROADMAP_v3 §146, BN10) (2026-12-23)
+
+**The owner's answer to two things batch 358 had left:** close what §146's gap register recorded about PATH, and find
+out why `test_a_panel_that_grows_is_laid_out_again` fails, since either it or the panel is wrong.
+
+**The test was wrong; the panel is not.** The failure was `8 == (0 + 2)`: the panel ended at the right height, and
+the height read before it grew was 0. The panel was measured by itself first, 25 rounds in each of four processes, two on
+each Python: it settled at the right height every time, after a start, after growing, after a burst of redraws
+with no wait between them, and after being cleared and started again. The first reading, after one
+`pilot.pause()`, was 0 in 6 of 50 rounds on 3.11 and in none of 50 on 3.13.
+
+**Why only there.** The next full run on 3.11 failed two other tests instead, a modal's scroll read a row into its
+move and a thread view read before it was filled, and both fail on main too. asyncio runs a timer that is due
+within one step of its clock. Before Python 3.13 that clock steps in 15.6 ms on Windows, so on a loop with work to do a 20
+ms sleep lasted 6 to 17 ms on 3.11, 100 of 100 of them short, and 20 on 3.13. `pilot.pause()` is a 20 ms sleep.
+The three tests on main failed 10 times in 27 runs on 3.11, and not once in 27 with the finer clock and
+nothing else changed.
+
+**So two repairs, and either is enough for these three.** `tests/conftest.py` gives the suite's event loops the
+finer clock where theirs is coarse, for the tests nobody has seen fail yet, and a test holds it. And the three
+tests wait with `settle` for what they read, as TECHNICAL_DEBT 8 has it: with the panel's layout switched off the
+first still fails. The product is not changed: a timer 15 ms early harms nothing there.
+
+**PATH, measured, was a wider way back than the register said.** Not only an empty entry or `.`, and not only on
+Windows: `.\`, `"."` and `C:` do it for one lookup or another, and on Linux an empty entry does it for all of them.
+§146 has the table. With such a PATH the TUI ran the launch folder's `git` on 3.13 too.
+
+**Decided with the owner:** every relative entry goes, so `./node_modules/.bin` with them, not only those that are
+the current folder itself (BN10). A tool reached only that way is no longer found by bare name in a command run on
+the host.
+
+**Built.** `keep_current_folder_out()` first holds this process's PATH to `full_paths`, on every system. The npm
+launcher and the installer look programs up before that module can run, so each has the rule itself, and one
+table of entries is read against all three.
+
+**Checked.** 15 new tests, on Windows with both Pythons and in WSL. 68 reverts against a green control, batch 358's
+among them: 53 on Windows with 3.11 and 15 on Linux, all killed.
+
+The full suite on Windows, with `AGENT_WORKSPACE` unset: 14171 passed, 159 skipped on Python 3.13; 14169 passed,
+161 skipped on 3.11, twice, with none of the three failures left. On Linux with Python 3.11 and the pinned packages: 14257
+passed, 71 skipped, 2 failed, both in `test_confine.py` and both the same on main there, where the packages sit in a
+virtual environment. The integration tests, run on 3.11 before the clock repair: 10 passed, and the bundle image's
+skipped for want of Docker. Ruff, both bandit checks and gitleaks are clean. pip-audit now reports `pypdf` 6.21.4
+(CVE-2026-150312, published 2026-12-22, after batch 358's clean run); the pin moves on a branch of its own.
+
+The version is 0.3.55-b.2 (`program-lookup-on-path`).

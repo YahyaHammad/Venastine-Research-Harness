@@ -1,8 +1,8 @@
 """
 security/program_lookup.py
 
-ROADMAP_v3 §146 (BN1-BN9). Where Windows looks for a program named without
-a folder.
+ROADMAP_v3 §146 (BN1-BN10). Where a program named without a folder is looked
+for: on PATH, and never in the current folder.
 
 Given a bare name such as `docker`, `git` or `pwsh`, Windows' CreateProcess
 looks in the parent's current folder before it reads PATH, and on Windows
@@ -34,11 +34,19 @@ TWO PLACES THE VARIABLE ALONE DOES NOT REACH, both found in batch 358:
     `node` ran the launch folder's copy, on every Python. `server_env` adds
     it to what the SDK is given (BN7).
 
+AND PATH ITSELF CAN NAME THE CURRENT FOLDER, on any system (BN10, batch 359):
+an empty entry, a `;;` or a `;` at the end, means it, as `.` does, and
+`./node_modules/.bin` names a folder inside it. So this process's PATH keeps
+its full paths and drops the rest, before anything is looked up. The user's
+own settings are not touched. `bin/venastine.mjs` and `scripts/install.py`
+run without this module and each hold the same rule.
+
 Stdlib only, and nothing at import: this module is imported first.
 """
 
 import functools
 import os
+import re
 import shutil
 import sys
 
@@ -51,15 +59,54 @@ VARIABLE = "NoDefaultCurrentDirectoryInExePath"
 WHICH_IGNORES_IT = sys.version_info < (3, 12)
 
 
-def keep_current_folder_out() -> bool:
-    """On Windows, set VARIABLE in this process's environment so that no
-    program named without a folder is found in the current folder (BN1), and
-    on Python 3.11 have `shutil.which` follow it (BN6).
+#: Windows' PATH, entry by entry. A quoted one may hold a `;`.
+_WINDOWS_ENTRY = re.compile(r'(?:[^;"]|"[^"]*"?)+')
 
-    Returns whether it set anything. Elsewhere it does nothing: a POSIX
-    lookup reads PATH alone (§146's gap register names the PATH entry that
-    would change that).
+#: A path from its drive or its server. `\tools` is neither: it is on
+#: whichever drive the current folder is on.
+_WINDOWS_FULL = re.compile(r"[A-Za-z]:[\\/]|[\\/]{2}")
+
+
+def full_paths(path: str, windows: bool) -> str:
+    """PATH with the entries that are not full paths left out (BN10).
+
+    Everything else is read against the current folder: an empty entry and
+    `.` are that folder, and `bin`, `C:` or an unexpanded `~/bin` name one
+    inside it or beside it. Quotes are looked through on Windows, where
+    `cmd.exe` and Node read a quoted entry (measured); the entry is kept as
+    it was written.
     """
+    if windows:
+        return ";".join(entry for entry in _WINDOWS_ENTRY.findall(path)
+                        if _WINDOWS_FULL.match(entry.replace('"', "")))
+    return ":".join(entry for entry in path.split(":")
+                    if entry.startswith("/"))
+
+
+def _keep_full_paths() -> None:
+    """Hold this process's PATH to `full_paths` (BN10).
+
+    A PATH that is unset, or that has nothing left, falls back to Python's
+    own default, held to the same rule: on Windows that default begins with
+    the current folder. PATH is written only when that changes it.
+    """
+    windows = os.name == "nt"
+    before = os.environ.get("PATH") or os.defpath
+    after = full_paths(before, windows) or full_paths(os.defpath, windows)
+    if after != os.environ.get("PATH", before):
+        os.environ["PATH"] = after
+
+
+def keep_current_folder_out() -> bool:
+    """Keep the current folder out of every lookup of a program named
+    without a folder: on every system by what PATH holds (BN10), on Windows
+    by VARIABLE too (BN1), and there on Python 3.11 by a `shutil.which` that
+    follows it (BN6).
+
+    Returns whether it set VARIABLE, which means nothing off Windows, where
+    a lookup reads PATH alone.
+    """
+    _keep_full_paths()
     if os.name != "nt":
         return False
     os.environ[VARIABLE] = "1"
@@ -80,7 +127,8 @@ def following_the_variable(original):
     The search stays the standard library's own -- PATHEXT, the access check
     and the order are not copied here. What 3.12 leaves alone is left alone:
     a command that names a folder, a mode that does not ask for a program,
-    and a PATH that names the current folder itself.
+    and a path handed to it that names the current folder itself. This
+    process's own PATH names it nowhere (BN10).
     """
     @functools.wraps(original)
     def which(cmd, mode=os.F_OK | os.X_OK, path=None):

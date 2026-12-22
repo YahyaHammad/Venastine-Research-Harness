@@ -169,10 +169,14 @@ other name.
 | **The npm doctor says a launch-folder file is not imported** | ~~`test_a_local_file_is_said_to_be_imported`~~ → `test_a_local_file_is_said_not_to_be_imported` | LI2 |
 | **13000 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 9 of `TestTheLaunchFoldersFileIsNamedNotImported` |
 
-## A program named without a folder is never found in the current folder (batches 334 and 358, ROADMAP_v3 §146)
+## A program named without a folder is never found in the current folder (batches 334, 358 and 359, ROADMAP_v3 §146)
 
 | Change | Test | Fix |
 |---|---|---|
+| **Importing `main.py`, and the installer's `main`, rewrite this process's PATH** | none changed | Batch 359 (BN10). Only entries that are not full paths go. A test that puts a relative one there to be found calls no `keep_current_folder_out()` after it, or uses a full path. One that pretends to be Windows on POSIX has no full path by that rule, so the installer writes nothing then |
+| **Three copies of one rule for PATH** | `test_the_rule`, `test_the_installer_holds_the_same_rule`, `test_the_npm_launcher_holds_path_to_the_same_rule` | Batch 359 (BN10). A change to one is a change to all three and to the tables they are read against |
+| **On Windows before Python 3.13 the suite's event loops read `time.perf_counter()`** | `test_a_pause_is_not_cut_short_on_a_busy_loop` | Batch 359. `conftest.py` replaces `BaseEventLoop.time` and the loop's clock resolution there, and nowhere else. A test that compares `loop.time()` with `time.monotonic()` reads two clocks on that platform |
+| **14330 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 15 batch 359 adds to `test_program_lookup.py`, and 1 to `test_pilot_wait.py` |
 | **On Windows with Python 3.11, importing `main.py` replaces `shutil.which`** | none changed | Batch 358 (BN6). It answers as before while the variable is unset. A test that calls `keep_current_folder_out()` itself records `shutil.which` through monkeypatch first, as `_unset` in `test_program_lookup.py` does, or leaves the replacement for every later test |
 | **On Windows an MCP server's `env` is never empty** | none changed | Batch 358 (BN7). `StdioServerParameters` carries `NoDefaultCurrentDirectoryInExePath` beside the entry's own names. A test comparing the whole of it allows for that, and does not patch `os.name` for longer than the call |
 | **The installer looks programs up through `find_program`** | `test_windows_installer_disables_cwd_executable_search`, `test_main_hands_over_the_uv_on_path_unless_told_not_to` | Batch 358 (BN8). It passes `path=` to `shutil.which`, so a stand-in for that takes it |
