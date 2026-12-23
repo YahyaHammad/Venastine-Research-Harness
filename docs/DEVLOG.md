@@ -38242,6 +38242,11 @@ write it both ways: batch 361's test had only the compact one.
 libraries need two folders, that Zotero 8 and 9 hide a paper just added, and that a paper with several
 hundred authors loses text.
 
+**What `--offline` costs, found on Linux:** the fetch and the launch have to look in the same place. A
+server is not given the shell's variables, so with a `UV_` one set only there the launch chose another
+Python, whose packages were not in the cache, and failed. The guide says to copy such a variable, or
+`XDG_CACHE_HOME`, into `env`.
+
 **Not done:** still no real Zotero. The Zotero 8 and 9 case was run on the stand-in, holding the version
 still as Zotero's documentation describes.
 

@@ -129,6 +129,9 @@ class TestTheGuide:
         assert command[1:3] == args[1:3] and args[0] == "--offline"
         assert command[command.index("--from") + 1] == args[-1]
         assert "--offline" not in command, "the one step that needs a network"
+        # Offline, the launch must look where the fetch did, and a server is
+        # not given the shell's own variables.
+        assert "`XDG_CACHE_HOME`" in GUIDE and "`UV_`" in GUIDE
 
     def test_it_names_every_setting_and_every_tool(self):
         for name in entry().env:

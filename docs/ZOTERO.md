@@ -125,6 +125,7 @@ It does not save the papers' text. Delete the folder to remove the list.
 | what you see | what to do |
 |---|---|
 | `zotero` is named at launch as failed | run step 3 again with a network connection, then start the harness. Clearing uv's cache removes what step 3 fetched |
+| it still fails after step 3 | if your shell sets `XDG_CACHE_HOME` or a variable starting `UV_`, copy it into the entry's `env`. The harness does not pass your shell's variables on to a server, so step 3 and the launch can look in different places |
 | "Unable to reach the Zotero local API" | start Zotero |
 | "failed with status 403" | tick the box in step 1 |
 | `NO_FULLTEXT_INDEX` | right-click the item in Zotero and choose Reindex Item |
