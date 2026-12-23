@@ -24,6 +24,9 @@ GUIDE = (ROOT / "docs" / "ZOTERO.md").read_text(encoding="utf-8")
 TOOLS = ("lookup", "search", "collections", "fulltext", "fulltext_search")
 #: The most paragraphs the server puts in one page, whatever is asked.
 MOST_PARAGRAPHS = 200
+#: How the server may write a page: 0.6.2's own compact JSON, and the
+#: indented JSON other releases of the MCP SDK write, which is longer.
+WRITTEN = pytest.mark.parametrize("indent", [None, 2])
 
 
 def entry():
@@ -32,7 +35,7 @@ def entry():
     return servers["zotero"]
 
 
-def page(chars: int, paragraphs: int = MOST_PARAGRAPHS):
+def page(chars: int, indent=None, paragraphs: int = MOST_PARAGRAPHS):
     """A result shaped as the server's: the page as JSON text and again as
     structured content, `next_offset` ahead of the paragraphs."""
     each = chars // paragraphs
@@ -40,7 +43,7 @@ def page(chars: int, paragraphs: int = MOST_PARAGRAPHS):
              "truncated": True, "next_offset": paragraphs,
              "paragraphs": [{"paragraph": n + 1, "text": "x" * each}
                             for n in range(paragraphs)]}
-    text = json.dumps(value)
+    text = json.dumps(value, indent=indent)
     return SimpleNamespace(
         content=[SimpleNamespace(type="text", text=text)],
         structured_content=value, is_error=False), text
@@ -63,6 +66,11 @@ class TestTheEntry:
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT00:00:00Z",
                             args[args.index("--exclude-newer") + 1])
 
+    def test_a_launch_asks_no_package_index(self):
+        """Without it uvx asks PyPI again once its cached answer is stale,
+        and a computer with no network gets no server."""
+        assert "--offline" in entry().args
+
     def test_it_carries_no_key(self):
         """A key is what Zotero needs before it accepts a write."""
         assert not [name for name in entry().env if "KEY" in name.upper()]
@@ -73,19 +81,34 @@ class TestTheEntry:
 
 class TestAPageFits:
 
-    def test_the_largest_page_it_asks_for_arrives_whole(self):
-        result, text = page(int(entry().env["ZOTERO_MAX_FULLTEXT_CHARS"]))
+    @WRITTEN
+    def test_the_largest_page_it_asks_for_arrives_whole(self, indent):
+        result, text = page(
+            int(entry().env["ZOTERO_MAX_FULLTEXT_CHARS"]), indent)
         content = _normalize(result, "fulltext")["content"]
         assert content.startswith(text)
         assert "[MCP result cut" not in content
 
-    def test_the_servers_own_page_size_would_lose_paragraphs(self):
+    @WRITTEN
+    def test_the_servers_own_page_size_would_lose_paragraphs(self, indent):
         """Why the setting is there: cut, and still pointing past the cut."""
-        result, text = page(60_000)
+        result, _text = page(60_000, indent)
         content = _normalize(result, "fulltext")["content"]
         assert "[MCP result cut" in content
         assert f'"next_offset": {MOST_PARAGRAPHS}' in content
         assert f'"paragraph": {MOST_PARAGRAPHS},' not in content
+
+    @WRITTEN
+    @pytest.mark.parametrize("bound", [config.MAX_READ_CHARS, 30_000, 20_000])
+    def test_the_guides_rule_for_a_lower_bound_holds(
+            self, bound, indent, monkeypatch):
+        less = int(re.search(r"set this to ([\d,]+) less than it",
+                             GUIDE).group(1).replace(",", ""))
+        assert config.MAX_READ_CHARS - less == int(
+            entry().env["ZOTERO_MAX_FULLTEXT_CHARS"])
+        monkeypatch.setattr(config, "MAX_READ_CHARS", bound)
+        result, text = page(bound - less, indent)
+        assert _normalize(result, "fulltext")["content"].startswith(text)
 
     def test_the_guide_gives_the_bound_that_ships(self):
         assert f"`max_read_chars` ({config.MAX_READ_CHARS:,})" in " ".join(
@@ -103,8 +126,9 @@ class TestTheGuide:
         command = next(line.split() for line in GUIDE.splitlines()
                        if line.strip().startswith("uvx "))
         args = entry().args
-        assert command[1:3] == args[:2]
+        assert command[1:3] == args[1:3] and args[0] == "--offline"
         assert command[command.index("--from") + 1] == args[-1]
+        assert "--offline" not in command, "the one step that needs a network"
 
     def test_it_names_every_setting_and_every_tool(self):
         for name in entry().env:
@@ -118,6 +142,20 @@ class TestTheGuide:
         offered = [(tool_name_for("zotero", tool), "") for tool in TOOLS]
         assert authorization.parse_grant_spec(spec, offered) == set(
             spec.split(","))
+
+    def test_a_group_library_gets_a_folder_of_its_own(self):
+        """The server's saved list does not say which library it is of."""
+        advice = re.search(r"For a group library(.*?)\n\n", GUIDE, re.S).group(1)
+        assert "`ZOTERO_CACHE_DIR`" in advice
+
+    @pytest.mark.parametrize("path", ["docs/ZOTERO.md", "docs/PRIVACY.md"])
+    def test_both_say_what_is_saved_and_who_is_contacted(self, path):
+        text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+        start = text.index("The server talks only to Zotero"
+                           if "ZOTERO" in path else "The Zotero server [")
+        said = text[start:start + 900]
+        for word in ("PyPI", "abstract", "tags", "DOI", "link", "unencrypted"):
+            assert word in said, word
 
     @pytest.mark.parametrize("path", ["docs/ZOTERO.md", "docs/zotero-mcp.json"])
     def test_the_npm_package_ships_both(self, path):

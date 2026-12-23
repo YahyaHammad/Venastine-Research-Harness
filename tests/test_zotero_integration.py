@@ -44,7 +44,7 @@ def _fetched(uv_env):
         if os.environ.get("GITHUB_ACTIONS"):
             pytest.fail("uvx is not on PATH in CI, where the install step puts uv")
         pytest.skip("uvx is not on PATH")
-    args = entry().args
+    args = [arg for arg in entry().args if arg != "--offline"]
     subprocess.run(  # nosec B603 B607 - the pinned argv of a file in this repository
         ["uvx", *args[:-1], "--from", args[-1], "python", "-c", "print('ready')"],
         check=True, capture_output=True, timeout=300,

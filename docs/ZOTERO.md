@@ -12,13 +12,14 @@ This is ROADMAP_v3 §113's WT4.
 
 ## Setting it up
 
-1. **In Zotero** (version 8 or later), open Settings, then Advanced, and
+1. **In Zotero** (version 10; 8 and 9 work with a limit, given under
+   [What it does not do](#what-it-does-not-do)), open Settings, then Advanced, and
    tick "Allow other applications on this computer to communicate with
    Zotero". Leave Zotero running while you use the harness.
 2. **Install [uv](https://docs.astral.sh/uv/getting-started/installation/)**
    if you do not have it. Its `uvx` command runs the server.
-3. **Fetch the server once**, so the first launch does not wait on a
-   download. The harness gives a server 20 seconds to answer:
+3. **Fetch the server once.** This is the only step that uses the network.
+   Every launch after it runs the copy this leaves on your computer:
 
    ```
    uvx --exclude-newer 2026-12-22T00:00:00Z --from zotero-fulltext==0.6.2 python -c "print('ready')"
@@ -32,9 +33,9 @@ This is ROADMAP_v3 §113's WT4.
      "mcpServers": {
        "zotero": {
          "command": "uvx",
-         "args": ["--exclude-newer", "2026-12-22T00:00:00Z", "zotero-fulltext==0.6.2"],
+         "args": ["--offline", "--exclude-newer", "2026-12-22T00:00:00Z", "zotero-fulltext==0.6.2"],
          "env": {
-           "ZOTERO_MAX_FULLTEXT_CHARS": "40000",
+           "ZOTERO_MAX_FULLTEXT_CHARS": "36000",
            "ZOTERO_STARTUP_SYNC": "false"
          }
        }
@@ -50,8 +51,9 @@ This is ROADMAP_v3 §113's WT4.
 | setting | why |
 |---|---|
 | `zotero-fulltext==0.6.2` | The version that was read and tested. It is a small project, so a new version is worth reading before you move to it |
-| `--exclude-newer` | Holds the packages the server depends on to those published by that date. Move both on purpose, together |
-| `ZOTERO_MAX_FULLTEXT_CHARS` | **Do not leave this out.** The server's own page is 60,000 characters, and the harness cuts one MCP result at `max_read_chars` (50,000). The cut page still says to go on from the end of the whole one, so the paragraphs in between are never read. If you lower `max_read_chars`, lower this too, to about four fifths of it |
+| `--exclude-newer` | Holds the packages the server depends on to those published by that date. Move both on purpose, together, and run step 3 with the new ones |
+| `--offline` | Runs what step 3 fetched and asks nobody. Without it `uvx` checks the package index (PyPI) again at most launches, and the server does not start when that cannot be reached |
+| `ZOTERO_MAX_FULLTEXT_CHARS` | **Do not leave this out.** The server's own page is 60,000 characters, and the harness cuts one MCP result at `max_read_chars` (50,000). The cut page still says to go on from the end of the whole one, so the paragraphs in between are never read. If you lower `max_read_chars`, set this to 14,000 less than it: what surrounds the paragraphs takes room too |
 | `ZOTERO_STARTUP_SYNC` | Off, the server answers at once and reads your library's list on the first call, which has three minutes. On, it reads the list before it answers, and a large library can miss the 20 seconds |
 
 No API key belongs here. Zotero's local API needs none to read, and
@@ -92,22 +94,37 @@ in the question that your Zotero library has papers on it helps.
 - **It reads what Zotero has indexed.** A scan with no text layer has
   nothing to read, and Zotero indexes only a file's first 100 pages unless
   you raise that in its settings. The answer says when that happened.
+- **It loses text from a paper with several hundred authors.** Every page
+  carries the whole author list, and the harness cuts what does not fit
+  from the end, which is the text. Pages were whole at 500 authors and cut
+  at 700. The answer says it was cut; put such a paper in `supplied/`.
+- **On Zotero 8 and 9, it does not see a paper you have just added** until
+  Zotero syncs, and never does if you do not sync. Those versions do not
+  tell other programs that something changed. Use Zotero 10, or close the
+  harness, delete the folder named under
+  [Where your papers go](#where-your-papers-go) and start again.
 - **It reads your personal library.** For a group library, add
-  `ZOTERO_LIBRARY_TYPE` (`group`) and `ZOTERO_LIBRARY_ID` to `env`.
+  `ZOTERO_LIBRARY_TYPE` (`group`), `ZOTERO_LIBRARY_ID` and a
+  `ZOTERO_CACHE_DIR` of its own (`~/.cache/zotero-fulltext-group`, say) to
+  `env`. The server does not record which library its saved list came from,
+  so two libraries sharing one folder get mixed up.
 
 ## Where your papers go
 
-The server talks only to Zotero on your computer. What it returns goes to
-the model you are using, like any tool result, so text from your library
-reaches that model's provider. The server keeps a list of your library's
-titles, authors and keys in `~/.cache/zotero-fulltext/`; delete the folder
-to remove it.
+The server talks only to Zotero on your computer; step 3 is what contacts
+PyPI. What it returns goes to the model you are using, like any tool
+result, so text from your library reaches that model's provider.
+
+The server also saves a list of your library, unencrypted, in
+`~/.cache/zotero-fulltext/`: each item's title, authors, **abstract, tags**,
+date, DOI, link, collections and keys, and the titles of its attachments.
+It does not save the papers' text. Delete the folder to remove the list.
 
 ## If it does not work
 
 | what you see | what to do |
 |---|---|
-| `zotero` is named at launch as failed | run step 3 again, then start the harness |
+| `zotero` is named at launch as failed | run step 3 again with a network connection, then start the harness. Clearing uv's cache removes what step 3 fetched |
 | "Unable to reach the Zotero local API" | start Zotero |
 | "failed with status 403" | tick the box in step 1 |
 | `NO_FULLTEXT_INDEX` | right-click the item in Zotero and choose Reindex Item |

@@ -2,9 +2,9 @@
   "mcpServers": {
     "zotero": {
       "command": "uvx",
-      "args": ["--exclude-newer", "2026-12-22T00:00:00Z", "zotero-fulltext==0.6.2"],
+      "args": ["--offline", "--exclude-newer", "2026-12-22T00:00:00Z", "zotero-fulltext==0.6.2"],
       "env": {
-        "ZOTERO_MAX_FULLTEXT_CHARS": "40000",
+        "ZOTERO_MAX_FULLTEXT_CHARS": "36000",
         "ZOTERO_STARTUP_SYNC": "false"
       }
     }
