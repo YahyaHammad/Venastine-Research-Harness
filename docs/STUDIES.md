@@ -86,13 +86,13 @@ arms: [pipeline, without-grounding, without-revision]
 
 Each of these is a research run with one change added that the project has
 proposed and does not ship on, to see whether a grader can tell the
-difference. No other run has any of them, unless you turn `with-outline`'s
-on yourself with `synthesis_outline`. Each is off unless `arms` names it, and
-each needs `pipeline`, which is the arm to read it against.
+difference. No other run has any of them, unless you turn one of the three
+that have a setting on yourself (below). Each is off unless `arms` names it,
+and each needs `pipeline`, which is the arm to read it against.
 
 | arm | what it adds | to |
 |---|---|---|
-| `with-wider-queries` | the plan also writes three to six searches in the words another field would use, and the draft is given them with the plan | Pass 0 |
+| `with-wider-queries` | the plan also writes three to six searches in the words another field would use, and the draft is told to try them | Passes 0 and 1 |
 | `with-whole-sources` | the draft is told to read whole sources, and to search for a citation rather than recall it | Pass 1 |
 | `with-pages-at-once` | the passes that read sources are told to ask for a long document's pages in one reply, not one page a reply | Passes 1, 3a and 6b |
 | `with-lineage` | the completeness pass is given the run's citation lineage and asked what is missing from it | Pass 3c |
@@ -101,13 +101,20 @@ each needs `pipeline`, which is the arm to read it against.
 `with-lineage` needs `scholar_lookup: true` in `config.yaml`, because a run
 builds its lineage only while that is on.
 
-`with-outline` needs `synthesis_outline: false`, which is how it ships. That
-setting gives every run what the arm tries, so with it on the pipeline run
-beside the arm would be the same run. A case whose pipeline run already had
-the outline is graded without the arm.
+Three arms have a setting in `config.yaml` that gives every run what the arm
+tries, each off as shipped:
 
-The words each arm adds are in `prompts/trials/`, one file an arm, except
-`with-outline`'s, which are `prompts/final_synthesis_outline.md`.
+| arm | setting | its words, in `prompts/` |
+|---|---|---|
+| `with-wider-queries` | `plan_wider_queries` | `preliminary_plan_wider_queries.md`, `initial_generation_wider_queries.md` |
+| `with-lineage` | `completeness_lineage` | `completeness_lineage.md` |
+| `with-outline` | `synthesis_outline` | `final_synthesis_outline.md` |
+
+Leave an arm's setting off for a study that names it: with it on, the
+pipeline run beside the arm would be the same run, so the study is refused
+before anything runs. A case whose pipeline run already had the change is
+graded without that arm. The other two arms' words are in `prompts/trials/`,
+one file an arm.
 
 ```yaml
 arms: [pipeline, with-pages-at-once, with-outline]

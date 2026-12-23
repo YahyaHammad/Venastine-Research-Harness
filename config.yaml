@@ -126,6 +126,13 @@ max_json_retries: 2
 # asks about every claim in one call, as before.
 research_claims_per_call: 20
 
+# Whether the plan also writes three to six searches in the words another
+# field would use, and the draft is told to try them. Work on the same
+# problem often goes uncited by the literature a question comes from. Off,
+# because no study has yet shown the answer is better for it;
+# docs/STUDIES.md says how to run one.
+plan_wider_queries: false
+
 # ======================================================================
 # Ensemble mode
 # ======================================================================
@@ -519,8 +526,9 @@ scholar_retracted_authority: 0.05
 # The lineage of a research run's papers (ROADMAP_v3 §112), built after
 # Pass 1 while scholar_lookup is on: what each paper the run read or
 # cited cites, what cites it, and what the field cites beyond them, in
-# lineage.json and a report section. No pass reads it and nothing is
-# scored from it. At most this many seed papers, the most cited kept.
+# lineage.json and a report section. Nothing is scored from it, and no pass
+# reads it unless completeness_lineage, below, is on. At most this many seed
+# papers, the most cited kept.
 lineage_max_seeds: 10
 
 # How many of each seed's citing works are kept, the best by OpenAlex's
@@ -557,6 +565,13 @@ lineage_group_min_works: 5
 # off; it takes no extra request, and seconds of time where a run's papers
 # have a thousand or more works around them.
 lineage_nearby_groups: 12
+
+# Whether the completeness pass is given that lineage and asked what is
+# missing from it: a line of work the run read nothing in, or a literature
+# that is not there at all. What it names goes to the report's writer as a
+# gap. Does nothing while scholar_lookup is off. Off, because no study has
+# yet shown the report is better for it; docs/STUDIES.md says how to run one.
+completeness_lineage: false
 
 # ======================================================================
 # Reasoning effort

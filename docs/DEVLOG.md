@@ -38394,3 +38394,47 @@ The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the
 `test_hosted_mode.py` under WSL: 95 passed, 2 skipped. Ruff, bandit and gitleaks are clean.
 
 The version is 0.3.59-b.3 (`synthesis-outline`).
+
+## Batch 368 -- a run can look outside its own literature (ROADMAP_v3 §112, LG4 and LG21-LG23) (2026-12-24)
+
+**Asked for:** §112's LG4, the last of that section: the plan and the completeness pass see the citation lineage and
+are asked for searches outside the question's own network.
+
+**The fork.** It was held behind §115, and no study has run. Batch 364 had already split it into two study arms,
+because the lineage is made after the plan. The owner was given four ways on and **chose two settings that ship
+off** (LG21), as for AD3, and chose to have **Pass 1 told to try the plan's searches** (LG22), which until now it was
+only shown. What waits on a study is each default.
+
+**Built.** `plan_wider_queries`: the plan writes three to six searches for the same problem in other fields, and the
+draft is told to try them. `completeness_lineage`: Pass 3c is given the lineage and asked what is missing from it.
+Each setting and its arm read the same prompt files and the same function.
+
+- **Two changes can now meet in one pass.** `plan_wider_queries` changes Pass 1, and so do two arms. The bundle holds
+  one text a pass, so a study run under the setting would have lost one of them without a word. They are joined.
+- **A study asks the attempt that ran the pass**, not the run's last, whether its pipeline run already had a change.
+  A run resumed after its report was written could record a setting the report never saw; that was so for
+  `with-outline` as well.
+- **A setting with nothing to give changes nothing**: no lineage without `scholar_lookup`, no searches in a plan
+  written before the setting was turned on, no plan at all in a knock-out run. The trace says which.
+
+**The owner allowed a check on a live provider, and it changed the words of both halves** (LG23; the figures are in
+§112). Batch 364's words had never met a model. The plan, asked for another field's words, wrote its own field's: all
+six searches on phantom traffic jams were the traffic literature's own models. It is now told to take the question's
+subject out first. And Pass 3c, given the lineage, wrote gaps about the lineage, which the report would have disclosed
+to a reader who had never seen one. It is now told to write about the question only. The same check settled LG22:
+told, Pass 1 ran the plan's searches, and not told it ran none.
+
+**What it did not show.** In the one full run with the new words, Pass 1 ran all six outside searches and nothing from
+those fields reached the draft. The searches cost something and there, by what the draft says, bought nothing. The other
+half did better: given a lineage of ten papers, Pass 3c named works the field cites and the run had not used.
+
+**Checked.** 58 more tests: 55 in `test_out_of_network.py`, through the real pipeline and the real prompts with only the
+model scripted, where a run with a setting on and a run of its arm sent the same calls, byte for byte. 35 guards were
+each broken in a throwaway copy, against a green control, and all 35 were caught.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14399 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** Nobody has judged an answer written with either setting on.
+
+The version is 0.3.60-b.1 (`lineage-setting`).

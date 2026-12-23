@@ -476,8 +476,8 @@ def clear_refs(memory: ConversationMemory) -> int:
 
 def _pass_addition(authorization, pass_id: str) -> dict:
     """What a run adds to `pass_id`'s prompt, as `pass_prompt` takes it: a
-    study's trial arm (ROADMAP_v3 §115, ME11), or `synthesis_outline` (§110,
-    AD4). {} for every other pass and run, which then calls it exactly as it
+    study's trial arm (ROADMAP_v3 §115, ME11), or a setting that ships off
+    (§110, AD4; §112, LG21). {} for every other pass and run, which then calls it exactly as it
     did before there were additions. Only text is an addition: a stand-in
     bundle answers every attribute."""
     additions = getattr(authorization, "pass_additions", None)

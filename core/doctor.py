@@ -926,6 +926,12 @@ def _section_research_services(shared: bool) -> list[str]:
         f"synthesis_outline: {_fmt_bool(config.SYNTHESIS_OUTLINE)}  |  "
         f"persist_source_text: {_fmt_bool(bool(config.PERSIST_SOURCE_TEXT))}"
     )
+    no_lineage = config.COMPLETENESS_LINEAGE and not oa_enabled
+    lines.append(
+        f"  plan_wider_queries: {_fmt_bool(config.PLAN_WIDER_QUERIES)}  |  "
+        f"completeness_lineage: {_fmt_bool(config.COMPLETENESS_LINEAGE)}"
+        + (", but does nothing while scholar_lookup is off" if no_lineage else "")
+    )
 
     caps = []
     if config.NETWORK_LIMIT_TOOLS_MB:

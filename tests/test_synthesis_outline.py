@@ -26,7 +26,6 @@ from core.reasoning import (
     annotated_draft,
     knockout,
     review,
-    run_settings,
     run_variance,
     study,
     trial_arms,
@@ -49,7 +48,7 @@ from tests.test_trial_arms import (
 
 SYNTHESIS = "Final synthesis"
 OUTLINE = trial_arms.WITH_OUTLINE
-WORDS = system_prompts.SYNTHESIS_OUTLINE
+WORDS = system_prompts.SETTING_PROMPTS["synthesis_outline"][SYNTHESIS]
 BLOCK = ("\n\nOutline of the draft these claims were taken from:\nThe draft has no "
          "headings. Its claims, in the order it makes them: C1, C2, C3")
 
@@ -135,15 +134,10 @@ class TestOn:
         the setting gives that run they are given too."""
         trial = trial_arms.BY_ARM[trial_arms.WITH_WHOLE_SOURCES]
         _ran(harness, trial=trial.arm)
-        assert trial.text in harness.model.prompts("Pass 1")[0]
+        assert trial.additions["Pass 1"] in harness.model.prompts("Pass 1")[0]
         assert WORDS in harness.model.prompts(SYNTHESIS)[0]
         _ran(harness, knock_out=knockout.WITHOUT_PLAN)
         assert harness.model.inputs(SYNTHESIS)[0].endswith(BLOCK)
-
-    def test_only_the_outline_arm_adds_to_the_synthesis(self):
-        """The setting's words and an arm's have one place on the bundle for
-        each pass; a second arm that changed this pass would lose its own."""
-        assert [t.arm for t in trial_arms.TRIALS if SYNTHESIS in t.passes] == [OUTLINE]
 
     def test_a_bundle_used_again_with_it_off_carries_nothing_over(
             self, harness, monkeypatch):  # noqa: F811
@@ -234,7 +228,8 @@ class TestTheRecord:
         # The arm's words are the same file, so its digest is the same.
         arm = trial_arms.settings(trial_arms.BY_ARM[OUTLINE])
         assert before["prompt_sha256"] == arm["prompt_sha256"]
-        monkeypatch.setattr(run_settings.system_prompts, "SYNTHESIS_OUTLINE", "Other words.")
+        monkeypatch.setitem(system_prompts.SETTING_PROMPTS, "synthesis_outline",
+                            {SYNTHESIS: "Other words."})
         assert _settings(_ran(harness)[0])["synthesis_outline"] != before
 
     def test_compare_names_it_as_the_difference(self, harness, monkeypatch):  # noqa: F811

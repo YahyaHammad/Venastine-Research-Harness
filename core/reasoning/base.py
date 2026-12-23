@@ -243,7 +243,8 @@ class PipelineRun:
     # ROADMAP_v3 §112 (LG5-LG8): the papers the run read, what they cite
     # and what cites them -- `lineage.build`'s record, which lineage.json
     # holds. Built after Pass 1 while scholar_lookup is on, saved in every
-    # later resume point, and read by no pass. `{}` is a run that built none.
+    # later resume point, and read by no pass but 3c, while
+    # completeness_lineage is on. `{}` is a run that built none.
     lineage: dict = field(default_factory=dict)
     # ROADMAP_v3 §115 (ME5). The study's knock-out arm this run is, by name
     # (core/reasoning/knockout.py), or None for the whole pipeline. Not a

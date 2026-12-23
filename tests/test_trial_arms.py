@@ -22,6 +22,7 @@ rest of those modules. The study tests use test_knockout_arms.py's stand-ins
 for the run store and the pipeline.
 """
 
+import hashlib
 import inspect
 import json
 import os
@@ -212,7 +213,7 @@ class TestTheArms:
 
     def test_five_arms_and_the_passes_each_changes(self):
         assert {t.arm: t.passes for t in trial_arms.TRIALS} == {
-            WIDER: ("Pass 0",), WHOLE: ("Pass 1",),
+            WIDER: ("Pass 0", "Pass 1"), WHOLE: ("Pass 1",),
             PAGES: ("Pass 1", "Pass 3a", "Pass 6b"),
             LINEAGE: ("Pass 3c",), OUTLINE: ("Final synthesis",)}
 
@@ -226,24 +227,45 @@ class TestTheArms:
     def test_no_arm_shares_a_name_with_another_kind(self):
         assert len(set(study.ARMS)) == len(study.ARMS) == 3 + 7 + 5
 
-    def test_every_arm_has_one_prompt_file_and_every_file_an_arm(self):
+    def test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm(self):
         assert set(system_prompts.TRIAL_FILES) == set(trial_arms.ARMS)
         folder = os.path.join(os.path.dirname(system_prompts.__file__), "trials")
-        # `with-outline`'s words are `synthesis_outline`'s too (§110, AD4), so
-        # they are not among the ones no ordinary run can be given.
+        # An arm with a setting (§110, AD4; §112, LG21) reads the setting's
+        # words, which are not among the ones no ordinary run can be given.
         assert sorted(os.listdir(folder)) == sorted(
-            f"{arm}.md" for arm in trial_arms.ARMS if arm != OUTLINE)
-        assert system_prompts.TRIAL_FILES[OUTLINE] == system_prompts.SYNTHESIS_OUTLINE_FILE
+            f"{arm}.md" for arm in trial_arms.ARMS if arm not in trial_arms.SETTING_OF)
         for trial in trial_arms.TRIALS:
-            assert trial.text.strip(), trial.arm
+            assert all(words.strip() for words in trial.additions.values()), trial.arm
+
+    def test_an_arm_with_a_setting_has_the_setting_s_words(self):
+        assert set(trial_arms.SETTING_OF.values()) == set(system_prompts.SETTING_FILES)
+        for arm, setting in trial_arms.SETTING_OF.items():
+            assert trial_arms.BY_ARM[arm].additions == system_prompts.SETTING_PROMPTS[setting]
+            assert getattr(config, setting.upper()) is False, setting
 
     def test_no_arm_s_text_is_in_an_ordinary_prompt(self):
         for trial in trial_arms.TRIALS:
             for pass_id in PASS_ORDER:
-                assert trial.text.strip() not in system_prompts.pass_prompt(pass_id)
+                ordinary = system_prompts.pass_prompt(pass_id)
+                assert not any(words in ordinary for words in trial.additions.values())
 
     def test_the_plan_is_asked_for_the_key_the_run_reads(self):
-        assert f'"{trial_arms.QUERIES_KEY}"' in trial_arms.BY_ARM[WIDER].text
+        """And Pass 1 is told of them under the name the plan gives them."""
+        words = trial_arms.BY_ARM[WIDER].additions
+        assert f'"{trial_arms.QUERIES_KEY}"' in words["Pass 0"]
+        assert f"`{trial_arms.QUERIES_KEY}`" in words["Pass 1"]
+
+    def test_words_two_changes_give_one_pass_are_joined_in_order(self):
+        first, then = {"Pass 0": "a", "Pass 1": "b"}, {"Pass 1": "c", "Pass 3a": "d"}
+        assert trial_arms.joined(first, then) == {
+            "Pass 0": "a", "Pass 1": "b\n\nc", "Pass 3a": "d"}
+        assert trial_arms.joined({}, {}) == {}
+        assert first == {"Pass 0": "a", "Pass 1": "b"}
+
+    def test_an_arm_s_words_cannot_be_changed_through_what_it_hands_out(self):
+        trial = trial_arms.BY_ARM[WHOLE]
+        trial.additions["Pass 1"] = "other"
+        assert trial.additions["Pass 1"] != "other"
 
     @pytest.mark.parametrize("arm", trial_arms.ARMS)
     def test_where_it_branches_and_that_it_reruns_nothing_it_shares(self, arm):
@@ -272,9 +294,21 @@ class TestTheArms:
         trial = trial_arms.BY_ARM[PAGES]
         before = trial_arms.settings(trial)
         assert before["arm"] == PAGES and before["passes"] == list(trial.passes)
-        monkeypatch.setitem(system_prompts.TRIAL_PROMPTS, PAGES, "Other words.")
+        monkeypatch.setitem(system_prompts.TRIAL_PROMPTS, PAGES,
+                            dict.fromkeys(trial.passes, "Other words."))
         after = trial_arms.settings(trial)
         assert after["prompt_sha256"] != before["prompt_sha256"]
+
+    def test_the_digest_reads_every_pass_s_words_and_shared_ones_once(self):
+        """Once, so an arm whose passes share one text keeps the digest its
+        stored runs recorded before a pass could have words of its own."""
+        words = trial_arms.BY_ARM[PAGES].additions["Pass 1"]
+        assert trial_arms.settings(trial_arms.BY_ARM[PAGES])["prompt_sha256"] == \
+            hashlib.sha256(words.encode("utf-8")).hexdigest()[:16]
+        wider = trial_arms.BY_ARM[WIDER].additions
+        for pass_id in wider:
+            assert trial_arms.digest(dict(wider, **{pass_id: "Other words."})) != \
+                trial_arms.digest(wider)
 
     def test_which_study_arm_a_stored_run_was(self):
         trial = [{"settings": {"trial": trial_arms.settings(trial_arms.BY_ARM[WHOLE])}}]
@@ -305,7 +339,8 @@ class TestAChangeOnTrial:
         for (pass_id, text, prompt), (_p, plain_text, plain_prompt) in zip(calls, plain):
             if pass_id in trial.passes:
                 own = system_prompts.passes_prompts[pass_id]
-                assert prompt == f"{own}\n\n{trial.text}{plain_prompt[len(own):]}"
+                assert prompt == (f"{own}\n\n{trial.additions[pass_id]}"
+                                  f"{plain_prompt[len(own):]}")
                 assert text.startswith(plain_text)
             else:
                 # ME11: no other pass is told, in its prompt or its input.
@@ -328,7 +363,7 @@ class TestAChangeOnTrial:
         _ran(harness, trial=arm)
         prompts = harness.model.prompts(pass_id)
         assert len(prompts) == 2 and prompts[0] == prompts[1]
-        assert trial_arms.BY_ARM[arm].text in prompts[1]
+        assert trial_arms.BY_ARM[arm].additions[pass_id] in prompts[1]
 
     def test_every_batch_of_a_pass_is_given_it(self, harness, monkeypatch):
         monkeypatch.setattr(config, "RESEARCH_CLAIMS_PER_CALL", 1)
@@ -336,7 +371,7 @@ class TestAChangeOnTrial:
         _ran(harness, trial=PAGES)
         prompts = harness.model.prompts("Pass 3a")
         assert len(prompts) == 2
-        assert all(trial_arms.BY_ARM[PAGES].text in prompt for prompt in prompts)
+        assert all(trial_arms.BY_ARM[PAGES].additions["Pass 3a"] in p for p in prompts)
 
     def test_every_ensemble_candidate_is_given_it(self, harness, monkeypatch):
         monkeypatch.setattr(config, "ENSEMBLE_MODELS", [
@@ -346,13 +381,14 @@ class TestAChangeOnTrial:
         _ran(harness, trial=WHOLE, ensemble_mode=True)
         prompts = harness.model.prompts("Pass 1")
         assert len(prompts) == 2
-        assert all(trial_arms.BY_ARM[WHOLE].text in prompt for prompt in prompts)
+        assert all(trial_arms.BY_ARM[WHOLE].additions["Pass 1"] in p for p in prompts)
 
     def test_a_bundle_used_by_two_runs_carries_nothing_over(self, harness):
         bundle = RunAuthorization()
         _ran(harness, trial=WHOLE, authorization=bundle)
         _ran(harness, authorization=bundle)
-        assert trial_arms.BY_ARM[WHOLE].text not in harness.model.prompts("Pass 1")[0]
+        assert trial_arms.BY_ARM[WHOLE].additions["Pass 1"] not in \
+            harness.model.prompts("Pass 1")[0]
         assert bundle.pass_additions == {}
 
     def test_it_has_no_review_however_it_is_called(self, harness, mocker):
@@ -383,14 +419,15 @@ class TestTheWiderQueries:
         run = _ran(harness, trial=WIDER)[0].run
         assert run.plan["out_of_network_queries"] == ["q one", "q two"]
         assert "q one" in harness.model.inputs("Pass 1")[0]
-        assert any("the plan wrote 2 search(es)" in line for line in run.trace)
+        assert any("Trial: the plan wrote 2 search(es)" in line and "told to try" in line
+                   for line in run.trace)
 
     @pytest.mark.parametrize("plan", [
         {}, {"out_of_network_queries": "one"}, {"out_of_network_queries": []}])
-    def test_a_plan_that_wrote_none_says_the_arm_changed_nothing(self, harness, plan):
+    def test_a_plan_that_wrote_none_says_pass_1_has_none_to_try(self, harness, plan):
         harness.model.plan = {"key_entities_or_subjects": ["X"], **plan}
         run = _ran(harness, trial=WIDER)[0].run
-        assert any("wrote 0 search(es)" in line and "changed nothing after it" in line
+        assert any("wrote 0 search(es)" in line and "Pass 1 has none to try" in line
                    for line in run.trace), run.trace
 
     @pytest.mark.parametrize("arm", [None, WHOLE])
@@ -473,7 +510,7 @@ class TestTheRecord:
         resumed, calls = _ran(harness, resume=failed.run_id)
         assert calls[0][0] == failed_at
         for pass_id, _text, prompt in calls:
-            assert (trial_arms.BY_ARM[PAGES].text in prompt) == (
+            assert (trial_arms.BY_ARM[PAGES].additions["Pass 1"] in prompt) == (
                 pass_id in trial_arms.BY_ARM[PAGES].passes), pass_id
         assert resumed.run.trial == PAGES
 
