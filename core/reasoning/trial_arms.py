@@ -10,8 +10,8 @@ WHAT THEY ARE FOR. Four proposals change what a pass is told, and each waits
 on a measurement no arm could make, because a knock-out can only take away.
 A trial arm is that change built and switched on for one run of a study.
 Nothing else switches one on, so every other run is what it was, but for the
-three changes the owner made settings, each off as shipped (SETTING_OF; §110,
-AD4; §112, LG21). A setting gives any run what its arm tries. With it on the
+four changes the owner made settings, each off as shipped (SETTING_OF; §110,
+AD4; §112, LG21; §116, QA3). A setting gives any run what its arm tries. With it on the
 pipeline run beside that arm would be the same run, so study_run.py refuses
 the pair.
 
@@ -89,8 +89,9 @@ TRIALS = (
           "the plan also writes searches outside the question's own "
           "literature, and Pass 1 is told to try them", "§112 LG4"),
     Trial(WITH_WHOLE_SOURCES,
-          "Pass 1 is told to read whole sources, and to search for a citation "
-          "rather than recall it", "§116 QA3"),
+          "Pass 1 is told to read whole sources, asking for a document's pages "
+          "together, and to search for a citation rather than recall it, and is "
+          "asked once, after its draft, for the pages it left unread", "§116 QA3, QA6"),
     Trial(WITH_PAGES_AT_ONCE,
           "Passes 1, 3a and 6b are told to request a long document's pages in "
           "one reply", "§106 SO4"),
@@ -106,6 +107,7 @@ ARMS = tuple(BY_ARM)
 #: The config.yaml setting that gives any run what an arm tries, for the arms
 #: that have one.
 SETTING_OF = {WITH_WIDER_QUERIES: "plan_wider_queries",
+              WITH_WHOLE_SOURCES: "read_whole_sources",
               WITH_LINEAGE: "completeness_lineage",
               WITH_OUTLINE: "synthesis_outline"}
 
@@ -122,11 +124,14 @@ def joined(first: dict, then: dict) -> dict:
             for pass_id in {**first, **then}}
 
 
-def digest(additions: dict) -> str:
+def digest(additions: dict, setting: str | None = None) -> str:
     """What a run's settings record of the words its passes were given, so
     two runs under two wordings are told apart. Words several passes share
-    are read once."""
-    words = "\n\n".join(dict.fromkeys(additions.values()))
+    are read once. `setting` adds what the harness asks that setting's pass
+    after it has answered (§116, QA6), which is no pass's prompt and is as
+    much of what the run was told."""
+    asks = [system_prompts.SETTING_ASKS[setting]] if setting in system_prompts.SETTING_ASKS else []
+    words = "\n\n".join(dict.fromkeys([*additions.values(), *asks]))
     return hashlib.sha256(words.encode("utf-8")).hexdigest()[:16]
 
 
@@ -180,7 +185,7 @@ def settings(trial: Trial) -> dict:
     passes were given, so two runs of one arm under two wordings of it are
     told apart, by a reader and by `--compare-runs`."""
     return {"arm": trial.arm, "passes": list(trial.passes),
-            "prompt_sha256": digest(trial.additions)}
+            "prompt_sha256": digest(trial.additions, SETTING_OF.get(trial.arm))}
 
 
 def recorded_arm(settings_history) -> str | None:

@@ -86,14 +86,14 @@ arms: [pipeline, without-grounding, without-revision]
 
 Each of these is a research run with one change added that the project has
 proposed and does not ship on, to see whether a grader can tell the
-difference. No other run has any of them, unless you turn one of the three
+difference. No other run has any of them, unless you turn one of the four
 that have a setting on yourself (below). Each is off unless `arms` names it,
 and each needs `pipeline`, which is the arm to read it against.
 
 | arm | what it adds | to |
 |---|---|---|
 | `with-wider-queries` | the plan also writes three to six searches in the words another field would use, and the draft is told to try them | Passes 0 and 1 |
-| `with-whole-sources` | the draft is told to read whole sources, and to search for a citation rather than recall it | Pass 1 |
+| `with-whole-sources` | the draft is told to read whole sources, asking for a long document's pages together, and to search for a citation rather than recall it; once written, it is asked once for the documents it did not finish, and written again | Pass 1 |
 | `with-pages-at-once` | the passes that read sources are told to ask for a long document's pages in one reply, not one page a reply | Passes 1, 3a and 6b |
 | `with-lineage` | the completeness pass is given the run's citation lineage and asked what is missing from it | Pass 3c |
 | `with-outline` | the final synthesis is given the draft's headings, with the claims made under each | Final synthesis |
@@ -101,20 +101,25 @@ and each needs `pipeline`, which is the arm to read it against.
 `with-lineage` needs `scholar_lookup: true` in `config.yaml`, because a run
 builds its lineage only while that is on.
 
-Three arms have a setting in `config.yaml` that gives every run what the arm
+Four arms have a setting in `config.yaml` that gives every run what the arm
 tries, each off as shipped:
 
 | arm | setting | its words, in `prompts/` |
 |---|---|---|
 | `with-wider-queries` | `plan_wider_queries` | `preliminary_plan_wider_queries.md`, `initial_generation_wider_queries.md` |
+| `with-whole-sources` | `read_whole_sources` | `initial_generation_whole_sources.md`, and `initial_generation_unread_pages.md` for what is asked after the draft |
 | `with-lineage` | `completeness_lineage` | `completeness_lineage.md` |
 | `with-outline` | `synthesis_outline` | `final_synthesis_outline.md` |
 
 Leave an arm's setting off for a study that names it: with it on, the
 pipeline run beside the arm would be the same run, so the study is refused
 before anything runs. A case whose pipeline run already had the change is
-graded without that arm. The other two arms' words are in `prompts/trials/`,
-one file an arm.
+graded without that arm. The words of `with-pages-at-once` are in
+`prompts/trials/`.
+
+`with-whole-sources` tells the draft to ask for a document's pages together, as
+`with-pages-at-once` tells three passes to. A study that names both cannot say
+which of the two an improved draft comes from.
 
 ```yaml
 arms: [pipeline, with-pages-at-once, with-outline]

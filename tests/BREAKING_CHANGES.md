@@ -15,6 +15,38 @@ other name.
 
 ---
 
+## The ask after a draft (batch 371, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **What a page result holds: `url`, `offset`, `content`, `chars_available`, `total_chars`** | `test_one_page_of_five_leaves_the_other_four`, `test_a_file_the_person_supplied_is_a_document_too` | QA6. `unread_pages.PAGED` names the length field of each paged tool. A renamed field makes every document look unopened and the ask is never sent, with nothing failing in a run |
+| **A new tool that pages a document** | none | Add it to `unread_pages.PAGED`, or what a pass left unread through it is not counted |
+| **How a pass's answer is read back from its thread** | `test_the_draft_the_run_went_on_with_is_read_back` | Through `unread_pages.standing`. The last reply can be "Nothing more to read." |
+| **The ask's row losing its harness record** | `test_it_goes_into_the_draft_s_own_thread_as_the_harness_s`, `test_one_stopped_while_it_read_on_is_not_asked_again` | `stream_deep_research_mode(follow_up_record=)`. Without it a resume asks again and takes the wrong draft |
+| **The phrase the ask offers when nothing needs reading** | `test_the_way_out_it_offers_leaves_the_draft_standing` | Any phrase does while it is far shorter than a draft |
+| **14652 tests** | `test_the_documented_count_is_the_real_one` | The 66 of `test_unread_pages.py` |
+
+## Reading whole sources as a setting (batch 370, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url`'s page length, or the field that says how long a document is** | `test_the_words_page_a_document_as_the_tool_does` | QA5. `prompts/initial_generation_whole_sources.md` states both to the model, with an example's offsets. Change the words with the tool |
+| **The setting and the `with-whole-sources` arm drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_an_arm_with_a_setting_has_the_setting_s_words` | QA3. One file, through `system_prompts.SETTING_FILES`, as for LG21 below |
+| **Two settings change Pass 1** | `test_it_follows_the_plan_s_searches_in_the_draft_s_prompt`, `test_every_setting_at_once` | QA3. A test that keys what settings add by pass keeps one text of two: key it by setting |
+| **`read_whole_sources` turned on in the shipped config** | `test_it_ships_off_and_config_offers_it`, `test_an_arm_with_a_setting_has_the_setting_s_words` | QA3. The default waits on a graded study (§115) |
+| **14586 tests** | `test_the_documented_count_is_the_real_one` | The 25 of `test_whole_sources.py` |
+| **208 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `read_whole_sources` |
+
+## 250 steps and pages of 10,000 characters (batch 369, ROADMAP_v3 §127)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`max_iterations` ships at 250** | `test_the_step_ceiling_ships_at_250`, `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC13. As for OC9 below: tests that copy the shipped `config.yaml` pin its figures |
+| **`MAX_ENTRIES` is 512** | `test_the_cap_is_above_what_one_pass_can_reach`, `test_the_fetch_cache_still_holds_one_pass`, `test_a_body_cache_of_capped_pages_stays_bounded` | OC13. Above twice the step ceiling. The last is held against `HELD_CHARS`, which is what bounds an entry since batch 240 |
+| **`fetch_url.MAX_CONTENT_CHARS` is 10,000** | `test_a_page_is_ten_thousand_characters`, `test_a_supplied_file_is_paged_by_the_same_length`, and every test that pages through `fetch_url` in `test_paging.py`, `test_redact_before_cut.py` and `test_source_read_once.py` | OC14. They take their sizes from the constant. Do not write the number into a test: one that puts something at the end of page 1 goes on passing inside it when the page grows |
+| **A page lists 60 links** | `test_a_page_lists_as_many_of_its_links_as_two_old_ones_did` | OC14. In step with the page's length |
+| **14561 tests** | `test_the_documented_count_is_the_real_one` | 3 more in `test_paging.py` |
+
 ## The two halves of LG4 as settings (batch 368, ROADMAP_v3 §112)
 
 | Change | Test | Fix |
@@ -120,7 +152,7 @@ other name.
 | Change | Test | Fix |
 |---|---|---|
 | **`max_tokens` ships at 32000, on line 55** | `test_a_one_line_change_is_one_line`, `test_a_write_is_visible_to_the_next_catalogue`, `test_the_second_edit_reports_the_first_as_its_before`, `test_changes_accumulate_across_keys`, `test_a_write_invalidates_it`, `test_an_edit_from_outside_is_picked_up`, `test_setting_a_value_to_what_it_already_is_changes_no_lines` and three more in `test_config_edit.py` | OC9. Tests that copy the shipped `config.yaml` pin its figures. Four comment lines above the key say what a model that refuses it is sent, so the key moved from line 51 to 55 |
-| **`max_iterations` ships at 100** | `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC9. The fixture asserts the shipped figures before it simulates a release that moves `max_iterations` to 55; those assertions read 32000 and 100 |
+| **`max_iterations` ships at 100** (250 since batch 369) | `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC9. The fixture asserts the shipped figures before it simulates a release that moves `max_iterations` to 55; those assertions read 32000 and 100 |
 | **The `/config` panel offers 32000 for `max_tokens`** | `test_a_free_form_value_is_offered_only_into_an_empty_slot`, `test_one_argument_explains_that_key`, `test_an_untouched_copy_still_answers`, `test_an_ordinary_key_is_written_without_a_modal`, `test_a_value_that_is_already_set_writes_nothing` | OC9. The half-typed probe is `3` now, which `32000` starts with; `1` would pass without testing anything |
 | **`core.client._output_ceilings` is a process memo** | `test_every_memo_in_production_is_reset_or_exempt` | OC8. `clear_client_cache` resets it with the effort cache, and `RESET_ELSEWHERE` names it |
 

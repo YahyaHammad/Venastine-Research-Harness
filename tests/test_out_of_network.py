@@ -191,16 +191,19 @@ class TestOn:
         assert len(prompts) == 2
         assert all(WORDS[WIDER]["Pass 1"] in prompt for prompt in prompts)
 
-    def test_all_three_settings_at_once(self, harness, with_lineage, turn):  # noqa: F811
+    def test_every_setting_at_once(self, harness, with_lineage, turn):  # noqa: F811
+        """Two of them change Pass 1, so each setting is held to its own words
+        rather than each pass to one text."""
         harness.model.plan = PLAN
         turn(*WORDS)
         result, calls = _ran(harness)
-        expected = {pass_id: words for given in WORDS.values()
-                    for pass_id, words in given.items()}
-        assert set(expected) == {"Pass 0", "Pass 1", "Pass 3c", "Final synthesis"}
+        expected = [(setting, named, words) for setting, given in WORDS.items()
+                    for named, words in given.items()]
+        assert {named for _s, named, _w in expected} == {
+            "Pass 0", "Pass 1", "Pass 3c", "Final synthesis"}
         for pass_id, _text, prompt in calls:
-            for named, words in expected.items():
-                assert (words in prompt) == (named == pass_id), (pass_id, named)
+            for setting, named, words in expected:
+                assert prompt.count(words) == (named == pass_id), (setting, pass_id)
         assert set(WORDS) <= set(_settings(result))
 
     def test_an_arm_that_changes_the_same_pass_keeps_its_words_after_them(

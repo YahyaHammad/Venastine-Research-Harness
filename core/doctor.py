@@ -928,7 +928,8 @@ def _section_research_services(shared: bool) -> list[str]:
     )
     no_lineage = config.COMPLETENESS_LINEAGE and not oa_enabled
     lines.append(
-        f"  plan_wider_queries: {_fmt_bool(config.PLAN_WIDER_QUERIES)}  |  "
+        f"  read_whole_sources: {_fmt_bool(config.READ_WHOLE_SOURCES)}  |  "
+        f"plan_wider_queries: {_fmt_bool(config.PLAN_WIDER_QUERIES)}  |  "
         f"completeness_lineage: {_fmt_bool(config.COMPLETENESS_LINEAGE)}"
         + (", but does nothing while scholar_lookup is off" if no_lineage else "")
     )

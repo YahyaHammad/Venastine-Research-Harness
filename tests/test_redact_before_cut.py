@@ -131,7 +131,7 @@ SECRETS = [
      None),
 ]
 
-PAGE = 5000
+PAGE = fetch_url.MAX_CONTENT_CHARS
 
 
 @pytest.fixture(autouse=True)
@@ -163,7 +163,7 @@ def _straddling(secret, cut_at):
     the code.
     """
     head = ("some configuration prose here and there. "
-            * 200)[:PAGE - cut_at - 1] + " "
+            * (PAGE // 40))[:PAGE - cut_at - 1] + " "
     assert len(head) == PAGE - cut_at
     return head + secret + " and then more prose follows after it."
 
@@ -254,13 +254,13 @@ class TestTheSplitCredentialIsNotRejoined:
         """The other control, and the one that would catch a fix that
         redacted too much. A body with no credentials in it comes back
         exactly as it was served."""
-        body = ("The quick brown fox jumps over the lazy dog. " * 400)[:12000]
+        body = ("The quick brown fox jumps over the lazy dog. " * 400)[:PAGE + 2000]
 
         first, second = _both_pages(http, body)
 
-        assert first["content"] + second["content"] == body[:10000]
+        assert first["content"] + second["content"] == body
         assert REDACTION_MARKER not in first["content"]
-        assert _corpus_text(first, second) == body[:10000]
+        assert _corpus_text(first, second) == body
 
 
 # ===========================================================================

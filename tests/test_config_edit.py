@@ -343,8 +343,9 @@ class TestTheRoundTripIsLossless:
         # `lineage_group_min_works` (§112, LG14). 204 since batch 357:
         # `lineage_nearby_groups` (§112, LG18). 205 since batch 365:
         # `synthesis_outline` (§110, AD4). 207 since batch 368:
-        # `plan_wider_queries` and `completeness_lineage` (§112, LG21).
-        assert touched == 207, f"{touched} settable scalars, expected 207"
+        # `plan_wider_queries` and `completeness_lineage` (§112, LG21). 208
+        # since batch 370: `read_whole_sources` (§116, QA3).
+        assert touched == 208, f"{touched} settable scalars, expected 208"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -537,7 +538,7 @@ class TestAChangeIsValidatedBeforeItIsWritten:
         target = _copy_config(tmp_path, monkeypatch)
         text = _read(target)
         open(target, "w", encoding="utf-8", newline="").write(
-            text.replace("max_iterations: 100", "max_iterations: 0"))
+            text.replace("max_iterations: 250", "max_iterations: 0"))
         with pytest.raises(ValueError, match="max_iterations"):
             config_edit.propose("max_tokens", 18000)
 
@@ -701,7 +702,7 @@ class TestTheFileAndTheSessionAreTwoThings:
                    for row in config_edit.pending_changes()}
         assert pending == {
             "max_tokens": (32000, 18000),
-            "max_iterations": (100, 60),
+            "max_iterations": (250, 60),
             "tool_approvals.read": (False, True)}
         # And the document still validates as a whole, which is what makes
         # one restart at the end safe rather than hopeful.

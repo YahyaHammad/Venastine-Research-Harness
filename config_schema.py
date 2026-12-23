@@ -371,6 +371,7 @@ class HarnessConfig(_Model):
     max_json_retries: NonNegativeInt
     research_claims_per_call: NonNegativeInt
     plan_wider_queries: StrictBool
+    read_whole_sources: StrictBool
 
     # -- Ensemble mode -----------------------------------------------------
     ensemble_mode: StrictBool

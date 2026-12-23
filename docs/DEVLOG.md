@@ -38438,3 +38438,116 @@ Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are 
 **Not done.** Nobody has judged an answer written with either setting on.
 
 The version is 0.3.60-b.1 (`lineage-setting`).
+
+## Batch 369 -- 250 steps, and pages of 10,000 characters (ROADMAP_v3 §127, OC13 and OC14) (2026-12-24)
+
+**Asked for** in answer to a question about §116's QA3, the next batch. QA3 asks Pass 1 to read whole sources, and the
+question said what that meets: a page is 5,000 characters, a pass stops at 100 steps, and a Pass 1 that stops with
+nothing written fails the run, so six long papers read a page a step use it up. The owner's answer: 250 steps and pages
+of 10,000 characters, by default.
+
+**Built.** `max_iterations: 250`, and `fetch_url.MAX_CONTENT_CHARS` 10,000. What follows from them:
+
+- **The fetch cache's cap is 512** (208). RB6 derives it from the step ceiling. Its comment said a pass makes at most
+  one call a step; a reply can ask for several, so it now says which pass the cap covers. It also said
+  `MAX_CONTENT_BYTES` bounds an entry, which stopped being so in batch 240: `HELD_CHARS` does.
+- **`read_source` reads the page size from `fetch_url`.** It had its own copy of 5,000, and `wanted_sources.py` had a
+  third that nothing read, which is gone.
+- **A page lists 60 links, not 30.** It holds twice the text. My own call, told to the owner.
+- README said the step ceiling was 50, two changes out of date.
+
+**A size spelled out in a test hides a change.** 20 tests failed on the new page and more went on passing with nothing
+left to test: the split-credential tests put a secret across character 5,000, which is now the middle of page 1. With
+the old defect put back in a throwaway copy they caught it 11 times as written, and 24 times sized from the constant.
+
+**Checked.** Three more tests, for the page's length, `read_source`'s and the links. The full suite with
+`AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14402 passed, 159 skipped.
+
+The version is 0.3.61-b.1 (`whole-sources`).
+
+## Batch 370 -- a run can be told to read its sources whole (ROADMAP_v3 §116, QA3 and QA5) (2026-12-24)
+
+**Asked for:** §116's QA3, the last of that section: Pass 1 told to read whole sources, and to search for a citation
+rather than recall it.
+
+**The fork.** It was held behind §115, and no study has run. The owner chose **one setting that ships off** (QA3), over
+two settings, over always on, and over shipping only the half about citations. Batch 364's words said "this pass has no
+time limit" and nothing of the limits it does have, so the owner chose to have them **say how to read within those**
+(QA5), and raised them for every run, which is batch 369.
+
+**Built.** `read_whole_sources`, and one prompt file that the setting and the `with-whole-sources` arm both read. The
+rest was there: batch 368 made a setting and its arm one mechanism, and this is one more row in it.
+`test_all_three_settings_at_once` kept one text a pass and would have passed over the second setting that changes Pass
+1; it is keyed by setting now, and renamed.
+
+**The owner allowed a check on a live provider, and the words mostly do not work on that model** (the table is in
+§116). Two runs told to read whole sources opened 18 long documents and finished 1, where two that were not told opened
+7 and finished none. They read three times the pages for three times the input tokens. Citations from memory were rare
+either way, 1 in 37 without the words and 1 in 50 with them. No run came near the 250 steps.
+
+**Comparing wordings without whole runs.** A Pass 1 takes three to eight minutes. A finished run's thread, cut just
+before its answer, asks the one question that matters in a single reply: does it go back for what it left unread? 15
+such replies under five wordings took under a minute, and none did. A note at the end of the thread naming the unread
+pages sent it back in 2 of 3. That is a mechanism, not words, so it is not built; it is put to the owner.
+
+**A mistake on the way.** My first count of citations from memory matched an author and a year together, and gave 3 for
+a run that had 1: the other two authors were named in what it had read. Counted by author.
+
+**Checked.** 25 tests in `test_whole_sources.py`, through the real pipeline and the real prompts with only the model
+scripted, where a run with the setting on and a run of its arm sent the same calls, byte for byte. 16 guards of this
+batch and the last were each broken in a throwaway copy, against a green control, and all 16 were caught.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14427 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** Nobody has judged an answer written with it on, and no stronger model or higher effort has been tried.
+
+The version is 0.3.61-b.2 (`whole-sources`).
+
+## Batch 371 -- a draft is asked for the pages it left unread (ROADMAP_v3 §116, QA6) (2026-12-24)
+
+**Asked for:** the note batch 370 found and left to the owner. Told to read its sources whole, the model opened 18 long
+documents and finished 1, and five wordings did not change that; a note naming the unread pages did, in 2 of 3 tries.
+
+**The fork.** Those tries put the note just before the answer. The harness cannot stand there, because a reply with no
+tool call IS the draft. The owner was given the two places left: after the draft, once, which costs a second draft and
+which nobody had tried; or under every set of results, which is closer to what was tried and repeats through the whole
+pass. They chose **after the draft, once** (QA6), and allowed a second check on the live provider.
+
+**Built.** `core/reasoning/unread_pages.py`: what a thread's pages leave unread, the message, and `standing()`, which
+says which of the thread's two drafts its pass stands on. `_run_pass` asks through the turn a corrective retry already
+takes (§99), so the reading shows on screen and its pages reach the corpus as a retry's do. The row is stored as the
+harness's own, by a new `follow_up_record` on `stream_deep_research_mode`.
+
+**Found while building: a resume would have carried on with the wrong text.** It takes a pass's last reply as the pass's
+answer, and after this ask that can be "Nothing more to read.". So the rule that picks a draft reads the thread alone,
+and `resume.last_answer` and the live run both call it. The first draft stands unless the second read something,
+finished, and is at least half the length of the first. An ask that fails is a trace line: the draft was complete
+before anything was asked.
+
+**Checked on the live provider**, four runs of two questions stopped after Pass 1, as in batch 370. None of the 27 long
+documents had been read whole when the drafts were written, and 17 had after the ask. The drafts kept 82 of their 86
+citations and gained 44. The table and what it does not show are in §116.
+
+**A guard no test held, and a test that did not hold it.** 28 guards were each broken in a throwaway copy, against a
+green control, and all are caught. One was not at first: it asked a resumed draft although the setting was off, and the
+test then written for it passed over the same break. The scripted model recorded only the replies it had a script for,
+and the unwanted ask had none. It records every call now.
+
+**Missed until the code was read back:** the ask went to any draft with text in it, so also to one the spend cap had
+stopped, which §95 rules out (an exhausted turn is not asked), and to one the output ceiling had cut, which would be
+cut in the same place again (§104, OC1). Only a draft that finished is asked.
+
+**Checked.** 66 tests in `test_unread_pages.py`. The pages are made by the tools' own code, and one test reads a document
+by the offsets the ask names and finds nothing left.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14493 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**What the first full run caught.** Three failures, none in the pipeline: two tests replaced `resume._rows` by its name,
+which this batch made `thread_rows`, and `read_project_doc` reaches a 78th file, the new prompt.
+
+**Not done.** Nobody has judged an answer written with it on, and no stronger model or higher effort has been tried. The
+wiki does not describe the setting or the limits of batch 369.
+
+The version is 0.3.61-b.3 (`whole-sources`).

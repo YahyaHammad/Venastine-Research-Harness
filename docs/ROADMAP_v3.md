@@ -62,7 +62,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 BUILT in batch 368 as two settings, `plan_wider_queries` and `completeness_lineage`, with the owner's LG21 and LG22, and LG23: both ship off, and §115 gates turning either on for everyone)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 361)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; its trial arms BUILT in batch 364 with the owner's ME10-ME14; ME4 remains a proposal)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, under the pipeline with one model pass removed, and under the pipeline with one proposed change added, both branched from the case's pipeline run)
-- **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115, whose `with-whole-sources` arm can try it since batch 364)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
+- **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 BUILT in batch 370 as `read_whole_sources`, with the owner's QA5, and its ask after the draft, QA6, in batch 371: it ships off, and §115 gates turning it on for everyone)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
@@ -92,7 +92,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
 - **§129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing** - **(BUILT in batch 304)** (found by an outside review and verified: every artifact was written with `open(path, "w")`, which writes through a link planted at its name, and `output/` is in the workspace the agent writes; the run's folders were never checked, so one that was a link had every artifact written wherever it led, and `supplied/` was listed wherever it led and its files read for the model; report.pdf rendered the model's raw HTML with WeasyPrint's default fetcher, which reads `file:` URLs. Every artifact now replaces its name, a linked folder is refused or not read, and the PDF fetches nothing; AW1-AW4)
 - **§128. The context figure after a fold, and after a call that reported no usage** - **(BUILT in batch 303)** (owner report: after a compaction the sidebar's `ctx` kept the size from before it until a later exchange, with no error, so whether it went through could not be told. Verified: the figure is the last call's input count and only a call wrote it, `/compact` did not redraw the line, the trigger read the same stale number, and a provider that reports no usage froze an earlier provider's figure for good. A fold now sets an estimate at once -- the measurement less the view that went plus the summary -- and says it; a call with no input count gives way to an estimate; both shells mark an estimate as one; CX1-CX4)
-- **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
+- **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302; OC13 and OC14 in batch 369: 250 steps, and pages of 10,000 characters)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
 - **§126. A stream request that brought back no reply** - **(BUILT in batch 301)** (a filter in front of an OpenAI-compatible provider dropped every request holding an XML external entity and answered HTTP 200 with a JSON body; the openai SDK reads a stream request's body as events whatever its type, so it gave no chunk, the turn ended `complete` with nothing said, and every later turn sent the content again. A stream request that brings back no reply is now `NoReply` in all four branches, never retried, naming its status, type and a redacted excerpt: an answer that is not an event stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content; nothing that streams today is refused. A bare empty reply is asked about once, sharing §95's ask, and both shells and replay draw it; NR1-NR6)
 - **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
 - **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
@@ -5166,6 +5166,27 @@ before.
 
 OC8 and OC9 are the owner's answers. The 64-token margin, the 1,024 floor and 208 are this batch's.
 
+### 250 steps, and longer pages (batch 369: OC13, OC14)
+
+**Asked for on 2026-12-24**, while §116's QA3 was being settled. QA3 asks Pass 1 to read whole sources, and the
+owner was shown what that meets: a page was 5,000 characters, a pass stops at 100 steps, and a Pass 1 that stops
+with nothing written fails the run. Six papers of 80,000 characters, read a page a step, are 96 steps. They answered
+with both figures, for every run and every chat turn.
+
+| # | Decision |
+|---|---|
+| **OC13** | **`max_iterations` ships at 250** (owner; OC9's 100 until batch 369). RB6's cap rises to 512, above twice 250, the relation OC9 pinned. An install that kept 100 gets 250 with the update (§119) |
+| **OC14** | **A page of `fetch_url` is 10,000 characters** (owner; 5,000 until batch 369). `read_source` pages a supplied file by the same constant, where it had a copy of the number. A page lists 60 of the links it cites, not 30: it holds twice the text, and at 30 it would have named half of their addresses. That last is this batch's |
+
+An 80,000-character paper is now 8 pages, and 250 steps read 31 of them a page a step where 100 read 6. What a reader
+of short pages pays: `fetch_url` of a long document returns twice as much whether or not it is wanted, about 2,500
+tokens where it was 1,250.
+
+**Tests that spelled the old page out went on passing.** The split-credential tests put a secret across character
+5,000, which is inside page 1 now. With §52's defect put back in a throwaway copy, 11 of them caught it as they
+stood and 24 once their sizes came from the constant. Every test that pages through `fetch_url` takes them from it
+now.
+
 ### What §127 deliberately does not change
 
 - **An agent's own `max_steps`.** The built-in agents name theirs (build 30, explore 30, general 20
@@ -5199,7 +5220,7 @@ relation, which held at 50 too.
 
 ### Gap register (§127)
 
-- **A `max_iterations` set above 104 outgrows the fetch cache's cap.** It is a constant, sized to
+- **A `max_iterations` set above 255 outgrows the fetch cache's cap** (104 until batch 369). It is a constant, sized to
   the shipped ceiling, as it was before at 64.
 - **A window fit is not remembered.** A thread whose prompt keeps the ceiling over its window pays
   one refusal per call until compaction folds it.
@@ -6269,10 +6290,10 @@ Pass 5); the 12 that pass there are the controls. The mutation result is in `DEV
 
 ## §116. How to ask it a question
 
-**QA1, QA2 and QA4 BUILT in batch 325 (2026-12-05), each as the owner shaped it; QA3 stays a
-proposal in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#116-how-to-ask-it-a-question),
-gated on §115, where a study can try it since batch 364.** The researcher put this gap first: nothing said what questions the harness is good
-at, which models suit it, or what effort to choose. They had set the effort to `auto` with no idea
+**QA1, QA2 and QA4 BUILT in batch 325 (2026-12-05), each as the owner shaped it, and QA3 in batch 370
+(2026-12-24) as a setting that ships off, with QA5, and QA6 in batch 371, below; §116 is complete.** Proposed in
+[the researcher feedback](ROADMAP_v3_researcher_feedback.md#116-how-to-ask-it-a-question). The researcher put this
+gap first: nothing said what questions the harness is good at, which models suit it, or what effort to choose. They had set the effort to `auto` with no idea
 what level was running.
 
 ### What the code did (main `90d72c4`, 0.3.40)
@@ -6316,12 +6337,14 @@ what level was running.
 |---|---|
 | **QA1** | **A question guide, `docs/ASKING.md`, with an invented worked example** (owner). It says what the harness is strongest and weakest at; that a question that works well names the decision the answer will serve, where the literature it should read begins and ends, and what kind of answer would count, each with the pass that uses it; that the draft tends to follow the question's structure; and, for choosing a model, what the passes ask of one (tools in Pass 1, JSON in eight passes, one long reply in Pass 3a, a critic on another model), how effort is chosen and what `auto` sends, and the context window. It names no model. `/research --help` and `-h`, among the leading flags only, print the registry's usage line, the guide's short form (`core/reasoning/question_guide.py`) and its absolute path, and start no run (owner); `-h` inside a question stays the question. The registry's usage line names every option `/research` reads and is the one the TUI's usage error prints. The CLI's `--mode` help names the path, and the npm package ships the file. Tests hold the guide's points, its JSON and critic passes, the shipped values it quotes and the settings it names to the code and the config |
 | **QA2** | **A model table generated from this machine's run store, never committed** (owner): `--model-table` and `/research --models`, read-only, nothing sent. **One row is one run setup** (owner): main provider, model and effort, the critic when it differs, the ensemble when there is one; `auto` or no effort reads "auto (no level sent)". Its figures are whole-run figures: runs, completed, the runs that stopped grouped by the stage they last completed, JSON corrections a run (trace lines ending on `json_retry.CORRECTIVE_TAIL`, the one copy the retry lines use), input and output tokens a run as the provider reported them (with "reported on N of M calls" when not every call reported, and over the runs that recorded totals), and the runs in which a provider adjusted the effort. **Left out and counted** (owner): a run whose attempts name different setups, a run saved before runs recorded their settings, a run still marked running, and a scouted run waiting to be resumed. Rows run busiest first. `pipeline_storage.runs_for_model_table` reads five columns of every run, oldest first |
-| **QA3** | **Two Pass 1 sentences on reading whole sources and searching rather than recalling** (proposed, gated on §115; batch 364 built them as a study's `with-whole-sources` arm, ME10, and no other run is given them) |
+| **QA3** | **`read_whole_sources` in `config.yaml`, off as shipped** (owner, over two settings, over giving it to every run, and over giving every run only the half about citations). Pass 1 is told to read the whole of each source its answer relies on, and to search for a citation it has in mind and never write one from memory. AD4's rule: §115 now gates the DEFAULT, and the setting and the study's `with-whole-sources` arm (ME10) read one file, so what a study of the arm measures is what the setting sends. A run it was on for records it, with a digest of its words. Batch 370 |
+| **QA5** | **Its words say what a pass is given to do that with** (owner, over leaving them as batch 364 wrote them and over a paging setting of its own): ask for a document's remaining pages together in one reply, and leave replies to write the answer in, because a pass that runs out with nothing written has no answer. In the same reply the owner raised what a pass is given: OC13 and OC14, §127. The cost is a cleaner study: `with-pages-at-once` (§106's SO4) says the first of those to Pass 1 too, so a study naming both arms cannot tell them fully apart there. Batch 370 |
+| **QA6** | **A finished draft is asked once for the documents it opened and did not read to the end** (owner, who asked for it after batch 370's live check, and chose after the draft over keeping the list under every set of results). While `read_whole_sources` is on, and in the `with-whole-sources` arm, a Pass 1 that has answered is sent, in its own thread, each such document with how much of it was read and the offsets left, and is asked to read what its answer relies on and write the whole answer again. Once a draft, by §95's rule; nothing is sent when nothing is unread, or to a draft that the spend cap, the step ceiling or the output ceiling ended; every ensemble candidate is asked of its own documents. **The first draft stands** unless the second read at least one page more, finished, and is at least half the first one's length, and an ask that fails is a trace line and not a failed run. The row is the harness's own (`unread_pages`), so a resume finds it whatever its words, and `unread_pages.standing` decides which draft stands from the thread for the run and the resume alike. Its words are in the setting's digest. Batch 371 |
 | **QA4** | **Every message that names `allow_insecure_sandbox_fallback: true` says first what it does**: that commands would run directly on this machine, as you, with no filesystem or network isolation (owner). One sentence, `sandbox.HOST_FALLBACK_ADVICE`, after `sandbox.CONTAINER_ADVICE`, in the one-shot, session and no-runtime messages; a test fails on any other string in shipped code that names the setting's `true` |
 
 ### What it does not change
 
-No prompt changes: QA3's sentences wait on §115, because a sentence in Pass 1 changes every run.
+No prompt of a run that does not ask: QA3's sentences change every run they are in, so they ship off.
 Scoring, tiers and the pipeline are untouched. The table reads the run store and writes nothing,
 and it ranks no model; it reports what the runs recorded.
 
@@ -6362,6 +6385,103 @@ and it ranks no model; it reports what the runs recorded.
   structure" is observed, not enforced: Pass 1's prompt says nothing about structure.
 - **The table has no grade column**: §115's grades do not exist yet.
 - **The bare word `help` is still a question.** Only the flag spellings are help.
+
+### Reading whole sources (batch 370: QA3, QA5)
+
+**Asked for** on 2026-12-24. QA3 waited on a graded study, and none has run. The owner was given four ways on and
+chose a setting that ships off, and chose to have its words say what a pass is given to read with.
+
+**What runs did without it.** Counts only, from the seven stored runs on the owner's machine whose Pass 1 fetched
+anything: it opened 40 documents longer than a page, read 5 of them whole, and left 26 after their first page.
+
+**Built.** `read_whole_sources`, and `prompts/initial_generation_whole_sources.md`, which the setting and the
+`with-whole-sources` arm both read (`trials/with-whole-sources.md` is gone). The words reach Pass 1 as every other
+setting's do (§112, LG21), after the plan's searches when both are on. The record, the study's refusal and its
+`not_applicable` cell came with the arm's entry in `SETTING_OF`. A test holds the length of a page, the field and the
+offsets the words give to what `fetch_url` does.
+
+**Measured on a live provider**, with the owner's key: one inexpensive model at low effort, two questions, each run
+stopped after Pass 1, under OC13 and OC14 (§127).
+
+| both questions together | not told | told, first wording | told, as built |
+|---|---|---|---|
+| documents longer than a page it opened | 7 | 15 | 18 |
+| of those, read whole | 0 | 0 | 1 |
+| pages read, of the pages those runs' documents have | 9 of 65 | 26 of 174 | 31 of 201 |
+| replies used, by two runs of up to 250 each | 23 | 39 | 40 |
+| input tokens | 574,000 | 1,648,000 | 1,864,000 |
+| citations naming an author found in nothing the run retrieved | 1 of 37 | 0 of 51 | 1 of 50 |
+
+- **Told, it opened more and finished almost none of it.** It read about three times the pages, for about three times
+  the tokens, because it opened more documents. The first wording asked for the pages that are left in one reply;
+  the one built gives the length of a page, the field that says how long the document is, and a worked example.
+- **It hardly cited from memory to begin with**, so the other half had next to nothing to change.
+- **No wording sent it back.** Three finished runs were each taken to just before their answer and one reply was
+  asked for, under each of five wordings: in 15 replies it never asked for an unread page of a document it had
+  open, and in 12 it wrote the answer. Given as well a note at the end of the thread naming the documents it had
+  read in part and the offsets left, it went back in 2 of 3, for 4 pages and for 8. That note was not built: it is a
+  mechanism and not QA3's words, and the owner's to ask for. *(They did: QA6, below.)*
+- **Nobody has judged an answer**, and this is one model at low effort.
+
+### Gaps (batch 370)
+
+- ~~**It is an instruction, and a model can pass it by**, as this one mostly did. Nothing checks that a source was read
+  whole, and the trace does not say how much of each was.~~ *(Batch 371: the harness counts what was left unread and
+  asks once, and the trace gives both figures. A model can still pass the ask by.)*
+- **A study of `with-whole-sources` may find little** on a model that does the same. Look at what the arm's Pass 1
+  read before reading its grades.
+
+### The pages a draft left unread (batch 371: QA6)
+
+**Asked for** on 2026-12-24, from batch 370's gap. The replies there were asked for just BEFORE a run wrote its answer,
+and the harness cannot stand there: a reply with no tool call is the draft, so it learns that a pass is writing when
+the draft has arrived. The owner was given the two places it can speak from and chose after the draft, once.
+
+**Built.** `core/reasoning/unread_pages.py`, and `prompts/initial_generation_unread_pages.md` for its words.
+What was read is counted from the pages the thread holds. The run's corpus cannot say: it holds the whole text of a
+document a pass was given one page of (§106, SO1). An arXiv abstract page and the paper's PDF are two documents here,
+though the corpus gives them one key, because reading the one is not reading the other.
+
+**Which draft stands is read from the thread**, by the run and by a resume. A resume had always taken a pass's last
+reply as its answer, and after this ask the last reply can be "Nothing more to read.", or a remark that the pages
+changed nothing.
+
+**Measured on a live provider**, as batch 370 was: the same model at low effort, the same two questions, four runs
+stopped after Pass 1.
+
+| four runs together | the first draft | after the ask |
+|---|---|---|
+| documents longer than a page it had opened | 27 | 27 |
+| of those, read whole | 0 | 17 |
+| pages read | 55 | 130 |
+| replies used | 98 | 12 more |
+| length of the drafts, in characters | 61,900 | 78,000 |
+| works cited by author and year | 86 | 126: 82 kept, 4 dropped, 44 new |
+| of those, naming an author found in nothing the run retrieved | 4 | the same 4 |
+
+- **It worked in all four**, where batch 370's words alone finished 1 of 18. Each run asked for the pages it wanted in
+  one to three replies and wrote the whole draft again. Two runs finished every document listed, and two finished 5 of
+  9 and 5 of 11, which is the choice the ask leaves to the model.
+- **The second drafts used what was read.** They hold 56 figures (percentages, effect sizes, decimals) the first did
+  not, and 27 of those are in the pages read after the ask and nowhere in what was read before. One pair, a range of
+  percentages in one draft, was found in nothing that run retrieved.
+- **It does nothing about a citation from memory.** One run's first draft had four, and so did its second.
+
+**What it costs** is a second draft and the pages. By the length of what was sent, the ask was between 14%
+and 33% of a pass's input. The four runs used 5.4 million input tokens, 92% of them read from the provider's cache.
+
+### Gaps (batch 371)
+
+- **Nobody has judged an answer.** The second drafts cite more, and give more figures, some of them found only in the
+  pages read after the ask. Whether they are better is what a study of `with-whole-sources` would say.
+- **It asks once.** What the model leaves out after that is left out, and the trace says how many pages it read and
+  not which documents it finished.
+- **It asks about every document left in part**, not only those the answer rests on, and leaves the choice to the
+  model. A very long one is worth more pages than a context window holds, and nothing stops a model asking for them
+  all; if that reply fails, the first draft stands.
+- **A second draft that drops something the first had** replaces it all the same, down to half its length. The first
+  is kept in the pass's thread.
+- **Whether a stronger model, or more effort, follows it is not measured.**
 
 ---
 
@@ -6642,9 +6762,9 @@ written. Its two halves are therefore two arms, each measured alone.
 **Built.**
 
 - **`core/reasoning/trial_arms.py`** names the five arms, the passes each changes, the branch point, and
-  what two of them add to an input. The words are in `prompts/trials/`, one file an arm (since batches 365
-  and 368 the three arms that are also settings read the settings' files, beside the passes' own
-  prompts: §110, AD4; §112, LG21), loaded into a table of their own, so `passes_prompts` holds nothing an ordinary run is not given.
+  what two of them add to an input. The words are in `prompts/trials/`, one file an arm (since batches 365,
+  368 and 370 the four arms that are also settings read the settings' files, beside the passes' own
+  prompts: §110, AD4; §112, LG21; §116, QA3), loaded into a table of their own, so `passes_prompts` holds nothing an ordinary run is not given.
 - **How the words reach a pass.** A pass's system prompt is built afresh for every call from the pass's
   name, so text added where a pass is started would miss its corrective retries and a resume. It
   travels on `RunAuthorization.pass_additions`, on the bundle every call of a run is already handed, and
@@ -6675,7 +6795,9 @@ same claims and report.
   study on a real provider and a person who grades it. Nothing here has run against one. *(Batch 365:
   `with-outline`'s change is also a setting, `synthesis_outline`, off as shipped: §110, AD4. Batch 368:
   so are both of LG4's, `plan_wider_queries` and `completeness_lineage`: §112, LG21. One live model has now
-  been given LG4's words, ungraded: §112.)*
+  been given LG4's words, ungraded: §112. Batch 370: so is `with-whole-sources`'s, `read_whole_sources`: §116, QA3,
+  whose words changed with it, QA5. Batch 371: that arm and its setting also ask, once, for the pages a draft left
+  unread, QA6.)*
 - ~~**`with-wider-queries` changes only the plan's prompt.**~~ *(Batch 368 tells Pass 1 to try them, LG22; a
   live model that was not told ran none.)* Pass 1 is given the searches as part of the
   plan, which its input calls loose context, so it may ignore them. The trace says how many the
@@ -8060,7 +8182,7 @@ from an 80,000-character document:
 
 - **SO4, the prompt sentence**, which changes what the model does and waits on §115. So the
   first-order cost the proposal's arithmetic found -- a pass paging one 5,000-character page per
-  step, re-sending everything before it -- is unchanged; what this batch removes is the downloads
+  step (10,000 since batch 369: §127, OC14), re-sending everything before it -- is unchanged; what this batch removes is the downloads
   and the false signals.
 - **Outside a research run `fetch_url` is as it was**: offset 0 fetches, and `fresh` only skips the
   300 s cache.

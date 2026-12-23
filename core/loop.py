@@ -477,9 +477,9 @@ def clear_refs(memory: ConversationMemory) -> int:
 def _pass_addition(authorization, pass_id: str) -> dict:
     """What a run adds to `pass_id`'s prompt, as `pass_prompt` takes it: a
     study's trial arm (ROADMAP_v3 §115, ME11), or a setting that ships off
-    (§110, AD4; §112, LG21). {} for every other pass and run, which then calls it exactly as it
-    did before there were additions. Only text is an addition: a stand-in
-    bundle answers every attribute."""
+    (§110, AD4; §112, LG21; §116, QA3). {} for every other pass and run,
+    which then calls it exactly as it did before there were additions. Only
+    text is an addition: a stand-in bundle answers every attribute."""
     additions = getattr(authorization, "pass_additions", None)
     text = additions.get(pass_id) if isinstance(additions, dict) else None
     return {"addition": text} if isinstance(text, str) and text else {}
@@ -2727,6 +2727,7 @@ class RunAgentLoop:
         resume_thread: Optional[UUID] = None,
         on_thread=None,
         follow_up: Optional[str] = None,
+        follow_up_record: Optional[dict] = None,
     ):
         """One research pass, as a generator of LoopEvents, RETURNING the
         ModelResponse (ROADMAP_v2 §26).
@@ -2750,6 +2751,9 @@ class RunAgentLoop:
         this prompt, backstop compaction, and events. The unanswered-call
         repair is §98's alone: a follow-up is added as a user row exactly as
         `continue_conversation` added it, so a retry sends what it sent.
+        `follow_up_record` (§116, QA6) marks that row as the harness's own,
+        for a message the thread has to be recognised by afterwards; the
+        model is sent the same row either way.
 
         Exists because §22's P2 -- "a pass's LoopEvents do not propagate
         up" -- made a pass opaque while it ran. The pipeline could say
@@ -2822,6 +2826,8 @@ class RunAgentLoop:
                 on_thread(memory.thread_id)
             if resume_thread is None:
                 memory.add_user_message(pass_input)
+            elif follow_up_record is not None:
+                memory.add_harness_message(follow_up, follow_up_record)
             elif follow_up is not None:
                 memory.add_user_message(follow_up)
             else:
