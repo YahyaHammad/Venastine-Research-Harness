@@ -537,7 +537,7 @@ class TestAChangeIsValidatedBeforeItIsWritten:
         target = _copy_config(tmp_path, monkeypatch)
         text = _read(target)
         open(target, "w", encoding="utf-8", newline="").write(
-            text.replace("max_iterations: 100", "max_iterations: 0"))
+            text.replace("max_iterations: 250", "max_iterations: 0"))
         with pytest.raises(ValueError, match="max_iterations"):
             config_edit.propose("max_tokens", 18000)
 
@@ -701,7 +701,7 @@ class TestTheFileAndTheSessionAreTwoThings:
                    for row in config_edit.pending_changes()}
         assert pending == {
             "max_tokens": (32000, 18000),
-            "max_iterations": (100, 60),
+            "max_iterations": (250, 60),
             "tool_approvals.read": (False, True)}
         # And the document still validates as a whole, which is what makes
         # one restart at the end safe rather than hopeful.

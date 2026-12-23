@@ -56,7 +56,7 @@ max_tokens: 32000
 
 # The default step ceiling: every chat turn, every research pass, and any
 # agent whose frontmatter names no max_steps or names an invalid one.
-max_iterations: 100
+max_iterations: 250
 
 # How many more times ONE model call is attempted when the provider fails in
 # a way that can pass: a dropped connection, a timeout, a 408/409/429/5xx, or

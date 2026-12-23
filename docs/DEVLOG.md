@@ -38438,3 +38438,28 @@ Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are 
 **Not done.** Nobody has judged an answer written with either setting on.
 
 The version is 0.3.60-b.1 (`lineage-setting`).
+
+## Batch 369 -- 250 steps, and pages of 10,000 characters (ROADMAP_v3 §127, OC13 and OC14) (2026-12-24)
+
+**Asked for** in answer to a question about §116's QA3, the next batch. QA3 asks Pass 1 to read whole sources, and the
+question said what that meets: a page is 5,000 characters, a pass stops at 100 steps, and a Pass 1 that stops with
+nothing written fails the run, so six long papers read a page a step use it up. The owner's answer: 250 steps and pages
+of 10,000 characters, by default.
+
+**Built.** `max_iterations: 250`, and `fetch_url.MAX_CONTENT_CHARS` 10,000. What follows from them:
+
+- **The fetch cache's cap is 512** (208). RB6 derives it from the step ceiling. Its comment said a pass makes at most
+  one call a step; a reply can ask for several, so it now says which pass the cap covers. It also said
+  `MAX_CONTENT_BYTES` bounds an entry, which stopped being so in batch 240: `HELD_CHARS` does.
+- **`read_source` reads the page size from `fetch_url`.** It had its own copy of 5,000, and `wanted_sources.py` had a
+  third that nothing read, which is gone.
+- **A page lists 60 links, not 30.** It holds twice the text. My own call, told to the owner.
+- README said the step ceiling was 50, two changes out of date.
+
+**A size spelled out in a test hides a change.** 20 tests failed on the new page and more went on passing with nothing
+left to test: the split-credential tests put a secret across character 5,000, which is now the middle of page 1. With
+the old defect put back in a throwaway copy they caught it 11 times as written, and 24 times sized from the constant.
+
+**Checked.** Three more tests, for the page's length, `read_source`'s and the links. SUITE369
+
+The version is 0.3.61-b.1 (`whole-sources`).

@@ -250,12 +250,16 @@ Raised from 20 in batch 16 (#45): this is THE default step ceiling -- the
 value an invalid `max_steps:` frontmatter field is repaired to, and the
 ceiling of every chat turn and research pass that does not name its own.
 
-100 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure, one key for
-chat turns and research passes alike; 50 from batch 16 until then. The fetch
-cache's entry cap (`tools/builtin/_net_common.MAX_ENTRIES`, §52 RB6) is
-derived from it -- one pass makes at most this many calls, and a redirecting
-fetch keeps two keys -- so it rose with it, to 208, and a test holds the
-relation rather than the number. A value set above 104 outgrows that cap.
+250 since batch 369 (ROADMAP_v3 §127, OC13), the owner's figure, one key for
+chat turns and research passes alike; 100 from batch 302 and 50 from batch
+16. A step is one reply from the model, and a reply can call several tools.
+A research pass that reaches the ceiling with nothing written fails the run,
+so the ceiling is also how much a pass can read before it must answer. The
+fetch cache's entry cap (`tools/builtin/_net_common.MAX_ENTRIES`, §52 RB6)
+is derived from it -- a pass that asks for a page a step makes at most this
+many calls, and a redirecting fetch keeps two keys -- so it rose with it, to
+512, and a test holds the relation rather than the number. A value set above
+255 outgrows that cap.
 
 ### `model_call_max_retries`
 

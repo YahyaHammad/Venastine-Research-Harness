@@ -75,7 +75,7 @@ logger = logging.getLogger(__name__)
 #
 # MAX_DOCUMENT_CHARS is what one VERSION of a document may hold, and it is
 # fetch_url's HELD_CHARS, pinned equal by a test (ROADMAP_v3 §106, SO1). It
-# was 20,000, "deliberately well above" a 5,000-character page, against "a
+# was 20,000, "deliberately well above" a page (5,000 characters then), against "a
 # future tool that returns more". §51's paging and §92's whole PDFs were
 # that tool, and the cap bit in normal operation: measured in batch 324, a
 # paper read page by page to its end was held to its first 20,000 of 80,000

@@ -447,7 +447,7 @@ def _score_authority(source: dict, scored: dict, claim,
 # --- Tunable -- change these, not the logic below, to retune similarity ---
 #
 # THE ONE IDEA HERE IS MATCHING GRANULARITY. A claim is one sentence; a
-# fetched page is up to 5000 characters. Embedding the page whole averages
+# fetched page is up to 10,000 characters. Embedding the page whole averages
 # twenty topics into one vector, and the claim's topic contributes a few
 # percent of its direction -- that IS the dilution, and it makes every long
 # source look equally irrelevant. A window of roughly a claim's own length

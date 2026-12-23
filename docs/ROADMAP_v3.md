@@ -92,7 +92,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
 - **§129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing** - **(BUILT in batch 304)** (found by an outside review and verified: every artifact was written with `open(path, "w")`, which writes through a link planted at its name, and `output/` is in the workspace the agent writes; the run's folders were never checked, so one that was a link had every artifact written wherever it led, and `supplied/` was listed wherever it led and its files read for the model; report.pdf rendered the model's raw HTML with WeasyPrint's default fetcher, which reads `file:` URLs. Every artifact now replaces its name, a linked folder is refused or not read, and the PDF fetches nothing; AW1-AW4)
 - **§128. The context figure after a fold, and after a call that reported no usage** - **(BUILT in batch 303)** (owner report: after a compaction the sidebar's `ctx` kept the size from before it until a later exchange, with no error, so whether it went through could not be told. Verified: the figure is the last call's input count and only a call wrote it, `/compact` did not redraw the line, the trigger read the same stale number, and a provider that reports no usage froze an earlier provider's figure for good. A fold now sets an estimate at once -- the measurement less the view that went plus the summary -- and says it; a call with no input count gives way to an estimate; both shells mark an estimate as one; CX1-CX4)
-- **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
+- **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302; OC13 and OC14 in batch 369: 250 steps, and pages of 10,000 characters)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
 - **§126. A stream request that brought back no reply** - **(BUILT in batch 301)** (a filter in front of an OpenAI-compatible provider dropped every request holding an XML external entity and answered HTTP 200 with a JSON body; the openai SDK reads a stream request's body as events whatever its type, so it gave no chunk, the turn ended `complete` with nothing said, and every later turn sent the content again. A stream request that brings back no reply is now `NoReply` in all four branches, never retried, naming its status, type and a redacted excerpt: an answer that is not an event stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content; nothing that streams today is refused. A bare empty reply is asked about once, sharing §95's ask, and both shells and replay draw it; NR1-NR6)
 - **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
 - **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
@@ -5166,6 +5166,27 @@ before.
 
 OC8 and OC9 are the owner's answers. The 64-token margin, the 1,024 floor and 208 are this batch's.
 
+### 250 steps, and longer pages (batch 369: OC13, OC14)
+
+**Asked for on 2026-12-24**, while §116's QA3 was being settled. QA3 asks Pass 1 to read whole sources, and the
+owner was shown what that meets: a page was 5,000 characters, a pass stops at 100 steps, and a Pass 1 that stops
+with nothing written fails the run. Six papers of 80,000 characters, read a page a step, are 96 steps. They answered
+with both figures, for every run and every chat turn.
+
+| # | Decision |
+|---|---|
+| **OC13** | **`max_iterations` ships at 250** (owner; OC9's 100 until batch 369). RB6's cap rises to 512, above twice 250, the relation OC9 pinned. An install that kept 100 gets 250 with the update (§119) |
+| **OC14** | **A page of `fetch_url` is 10,000 characters** (owner; 5,000 until batch 369). `read_source` pages a supplied file by the same constant, where it had a copy of the number. A page lists 60 of the links it cites, not 30: it holds twice the text, and at 30 it would have named half of their addresses. That last is this batch's |
+
+An 80,000-character paper is now 8 pages, and 250 steps read 31 of them a page a step where 100 read 6. What a reader
+of short pages pays: `fetch_url` of a long document returns twice as much whether or not it is wanted, about 2,500
+tokens where it was 1,250.
+
+**Tests that spelled the old page out went on passing.** The split-credential tests put a secret across character
+5,000, which is inside page 1 now. With §52's defect put back in a throwaway copy, 11 of them caught it as they
+stood and 24 once their sizes came from the constant. Every test that pages through `fetch_url` takes them from it
+now.
+
 ### What §127 deliberately does not change
 
 - **An agent's own `max_steps`.** The built-in agents name theirs (build 30, explore 30, general 20
@@ -5199,7 +5220,7 @@ relation, which held at 50 too.
 
 ### Gap register (§127)
 
-- **A `max_iterations` set above 104 outgrows the fetch cache's cap.** It is a constant, sized to
+- **A `max_iterations` set above 255 outgrows the fetch cache's cap** (104 until batch 369). It is a constant, sized to
   the shipped ceiling, as it was before at 64.
 - **A window fit is not remembered.** A thread whose prompt keeps the ceiling over its window pays
   one refusal per call until compaction folds it.
@@ -8060,7 +8081,7 @@ from an 80,000-character document:
 
 - **SO4, the prompt sentence**, which changes what the model does and waits on §115. So the
   first-order cost the proposal's arithmetic found -- a pass paging one 5,000-character page per
-  step, re-sending everything before it -- is unchanged; what this batch removes is the downloads
+  step (10,000 since batch 369: §127, OC14), re-sending everything before it -- is unchanged; what this batch removes is the downloads
   and the false signals.
 - **Outside a research run `fetch_url` is as it was**: offset 0 fetches, and `fresh` only skips the
   300 s cache.

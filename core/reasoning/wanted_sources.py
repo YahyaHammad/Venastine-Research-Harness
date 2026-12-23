@@ -79,9 +79,8 @@ AFTER_GROUNDING = "Pass 3a"
 
 # How much of one supplied file the harness holds: fetch_url's own window
 # (HELD_CHARS), so a supplied paper is as reachable as a fetched one, a page
-# of fetch_url's size at a time.
+# of fetch_url's size at a time (`read_source.PAGE_CHARS`).
 SUPPLIED_CHARS = 200_000
-PAGE_CHARS = 5000
 # A backstop, not a knob: a folder of a thousand files is not a reply.
 MAX_SUPPLIED_FILES = 50
 
