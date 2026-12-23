@@ -308,6 +308,20 @@ def load_credentials(provider_name: str) -> tuple[str, str]:
     return entry["API_KEY"], entry.get("API_URL", "")
 
 
+def turn_on(flag: str, provider_name: str) -> str:
+    """How a person turns *flag* on for one provider, for the middle of a
+    sentence.
+
+    One wording for the two messages that ask for it, §95's hint and §152's
+    error, and it names where the entry IS (batch 329): in the store, the
+    command that edits it, because the store is not a file anyone opens.
+    """
+    if using_store():
+        return (f"turn on {flag} for {provider_name} in {location()} with "
+                f"/providers in the TUI")
+    return f"set \"{flag}\": true for {provider_name} in {location()}"
+
+
 def missing_key_message(provider_name: str) -> str:
     """The one wording for "configured, but with an empty API_KEY".
 
