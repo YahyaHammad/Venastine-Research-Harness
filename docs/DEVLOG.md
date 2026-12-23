@@ -38369,3 +38369,28 @@ The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the
 Ruff and gitleaks are clean.
 
 No code changed. The version is 0.3.59-b.2 (`synthesis-outline`).
+
+## Batch 367 -- a session being reaped is a gone session (2026-12-24)
+
+**Asked for:** one of the checks on #368 failed. `py313-info` failed `test_a_session_does_not_outlive_its_bridge`
+with `ProcessLookupError` on the pull request's run, and passed on the push run of the same commit. Nothing on the
+branch touches the test or what it drives.
+
+**The session had died with its bridge, as it should.** The test polled `/proc/<pid>/status` until the session was
+gone, then asked a second time whether it was alive before killing it. A process on its way out reads `Z`, and for a
+moment while it is reaped `X`. The poll saw `Z` and stopped; the second look saw `X`, which the test did not count as
+gone, and the kill found no process. On Linux 6.6 under WSL a read after `Z` gave `X` 8 times in 63440 exits. Batch
+218 fixed another moment of the same reap, the read that fails with ESRCH.
+
+**Two changes to the test, none to the harness.** `X` counts as gone, as `Z` does. And the verdict is the poll's last
+answer, never a second look, since either one alone leaves a way to fail over a session that is gone. A session that
+does outlive its bridge still fails the test, and one that dies just before the kill now fails it with that message
+rather than with `ProcessLookupError`.
+
+**Checked** by feeding the test's own body scripted `/proc` answers: `Z` then `X` gives the old body CI's error and
+passes with the new one, and a session that stays alive fails both. The real test passed 20 of 20 under WSL.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14342 passed, 158 skipped.
+`test_hosted_mode.py` under WSL: 95 passed, 2 skipped. Ruff, bandit and gitleaks are clean.
+
+The version is 0.3.59-b.3 (`synthesis-outline`).
