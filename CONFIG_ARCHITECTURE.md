@@ -463,6 +463,23 @@ it (§115), and every page read is sent again with each later reply of the pass.
 says how to run a study; its `with-whole-sources` arm sends exactly what this does, the ask included, and is refused
 while this is on.
 
+### `read_pages_together`
+
+ROADMAP_v3 §106 (SO4, SO8). Whether the three passes that read sources, 1, 3a and 6b, are also told to
+ask for all the pages they need of a long document in one reply. `fetch_url` hands a document over
+10,000 characters at a time, and a pass that asks for one page, reads it and asks for the next sends
+everything before it again each time. How much of a document to read is left to the pass:
+`read_whole_sources` is the setting that asks for more reading. With both on, Pass 1 is given both.
+
+The one model it was tried on, an inexpensive one at low effort, did as it was told about half the time,
+almost all of it in Pass 1, and asked for more pages of a document than runs without it had gone on to
+read. So it saves replies, and it is not shown to save tokens.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown what it does to a run (§115).
+`docs/STUDIES.md` says how to run a study; its `with-pages-at-once` arm sends exactly what this does, and
+is refused while this is on. The study's results set the arm's tokens beside its pipeline run's on the
+same passes, which is the measurement this one is missing.
+
 ## Spend cap (batch 27, #4)
 
 There is NO default spend ceiling any more. The loop's cumulative

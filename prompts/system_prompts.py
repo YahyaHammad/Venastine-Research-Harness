@@ -129,14 +129,16 @@ BASELINE_INSTRUCTION_SOURCE = (
 BASELINE_PUSH_FILE = "agent_baseline_push.md"
 
 
-# ROADMAP_v3 §110 (AD4), §112 (LG21), §116 (QA3). What a config.yaml setting that ships off
-# adds to the prompt of each pass it changes: setting -> pass -> file. Kept
-# apart from passes_prompts, so what a run is told with every one of them off
-# cannot come to include any.
+# ROADMAP_v3 §106 (SO8), §110 (AD4), §112 (LG21), §116 (QA3). What a
+# config.yaml setting that ships off adds to the prompt of each pass it
+# changes: setting -> pass -> file. Kept apart from passes_prompts, so what a
+# run is told with every one of them off cannot come to include any.
 SETTING_FILES = {
     "plan_wider_queries": {"Pass 0": "preliminary_plan_wider_queries.md",
                            "Pass 1": "initial_generation_wider_queries.md"},
     "read_whole_sources": {"Pass 1": "initial_generation_whole_sources.md"},
+    "read_pages_together": dict.fromkeys(("Pass 1", "Pass 3a", "Pass 6b"),
+                                         "reading_pages_together.md"),
     "completeness_lineage": {"Pass 3c": "completeness_lineage.md"},
     "synthesis_outline": {"Final synthesis": "final_synthesis_outline.md"},
 }
@@ -152,13 +154,13 @@ ASK_FILES = {"read_whole_sources": "initial_generation_unread_pages.md"}
 # words as `addition`).
 #
 # AN ARM WITH A SETTING READS THE SETTING'S FILES, the same object, so what a
-# study of the arm measures is what the setting sends. The rest are in
-# trials/, which holds what no run but that arm's is given.
+# study of the arm measures is what the setting sends. Every arm has one since
+# batch 372; the words of an arm without one go in a trials/ folder, which
+# holds what no run but that arm's is given.
 TRIAL_FILES = {
     "with-wider-queries": SETTING_FILES["plan_wider_queries"],
     "with-whole-sources": SETTING_FILES["read_whole_sources"],
-    "with-pages-at-once": dict.fromkeys(("Pass 1", "Pass 3a", "Pass 6b"),
-                                        "trials/with-pages-at-once.md"),
+    "with-pages-at-once": SETTING_FILES["read_pages_together"],
     "with-lineage": SETTING_FILES["completeness_lineage"],
     "with-outline": SETTING_FILES["synthesis_outline"],
 }
@@ -385,9 +387,9 @@ def pass_prompt(pass_id: str, callable_only: bool = False,
     different tool set than the attempt it is correcting.
 
     `addition` is what a study's trial arm (ROADMAP_v3 §115, ME11) or a
-    setting (§110, AD4; §112, LG21; §116, QA3) adds to this pass, at the end of the
-    pass's own prompt, which is where the text would stand if the change
-    were kept: before the catalogs."""
+    setting (§106, SO8; §110, AD4; §112, LG21; §116, QA3) adds to this pass,
+    at the end of the pass's own prompt, which is where the text would stand
+    if the change were kept: before the catalogs."""
     base = passes_prompts[pass_id]
     if addition:
         base = f"{base}\n\n{addition}"

@@ -53,7 +53,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§103. A reader who scrolls up stays where they scrolled, and the transcript can be selected** - **(BUILT in batch 281)** (every write scrolled the transcript to the bottom, because `RichLog.auto_scroll` follows every write: a reader at row 5 was at the bottom again after five streamed rows, and the run and session viewers, which repaint whole, did the same on every new entry. A drag selected nothing, because `RichLog` implements none of the selection the pinned textual's screen supports. A transcript now follows only while its reader is at the bottom, follows again there or on any submit, and counts in its border what arrived below them; all four panes keep a scrolled-up reader's place through a repaint; and a drag selects the rows as drawn, copied with ctrl+c; SV1-SV4)
 - **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3, with the owner's OC10, OC11 and OC12, BUILT in batch 350)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
 - **§105. A claim that ran out of rounds keeps the tier it earned** - **(BUILT in batch 280)** (D2 overwrote the tier of every claim that ran out of revision rounds with UNVERIFIED, so a partly grounded claim scoring 0.45 (LOW) was published as one nothing supports beside a breakdown still saying 0.45. D2 keeps the tier 6b scored and records `loop_exhausted`; a flagged claim names its largest deduction; an exhausted claim publishes the revision 6b scored with what it was first stated as beside it; and every shell's report ends with a code-rendered "Where the evidence is thin" section, built after the review; XR1-XR4)
-- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 and SO5-SO7 BUILT in batch 324; SO4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115, whose `with-pages-at-once` arm can try it since batch 364)** (the corpus held the first 20,000 characters of a document `fetch_url` holds 200,000 of, so a genuine quote from character 40,000 of a paper read to its end was `quote_verified: false`, the fabricated-citation signal; the 24 similarity windows reached character 9,000; a page read out of order was dropped; and every pass downloaded the paper again. A research run's corpus now takes each fetch's whole text, by position; a later pass reads the run's copy through `fetch_url`, which says how old it is, and `fresh: true` fetches the live page, a changed page kept beside the earlier one; `false` means the whole source was held; and the windows are chosen from the whole text)
+- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 and SO5-SO7 BUILT in batch 324; SO4 BUILT in batch 372 as `read_pages_together`, with the owner's SO8: it ships off, and §115 gates turning it on for everyone)** (the corpus held the first 20,000 characters of a document `fetch_url` holds 200,000 of, so a genuine quote from character 40,000 of a paper read to its end was `quote_verified: false`, the fabricated-citation signal; the 24 similarity windows reached character 9,000; a page read out of order was dropped; and every pass downloaded the paper again. A research run's corpus now takes each fetch's whole text, by position; a later pass reads the run's copy through `fetch_url`, which says how old it is, and `fresh: true` fetches the live page, a changed page kept beside the earlier one; `false` means the whole source was held; and the windows are chosen from the whole text)
 - **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 in batch 323)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§109. A launch you can read before it runs** - **(BUILT in batch 348: LC1, LC3 and LC5-LC7; LC2 declined; LC4 superseded by §124)** (nothing showed a resolved launch before it ran -- provider/model/effort/window provenance, per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and their grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. `/doctor` in both shells and `--doctor` at launch now print the resolved view read-only from the real resolvers, with zero network calls, zero prompts, no database or log files created, launch-preview flags supported, and a redacted session view in shared hosted mode; `read`/`write`/`edit` stay off without a new first-run prompt (LC2 declined), `remember` is unchanged and reported as on, approval-gated and `GRANT_NEVER`, and provider keys already live in §124's encrypted store)
@@ -6763,8 +6763,8 @@ written. Its two halves are therefore two arms, each measured alone.
 
 - **`core/reasoning/trial_arms.py`** names the five arms, the passes each changes, the branch point, and
   what two of them add to an input. The words are in `prompts/trials/`, one file an arm (since batches 365,
-  368 and 370 the four arms that are also settings read the settings' files, beside the passes' own
-  prompts: §110, AD4; §112, LG21; §116, QA3), loaded into a table of their own, so `passes_prompts` holds nothing an ordinary run is not given.
+  368, 370 and 372 every arm is also a setting and reads the setting's files, beside the passes' own
+  prompts, and that folder is gone: §110, AD4; §112, LG21; §116, QA3; §106, SO8), loaded into a table of their own, so `passes_prompts` holds nothing an ordinary run is not given.
 - **How the words reach a pass.** A pass's system prompt is built afresh for every call from the pass's
   name, so text added where a pass is started would miss its corrective retries and a resume. It
   travels on `RunAuthorization.pass_additions`, on the bundle every call of a run is already handed, and
@@ -6797,7 +6797,7 @@ same claims and report.
   so are both of LG4's, `plan_wider_queries` and `completeness_lineage`: §112, LG21. One live model has now
   been given LG4's words, ungraded: §112. Batch 370: so is `with-whole-sources`'s, `read_whole_sources`: §116, QA3,
   whose words changed with it, QA5. Batch 371: that arm and its setting also ask, once, for the pages a draft left
-  unread, QA6.)*
+  unread, QA6. Batch 372: so is `with-pages-at-once`'s, `read_pages_together`: §106, SO8.)*
 - ~~**`with-wider-queries` changes only the plan's prompt.**~~ *(Batch 368 tells Pass 1 to try them, LG22; a
   live model that was not told ran none.)* Pass 1 is given the searches as part of the
   plan, which its input calls loose context, so it may ignore them. The trace says how many the
@@ -8119,8 +8119,8 @@ Linux too, where the lock is `fcntl`'s.
 ## §106. A source is read once per run, and checked against all of itself
 
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; SO1-SO3 built in batch 324
-(2026-12-05) with the owner's answers, SO3 as the owner reshaped it. SO4 stays a proposal there,
-gated on §115, where a study can try it since batch 364.** The researcher saw a run spend about 30 minutes reading one paper, Pass 6b fetch
+(2026-12-05) with the owner's answers, SO3 as the owner reshaped it. SO4 built in batch 372
+(2026-12-24) as a setting that ships off, SO8.** The researcher saw a run spend about 30 minutes reading one paper, Pass 6b fetch
 the same preprint again at offsets 5,000 through 75,000 after Pass 1 had read it, and 4.6 M input
 tokens against 502.8 K output. The proposal's measurement held on main `8c06b6d` (0.3.39), and
 measuring it found a second defect the proposal did not have.
@@ -8166,21 +8166,22 @@ from an 80,000-character document:
   snippet, an abstract, or a partly held document is None, the existing "nothing to check against".
 - **Windows chosen from the whole text** by a lexical prefilter, the budget of 24 unchanged.
 
-### Decisions (SO1-SO3, SO5-SO7; SO4 stays proposed)
+### Decisions (SO1-SO8)
 
 | # | Decision |
 |---|---|
 | **SO1** | **The corpus takes the whole text each `fetch_url` fetch held, at the fetch**: in a research pass `fetch_url` hands it to the run's corpus through `RunInfo.corpus`, carried on the authorization bundle like the supplied files. One version holds at most `MAX_DOCUMENT_CHARS`, now `HELD_CHARS` (200,000) and pinned equal by a test; the corpus at most 40,000,000 characters |
 | **SO2** | **Similarity windows are chosen from the whole held text, every version of it**: each window is ranked by the claim's words it shares, a word weighted by how rare it is among the document's windows, numbers counted and words of two letters or fewer not; the top 24 go to the embedder in document order. A source of 24 windows or fewer is scored exactly as before |
 | **SO3** | **In a research pass `fetch_url` serves a page the run already holds from the run's copy, offset 0 included** -- after the URL policy, sending nothing, so asking no robots.txt and taking no host's turn -- and says how old the copy is and that `fresh: true` fetches it again. `fresh: true` skips the copy and the 300 s cache, and says whether the page changed. No `read_source(url)` |
-| **SO4** | *Still proposed*: pass prompts ask for a whole document's pages in one reply. Gated on §115; batch 364 built it as a study's `with-pages-at-once` arm (ME10), for Passes 1, 3a and 6b, and no other run is given it |
+| **SO4** | **Pass prompts ask for a long document's pages in one reply**: Passes 1, 3a and 6b, the owner's choice when batch 364 built it as a study's `with-pages-at-once` arm (ME10) and again in batch 372, over adding Pass 0, which pages long documents too (the counts are below). With Pass 0 the arm could not branch from its pipeline run's plan (ME12). A run is given it by SO8's setting. Batch 372 |
 | **SO5** | **`quote_verified: false` only when the run holds all of every version of the source it read**; a quote not found otherwise is None. A quote is looked for in every version held |
 | **SO6** | **A page that changed during the run is kept beside the version read before it**, at most three versions -- the first, which the earliest passes grounded on, and the newest two -- and every version is written to `sources/` under its own hash, the index naming the earlier ones |
 | **SO7** | **A version's parts are held by position in the document**, so a page read out of order is held where it sits, and two parts that do not meet are joined by a marked gap (`[...]`), never spliced. Two parts that disagree where they overlap -- or two fetches whose whole-document digests differ -- are two versions |
+| **SO8** | **`read_pages_together` in `config.yaml`, off as shipped** (owner, over having `fetch_url`'s own message name every offset that is left, in every run and chat; over a setting that does both; and over declining SO4 on the counts below). AD4's rule: §115 now gates the DEFAULT, and the setting and the study's `with-pages-at-once` arm read one file, so what a study of the arm measures is what the setting sends. A run it was on for records it, with a digest of its words. Batch 372 |
 
 ### What §106 deliberately does not change
 
-- **SO4, the prompt sentence**, which changes what the model does and waits on §115. So the
+- **SO4, the prompt sentence**, which changes what the model does and waits on §115. *(Batch 372: built as a setting that ships off, SO8. What follows holds for a run without it.)* So the
   first-order cost the proposal's arithmetic found -- a pass paging one 5,000-character page per
   step (10,000 since batch 369: §127, OC14), re-sending everything before it -- is unchanged; what this batch removes is the downloads
   and the false signals.
@@ -8228,7 +8229,7 @@ for it did not need -- and each now has a test that kills it; all 71 are killed.
 
 ### Gap register (§106)
 
-- **SO4 is unbuilt**, so the input a paged read costs is unchanged. *(Batch 364: on trial in a study.)*
+- ~~**SO4 is unbuilt**, so the input a paged read costs is unchanged.~~ *(Batch 372: a setting that ships off, below.)*
 - **Embedding cost can rise for a long source many claims cite**: each claim now chooses its own 24
   windows, so the distinct windows embedded for that source can reach 24 per claim (each is
   embedded once, by text). A source of 24 windows or fewer costs what it did.
@@ -8238,6 +8239,71 @@ for it did not need -- and each now has a test that kills it; all 71 are killed.
   the run's copy, however old.
 - **The prefilter is lexical**: a window that states the claim in other words can lose to one that
   shares its words. The quote is still scored as its own window.
+
+### Asking for pages together (batch 372: SO4, SO8)
+
+**Asked for** on 2026-12-24. SO4 waited on a graded study, and none has run. The owner was shown the counts below first,
+and chose a setting that ships off.
+
+**What runs did without it.** Counts only, from the 17 runs stored on the owner's machine, all from when a page was
+5,000 characters.
+
+| Passes 1, 3a and 6b together | |
+|---|---|
+| documents longer than a page that a pass paged on in | 41 |
+| later pages asked for, and the replies that asked | 233, in 116 |
+| replies that asked only for later pages of a document already paged on in | 23 of 477 |
+| the input sent for those 23, as a share of the three passes' | 4.9% |
+
+- **Models already grouped most of it.** The proposal's arithmetic was one page a reply, 190,000 tokens a paper against
+  25,000. These runs asked for two a reply on average, so 4.9% is about the most this could save them. Pages of 10,000
+  characters (§127, OC14) halve how many there are to ask for.
+- **Pass 0 pages too**: 27 later pages in 16 replies, 5 of which asked only for later pages of a document already paged
+  on in. It is not one of the three (SO4).
+
+**Built.** `read_pages_together`, and `prompts/reading_pages_together.md`, which the setting and the
+`with-pages-at-once` arm both read. It was the last arm without a setting, so `prompts/trials/` is gone. The words were
+rewritten as QA5's were (§116): they give the length of a page, the field that says how long a document is, and a worked
+example, and a test holds the three to what `fetch_url` does.
+
+**A study could have compared an arm with a run that already had some of it.** ME14's rule asks which attempt ran a pass,
+and took the last to start before the pass was done. Grounding is done in batches and re-validation in rounds, and a
+resume keeps the parts done (§104, OC11), so an attempt that was not the last can have been given the words for a batch
+that stands. No arm with a setting changed such a pass before this one. `study_run._settings_for` now returns every
+attempt that may have run some of the pass. An attempt records the stage it began after and not the round, so a run
+resumed with the setting on after a round of Pass 6b counts as given it whether or not another round followed: that case
+is graded without the arm, which is the safe way to be wrong.
+
+**Measured on a live provider**, with the owner's key: one inexpensive model at low effort. Twelve points were taken from
+the stored runs, each where a pass had asked for ONE more page of a document with more than two left after it. The thread
+was cut there and one reply asked for, with nothing added, with the words, and with `fetch_url`'s own messages naming
+every offset that was left in place of the next one.
+
+| of 12 replies each | nothing added | SO4's words | the messages naming every offset |
+|---|---|---|---|
+| asked for two or more pages of that document together | 0 | 6 | 4 |
+| ... in Pass 1 / Pass 3a / Pass 6b, of 6 / 3 / 3 | 0 / 0 / 0 | 5 / 0 / 1 | 3 / 0 / 1 |
+| pages of that document asked for | 9 | 29 | 18 |
+| later pages of any document asked for | 17 | 58 | 26 |
+
+- **The words are followed, about half the time, and mostly in Pass 1.** They did better than the message, which is the
+  other way SO4 could have been built.
+- **They also ask for more.** In the six Pass 1 threads the words had 22 pages of those documents asked for at once,
+  and the runs the threads came from had gone on to read 12, a page a reply. So they save replies, and part of what that
+  saves is spent on pages. Whether a whole run costs less was not measured.
+- **What it does not show.** The points were picked because a pass had paged singly there, so the first column is not
+  how often a pass does. One of them had been asked once before, to try the script, and grouped its pages under all
+  three, the one with nothing added included. Most of the threads were written by another model, their pages are the old
+  length and the words' figures were set to match, and the replies were not acted on.
+
+### Gaps (batch 372)
+
+- **No whole run has been made with it on**, so neither its cost nor its answers are known. A study of
+  `with-pages-at-once` gives both: ME13's line sets the arm's tokens beside the pipeline run's on the same passes.
+- **`fetch_url` still names only the next offset**, in its message and its description. Naming them all moved this model
+  too, and it would change every run and chat, so it is the owner's to ask for.
+- **`read_source` is not named in the words.** A file the person supplied is paged the same way, and a pass told this may
+  or may not carry it over.
 
 ---
 
