@@ -94,7 +94,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 14285 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 14309 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -445,9 +445,18 @@ run.
 **The copyright year keeps itself** (ROADMAP_v3 §80, batch 169). `.github/workflows/copyright-year.yml`
 runs `scripts/bump_copyright_year.py` at 23:59 UTC on December 31 and again early on January 1, in
 case GitHub delayed or dropped the first run. It writes a range from the first year
-(`Copyright 2026-2027`), to LICENSE's appendix and NOTICE together. It and `release.yml` are
+(`Copyright 2026-2027`), to LICENSE's appendix and NOTICE together. It, `release.yml` and `wiki.yml` are
 the only workflows with `contents: write`. Its push uses `GITHUB_TOKEN`, which starts no workflow, so that commit gets no CI
 and no demo deploy. Edit the two copyright lines together or the job refuses.
+
+**The wiki is published from `docs/wiki/`** on each release tag. `.github/workflows/wiki.yml`
+runs `scripts/build_wiki.py`, which stamps every page with the release and commit and refuses a
+tag that `package.json` does not carry, then copies the pages into the wiki's own repository and
+deletes any page `docs/wiki/` no longer has. Its one job holds `contents: write` with
+`GITHUB_TOKEN`, by the owner's choice: GitHub has no wiki-only permission, so the token also
+reaches this repository while the job runs. The build runs before any credential is on disk, and
+only the wiki's checkout keeps the token. Edit the pages here, never on github.com, or the next
+release overwrites the edit. `tests/test_wiki_docs.py` holds their links, anchors and stamps.
 
 ## Documentation map
 
@@ -3479,7 +3488,7 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   and source files are out of scope entirely — widening to those turns it into
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
-  named build files, which on a clean checkout of this repository is **70 files
+  named build files, which on a clean checkout of this repository is **89 files
   and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it
@@ -3505,7 +3514,11 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   `prompts/agent_baseline_push.md`, instructions to a model as every research
   pass's prompt already is; each was read before it was counted. A study's
   case file is the user's own and outside the repository, so it moves nothing
-  here. **It said 40
+  here. The 71st to 89th are the GitHub wiki's source in `docs/wiki/`,
+  eighteen pages and the sidebar, each read before it was counted: how to
+  install, configure, use and debug the harness, published on the wiki
+  already, with settings shown only as README shows them, no executable
+  content and no secret. **It said 40
   files and ~1.1 MB until batch 128**, when it was re-measured through the
   tool's own `is_readable_doc` at 60 files and 3.58 MB -- a 3.3x
   understatement, and almost all of the growth is this record: `DEVLOG.md`

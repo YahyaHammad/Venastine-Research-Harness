@@ -38061,3 +38061,47 @@ pip-audit on both requirements files and gitleaks are clean.
 
 The version is 0.3.54-b.1 (`neighbourhood-clusters`). Not pushed. No live research run has written the
 section into a finished report, and the wiki does not describe it.
+
+## Batch 358 -- the wiki's source in the repository, published on a release tag (2026-12-21)
+
+The owner asked for a wiki that lets anyone install, use and debug the harness without asking them,
+concise for a person, with "read more" sections for an agent explaining the harness and for a
+reader who wants to know how it works. The number is provisional: it is the next free one on main
+today, and the branch takes whichever is free when it merges.
+
+**Measured first.** The live wiki's sixteen pages were stamped against 0.3.43 and named settings
+keys the harness had retired. Nothing could have said so: the pages lived only on github.com,
+where no test reads them. The owner later pushed the SSH setup held back by batch 344 (ST45) and a
+recheck against 0.3.50 to the live wiki; this batch merged both in three ways from the copy it
+started from, kept the owner's wording wherever both had changed a line, and dropped two of its own
+FAQ entries and a Shell bullet that the published text already covered.
+
+**The owner's choices**, each from options set out with their costs, every default taken except
+where noted:
+
+- The pages live in `docs/wiki/`, reviewed like any document, and are published from it.
+- New pages: How It Works, Scripting and the CLI, and Studies (moved out of Research Runs). The FAQ
+  became Troubleshooting and FAQ, file name and anchors kept, with a bug-report checklist. A
+  separate SSH Targets page was planned; the SSH setup stays in Shell and Sandbox, where the owner
+  published it.
+- "How this works" sections only where a page lacked the why; most pages already explained their
+  mechanism, and the footer's pointer to the README stays.
+- Published when a release tag is pushed, so a page's stamp names a release people can install.
+  A tags-only trigger also keeps the job out of the demo's deploy gate (`deploy_gate.py`).
+- Write access: GitHub's built-in token in one job, chosen by the owner over no write access (the
+  owner pushing by script) and a stored personal access token.
+
+**What was built.** `scripts/build_wiki.py` fills each page's `{release}` and `{commit}` stamp and
+refuses a tag `package.json` does not carry, a commit that is not hex, a page without exactly one
+placeholder stamp, and a folder that is not empty, checking every page before writing any.
+`.github/workflows/wiki.yml` runs it on a `v*` tag, then checks out the wiki, deletes a page
+`docs/wiki/` no longer has (naming it in the log), copies the rest and pushes. GitHub has no
+wiki-only permission, so its `contents: write` also reaches this repository while the job runs:
+the build runs with no credential persisted, the wiki's checkout is the only one that keeps the
+token, and only git runs after it. `tests/test_wiki_docs.py` (23) holds every link and anchor
+between pages and into the repository, the sidebar, the stamps, the build's refusals and the
+workflow's shape. `read_project_doc` now reaches 89 documents, nineteen of them the wiki's.
+
+**Not verified here:** GitHub's documentation does not say the built-in token can push to a wiki.
+Two widely used public workflows do it this way. The first tagged release is the test; if it
+fails, nothing is published and nothing else is touched.
