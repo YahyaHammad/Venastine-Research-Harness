@@ -436,6 +436,27 @@ whatever they lead it to read, for each ensemble candidate. `docs/STUDIES.md` sa
 study; its `with-wider-queries` arm sends exactly what this does, and is refused while this is on.
 The trace says how many searches the plan wrote. A resumed run whose plan holds none is told of none.
 
+### `read_whole_sources`
+
+ROADMAP_v3 §116 (QA3, QA5). Whether Pass 1 is also told to read the whole of each source its
+answer relies on, and to search for a citation it has in mind rather than write it from memory.
+Left to itself a model often opens a paper, reads one page and goes on.
+
+The same words say how to do that within what a pass is given. A page is 10,000 characters, so a
+long paper is several, and it is told to ask for all that are left in one reply. A pass has no time
+limit but stops at `max_iterations` replies, and a draft that has not been started by then fails the
+run, so it is told to choose its sources, read those whole, and write.
+
+It is an instruction and not a mechanism. On the one model it was tried on, an inexpensive one at low
+effort, two runs told this opened about two and a half times as many long documents as two that were
+not, spent three times the input tokens, and finished 1 of 18. Another model may do better, and
+nothing in a run says how much of each source was read.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown the answers are better for
+it (§115), and every page read is sent again with each later reply of the pass. `docs/STUDIES.md`
+says how to run a study; its `with-whole-sources` arm sends exactly what this does, and is refused
+while this is on.
+
 ## Spend cap (batch 27, #4)
 
 There is NO default spend ceiling any more. The loop's cumulative

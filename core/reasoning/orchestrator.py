@@ -2104,10 +2104,10 @@ def stream_deep_research_pipeline(
     # run-scoped.
     scholar = ScholarLookup(knobs=scoring_knobs)
 
-    # ROADMAP_v3 §110 (AD4), §112 (LG21). The changes config.yaml makes for
-    # any run, each off as shipped. Read ONCE, so a pass's prompt and its
-    # input cannot disagree about one, nor a re-synthesis with the first. An
-    # arm that tries one brings it itself, and is not given it twice.
+    # ROADMAP_v3 §110 (AD4), §112 (LG21), §116 (QA3). The changes config.yaml
+    # makes for any run, each off as shipped. Read ONCE, so a pass's prompt and
+    # its input cannot disagree about one, nor a re-synthesis with the first.
+    # An arm that tries one brings it itself, and is not given it twice.
     outlined = config.SYNTHESIS_OUTLINE and trial != trial_arms.WITH_OUTLINE
     # Pass 1 is told of the plan's searches only when the plan is still to be
     # written or holds some: a resumed run's was written under the setting of
@@ -2116,6 +2116,8 @@ def stream_deep_research_pipeline(
                and trial != trial_arms.WITH_WIDER_QUERIES
                and not removed("Pass 0")
                and (not done("Pass 0") or bool(trial_arms.wider_queries(run.plan))))
+    reading = (config.READ_WHOLE_SOURCES
+               and trial != trial_arms.WITH_WHOLE_SOURCES)
     asked_lineage = (config.COMPLETENESS_LINEAGE
                      and trial != trial_arms.WITH_LINEAGE)
     # Likewise a run that has a lineage, or is about to build one. A resumed
@@ -2123,6 +2125,7 @@ def stream_deep_research_pipeline(
     lineaged = asked_lineage and (scholar.enabled or bool(run.lineage))
     given = {setting: system_prompts.SETTING_PROMPTS[setting]
              for setting, on in (("plan_wider_queries", widened),
+                                 ("read_whole_sources", reading),
                                  ("completeness_lineage", lineaged),
                                  ("synthesis_outline", outlined)) if on}
     # ROADMAP_v3 §115 (ME11). What those and a trial arm add to their passes'

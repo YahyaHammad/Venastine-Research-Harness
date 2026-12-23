@@ -15,6 +15,17 @@ other name.
 
 ---
 
+## Reading whole sources as a setting (batch 370, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url`'s page length, or the field that says how long a document is** | `test_the_words_page_a_document_as_the_tool_does` | QA5. `prompts/initial_generation_whole_sources.md` states both to the model, with an example's offsets. Change the words with the tool |
+| **The setting and the `with-whole-sources` arm drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_an_arm_with_a_setting_has_the_setting_s_words` | QA3. One file, through `system_prompts.SETTING_FILES`, as for LG21 below |
+| **Two settings change Pass 1** | `test_it_follows_the_plan_s_searches_in_the_draft_s_prompt`, `test_every_setting_at_once` | QA3. A test that keys what settings add by pass keeps one text of two: key it by setting |
+| **`read_whole_sources` turned on in the shipped config** | `test_it_ships_off_and_config_offers_it`, `test_an_arm_with_a_setting_has_the_setting_s_words` | QA3. The default waits on a graded study (§115) |
+| **14586 tests** | `test_the_documented_count_is_the_real_one` | The 25 of `test_whole_sources.py` |
+| **208 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `read_whole_sources` |
+
 ## 250 steps and pages of 10,000 characters (batch 369, ROADMAP_v3 §127)
 
 | Change | Test | Fix |

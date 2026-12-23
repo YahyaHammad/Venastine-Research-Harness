@@ -163,8 +163,8 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         from core.reasoning import trial_arms
         settings["trial"] = trial_arms.settings(trial)
     for setting, words in (given or {}).items():
-        # §110 (AD4) and §112 (LG21), by the same rule: only on a run it was on
-        # for, with a digest of the words its passes were given.
+        # §110 (AD4), §112 (LG21) and §116 (QA3), by the same rule: only on a
+        # run it was on for, with a digest of the words its passes were given.
         from core.reasoning import trial_arms
         settings[setting] = {"prompt_sha256": trial_arms.digest(words)}
     attempt = {

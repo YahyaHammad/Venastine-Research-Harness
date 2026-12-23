@@ -129,13 +129,14 @@ BASELINE_INSTRUCTION_SOURCE = (
 BASELINE_PUSH_FILE = "agent_baseline_push.md"
 
 
-# ROADMAP_v3 §110 (AD4), §112 (LG21). What a config.yaml setting that ships off
+# ROADMAP_v3 §110 (AD4), §112 (LG21), §116 (QA3). What a config.yaml setting that ships off
 # adds to the prompt of each pass it changes: setting -> pass -> file. Kept
 # apart from passes_prompts, so what a run is told with every one of them off
 # cannot come to include any.
 SETTING_FILES = {
     "plan_wider_queries": {"Pass 0": "preliminary_plan_wider_queries.md",
                            "Pass 1": "initial_generation_wider_queries.md"},
+    "read_whole_sources": {"Pass 1": "initial_generation_whole_sources.md"},
     "completeness_lineage": {"Pass 3c": "completeness_lineage.md"},
     "synthesis_outline": {"Final synthesis": "final_synthesis_outline.md"},
 }
@@ -150,7 +151,7 @@ SETTING_FILES = {
 # trials/, which holds what no run but that arm's is given.
 TRIAL_FILES = {
     "with-wider-queries": SETTING_FILES["plan_wider_queries"],
-    "with-whole-sources": {"Pass 1": "trials/with-whole-sources.md"},
+    "with-whole-sources": SETTING_FILES["read_whole_sources"],
     "with-pages-at-once": dict.fromkeys(("Pass 1", "Pass 3a", "Pass 6b"),
                                         "trials/with-pages-at-once.md"),
     "with-lineage": SETTING_FILES["completeness_lineage"],
@@ -378,7 +379,7 @@ def pass_prompt(pass_id: str, callable_only: bool = False,
     different tool set than the attempt it is correcting.
 
     `addition` is what a study's trial arm (ROADMAP_v3 §115, ME11) or a
-    setting (§110, AD4; §112, LG21) adds to this pass, at the end of the
+    setting (§110, AD4; §112, LG21; §116, QA3) adds to this pass, at the end of the
     pass's own prompt, which is where the text would stand if the change
     were kept: before the catalogs."""
     base = passes_prompts[pass_id]

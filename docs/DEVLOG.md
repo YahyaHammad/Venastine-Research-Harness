@@ -38460,6 +38460,46 @@ of 10,000 characters, by default.
 left to test: the split-credential tests put a secret across character 5,000, which is now the middle of page 1. With
 the old defect put back in a throwaway copy they caught it 11 times as written, and 24 times sized from the constant.
 
-**Checked.** Three more tests, for the page's length, `read_source`'s and the links. SUITE369
+**Checked.** Three more tests, for the page's length, `read_source`'s and the links. The full suite with
+`AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14402 passed, 159 skipped.
 
 The version is 0.3.61-b.1 (`whole-sources`).
+
+## Batch 370 -- a run can be told to read its sources whole (ROADMAP_v3 §116, QA3 and QA5) (2026-12-24)
+
+**Asked for:** §116's QA3, the last of that section: Pass 1 told to read whole sources, and to search for a citation
+rather than recall it.
+
+**The fork.** It was held behind §115, and no study has run. The owner chose **one setting that ships off** (QA3), over
+two settings, over always on, and over shipping only the half about citations. Batch 364's words said "this pass has no
+time limit" and nothing of the limits it does have, so the owner chose to have them **say how to read within those**
+(QA5), and raised them for every run, which is batch 369.
+
+**Built.** `read_whole_sources`, and one prompt file that the setting and the `with-whole-sources` arm both read. The
+rest was there: batch 368 made a setting and its arm one mechanism, and this is one more row in it.
+`test_all_three_settings_at_once` kept one text a pass and would have passed over the second setting that changes Pass
+1; it is keyed by setting now, and renamed.
+
+**The owner allowed a check on a live provider, and the words mostly do not work on that model** (the table is in
+§116). Two runs told to read whole sources opened 18 long documents and finished 1, where two that were not told opened
+7 and finished none. They read three times the pages for three times the input tokens. Citations from memory were rare
+either way, 1 in 37 without the words and 1 in 50 with them. No run came near the 250 steps.
+
+**Comparing wordings without whole runs.** A Pass 1 takes three to eight minutes. A finished run's thread, cut just
+before its answer, asks the one question that matters in a single reply: does it go back for what it left unread? 15
+such replies under five wordings took under a minute, and none did. A note at the end of the thread naming the unread
+pages sent it back in 2 of 3. That is a mechanism, not words, so it is not built; it is put to the owner.
+
+**A mistake on the way.** My first count of citations from memory matched an author and a year together, and gave 3 for
+a run that had 1: the other two authors were named in what it had read. Counted by author.
+
+**Checked.** 25 tests in `test_whole_sources.py`, through the real pipeline and the real prompts with only the model
+scripted, where a run with the setting on and a run of its arm sent the same calls, byte for byte. 16 guards of this
+batch and the last were each broken in a throwaway copy, against a green control, and all 16 were caught.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14427 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** Nobody has judged an answer written with it on, and no stronger model or higher effort has been tried.
+
+The version is 0.3.61-b.2 (`whole-sources`).

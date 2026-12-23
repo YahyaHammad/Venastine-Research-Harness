@@ -111,7 +111,9 @@ What the passes ask of a model, so you know what the figures are measuring:
 
 - **Pass 1 uses tools.** It searches, fetches pages and reads through long sources. A model that
   does not call tools well writes a draft from memory, and a claim recalled from memory is the kind
-  the grounding pass cannot check.
+  the grounding pass cannot check. `read_whole_sources: true` in `config.yaml` tells it to read each
+  source it relies on to its end, and never to cite from memory. It costs more, a model can pass it
+  by, and it is off as shipped, because nobody has yet graded what it buys.
 - **Eight passes answer in JSON** (0, 2, 3a, 3b, 3c, 4, 6a and 6b). An answer that does not parse
   is sent a correction and asked again, up to `max_json_retries` times (shipped 2), and the run
   stops if the last answer fails too. That is the table's "JSON corrections" figure.
