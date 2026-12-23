@@ -15,6 +15,18 @@ other name.
 
 ---
 
+## The draft's outline as a setting (batch 365, ROADMAP_v3 §110)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new place that starts final synthesis** | `test_the_re_synthesis_is_given_what_the_first_was` | AD4. The words reach every call of the pass through `RunAuthorization.pass_additions`, but the block is added where the input is built, through `_with_outline(run, text, outlined)`. A site without it tells the model to follow an outline it was not given |
+| **The `with-outline` arm and `synthesis_outline` drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_it_is_recorded_with_a_digest_of_its_words` | AD4. Both read `system_prompts.SYNTHESIS_OUTLINE_FILE` and `annotated_draft.outline_input`. A change to either is a change to both, or a study measures something the setting does not send |
+| **A second trial arm that changes final synthesis** | `test_only_the_outline_arm_adds_to_the_synthesis` | AD4. `pass_additions` holds one text a pass, and the setting writes this one. Join the two texts in the orchestrator before adding such an arm |
+| **`with-outline`'s words are not in `prompts/trials/`** | `test_every_arm_has_one_prompt_file_and_every_file_an_arm` | AD4. That folder holds what no ordinary run can be given |
+| **`synthesis_outline` turned on in the shipped config** | `test_it_ships_off`, `test_off_says_and_sends_nothing`, `test_what_is_not_refused` | AD4. The default waits on a graded study (§115) |
+| **14500 tests** | `test_the_documented_count_is_the_real_one` | The 27 of `test_synthesis_outline.py` |
+| **205 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `synthesis_outline` |
+
 ## A study's trial arms (batch 364, ROADMAP_v3 §115)
 
 | Change | Test | Fix |

@@ -923,6 +923,7 @@ def _section_research_services(shared: bool) -> list[str]:
 
     lines.append(
         f"  Report style: {config.REPORT_STYLE} (config.yaml)  |  "
+        f"synthesis_outline: {_fmt_bool(config.SYNTHESIS_OUTLINE)}  |  "
         f"persist_source_text: {_fmt_bool(bool(config.PERSIST_SOURCE_TEXT))}"
     )
 

@@ -394,8 +394,9 @@ class HarnessConfig(_Model):
     # -- The sources/ artifact --------------------------------------------
     persist_source_text: StrictBool
 
-    # -- The report (ROADMAP_v3 §110, AD2) --------------------------------
+    # -- The report (ROADMAP_v3 §110, AD2, AD4) ---------------------------
     report_style: ReportStyle
+    synthesis_outline: StrictBool
 
     # -- Scholarly authority (OpenAlex) -----------------------------------
     scholar_lookup: StrictBool

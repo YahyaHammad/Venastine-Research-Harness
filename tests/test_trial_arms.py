@@ -229,7 +229,11 @@ class TestTheArms:
     def test_every_arm_has_one_prompt_file_and_every_file_an_arm(self):
         assert set(system_prompts.TRIAL_FILES) == set(trial_arms.ARMS)
         folder = os.path.join(os.path.dirname(system_prompts.__file__), "trials")
-        assert sorted(os.listdir(folder)) == sorted(f"{arm}.md" for arm in trial_arms.ARMS)
+        # `with-outline`'s words are `synthesis_outline`'s too (§110, AD4), so
+        # they are not among the ones no ordinary run can be given.
+        assert sorted(os.listdir(folder)) == sorted(
+            f"{arm}.md" for arm in trial_arms.ARMS if arm != OUTLINE)
+        assert system_prompts.TRIAL_FILES[OUTLINE] == system_prompts.SYNTHESIS_OUTLINE_FILE
         for trial in trial_arms.TRIALS:
             assert trial.text.strip(), trial.arm
 

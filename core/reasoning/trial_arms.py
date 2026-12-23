@@ -9,7 +9,10 @@ arms (knockout.py) are the other half: the pipeline with one pass removed.
 WHAT THEY ARE FOR. Four proposals change what a pass is told, and each waits
 on a measurement no arm could make, because a knock-out can only take away.
 A trial arm is that change built and switched on for one run of a study.
-Nothing else switches one on, so every other run is what it was.
+Nothing else switches one on, so every other run is what it was. One
+exception, the owner's (§110, AD4): `synthesis_outline`, off as shipped, gives
+any run what `with-outline` tries. With it on the pipeline run beside that arm
+would be the same run, so study_run.py refuses the pair.
 
 FIVE ARMS (ME10): §106's SO4, §116's QA3 and §110's AD3 are one each, and
 §112's LG4 is two, because its halves run at different points. The plan is
@@ -18,8 +21,8 @@ written before Pass 1 reads anything, and the lineage is built from what Pass
 searches outside the question's own literature, and `with-lineage` hands the
 lineage to the completeness pass.
 
-HOW A CHANGE REACHES ITS PASS (ME11). As it would ship: its text, a file in
-prompts/trials/, is added to the end of the system prompt of each pass it
+HOW A CHANGE REACHES ITS PASS (ME11). As it would ship: its text, a file of
+its own under prompts/, is added to the end of the system prompt of each pass it
 names, and two arms also add a block to that pass's input. The text goes
 through the run's authorization bundle, which every attempt, corrective
 retry, batch and resume of a pass already carries, so no route to a pass is
@@ -128,14 +131,9 @@ def added_input(trial: Trial | None, pass_id: str, run) -> tuple[str, str]:
                 "the field cites beyond them.")
     if trial.arm == WITH_OUTLINE:
         from core.reasoning import annotated_draft
-        text, headings, placed = annotated_draft.outline(run)
-        if not headings and not placed:
-            return "", (f"Trial: {pass_id} was given no outline, because the "
-                        "draft has no heading and no claim could be placed in "
-                        "it, so this arm changed nothing in its input.")
-        return (f"Outline of the draft these claims were taken from:\n{text}",
-                f"Trial: {pass_id} was given the draft's outline: {headings} "
-                f"heading(s), {placed} of {len(run.claims)} claim(s) placed.")
+        block, said = annotated_draft.outline_input(run)
+        return block, (f"Trial: {pass_id} {said}" + (
+            "." if block else ", so this arm changed nothing in its input."))
     return "", ""
 
 

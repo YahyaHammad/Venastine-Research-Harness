@@ -1,7 +1,7 @@
 """
 core/reasoning/annotated_draft.py
 
-ROADMAP_v3 §110 (AD1, AD2). The draft Pass 1 wrote, with every claim Pass 2
+ROADMAP_v3 §110 (AD1-AD4). The draft Pass 1 wrote, with every claim Pass 2
 took from it marked where it was made: `c012 LOW` at the end of the
 sentence, and after the draft one entry per claim with its score, what held
 it back, and its sources. Written beside `01_raw_response.md`, which stays
@@ -15,7 +15,9 @@ structure is out of sight, while the draft sets its assumptions out one at
 a time, so a reader can reject one and know which conclusions to drop.
 Final synthesis is given the claims and never the draft, so the report
 rebuilds a structure the draft already had. This puts the checks on the
-thing that was checked.
+thing that was checked. `outline` is the other answer (AD3): the draft's
+headings with the claims made under each, which final synthesis is given
+while `synthesis_outline` is on (AD4), and in a study's `with-outline` arm.
 
 WHERE A CLAIM IS. Each claim carries Pass 2's `source_span`, which the
 prompt asks for as an "approximate location or quote from the raw
@@ -414,7 +416,7 @@ _MAX_HEADING = 200
 
 def outline(run) -> tuple[str, int, int]:
     """(the outline of `run`'s draft, its headings, the claims it places), for
-    a study's `with-outline` arm (ROADMAP_v3 §115, ME10; §110, AD3).
+    final synthesis (ROADMAP_v3 §110, AD3). `outline_input` is what it reads.
 
     Each draft's headings in order, and under each the ids of the claims made
     there, in the order the draft makes them, placed as the marks above are.
@@ -457,6 +459,21 @@ def outline(run) -> tuple[str, int, int]:
     if unplaced:
         out += [f"Not placed in the draft: {ids(unplaced)}", ""]
     return "\n".join(out).rstrip("\n"), total, len(placed)
+
+
+def outline_input(run) -> tuple[str, str]:
+    """(the block final synthesis's input ends with, what the trace says was
+    given), or ("", why there is none).
+
+    ONE place, for `synthesis_outline` (AD4) and a study's `with-outline` arm
+    (§115, ME10), so the arm measures exactly what the setting sends."""
+    text, headings, placed = outline(run)
+    if not headings and not placed:
+        return "", ("was given no outline, because the draft has no heading "
+                    "and no claim could be placed in it")
+    return (f"Outline of the draft these claims were taken from:\n{text}",
+            f"was given the draft's outline: {headings} heading(s), "
+            f"{placed} of {len(run.claims)} claim(s) placed")
 
 
 def render(run, style: str | None = None, weights: dict | None = None) -> str:

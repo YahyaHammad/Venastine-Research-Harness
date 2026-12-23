@@ -6,7 +6,7 @@ OpenAI-compatible provider, plus the replies in the same thread. The researcher,
 models are not named, and the researcher's words are paraphrased rather than quoted: the thread was a
 private conversation and this repository is public. Keep it that way in any edit. Except §101,
 §102, §103, §105, §108 and §109, which were accepted and built (batches 277, 284, 281, 280,
-282–283 and 348) and now live in `ROADMAP_v3.md`, §110's AD1 and AD2 (batch 285), §107's OA1 and
+282–283 and 348) and now live in `ROADMAP_v3.md`, §110's AD1 and AD2 (batch 285) and AD3 (batch 365), §107's OA1 and
 OA3 (batch 288), §104's OC1 (batch 289) and OC2 and OC3 (batch 350), §111's DG1 and DG2
 (batch 300), and §112's LG1, LG2 and LG3 (batches 351, 355 and 357), nothing here is built
 and **no decision below is locked**: every Design Decisions table is a proposal for the
@@ -58,7 +58,7 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 
 **Research quality — what the researcher actually came for**
 
-- **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285: now `ROADMAP_v3.md` §110; AD3 still proposed here, gated on §115, where a study can try it since batch 364)** (the researcher reads the raw draft and finds the report hard to use, because in a synthesis the subtle problems compound. Final synthesis is handed the atomised claims and never the draft's order, so it rebuilds a structure the draft already had. Proposes the Pass 1 draft as a first-class artifact with each claim's tier and flags marked where it was said, in pure code)
+- **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285, and AD3 in batch 365 as a setting that ships off, the owner's AD4: now `ROADMAP_v3.md` §110)** (the researcher reads the raw draft and finds the report hard to use, because in a synthesis the subtle problems compound. Final synthesis is handed the atomised claims and never the draft's order, so it rebuilds a structure the draft already had. Proposes the Pass 1 draft as a first-class artifact with each claim's tier and flags marked where it was said, in pure code)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10 and a drawn claim graph: now `ROADMAP_v3.md` §111; DG3 still proposed here, gated on §115)** (the researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be computed from what it depends on. They are a flat list; the thread's "local and global claims" exist in a DEVLOG ruling, not in the code. Proposes `depends_on` edges at Pass 2 and a premise floor computed in code, shown before it is ever scored)
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and part of LG2 BUILT in batch 351, with the owner's LG5-LG10, and the run's papers grouped into literatures in batch 355, with LG11-LG14, and the one work a group hangs on named in batch 356, with LG15, and the rest of LG2, the lines of work around those papers, in batch 357, with LG16-LG20: now `ROADMAP_v3.md` §112, where the ring flag is refused; LG4 still proposed here, gated on §115, where a study can try each half since batch 364)** (an external assessment the researcher passed on found the prior-art survey possibly circular, the seed paper's own reference list re-sorted; the researcher found the run followed citations toward the high-level work and missed the cross-disciplinary work. Proposes a citation graph built by the harness from OpenAlex, and searches written in mechanism vocabulary rather than the seed paper's, to find parallel lines of work that do not cite each other)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3 and WT5 BUILT in batch 286, WT3 and WT5 as the owner reshaped them, with the owner's WT6 (`--unattended`); WT2 (`--scout`) BUILT in batch 287, resumed rather than rerun; WT4 (Zotero through MCP) BUILT in batch 361: now `ROADMAP_v3.md` §113)** (the researcher would rather a run say which paper it could not get, so they can fetch it, and would prefer a light first run that lists what is needed before a full rerun. Proposes a wanted-sources record, a scouting run, a user-supplied sources folder the harness reads into the corpus, and Zotero through MCP)
@@ -336,7 +336,7 @@ the commit that added this document.
 
 ## §110. The draft you can read, with its checks on it
 
-**AD1 and AD2 accepted and built in batch 285 (2026-11-23), and recorded as `ROADMAP_v3.md` §110.** The owner chose the short mark (the claim's id and tier, with the detail after the draft), the synthesis as the shipped `report_style`, and the annotated draft in every shell under `draft-first`, and kept `01_raw_response.md` exactly as it is. **AD3 is still a proposal here**, gated on §115, where a study can try it since batch 364 (`with-outline`); the text below is the proposal as written, and the record holds the decisions as built.
+**AD1 and AD2 accepted and built in batch 285 (2026-11-23), and recorded as `ROADMAP_v3.md` §110.** The owner chose the short mark (the claim's id and tier, with the detail after the draft), the synthesis as the shipped `report_style`, and the annotated draft in every shell under `draft-first`, and kept `01_raw_response.md` exactly as it is. **AD3 built in batch 365** as `synthesis_outline`, off as shipped (the owner's AD4): what §115 still gates is turning it on for everyone, and a study's `with-outline` arm can measure that; the text below is the proposal as written, and the record holds the decisions as built.
 
 **Proposed 2026-11-20, from the researcher's strongest and most repeated point.** They much prefer
 the raw Pass 1 response to `report.md`, which drops a great deal of the useful nuance and which they
@@ -382,7 +382,7 @@ verified. Zero model calls for the artifact.
 |---|---|
 | **AD1** | **Every run writes an annotated draft in code**, claims marked where they were made, unplaced claims counted |
 | **AD2** | **`research.report_style: draft-first`** makes it the report; the synthesis stays beside it |
-| **AD3** | **Final synthesis is given the draft's outline** (gated on §115; a study's `with-outline` arm since batch 364) |
+| **AD3** | **Final synthesis is given the draft's outline** (built in batch 365 as a setting that ships off; its default is gated on §115, whose `with-outline` arm can try it) |
 
 ---
 
@@ -750,7 +750,7 @@ is reasoning from them.
 §110 annotated draft (AD1, AD2) ─ additive, no gate
 §113 wanted sources (WT1–WT4) ─── additive, no gate
 
-§115 measure ──── gates: §106 SO4 · §110 AD3 · §111 DG3 · §112 LG4 · §114 · §116 QA3
+§115 measure ──── gates: §106 SO4 · §110 AD3's default · §111 DG3 · §112 LG4 · §114 · §116 QA3
 §111 edges (DG1, DG2 display-only) can ship before §115; DG3 cannot
 ```
 

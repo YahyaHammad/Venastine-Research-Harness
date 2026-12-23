@@ -38298,3 +38298,38 @@ The version is 0.3.57-b.1 (`trial-arms`).
 **Main 0.3.58 came in before the push**, and with it batches 361 and 362, above. The test counts, the count of
 readable documents, the version, the roadmap's index rows and the place of these entries conflicted; no code did, and
 a branch keeps its version when it takes main in. The whole suite again: 14313 passed, 160 skipped on Windows with 3.13.
+
+## Batch 365 -- the synthesis can follow the draft's outline (ROADMAP_v3 §110, AD3 and AD4) (2026-12-23)
+
+**Asked for:** §110, whose one part left was AD3: give final synthesis the draft's headings, with the claims made
+under each, so the report follows the argument the draft made.
+
+**The fork.** AD3 was held behind §115: ship it once a graded study shows it helps. Batch 364 built it as a study's
+arm, and no study has run. The owner was given three ways on: a setting that ships off, every run at once, or a
+study first. **The owner chose the setting** (AD4). What waits on a study now is the default.
+
+**Built.** `synthesis_outline` in `config.yaml`, false. With it on, final synthesis's prompt ends with batch 364's
+words and its input with the outline. The study's arm and the setting read one prompt file, moved out of
+`prompts/trials/` because that folder holds what no ordinary run can be given, and one function makes the block.
+
+- **The §20 review starts final synthesis a second time**, after an accepted correction, from another place. It is
+  given the outline when the first was; without it, one accepted correction would also have rearranged the report.
+- **A study cannot compare the arm with itself.** With the setting on every pipeline run would be the arm, so a
+  study naming it is refused before anything is spent, and a case whose pipeline run already had the outline
+  records the arm as not applicable. Which of a resumed run's attempts wrote the report is what decides.
+- **An outline that cannot be made costs the report its outline and nothing else**: a warning, a trace line, and
+  the usual input.
+- The run's settings record it only when it was on, so a run with it off records what it always did.
+
+**Checked.** 27 new tests in `test_synthesis_outline.py`, through the real pipeline and the real prompts with only
+the model scripted: a run with it on and a run of the arm sent the same calls, byte for byte. 18 guards were
+each broken in a throwaway copy; 17 were caught, and the case the other needed was only in another file, so it is
+here now as well.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13: 14341 passed, 158 skipped, 1 failed. The
+one was the total test count README, AGENTS.md and ARCHITECTURE.md state, which only a whole run can check; it is
+14500 now. Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** Nothing has run on a live provider, and nobody has judged a report written with it.
+
+The version is 0.3.59-b.1 (`synthesis-outline`).
