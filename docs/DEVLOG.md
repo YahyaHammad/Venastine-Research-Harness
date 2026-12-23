@@ -38156,3 +38156,42 @@ skipped for want of Docker. Ruff, both bandit checks and gitleaks are clean. pip
 (CVE-2026-150312, published 2026-12-22, after batch 358's clean run); the pin moves on a branch of its own.
 
 The version is 0.3.55-b.2 (`program-lookup-on-path`).
+
+**Main 0.3.56 came in before the merge**, and with it batch 360, below. Only the test counts, the version and the
+place of these entries conflicted; no code did, and a branch keeps its version when it takes main in. The whole suite
+again, with pypdf 7.4.2: 14173 passed, 159 skipped on Windows with 3.13; 14171 passed, 161 skipped with 3.11; 14259
+passed, 71 skipped on Linux with 3.11, and the same 2 failed. Ruff, both bandit checks, gitleaks and pip-audit on both
+requirements files are clean.
+
+## Batch 360 -- pypdf 7.4.2, for an advisory and one more like it (ROADMAP_v3 §92, PT4) (2026-12-23)
+
+**pip-audit found it** in the checks of another batch: CVE-2026-150312 in pypdf 6.21.4, published the day
+before. A small PDF can make it take a great deal of memory while it reads a font's character map.
+`fetch_url` reads strangers' PDFs, so the harness was open to it. Batches 358 and 359 are on a branch of
+their own that main does not have yet.
+
+**Measured before choosing, through the harness's own reader.** The advisory names 7.2.0 as the fix, but a
+file built for it took 1.6 GB on 7.2.0 as on 6.21.4, and 0.17 GB from 7.3.1 on. The changelog showed a second
+way in, page streams in ASCII85: a 59 KB file took 5.8 GB on everything up to 7.3.1, and 0.22 GB on 7.4.2. No
+advisory covers that one yet. On Linux the child's 2 GB limit turned it into an error. On Windows the child
+has a clock and no memory limit.
+
+**Decided with the owner:** 7.4.2, though it is four days old and the rule is two weeks. 7.3.1, the newest the
+rule allows, satisfies pip-audit and keeps the second problem. The rule has given way to a security fix
+before, for mcp 2.2.0 and for 6.21.4. And the Windows child gets a memory limit, in a batch of its own.
+
+**Nothing else moved.** It is a new major version, but nothing the harness calls changed. Three papers
+read the same or slightly better, and encrypted, cut and broken files give the same answers. §92 has the
+figures.
+
+**Two tests hold it**, by measuring how much memory a file of under 10 KB takes against what it unpacks to.
+Both fail on 6.21.4 and one on 7.3.1. They take half a second together.
+
+The full suite, in environments built from the new pins with `AGENT_WORKSPACE` unset: 14129 passed, 158 skipped on
+Windows with Python 3.13; 14221 passed, 64 skipped, 2 failed on Linux with 3.11, both in `test_confine.py` and
+both the same on main in a virtual environment there. The test files that use the child process also pass on Windows
+with 3.11. Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+Dependabot's PR #342 moves twelve packages, pypdf to 7.4.1 among them, and was left alone.
+
+The version is 0.3.55-b.1 (`pypdf-advisory`). Not pushed.

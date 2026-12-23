@@ -9306,7 +9306,7 @@ Both tools, called as they are, on live pages and searches:
 | **PT1** | **An HTML page is read as its main content, with Python's `html.parser` and no new dependency** (owner). The region is the page's `<main>` or `role="main"`, else its first `<article>`, else `<body>`; inside it, page furniture is dropped by tag, ARIA role, hiddenness and a short list of class and id names, and structure is kept as `#` headings, list items, table rows and verbatim `<pre>` blocks (`tools/builtin/_page_text.py`). Measured on the same pages after: Wikipedia 840 KB of HTML to 79,573 characters of article, MDN 210 KB to 1,831, every first page under 6% markup |
 | **PT2** | **Links stay in the prose as markers and their URLs are listed per page** (owner). A link gains `[L<n>]` after its text; distinct URLs are numbered once per document, up to 200; each returned page lists the URLs for the markers it carries, up to 30, and says how many more. A link the tool would refuse, or one too long for it to accept, gets no marker |
 | **PT3** | **An HTML page is read up to `fetch_max_html_mb` (2 MB), amending PG6** (owner). What is held is the extracted text, so the bound is on the download rather than the memory. A text body that is not HTML -- JSON, plain text, XML -- keeps PG6's 64 KB |
-| **PT4** | **A PDF is read with pypdf** (owner, after a measurement put to them). On three arXiv papers pypdf kept every probe sentence whole on a one-column and a two-column paper and ran 0.8% of words together on the 77-page Llama 2 report; markitdown[pdf] ran words together on all three (22% on Llama 2) and turned BERT's two columns into a table of fragments, at 188 MB of dependencies against pypdf's 4.1 MB and none. Pinned at 6.21.4, the owner's choice over the two-weeks-old 6.21.2: pip-audit found seven advisories in 6.21.2 (crafted PDFs that loop forever or exhaust memory, CVE-2026-119203 to -119209), all fixed in 6.21.4, which extracted the three papers identically. Ligatures are expanded, a line-end hyphen before a lower-case letter is joined, and each page is marked `[page N]` |
+| **PT4** | **A PDF is read with pypdf** (owner, after a measurement put to them). On three arXiv papers pypdf kept every probe sentence whole on a one-column and a two-column paper and ran 0.8% of words together on the 77-page Llama 2 report; markitdown[pdf] ran words together on all three (22% on Llama 2) and turned BERT's two columns into a table of fragments, at 188 MB of dependencies against pypdf's 4.1 MB and none. Pinned at 6.21.4, the owner's choice over the two-weeks-old 6.21.2: pip-audit found seven advisories in 6.21.2 (crafted PDFs that loop forever or exhaust memory, CVE-2026-119203 to -119209), all fixed in 6.21.4, which extracted the three papers identically. **Amended in batch 360: 7.4.2** (owner), four days old, for CVE-2026-150312 and a second way to exhaust memory that the newest two-weeks-old release still has; see below. Ligatures are expanded, a line-end hyphen before a lower-case letter is joined, and each page is marked `[page N]` |
 | **PT5** | **A PDF is parsed in `tools/isolation`'s killable child under `tool_compute_timeout_s`** (owner). PDF parsers have a history of hostile files that spin or exhaust memory, and a thread cannot be stopped. The child imports pypdf before a shared deployment confines it, redacts the whole text before it cuts the window (RB1), and returns only that window |
 | **PT6** | **A PDF is downloaded up to `fetch_max_pdf_mb` (32 MB), configurable** (owner). A PDF cannot be read in part, so one past the limit is refused whole, before any of it is read when its Content-Length says so |
 | **PT7** | **200,000 characters are held, and the rest is reachable by offset** (owner: "the entire page should be readable even if not retrieved in one pass"). An offset past the held window fetches again and serves the window there. PG5's splice is named rather than risked silently: the held entry carries a digest of the whole document, and a re-fetch whose digest differs says the document changed |
@@ -9334,6 +9334,25 @@ absent, and a snippet is cut at the cap and then back to a word (`test_paging.py
 `test_redact_before_cut.py`'s sweep); `test_config_edit.py`'s settable-scalar count went from 156
 to 158.
 
+### pypdf 7.4.2 (batch 360, 2026-12-23)
+
+pip-audit reported CVE-2026-150312 for 6.21.4: a small PDF can make it take a great deal of memory
+while it reads a font's character map. It is listed as fixed in 7.2.0. Two files of 117 KB and 59 KB,
+through `pdf_window`, by the memory the process reached:
+
+| | 6.21.4 | 7.2.0 | 7.3.1 | 7.4.2 |
+|---|---|---|---|---|
+| a very long character map | 1.6 GB | 1.6 GB | 0.17 GB | 0.17 GB |
+| a page stream in ASCII85 | 5.8 GB | 5.8 GB | 5.8 GB | 0.22 GB |
+
+7.3.1 was the newest release two weeks old. The second problem has no advisory yet. On Linux the
+child's 2 GB limit stopped the second file on every version, with an error the agent gets; on Windows only
+the clock could have.
+
+The three papers read the same on 7.3.1 and 7.4.2, and slightly better than on 6.21.4. On BERT and
+Llama 2 the letters are the same and only the spaces differ: 292 pairs of words are now apart that were run
+together, and 26 are joined that were apart. Encrypted, cut and broken files give the answers they gave.
+
 ### Gap register
 
 - **The furniture list is heuristic.** A class word like `menu` drops a menu, and would drop a
@@ -9343,8 +9362,11 @@ to 158.
   its top `<header>` and the furniture rules stand between the reader and the site's own text.
 - **A PDF past the held window is downloaded again.** The 13.7 MB Llama 2 report read past
   character 200,000 costs a second 13.7 MB, counted by the §53 meter.
-- **pypdf runs some words together on tightly kerned PDFs** (0.8% on Llama 2) and reads no
-  scanned page: a PDF with no text layer says so rather than returning page markers.
+- **pypdf runs some words together on tightly kerned PDFs** (0.8% on Llama 2, fewer since batch
+  360) and reads no scanned page: a PDF with no text layer says so rather than returning page markers.
+- **On Windows the child that reads a PDF has no memory limit** (§31's H3), only the 20 seconds of
+  `tool_compute_timeout_s`. Batch 360 measured what that allows and the owner chose to add one, in a
+  batch of its own.
 - **A JSON body past 64 KB is still cut there**, as PG6 always cut it.
 
 ---

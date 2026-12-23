@@ -60,7 +60,7 @@ fails the suite until this file says so.
 | cryptography | `>=50.0.2,<52` | Apache-2.0 OR BSD-3-Clause | Yes | https://pypi.org/project/cryptography/ |
 | PyJWT | `>=2.15.1,<3` | MIT | Yes | https://pypi.org/project/PyJWT/ |
 | defusedxml | `==0.7.1` | PSF-2.0 | Yes | https://pypi.org/project/defusedxml/ |
-| pypdf | `==6.21.4` | BSD-3-Clause | Yes | https://pypi.org/project/pypdf/ |
+| pypdf | `==7.4.2` | BSD-3-Clause | Yes | https://pypi.org/project/pypdf/ |
 | keyring | `==25.7.0` | MIT | Yes | https://pypi.org/project/keyring/ |
 
 `google-re2` and `cryptography` ship compiled native code. RE2's wheels
