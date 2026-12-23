@@ -25,7 +25,18 @@ other name.
 | **A request made with `client.chat.completions.create` beside the others** | `test_the_effort_as_well`, `test_the_output_ceiling_as_well` | RP3. Make it through `create` in `call_model_stream`, or a model that refuses that and the reasoning is stuck |
 | **The provider's wording changes and no longer names `reasoning_content`** | none | `provider_errors.wants_reasoning`. Widen it with care: a match costs one more request, and `refuses_effort` reads "reasoning" and "thinking" as the effort's |
 | **How `echoes_reasoning` is turned on** | `test_the_error_says_which_flag_and_where`, `test_in_the_store_it_names_the_command`, `test_the_echo_hint_names_the_store_and_the_command` | `credentials.turn_on`, the one wording for both messages |
-| **14708 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_missing_reasoning.py` |
+| **14744 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_missing_reasoning.py` |
+
+## Asking for pages together as a setting (batch 372, ROADMAP_v3 §106)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url`'s page length, or the field that says how long a document is** | `test_the_words_page_a_document_as_the_tool_does` | SO8. `prompts/reading_pages_together.md` states both to the model, with an example's offsets, as `initial_generation_whole_sources.md` does. Change both with the tool |
+| **An arm with a setting that changes another pass done in batches or rounds** | `test_every_pass_an_arm_with_a_setting_changes_in_parts_is_known` | SO8. Add the pass to `study_run._IN_PARTS`, or a run given the setting for some of its parts is compared as one that never had it |
+| **`study_run._settings_for` returns a list** | `test_a_run_with_no_recorded_attempts_had_no_setting` | SO8. One entry for each attempt that may have run some of the pass. For a pass done in one call that is one attempt, as before |
+| **`prompts/trials/` is gone** | `test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm` | SO8. Every arm reads a setting's files now. An arm added without a setting makes the folder again, with one file in it |
+| **14688 tests** | `test_the_documented_count_is_the_real_one` | The 36 of `test_pages_together.py` |
+| **209 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `read_pages_together` |
 
 ## The ask after a draft (batch 371, ROADMAP_v3 §116)
 

@@ -86,8 +86,8 @@ arms: [pipeline, without-grounding, without-revision]
 
 Each of these is a research run with one change added that the project has
 proposed and does not ship on, to see whether a grader can tell the
-difference. No other run has any of them, unless you turn one of the four
-that have a setting on yourself (below). Each is off unless `arms` names it,
+difference. No other run has any of them, unless you turn on the setting
+that gives every run the same change (below). Each is off unless `arms` names it,
 and each needs `pipeline`, which is the arm to read it against.
 
 | arm | what it adds | to |
@@ -101,21 +101,21 @@ and each needs `pipeline`, which is the arm to read it against.
 `with-lineage` needs `scholar_lookup: true` in `config.yaml`, because a run
 builds its lineage only while that is on.
 
-Four arms have a setting in `config.yaml` that gives every run what the arm
+Each arm has a setting in `config.yaml` that gives every run what the arm
 tries, each off as shipped:
 
 | arm | setting | its words, in `prompts/` |
 |---|---|---|
 | `with-wider-queries` | `plan_wider_queries` | `preliminary_plan_wider_queries.md`, `initial_generation_wider_queries.md` |
 | `with-whole-sources` | `read_whole_sources` | `initial_generation_whole_sources.md`, and `initial_generation_unread_pages.md` for what is asked after the draft |
+| `with-pages-at-once` | `read_pages_together` | `reading_pages_together.md` |
 | `with-lineage` | `completeness_lineage` | `completeness_lineage.md` |
 | `with-outline` | `synthesis_outline` | `final_synthesis_outline.md` |
 
 Leave an arm's setting off for a study that names it: with it on, the
 pipeline run beside the arm would be the same run, so the study is refused
-before anything runs. A case whose pipeline run already had the change is
-graded without that arm. The words of `with-pages-at-once` are in
-`prompts/trials/`.
+before anything runs. A case whose pipeline run already had the change, for
+all of a pass or some of it, is graded without that arm.
 
 `with-whole-sources` tells the draft to ask for a document's pages together, as
 `with-pages-at-once` tells three passes to. A study that names both cannot say

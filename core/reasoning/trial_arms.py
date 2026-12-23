@@ -10,10 +10,10 @@ WHAT THEY ARE FOR. Four proposals change what a pass is told, and each waits
 on a measurement no arm could make, because a knock-out can only take away.
 A trial arm is that change built and switched on for one run of a study.
 Nothing else switches one on, so every other run is what it was, but for the
-four changes the owner made settings, each off as shipped (SETTING_OF; §110,
-AD4; §112, LG21; §116, QA3). A setting gives any run what its arm tries. With it on the
-pipeline run beside that arm would be the same run, so study_run.py refuses
-the pair.
+settings the owner made of them, each off as shipped (SETTING_OF; §106, SO8;
+§110, AD4; §112, LG21; §116, QA3). A setting gives any run what its arm tries.
+With it on the pipeline run beside that arm would be the same run, so
+study_run.py refuses the pair.
 
 FIVE ARMS (ME10): §106's SO4, §116's QA3 and §110's AD3 are one each, and
 §112's LG4 is two, because its halves run at different points. The plan is
@@ -104,10 +104,11 @@ TRIALS = (
 BY_ARM = {trial.arm: trial for trial in TRIALS}
 ARMS = tuple(BY_ARM)
 
-#: The config.yaml setting that gives any run what an arm tries, for the arms
-#: that have one.
+#: The config.yaml setting that gives any run what an arm tries. Every arm has
+#: one since batch 372; one added without is left out of this.
 SETTING_OF = {WITH_WIDER_QUERIES: "plan_wider_queries",
               WITH_WHOLE_SOURCES: "read_whole_sources",
+              WITH_PAGES_AT_ONCE: "read_pages_together",
               WITH_LINEAGE: "completeness_lineage",
               WITH_OUTLINE: "synthesis_outline"}
 

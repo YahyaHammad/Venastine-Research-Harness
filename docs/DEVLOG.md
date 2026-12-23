@@ -38552,6 +38552,52 @@ wiki does not describe the setting or the limits of batch 369.
 
 The version is 0.3.61-b.3 (`whole-sources`).
 
+## Batch 372 -- a pass can be told to ask for pages together (ROADMAP_v3 §106, SO4 and SO8) (2026-12-24)
+
+**Asked for:** §106's SO4, the last of that section: passes told to ask for a long document's pages in one reply.
+
+**Counted first.** The proposal's case was arithmetic, one page a reply. In the 17 runs stored on the owner's machine the
+three passes had asked for 233 later pages in 116 replies, and the replies that grouping would have saved were 4.9% of
+those passes' input. The owner was shown that with the question, and four ways on: a setting that ships off, `fetch_url`'s
+own message naming every offset left, both, or declining it. They chose **the setting** (SO8), kept the three passes, and
+allowed a check on the live provider.
+
+**Built.** `read_pages_together`, one more row in what batches 368 and 370 made. All five trial arms are settings now, and
+`prompts/trials/` is gone. The words were rewritten with the length of a page and a worked example, as QA5's were. That is
+my own call, and no study had run on the old ones.
+
+**A hole this setting would have opened in a study.** A case is graded without an arm its pipeline run was already given,
+and which attempt ran a pass was judged by the last one to start before it was done. Grounding runs in batches and
+re-validation in rounds, and a resume keeps the parts done, so an earlier attempt can have been given the words for a part
+that stands. Every arm with a setting until now changed passes done in one call. `study_run._settings_for` returns every
+attempt that may have run some of the pass, and one test drives a real run into that state: failed before grounding,
+resumed with the setting on, failed between two batches, resumed with it off.
+
+**Checked on the live provider.** Twelve points in stored threads where a pass had asked for one page with more than two
+left, one reply each. With nothing added it asked for two or more together in 0 of 12, with the words in 6, and with the
+message naming every offset in 4. The words also had it ask for more pages than the runs had gone on to read, so the first
+draft of the setting's comment, "it is meant to cost less", was wrong to say it and is gone. The table and its limits are
+in §106.
+
+**Seen on the way, and not touched.** The provider refused the first try: a thread another model wrote carries no
+reasoning the asked model may be sent, by design (§44), and in its thinking mode this provider refuses a tool call
+without any. *(Corrected in batch 373, which measured it: a person who switches a thread to it part way and sends a
+message does not meet the refusal. It refuses only a tool call it is answering at that moment, which is where these
+threads were cut, so a research pass resumed part way through on another model does.)* The check labelled the threads'
+reasoning as the asked model's own.
+
+**Checked.** 36 tests in `test_pages_together.py`, through the real pipeline and the real prompts with only the model
+scripted, where a run with the setting on and a run of its arm sent the same calls, byte for byte. 22 guards of this
+batch were each broken in a throwaway copy, against a green control, and all 22 were caught.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14530 passed, 158 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** No whole run has been made with it on, so what it does to a run's cost or its answers is not known, and one
+model is all that has been given the words. The wiki does not describe the setting.
+
+The version is 0.3.62-b.1 (`pages-at-once`).
+
 ## Batch 373 -- a turn that comes back without its reasoning (ROADMAP_v3 §152, RP1-RP5) (2026-12-24)
 
 **Asked for:** a fix for what batch 372, on another branch, saw and left. Stored research threads replayed on a second
@@ -38596,5 +38642,10 @@ docstring's line breaks changed after that run.
 **Not done.** What a blank costs the answer was not measured. README's `echoes_reasoning` row had told a reader that the
 field must not be sent, which one provider's documentation no longer says, and is corrected; `ROADMAP_v2.md` keeps its
 wording of the day with a note. The wiki was not looked at.
+
+**Main merged in for the pull request** (0.3.63, batch 372). Seven documents and version files conflicted and no code did.
+Batch 372's entry above is as it was but for its one sentence on switching a thread, which the live check found wrong.
+The merged tree collects 14744 tests: 14585 passed and 159 skipped, on the merge commit, and the other checks are clean
+again.
 
 The version is 0.3.62-b.1 (`missing-reasoning`).

@@ -344,8 +344,9 @@ class TestTheRoundTripIsLossless:
         # `lineage_nearby_groups` (§112, LG18). 205 since batch 365:
         # `synthesis_outline` (§110, AD4). 207 since batch 368:
         # `plan_wider_queries` and `completeness_lineage` (§112, LG21). 208
-        # since batch 370: `read_whole_sources` (§116, QA3).
-        assert touched == 208, f"{touched} settable scalars, expected 208"
+        # since batch 370: `read_whole_sources` (§116, QA3). 209 since batch
+        # 372: `read_pages_together` (§106, SO8).
+        assert touched == 209, f"{touched} settable scalars, expected 209"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

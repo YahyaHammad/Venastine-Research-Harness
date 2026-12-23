@@ -192,18 +192,18 @@ class TestOn:
         assert all(WORDS[WIDER]["Pass 1"] in prompt for prompt in prompts)
 
     def test_every_setting_at_once(self, harness, with_lineage, turn):  # noqa: F811
-        """Two of them change Pass 1, so each setting is held to its own words
-        rather than each pass to one text."""
+        """Three of them change Pass 1, and one of those two other passes with
+        the same text, so each setting is held to its own words in each pass."""
         harness.model.plan = PLAN
         turn(*WORDS)
         result, calls = _ran(harness)
-        expected = [(setting, named, words) for setting, given in WORDS.items()
-                    for named, words in given.items()]
-        assert {named for _s, named, _w in expected} == {
-            "Pass 0", "Pass 1", "Pass 3c", "Final synthesis"}
+        assert {named for given in WORDS.values() for named in given} == {
+            "Pass 0", "Pass 1", "Pass 3a", "Pass 3c", "Pass 6b", "Final synthesis"}
         for pass_id, _text, prompt in calls:
-            for setting, named, words in expected:
-                assert prompt.count(words) == (named == pass_id), (setting, pass_id)
+            for setting, given in WORDS.items():
+                for words in set(given.values()):
+                    assert prompt.count(words) == (given.get(pass_id) == words), (
+                        setting, pass_id)
         assert set(WORDS) <= set(_settings(result))
 
     def test_an_arm_that_changes_the_same_pass_keeps_its_words_after_them(
@@ -461,9 +461,9 @@ class TestAStudy:
         assert [c["trial"] for c in calls] == [ARM[setting]]
 
     def test_a_run_with_no_recorded_attempts_had_no_setting(self):
-        assert study_run._settings_for(None, "Pass 3c") == {}
-        assert study_run._settings_for([], "Pass 3c") == {}
-        assert study_run._settings_for([{"after_stage": None}], "Pass 3c") == {}
+        assert study_run._settings_for(None, "Pass 3c") == []
+        assert study_run._settings_for([], "Pass 3c") == []
+        assert study_run._settings_for([{"after_stage": None}], "Pass 3c") == [{}]
 
     def test_a_branch_from_a_run_with_the_setting_on_has_it_too(
             self, harness, with_lineage, turn):  # noqa: F811
