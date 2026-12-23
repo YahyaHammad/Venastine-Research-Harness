@@ -43,6 +43,23 @@ import { fileURLToPath } from 'node:url';
 // file starts, and the harness inherits it through childEnv().
 if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1';
 
+// BN10. PATH can name that folder as well, on any system: an empty entry or
+// `.` is it, and `./node_modules/.bin` is inside it. Only full paths stay.
+// The rule is security/program_lookup.py's `full_paths`, spelled again
+// because the first program looked up here is the Python that would run it.
+// With nothing left PATH goes, since an empty one is an empty entry.
+function fullPaths(value) {
+  if (process.platform !== 'win32') {
+    return value.split(':').filter((entry) => entry.startsWith('/')).join(':');
+  }
+  return (value.match(/(?:[^;"]|"[^"]*"?)+/g) ?? [])
+    .filter((entry) => /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(entry.replaceAll('"', '')))
+    .join(';');
+}
+const searched = fullPaths(process.env.PATH ?? '');
+if (searched) process.env.PATH = searched;
+else delete process.env.PATH;
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 const REQUIREMENTS = path.join(ROOT, 'requirements.txt');
