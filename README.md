@@ -735,7 +735,7 @@ Every host command normally asks, including reads and fallback. Under `never` th
 
 Docker is tried first, then Podman if it can enforce the required limits. For a one-shot command the container runs under a 120-second wall clock, 2048 MB of memory, a single CPU core and a 200-process cap. Output is truncated at 50,000 characters. On Unix, one-shot native commands normally have 30 CPU-seconds and the same memory ceiling. Windows has no Unix resource limits.
 
-Host commands use the native shell with a scrubbed environment and Unix resource limits where supported. `allow_unisolated_host_commands` passes through your environment and PATH, potentially including credentials, and removes Unix CPU, memory and file-size limits. Harness control variables are filtered. Wall-clock timeouts, process cleanup, disconnected stdin, disk monitoring and Windows executable lookup protection remain. See `/doctor` for the effective limits.
+Host commands use the native shell with a scrubbed environment and Unix resource limits where supported. `allow_unisolated_host_commands` passes through your environment and PATH (its full paths only: the harness leaves relative entries such as `./node_modules/.bin` out of its own copy), potentially including credentials, and removes Unix CPU, memory and file-size limits. Harness control variables are filtered. Wall-clock timeouts, process cleanup, disconnected stdin, disk monitoring and Windows executable lookup protection remain. See `/doctor` for the effective limits.
 
 **Upgrading** requires fresh consent. The old fallback permission stays inactive until host access is enabled. The old automatic approval and environment settings do not transfer. Review all five settings before enabling host execution. Private hosted sessions retain fallback only. Shared deployments refuse shell tools.
 
@@ -958,7 +958,7 @@ Per-server entry fields:
 | Field | Transports | Meaning |
 |---|---|---|
 | `command`, `args` | stdio | Spawn this local process |
-| `env`, `cwd` | stdio | Extra environment variables; working directory |
+| `env`, `cwd` | stdio | Extra environment variables; working directory. On Windows the server also gets `NoDefaultCurrentDirectoryInExePath=1`, so what it starts by name is not looked for in its working directory first; for a server that needs that, give the variable an empty value here |
 | `url` | http, sse | Remote endpoint |
 | `type` | http, sse | `"sse"` selects Server-Sent Events; a bare `url` without `type` is always streamable HTTP |
 | `headers` | http, sse | Extra HTTP headers — `Authorization` is where a hosted server's credential usually rides |
@@ -1344,7 +1344,7 @@ note that shell approval is governed solely by `shell_approval_mode` -- `tool_ap
 deliberately has no `shell` key, so an old file carrying one is refused at startup
 naming the key — see `tests/BREAKING_CHANGES.md` §24.
 
-Run the test suite with `pytest` — 14300 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Fourteen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, and three run the pinned Zotero server against a stand-in for Zotero (`pytest -m integration`).
+Run the test suite with `pytest` — 14359 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Fourteen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, and three run the pinned Zotero server against a stand-in for Zotero (`pytest -m integration`).
 
 ## Documentation
 

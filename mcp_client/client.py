@@ -66,6 +66,7 @@ from mcp.shared.exceptions import MCPError
 
 import config as _harness_config
 from safety.policy_enforcement import TOKEN_CHARS, fragment_end
+from security import program_lookup
 from tools.builtin import _net_common
 
 logger = logging.getLogger(__name__)
@@ -475,7 +476,11 @@ class MCPClient:
             return stdio_client(StdioServerParameters(
                 command=cfg.command,
                 args=[str(a) for a in cfg.args],
-                env=cfg.env or None,
+                # The SDK hands a server twelve variables, not this
+                # process's environment, so the one that keeps the
+                # current folder out of its lookups is added here
+                # (ROADMAP_v3 §146, BN7).
+                env=program_lookup.server_env(cfg.env) or None,
                 cwd=cfg.cwd,
             ))
         if cfg.transport == "sse":

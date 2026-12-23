@@ -60,7 +60,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
-- **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 358)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
+- **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 361)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; ME4 remains a proposal)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, and under the pipeline with one model pass removed, branched from the case's pipeline run)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
@@ -73,7 +73,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- BUILT in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- BUILT in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- BUILT in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- BUILT in batch 343; the words -- ST11 and ST42-ST45 -- BUILT in batch 344, the wiki's page held for the release that ships `/ssh`)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
 - **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
-- **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
+- **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334, BN6-BN9 in batch 358 and BN10 in batch 359)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5. Python 3.11's `shutil.which` ignores that variable and an MCP server does not inherit it, so the first is corrected and the second is given it; BN6-BN9. PATH can name the folder too, on any system, so only its full paths are kept; BN10)
 - **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
 - **§144. Under `classified`, a call the harness knows uses the network is the harness's to judge** - **(BUILT in batch 332)** (found by the same security review: the decision model is told the command and the project path and nothing else, so a call that declared `requires_network` was judged local from its text, and `make`, `pytest`, `npm test` and `python build.py` ran unasked with the network on a PASS where `tiered` asked. A call the harness knows uses the network -- declared, or a command it recognises -- now counts as networkedness 1, which below a threshold of 1 fails without the model being asked, and `shell_classifier_on_fail` decides what that does; NK1-NK4)
 - **§143. The files in a repository's working tree that git runs on this machine** - **(BUILT in batch 331)** (found by the same security review: `.git` was the only part of a repository the agent could not write, and a project whose `core.hooksPath` points into the tree took `write .husky/pre-commit` unasked, which the next commit ran on the host. The folder a hooks path names, `.husky`, and pre-commit's and lefthook's configuration now count as files git runs: a `write` or `edit` to one asks with a warning whatever `tool_approvals` says, or is refused under `file_hook_write: refuse`, which hardened sets; a shell command naming one asks; and the container mounts the ones that exist read-only beside `.git`; git is asked where its hooks are, by absolute path; HK1-HK6)
@@ -3536,6 +3536,11 @@ default.
 | **BN3** | **One setting for the whole process, not a resolver per call site** (the owner's choice, of the two the review offered). It covers every start by bare name, including ones added later, and every child that inherits the environment |
 | **BN4** | **What does not change.** §143's `_host_git` still finds git in absolute PATH entries, `.exe` only; `_ssh_binary` still prefers the system's OpenSSH; a host command's scrubbed environment is not given the variable, because its shell is PowerShell, measured above |
 | **BN5** | **Nothing is set on POSIX**, where a bare name is looked up in PATH alone |
+| **BN6** | **On Windows with Python 3.11, `keep_current_folder_out()` also replaces `shutil.which` with one that follows the variable** (the owner's choice, batch 358, over a helper used at each call site and over requiring Python 3.12). 3.11's own never reads it. One replacement covers the file index's `git`, `ssh` where Windows' own is missing, the MCP SDK's lookup of a server's command, and lookups added later, which is BN3's reason. The search is still the standard library's: it is given PATH with the current folder named last, so 3.11 does not put it first, and an answer from there is dropped. What 3.12 leaves alone is left alone. The isolated tool child makes the same call before it imports a tool's module. This goes when 3.11 does |
+| **BN7** | **An MCP server is given the variable, and its `mcp.json` entry has the last word** (the owner's choice, batch 358). The SDK starts a server with twelve variables of the harness's environment, and this is not one, so on every Python a server's launch script looked in the launch folder first for what it named. `program_lookup.server_env` adds it on Windows. An entry that names the variable is passed as written, and an empty value there takes it out: an empty one in a child's environment still counts as set (measured), so passing it on would have been a switch that does nothing. That is for a server that starts a helper by name from its own `cwd`. The name shows in the consent prompt, as every `env` name does |
+| **BN8** | **`scripts/install.py` holds its own copy of BN6's rule**, `find_program`, for `uv` and for its own command. It runs alone, before anything is installed, so it cannot import the module. This replaces the gap register's note that it was not changed here |
+| **BN9** | **compat.yml's Windows job runs `tests/test_program_lookup.py`.** Windows with Python 3.11 is the pair the variable does not cover, and batch 334 measured 3.13 only. Its own test failed on 3.11, and no job ran it there |
+| **BN10** | **The harness keeps only the full paths of its own PATH, on every system** (the owner's choices, batch 359: to close what the gap register had left open, and to drop every relative entry, not only those that are the current folder itself). An entry that is not a full path is read against the current folder: an empty one, `.` and `C:` are that folder, and `./node_modules/.bin` is inside it, where a planted program is found just the same. `keep_current_folder_out()` does it first, so the harness and every child have the result, and nothing outside the process changes. The cost, accepted: a tool reached only through a relative entry is no longer found by bare name in a command the harness runs on the host. The container's PATH is its own. Quotes are looked through on Windows, where `cmd.exe` and Node read a quoted entry. With nothing left, PATH is Python's default held to the same rule, since an empty PATH is an empty entry. `bin/venastine.mjs` and `scripts/install.py` each hold the rule themselves, for the lookups made before the module can run, and one test table holds the three together. This replaces BN5's "nothing" for PATH alone; the variable is still set only on Windows |
 
 ### Built (batch 334)
 
@@ -3548,12 +3553,68 @@ default.
   `main.py` has the variable at every program it starts; the npm launcher has it at its first start,
   recorded by a module preloaded with `--import`.
 
+### Measured again, and what was missing (2026-12-22, Windows, Python 3.11.15 and 3.13.13)
+
+Two findings reported to the owner, both reproduced before anything was changed, with a program
+that only writes down that it ran.
+
+| From a launch folder holding a copy of the program | 3.11 | 3.13 |
+|---|---|---|
+| Opening the TUI, default preset: `git` for the file index | the copy ran, twice | PATH's |
+| An MCP server started by npm's launch script: its `node` | the copy ran | the copy ran |
+| The server's own command, looked up by the SDK | the copy ran | PATH's |
+| `scripts/install.py`: `uv` | the copy was chosen | PATH's |
+| `subprocess.run` of a bare name, with the variable set | PATH's | PATH's |
+
+After batch 358 every row is PATH's on both. An entry's `"NoDefaultCurrentDirectoryInExePath": ""` runs the copy
+again, as BN7 says, and `"0"` does not.
+
+### Built (batch 358)
+
+- **`security/program_lookup.py`**: `following_the_variable`, `WHICH_IGNORES_IT` and `server_env`.
+- **`mcp_client/client.py`**: a server's environment through `server_env`.
+- **`tools/isolation.py`**: the child's own call, before the tool's module.
+- **`scripts/install.py`**: `find_program`.
+- **`.github/workflows/compat.yml`**: the test file, on Windows with Python 3.11.
+- **`tests/test_program_lookup.py`**: 29 more tests. 3.11's order is stood in for, so the correction is checked
+  on every Python and system; the server's start is the real SDK's.
+
+### What PATH let back in, measured for BN10 (2026-12-23)
+
+With the variable set, for a program held only by the current folder and this entry between two system
+folders. `x` means it was found or run. Windows is Python 3.13; 3.11 differs only in `which`, which BN6
+corrects.
+
+| Entry | Windows: `which` | Windows: started by name | `cmd.exe` | Node on Windows | Linux, all four |
+|---|---|---|---|---|---|
+| empty | x | x | | | x |
+| empty, at the end | x | | | | x |
+| `.`, `./` or `.\` | x | x | x | x | x |
+| `"."` | | | x | x | |
+| `C:` | x | | | x | not measured |
+
+A full path with a space before or after it is found by nothing on Windows, so dropping it takes nothing
+away. The TUI, started with `;.;` before the rest of PATH, ran the launch folder's `git` on 3.13 as well;
+it does not now.
+
+### Built (batch 359)
+
+- **`security/program_lookup.py`**: `full_paths`, and `_keep_full_paths` first in `keep_current_folder_out`.
+- **`bin/venastine.mjs`**: `fullPaths`, before the first `spawnSync`.
+- **`scripts/install.py`**: `full_paths`, at the top of `main`.
+- **`tests/test_program_lookup.py`**: 15 more tests.
+
 ### Gap register (§146)
 
-- **A PATH with an empty or `.` entry** brings the current folder back on any system, and it is the
-  user's PATH. The harness does not edit it.
-- **`scripts/install.py`** looks `uv` up with `shutil.which` from wherever the installer is run. It is
-  run by a person, once, outside any session, and is not changed here.
+- ~~**A PATH with an empty or `.` entry** brings the current folder back on any system~~ (closed by BN10 in
+  batch 359; the measurement is below).
+- **A full path that is the launch folder**, or a folder inside it, is kept: the user wrote where it is.
+- **A PATH in a server's `mcp.json` entry** is that server's, and is passed as written.
+- **`install.sh` and `install.ps1`** look for Python in the user's own shell, before anything of the harness's runs.
+- **A server's own code** looks programs up as it likes. One running on Python 3.11 that calls
+  `shutil.which` ignores the variable it was given.
+- **`scripts/build_demo_bundle.py` and `scripts/deploy_demo.py`** call `shutil.which` for a
+  maintainer, from the repository, and are not changed.
 - **The inert route's disclosure** names `shutil.which`'s answer, which reads PATH in order, while
   CreateProcess reads `System32` before PATH. For a program both hold, such as `whoami`, the two can
   name different files. This was so before §146 and is not changed by it.
@@ -6562,7 +6623,7 @@ hands over a JSON copy taken at the boundary.
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`. WT1 accepted, WT3 and WT5 reshaped by the
 owner, and WT6 added by the owner, all built in batch 286 (2026-11-23). WT2 (`--scout`) built in batch
 287 (2026-11-23) as the owner shaped it, with WT7-WT10, the owner's answers to four entries of batch
-286's gap register. WT4 (Zotero through MCP) built in batch 358 (2026-12-22).** The researcher would rather a run said which paper it
+286's gap register. WT4 (Zotero through MCP) built in batch 361 (2026-12-22).** The researcher would rather a run said which paper it
 could not get than carry on as if it had: where a paper matters to a line of evidence it is worth
 digging up, and nobody accepts an answer whose excuse is a missing source. The owner asked for the
 run to stop and ask, with a few set answers and room for their own, and to wait for the answer; and for
@@ -6706,7 +6767,7 @@ flag; the listing; and both shells' flag, refusals, header, usage and splitter. 
 by four: the census row, the refusal in chat, the refusal with `--resume`, and the launch. Existing
 tests whose contract changed are listed in `tests/BREAKING_CHANGES.md`.
 
-### WT4, the user's own library (batch 358)
+### WT4, the user's own library (batch 361)
 
 | # | Decision |
 |---|---|
@@ -9294,7 +9355,7 @@ Both tools, called as they are, on live pages and searches:
 | **PT1** | **An HTML page is read as its main content, with Python's `html.parser` and no new dependency** (owner). The region is the page's `<main>` or `role="main"`, else its first `<article>`, else `<body>`; inside it, page furniture is dropped by tag, ARIA role, hiddenness and a short list of class and id names, and structure is kept as `#` headings, list items, table rows and verbatim `<pre>` blocks (`tools/builtin/_page_text.py`). Measured on the same pages after: Wikipedia 840 KB of HTML to 79,573 characters of article, MDN 210 KB to 1,831, every first page under 6% markup |
 | **PT2** | **Links stay in the prose as markers and their URLs are listed per page** (owner). A link gains `[L<n>]` after its text; distinct URLs are numbered once per document, up to 200; each returned page lists the URLs for the markers it carries, up to 30, and says how many more. A link the tool would refuse, or one too long for it to accept, gets no marker |
 | **PT3** | **An HTML page is read up to `fetch_max_html_mb` (2 MB), amending PG6** (owner). What is held is the extracted text, so the bound is on the download rather than the memory. A text body that is not HTML -- JSON, plain text, XML -- keeps PG6's 64 KB |
-| **PT4** | **A PDF is read with pypdf** (owner, after a measurement put to them). On three arXiv papers pypdf kept every probe sentence whole on a one-column and a two-column paper and ran 0.8% of words together on the 77-page Llama 2 report; markitdown[pdf] ran words together on all three (22% on Llama 2) and turned BERT's two columns into a table of fragments, at 188 MB of dependencies against pypdf's 4.1 MB and none. Pinned at 6.21.4, the owner's choice over the two-weeks-old 6.21.2: pip-audit found seven advisories in 6.21.2 (crafted PDFs that loop forever or exhaust memory, CVE-2026-119203 to -119209), all fixed in 6.21.4, which extracted the three papers identically. Ligatures are expanded, a line-end hyphen before a lower-case letter is joined, and each page is marked `[page N]` |
+| **PT4** | **A PDF is read with pypdf** (owner, after a measurement put to them). On three arXiv papers pypdf kept every probe sentence whole on a one-column and a two-column paper and ran 0.8% of words together on the 77-page Llama 2 report; markitdown[pdf] ran words together on all three (22% on Llama 2) and turned BERT's two columns into a table of fragments, at 188 MB of dependencies against pypdf's 4.1 MB and none. Pinned at 6.21.4, the owner's choice over the two-weeks-old 6.21.2: pip-audit found seven advisories in 6.21.2 (crafted PDFs that loop forever or exhaust memory, CVE-2026-119203 to -119209), all fixed in 6.21.4, which extracted the three papers identically. **Amended in batch 360: 7.4.2** (owner), four days old, for CVE-2026-150312 and a second way to exhaust memory that the newest two-weeks-old release still has; see below. Ligatures are expanded, a line-end hyphen before a lower-case letter is joined, and each page is marked `[page N]` |
 | **PT5** | **A PDF is parsed in `tools/isolation`'s killable child under `tool_compute_timeout_s`** (owner). PDF parsers have a history of hostile files that spin or exhaust memory, and a thread cannot be stopped. The child imports pypdf before a shared deployment confines it, redacts the whole text before it cuts the window (RB1), and returns only that window |
 | **PT6** | **A PDF is downloaded up to `fetch_max_pdf_mb` (32 MB), configurable** (owner). A PDF cannot be read in part, so one past the limit is refused whole, before any of it is read when its Content-Length says so |
 | **PT7** | **200,000 characters are held, and the rest is reachable by offset** (owner: "the entire page should be readable even if not retrieved in one pass"). An offset past the held window fetches again and serves the window there. PG5's splice is named rather than risked silently: the held entry carries a digest of the whole document, and a re-fetch whose digest differs says the document changed |
@@ -9322,6 +9383,25 @@ absent, and a snippet is cut at the cap and then back to a word (`test_paging.py
 `test_redact_before_cut.py`'s sweep); `test_config_edit.py`'s settable-scalar count went from 156
 to 158.
 
+### pypdf 7.4.2 (batch 360, 2026-12-23)
+
+pip-audit reported CVE-2026-150312 for 6.21.4: a small PDF can make it take a great deal of memory
+while it reads a font's character map. It is listed as fixed in 7.2.0. Two files of 117 KB and 59 KB,
+through `pdf_window`, by the memory the process reached:
+
+| | 6.21.4 | 7.2.0 | 7.3.1 | 7.4.2 |
+|---|---|---|---|---|
+| a very long character map | 1.6 GB | 1.6 GB | 0.17 GB | 0.17 GB |
+| a page stream in ASCII85 | 5.8 GB | 5.8 GB | 5.8 GB | 0.22 GB |
+
+7.3.1 was the newest release two weeks old. The second problem has no advisory yet. On Linux the
+child's 2 GB limit stopped the second file on every version, with an error the agent gets; on Windows only
+the clock could have.
+
+The three papers read the same on 7.3.1 and 7.4.2, and slightly better than on 6.21.4. On BERT and
+Llama 2 the letters are the same and only the spaces differ: 292 pairs of words are now apart that were run
+together, and 26 are joined that were apart. Encrypted, cut and broken files give the answers they gave.
+
 ### Gap register
 
 - **The furniture list is heuristic.** A class word like `menu` drops a menu, and would drop a
@@ -9331,8 +9411,11 @@ to 158.
   its top `<header>` and the furniture rules stand between the reader and the site's own text.
 - **A PDF past the held window is downloaded again.** The 13.7 MB Llama 2 report read past
   character 200,000 costs a second 13.7 MB, counted by the §53 meter.
-- **pypdf runs some words together on tightly kerned PDFs** (0.8% on Llama 2) and reads no
-  scanned page: a PDF with no text layer says so rather than returning page markers.
+- **pypdf runs some words together on tightly kerned PDFs** (0.8% on Llama 2, fewer since batch
+  360) and reads no scanned page: a PDF with no text layer says so rather than returning page markers.
+- **On Windows the child that reads a PDF has no memory limit** (§31's H3), only the 20 seconds of
+  `tool_compute_timeout_s`. Batch 360 measured what that allows and the owner chose to add one, in a
+  batch of its own.
 - **A JSON body past 64 KB is still cut there**, as PG6 always cut it.
 
 ---

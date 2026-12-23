@@ -38062,7 +38062,141 @@ pip-audit on both requirements files and gitleaks are clean.
 The version is 0.3.54-b.1 (`neighbourhood-clusters`). Not pushed. No live research run has written the
 section into a finished report, and the wiki does not describe it.
 
-## Batch 358 -- Zotero through a read-only MCP server (ROADMAP_v3 §113, WT4) (2026-12-22)
+## Batch 358 -- a program's name is looked up on PATH in the two places batch 334 missed (ROADMAP_v3 §146, BN6-BN9) (2026-12-22)
+
+**Two findings from another agent's work on the harness, checked first at the owner's request.** Both are
+about what §146 closed: on Windows a program named without a folder is found in the launch folder
+before PATH, unless `NoDefaultCurrentDirectoryInExePath` is set. Both are true. The real TUI and the real
+MCP transport were run from a launch folder holding a program that only writes down that it ran.
+
+**Python 3.11.** Its `shutil.which` never reads the variable; 3.12 is the first that does. The file
+index asks it for `git`, so opening the TUI was enough, on the default preset. The MCP SDK's lookup of a
+server's command and the installer's lookup of `uv` go through it as well. Batch 334 measured 3.13 only. Its own test fails on Windows with 3.11, and had since it was written:
+the suite's CI runs 3.11 on Linux, where that test skips, and the Windows job named two other files.
+
+**MCP servers, on every Python.** The SDK starts a server with twelve variables from the harness's
+environment and this is not among them. npm's launch script for a package names `node` without a folder
+when none is beside it, so the server's first step was the lookup §146 is about.
+
+**Decided with the owner:** on 3.11 the harness corrects `shutil.which` itself, once, at startup, rather
+than changing each call or requiring 3.12 (BN6); a server is given the variable and its `mcp.json` entry
+can take it out (BN7).
+
+**Measuring the second answer changed how it was built.** Passing an entry's empty value on did not turn the
+variable off: in a child's environment an empty one still counts as set. The entry would have had a
+switch that does nothing, so an empty value removes the variable.
+
+**Built.** `security/program_lookup.py` gains `following_the_variable` and `server_env`; the isolated tool
+child makes the startup call too; `scripts/install.py`, which cannot import the module, has
+`find_program`; and compat.yml's Windows job runs the test file on 3.11 (BN9).
+
+**Found while testing.** The installer's helper named the current folder itself when PATH was empty; a
+test caught it. And `%~dp0` is the current folder in a batch file started by a quoted name with no
+folder, so the server tests' first marker signed the wrong folder.
+
+**Left as it was, and measured:** an empty entry in PATH, a `;;` or a `;` at the end, still names the current
+folder for `shutil.which`, on both Pythons. §146 records PATH as the user's and not edited. The
+register now has the measurement, because such entries are common.
+
+**Checked.** After the change the same runs find PATH's program on 3.11.15 and 3.13.13. 29 new tests, run on
+both and in WSL. 30 reverts against a green control, 26 on Windows with 3.11 and 4 on Linux, all killed.
+
+The full suite on Windows, with `AGENT_WORKSPACE` unset: 14155 passed, 159 skipped on Python 3.13; 14152
+passed, 161 skipped, 1 failed on 3.11. The failure is
+`test_a_panel_that_grows_is_laid_out_again`, which reads the panel's height before its first layout: its
+class failed 3 runs of 8 on 3.11 with this change and 3 of 8 on main without it. It is not fixed
+here. The integration tests, run on 3.11: 10 passed, and the bundle image's skipped for want of Docker. Ruff,
+both bandit checks, pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.55-b.1 (`program-lookup-on-path`). Not pushed.
+
+## Batch 359 -- PATH keeps only its full paths, and a sidebar test waits for what it reads (ROADMAP_v3 §146, BN10) (2026-12-23)
+
+**The owner's answer to two things batch 358 had left:** close what §146's gap register recorded about PATH, and find
+out why `test_a_panel_that_grows_is_laid_out_again` fails, since either it or the panel is wrong.
+
+**The test was wrong; the panel is not.** The failure was `8 == (0 + 2)`: the panel ended at the right height, and
+the height read before it grew was 0. The panel was measured by itself first, 25 rounds in each of four processes, two on
+each Python: it settled at the right height every time, after a start, after growing, after a burst of redraws
+with no wait between them, and after being cleared and started again. The first reading, after one
+`pilot.pause()`, was 0 in 6 of 50 rounds on 3.11 and in none of 50 on 3.13.
+
+**Why only there.** The next full run on 3.11 failed two other tests instead, a modal's scroll read a row into its
+move and a thread view read before it was filled, and both fail on main too. asyncio runs a timer that is due
+within one step of its clock. Before Python 3.13 that clock steps in 15.6 ms on Windows, so on a loop with work to do a 20
+ms sleep lasted 6 to 17 ms on 3.11, 100 of 100 of them short, and 20 on 3.13. `pilot.pause()` is a 20 ms sleep.
+The three tests on main failed 10 times in 27 runs on 3.11, and not once in 27 with the finer clock and
+nothing else changed.
+
+**So two repairs, and either is enough for these three.** `tests/conftest.py` gives the suite's event loops the
+finer clock where theirs is coarse, for the tests nobody has seen fail yet, and a test holds it. And the three
+tests wait with `settle` for what they read, as TECHNICAL_DEBT 8 has it: with the panel's layout switched off the
+first still fails. The product is not changed: a timer 15 ms early harms nothing there.
+
+**PATH, measured, was a wider way back than the register said.** Not only an empty entry or `.`, and not only on
+Windows: `.\`, `"."` and `C:` do it for one lookup or another, and on Linux an empty entry does it for all of them.
+§146 has the table. With such a PATH the TUI ran the launch folder's `git` on 3.13 too.
+
+**Decided with the owner:** every relative entry goes, so `./node_modules/.bin` with them, not only those that are
+the current folder itself (BN10). A tool reached only that way is no longer found by bare name in a command run on
+the host.
+
+**Built.** `keep_current_folder_out()` first holds this process's PATH to `full_paths`, on every system. The npm
+launcher and the installer look programs up before that module can run, so each has the rule itself, and one
+table of entries is read against all three.
+
+**Checked.** 15 new tests, on Windows with both Pythons and in WSL. 68 reverts against a green control, batch 358's
+among them: 53 on Windows with 3.11 and 15 on Linux, all killed.
+
+The full suite on Windows, with `AGENT_WORKSPACE` unset: 14171 passed, 159 skipped on Python 3.13; 14169 passed,
+161 skipped on 3.11, twice, with none of the three failures left. On Linux with Python 3.11 and the pinned packages: 14257
+passed, 71 skipped, 2 failed, both in `test_confine.py` and both the same on main there, where the packages sit in a
+virtual environment. The integration tests, run on 3.11 before the clock repair: 10 passed, and the bundle image's
+skipped for want of Docker. Ruff, both bandit checks and gitleaks are clean. pip-audit now reports `pypdf` 6.21.4
+(CVE-2026-150312, published 2026-12-22, after batch 358's clean run); the pin moves on a branch of its own.
+
+The version is 0.3.55-b.2 (`program-lookup-on-path`).
+
+**Main 0.3.56 came in before the merge**, and with it batch 360, below. Only the test counts, the version and the
+place of these entries conflicted; no code did, and a branch keeps its version when it takes main in. The whole suite
+again, with pypdf 7.4.2: 14173 passed, 159 skipped on Windows with 3.13; 14171 passed, 161 skipped with 3.11; 14259
+passed, 71 skipped on Linux with 3.11, and the same 2 failed. Ruff, both bandit checks, gitleaks and pip-audit on both
+requirements files are clean.
+
+## Batch 360 -- pypdf 7.4.2, for an advisory and one more like it (ROADMAP_v3 §92, PT4) (2026-12-23)
+
+**pip-audit found it** in the checks of another batch: CVE-2026-150312 in pypdf 6.21.4, published the day
+before. A small PDF can make it take a great deal of memory while it reads a font's character map.
+`fetch_url` reads strangers' PDFs, so the harness was open to it. Batches 358 and 359 are on a branch of
+their own that main does not have yet.
+
+**Measured before choosing, through the harness's own reader.** The advisory names 7.2.0 as the fix, but a
+file built for it took 1.6 GB on 7.2.0 as on 6.21.4, and 0.17 GB from 7.3.1 on. The changelog showed a second
+way in, page streams in ASCII85: a 59 KB file took 5.8 GB on everything up to 7.3.1, and 0.22 GB on 7.4.2. No
+advisory covers that one yet. On Linux the child's 2 GB limit turned it into an error. On Windows the child
+has a clock and no memory limit.
+
+**Decided with the owner:** 7.4.2, though it is four days old and the rule is two weeks. 7.3.1, the newest the
+rule allows, satisfies pip-audit and keeps the second problem. The rule has given way to a security fix
+before, for mcp 2.2.0 and for 6.21.4. And the Windows child gets a memory limit, in a batch of its own.
+
+**Nothing else moved.** It is a new major version, but nothing the harness calls changed. Three papers
+read the same or slightly better, and encrypted, cut and broken files give the same answers. §92 has the
+figures.
+
+**Two tests hold it**, by measuring how much memory a file of under 10 KB takes against what it unpacks to.
+Both fail on 6.21.4 and one on 7.3.1. They take half a second together.
+
+The full suite, in environments built from the new pins with `AGENT_WORKSPACE` unset: 14129 passed, 158 skipped on
+Windows with Python 3.13; 14221 passed, 64 skipped, 2 failed on Linux with 3.11, both in `test_confine.py` and
+both the same on main in a virtual environment there. The test files that use the child process also pass on Windows
+with 3.11. Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+Dependabot's PR #342 moves twelve packages, pypdf to 7.4.1 among them, and was left alone.
+
+The version is 0.3.55-b.1 (`pypdf-advisory`). Not pushed.
+
+## Batch 361 -- Zotero through a read-only MCP server (ROADMAP_v3 §113, WT4) (2026-12-22)
 
 **The request** was to take an open roadmap item. §60 was left alone: batch 350's entry records an
 uncommitted branch on its slice 1. SO4, AD3, DG3, LG4, §114 and QA3 wait on §115. WT4 waited on nothing, and

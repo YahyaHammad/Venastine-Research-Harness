@@ -29,9 +29,10 @@ import threading
 import time
 from uuid import UUID
 
-# ROADMAP_v3 §146 (BN1). FIRST, before any import below: importing the shell
-# tool already starts `pwsh` by name, and on Windows a program named without
-# a folder is otherwise looked for in the current folder, the workspace.
+# ROADMAP_v3 §146 (BN1, BN10). FIRST, before any import below: importing the
+# shell tool already starts `pwsh` by name, and a program named without a
+# folder is otherwise looked for in the current folder, the workspace: always
+# on Windows, and elsewhere where PATH names it.
 from security import program_lookup
 
 program_lookup.keep_current_folder_out()
