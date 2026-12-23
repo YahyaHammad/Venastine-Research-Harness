@@ -676,7 +676,7 @@ It is new data at rest, so it has a switch and PRIVACY.md says what it
 holds. Turning it off costs the audit trail, not the scores: the corpus
 still exists in memory for the run that computes them.
 
-## The report (ROADMAP_v3 §110, AD2)
+## The report (ROADMAP_v3 §110, AD2, AD4)
 
 ### `report_style`
 
@@ -702,6 +702,29 @@ default (batch 285).
 A cosmetic key, and not an authority key: it changes which of two files a
 run already wrote is called the report, and nothing the harness may call
 or run.
+
+### `synthesis_outline`
+
+ROADMAP_v3 §110 (AD3, AD4). Whether final synthesis is given the outline of
+the draft its claims were taken from: the draft's headings in order, and
+under each the ids of the claims made there. It is told to follow the
+argument the draft made rather than arrange the claims afresh. Without it
+the synthesis sees the claims as a flat list and never the draft, which is
+how a report comes to lose the order a reader needs to reject one step and
+know what falls with it.
+
+OFF BY DEFAULT, and not because of what it costs: an outline is a line for
+each heading and an id for each claim. It changes the text of every report,
+and no study has shown the reports are better for it. The rule for such a
+change is §115's: a graded study first. The owner chose a setting over
+waiting for one (batch 365), so the study decides the default and a reader
+who wants the draft's order can have it now. `docs/STUDIES.md` says how to
+run one; its `with-outline` arm sends exactly what this does, and is refused
+while this is on, since every run would then be that arm.
+
+It changes the synthesis only. `01_annotated_draft.md`, `report_style` and
+the claims are what they were. The run's settings record says when it was
+on.
 
 ## Scholarly authority: OpenAlex (ROADMAP_v2 §45, SQ5/SQ9)
 

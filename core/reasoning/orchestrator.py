@@ -122,6 +122,7 @@ from core.reasoning.pipeline_storage import save_resume_point as _save_resume_po
 from core.reasoning.scholar import ScholarLookup
 from core.reasoning.source_corpus import SourceCorpus
 from core.reasoning.source_scoring import make_scorer, score_grounding_sources
+from prompts import system_prompts
 from safety.policy_enforcement import redact_diagnostic_text
 from tools.registry import registry
 
@@ -1349,6 +1350,27 @@ def _synthesis_input(run: PipelineRun, directives: list | None = None) -> str:
     return text
 
 
+def _with_outline(run: PipelineRun, text: str, outlined: bool) -> str:
+    """Final synthesis's input with the draft's outline at its end, while
+    `synthesis_outline` is on (ROADMAP_v3 §110, AD3 and AD4), and the trace
+    line saying so.
+
+    At the END because that is where its prompt says to look. A draft no
+    outline can be made of costs the report its outline and nothing else: this
+    is the last model call of a finished run, and #81's rule for the annotated
+    draft, which places claims the same way, holds here too."""
+    if not outlined:
+        return text
+    try:
+        block, said = annotated_draft.outline_input(run)
+    except Exception as e:
+        logger.warning("The draft's outline was skipped (it could not be "
+                       "made): %s", e, exc_info=True)
+        block, said = "", "was given no outline, because it could not be made"
+    run.log(f"Final synthesis {said}.")
+    return f"{text}\n\n{block}" if block else text
+
+
 # ===========================================================================
 # ---- ROADMAP_v3 §113: the sources the run could not read -------------------
 # ===========================================================================
@@ -1588,7 +1610,7 @@ def _reground_input(claims, pending: str) -> str:
 def _review_stage(run: PipelineRun, progress: _Progress, model: str,
                   provider_name: str, authorization, review,
                   enabled: bool = False, effort: str | None = None,
-                  activity=None):
+                  activity=None, outlined: bool = False):
     """ROADMAP_v2 §20. Opt-in review of the finished run, with every
     correction consented to individually.
 
@@ -1617,6 +1639,10 @@ def _review_stage(run: PipelineRun, progress: _Progress, model: str,
 
     Batch 25 (#139): effort inherits into the reviewer (V7's rule applied
     to one more axis) and into the re-synthesis pass below.
+
+    `outlined` is whether the first synthesis had the draft's outline (§110,
+    AD4). The re-synthesis is given it too, or accepting one correction would
+    also rearrange the report.
     """
     if not enabled and review is None:
         return
@@ -1675,7 +1701,8 @@ def _review_stage(run: PipelineRun, progress: _Progress, model: str,
         try:
             run.final_report = yield from _run_pass(
                 "Final synthesis",
-                _synthesis_input(run, review_module.synthesis_directives(decisions)),
+                _with_outline(run, _synthesis_input(
+                    run, review_module.synthesis_directives(decisions)), outlined),
                 model, provider_name, authorization=authorization,
                 trace=run.trace,
                 pass_threads=run.pass_threads,
@@ -2056,6 +2083,13 @@ def stream_deep_research_pipeline(
     # on the bundle for the corpus's reason; `{}` for every other run, set
     # rather than left, so a bundle used twice carries nothing over.
     authorization.pass_additions = on_trial.additions if on_trial else {}
+    # ROADMAP_v3 §110 (AD4). Read ONCE, so final synthesis's prompt and its
+    # input cannot disagree about it, nor a re-synthesis with the first. The
+    # `with-outline` arm brings the outline itself, and is not given it twice.
+    outlined = config.SYNTHESIS_OUTLINE and trial != trial_arms.WITH_OUTLINE
+    if outlined:
+        authorization.pass_additions["Final synthesis"] = (
+            system_prompts.SYNTHESIS_OUTLINE)
 
     # §45 (SQ2). Resolved ONCE, before Pass 0, so the warning about
     # running without one is the first thing the trace says rather than
@@ -2120,6 +2154,7 @@ def stream_deep_research_pipeline(
         resume_point=point, max_rounds=MAX_RETRIES, json_retries=MAX_JSON_RETRIES,
         knock_out=knock, trial=on_trial,
         branched_from=point.branched_from if point else None,
+        outlined=outlined,
     )
     # Save settings with the status change, before the first model call.
     # A branch is a new run (§115, ME6), with a record of its own.
@@ -3062,14 +3097,14 @@ def stream_deep_research_pipeline(
                 knockout.removed_line(knock, "Final synthesis"),
                 done=mark("Final synthesis"))
         if not done("Final synthesis") and not removed("Final synthesis"):
-            run.final_report = yield from _run_pass("Final synthesis", tried("Final synthesis", told("Final synthesis", _synthesis_input(run))), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Final synthesis"))
+            run.final_report = yield from _run_pass("Final synthesis", _with_outline(run, tried("Final synthesis", told("Final synthesis", _synthesis_input(run))), outlined), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Final synthesis"))
             yield from progress.checkpoint("Final synthesis complete.", done=mark("Final synthesis"))
 
         # --- §20: review, consent, correct ---
         yield from _review_stage(run, progress, model, provider_name,
                                  authorization, review,
                                  enabled=subagent_review, effort=effort,
-                                 activity=activity)
+                                 activity=activity, outlined=outlined)
 
         # --- §105 (XR4): where the evidence is thin (pure code) ---
         # AFTER the review, which can change a claim's tier and regenerate

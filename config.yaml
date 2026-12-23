@@ -448,6 +448,12 @@ persist_source_text: true
 # the shells show.
 report_style: synthesis
 
+# Whether the model that writes the synthesis is given the draft's outline:
+# its headings, with the claims made under each, to follow rather than
+# arrange the claims afresh. Off, because no study has yet shown that the
+# report is better for it; docs/STUDIES.md says how to run one.
+synthesis_outline: false
+
 # ======================================================================
 # Scholarly authority (OpenAlex)
 # ======================================================================

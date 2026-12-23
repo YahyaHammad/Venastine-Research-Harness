@@ -57,7 +57,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 in batch 323)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§109. A launch you can read before it runs** - **(BUILT in batch 348: LC1, LC3 and LC5-LC7; LC2 declined; LC4 superseded by §124)** (nothing showed a resolved launch before it ran -- provider/model/effort/window provenance, per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and their grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. `/doctor` in both shells and `--doctor` at launch now print the resolved view read-only from the real resolvers, with zero network calls, zero prompts, no database or log files created, launch-preview flags supported, and a redacted session view in shared hosted mode; `read`/`write`/`edit` stay off without a new first-run prompt (LC2 declined), `remember` is unchanged and reported as on, approval-gated and `GRANT_NEVER`, and provider keys already live in §124's encrypted store)
-- **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115, whose `with-outline` arm can try it since batch 364)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
+- **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 BUILT in batch 365 as `synthesis_outline`, with the owner's AD4: it ships off, and §115 gates turning it on for everyone)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report. `synthesis_outline: true` gives final synthesis the draft's headings, with the claims made under each, to follow)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115, whose `with-wider-queries` and `with-lineage` arms can try it since batch 364)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 361)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
@@ -70,7 +70,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
 - **§151. Choosing the native host shell** - **(BUILT in batch 349)** Explicit local opt-in, independent fallback and WSL controls, host approval bound to the command and destination, and no implicit host reads. HS1-HS6.
 - **§150. NUL is not a terminal** - **(BUILT in batch 345)** (found by a live probe on Windows: the C runtime's `isatty()` calls NUL a terminal, so a run with stdin from NUL passed every "is someone there to ask?" check in `main.py`, and each printed its question and read end-of-input as the answer where a pipe is refused up front; IC1-IC3)
-- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- BUILT in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- BUILT in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- BUILT in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- BUILT in batch 343; the words -- ST11 and ST42-ST45 -- BUILT in batch 344, the wiki's page held for the release that ships `/ssh`)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
+- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(BUILT in batches 339-344, designed with the owner in batch 338: the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- in batch 343; the words -- ST11 and ST42-ST45 -- in batch 344. Released in 0.3.46, and its wiki page is live)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
 - **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
 - **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334, BN6-BN9 in batch 358 and BN10 in batch 359)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5. Python 3.11's `shutil.which` ignores that variable and an MCP server does not inherit it, so the first is corrected and the second is given it; BN6-BN9. PATH can name the folder too, on any system, so only its full paths are kept; BN10)
@@ -894,9 +894,11 @@ decisions above are corrected by measurement rather than implemented.**
   and RB6):** a sweep on write, and an entry cap, both in the shared class. This entry said the eviction
   policy was "a decision about a cache this batch only needed to make correct", which was the right call
   at the time and is what made it a one-paragraph decision rather than a rushed one.
-- **Still open, and recorded rather than decided:** a reachable window larger than 65,536 bytes, which
+- **Still open, and recorded rather than decided:** ~~a reachable window larger than 65,536 bytes, which
   would need the security bound re-argued rather than raised (PG6), and is the owner's call rather than a
-  batch's; `web_search`'s overlapping pages, which are the provider's behaviour and are disclosed rather
+  batch's~~ (closed in batch 240, §92: a page is held as its text, 200,000 characters of it, and an HTML
+  or PDF download has a bound of its own); `web_search`'s overlapping pages, which are the
+  provider's behaviour and are disclosed rather
   than corrected, since de-duplicating across pages would mean holding a result set the tool does not
   otherwise keep; and a cross-run or on-disk page cache, deliberately not built -- the held body is
   process-local and expires, like the two caches beside it.
@@ -998,7 +1000,8 @@ one of them states the exact mechanism that defeats the redactor:
   guarantee the transcript enforces. If some other producer ever hands the model two adjacent fragments,
   no redactor sees them together. Unchanged by §52 and stated because §51's register raised it.
 - **`MAX_ENTRIES` is a count and the thing it bounds is bytes.** For `fetch_url` the two are equivalent
-  only because `MAX_CONTENT_BYTES` holds an entry to ~64 KB; for `arxiv` and `web_search` the entries are
+  only because `HELD_CHARS` holds an entry to 200,000 characters (~64 KB until batch 240); for `arxiv`
+  and `web_search` the entries are
   much smaller, so the same cap is far looser for them than for the caller it was derived from. Accepted:
   a byte-accounting cache would need every caller to declare a size function, which is a cost paid by
   three callers to bound one.
@@ -1148,7 +1151,8 @@ for `/quit`, because `/network` now sorts ahead of `/new` under `/n`.
   on this process's loop events; a timer would be a wall-clock repaint in every test. `/network`
   reads the ledger afresh.
 - **Bytes the kernel received after a read stopped early are not counted.** `fetch_url` stops at its
-  64 KB cap and closes; what was already in the socket buffer crossed the wire and is in no
+  cap (`fetch_max_html_mb`, `fetch_max_pdf_mb`, or 64 KB for anything else) and closes; what was
+  already in the socket buffer crossed the wire and is in no
   figure. IO5's list says so.
 
 ---
@@ -1787,7 +1791,8 @@ record it if it is appropriate and possible. It is both, with one caveat large e
 stated here rather than discovered during implementation: **UHP has no concept of approval**, and
 the approval gate is the most heavily designed subsystem in this repository.
 
-Specified in slices, none of them built. The design round that locks the remaining shapes happens
+Specified in slices, none of the protocol's built: slice 0, cancellation, is its own section,
+§61 (UH6). The design round that locks the remaining shapes happens
 when a slice is picked up, which is the §49 cycle.
 
 ### What UHP is, verified against the specification
@@ -2083,8 +2088,10 @@ for abandonment and the wrong one for a cancellation, which has a status of its 
   say they are stopping, so a slow stop reads as a stop rather than as a dead key.
 - **A long tool call delays the stop by its own duration** (CN6). A `shell` call running a test suite
   is the realistic worst case, and `shell_kill` is the existing control for it.
-- **A cancel during a retry backoff costs one more model call.** Batch 91's retry sleeps in
-  `provider_errors.wait(delay)` and nothing checks the token across it, so the next attempt starts
+- **A cancel during a retry backoff costs one more model call.** *(Closed in batch 284, §102 MW4: the
+  wait looks for the stop, and a stopped turn is not retried. What follows is how it was.)* Batch 91's
+  retry sleeps in `provider_errors.wait(delay)` and nothing checks the token across it, so the next
+  attempt starts
   and the stop lands on its first token. Not a correctness problem -- the extra call is accounted
   and persisted like any other -- and deliberately left rather than fixed here, because the obvious
   fix interacts with the retraction: `partial` holds the failed attempt's text, which batch 113
@@ -3132,7 +3139,9 @@ store, the backend reading it and the import of the retired keys, and decided ST
 Batch 340 built the master passphrase at first use and decided ST16-ST18. Batch 341 built `/ssh` in
 the TUI and decided ST19-ST26. Batch 342 built the alias import and the host key's fetch and copy,
 and decided ST27-ST33. Batch 343 built the CLI's `--ssh` and `--ssh-target` and decided ST34-ST41.
-Batch 344 built the words and decided ST42-ST45; the wiki's page waits for a release (ST45).** Setting up
+Batch 344 built the words and decided ST42-ST45. Release 0.3.46 shipped `/ssh` on 2026-12-12, and
+the wiki's page went live on 2026-12-20 with the rest of the wiki, checked against release 0.3.50
+(ST45). §149 is complete.** Setting up
 the SSH backend meant seven flat `ssh_*` keys in `config.yaml`, each a separate row in `/config` that
 says nothing about how it relates to the others, and secret entries in `/secrets` whose names
 (`ssh.<host>.key_passphrase`, `ssh.<host>.login`, `ssh.<host>.sudo`) nothing in the TUI or the wiki
@@ -3244,9 +3253,8 @@ between.
   is plain JSON, written by hand or named by `AGENT_SSH_TARGETS_FILE` for tests and a hosted image.
 - **Windows' own `ssh-keyscan` is not used anywhere.** It fails against current servers (ST27), so
   the refusal for a target with no pinned key, and the pin check's, point at the form's fetch.
-- **The wiki is not live yet** (ST45). The pages are committed in a local clone with a patch in the
-  shared notes; until a release carries `/ssh` and the owner pushes them, the live wiki still
-  names the retired keys.
+- ~~**The wiki is not live yet** (ST45).~~ Live since 2026-12-20: Shell and Sandbox has the
+  step-by-step setup.
 - **`--ssh edit` cannot lift a running session's quarantine** (ST42). It runs in its own process;
   the TUI's `/ssh` is the in-session fix, and the refusal names both.
 
@@ -3326,7 +3334,8 @@ collision the unmerged side renumbers.
    `ssh_targets.json`, `secrets.json` and their two variables; CONFIG_ARCHITECTURE.md is ST44;
    SECURITY.md, PRIVACY.md and AGENTS.md are corrected; SS46 is corrected below its table. The
    wiki's Shell and Sandbox page gets the step-by-step setup and a table of which secret goes
-   where, with small edits to five other pages, committed locally and held (ST45).
+   where, with small edits to five other pages, committed locally and held (ST45). **Live on
+   2026-12-20**, after release 0.3.46 carried `/ssh`.
 
 Every batch runs the full suite in the pinned venv and the branch-only CI checks (ruff, bandit with
 its count check, pip-audit, gitleaks), and a revert check for each guard it adds.
@@ -4508,8 +4517,9 @@ A mutation pass made 12 mutations, one per claim, against a green control: the i
 
 - **Two machines, or two deployments, are not paced together.** The terms count all of a user's
   machines; nothing here can see another one.
-- **`fetch_url` of an arxiv.org page or PDF is not paced** by this; arXiv's robots.txt governs
-  those once §136 reads it.
+- **`fetch_url` of an arxiv.org page or PDF is not paced** by this. Both halves of what governs
+  those came later: §136 reads arXiv's robots.txt (batch 313), and §107's OA2 (batch 323) starts
+  requests to any one host a second apart.
 - **The pace directory's 0700 is asserted on POSIX only**; the Windows run cannot check a mode.
 
 ---
@@ -5544,9 +5554,11 @@ first chosen read-only hooks and config. After the measurement they chose a read
 
 ### Gap register (§123)
 
-- **Only the workspace's top `.git` is mounted.** A repository nested deeper, such as a vendored
+- ~~**Only the workspace's top `.git` is mounted.** A repository nested deeper, such as a vendored
   checkout with its own `.git` directory, is protected from the file tools, whose rule is by segment,
-  but not in the container. Finding every one would walk the whole tree at each command.
+  but not in the container. Finding every one would walk the whole tree at each command.~~ Closed in
+  batch 322 (§140, CD2), within bounds: repositories up to three folders down are mounted read-only
+  too. §140's register says which are missed.
 - **A `.git` that does not exist at launch is not protected in the container.** A sandboxed
   `git init` makes one the agent can write, hooks included. It only matters if someone later uses
   that repository on the host.
@@ -6630,7 +6642,8 @@ written. Its two halves are therefore two arms, each measured alone.
 **Built.**
 
 - **`core/reasoning/trial_arms.py`** names the five arms, the passes each changes, the branch point, and
-  what two of them add to an input. The words are in `prompts/trials/`, one file an arm, loaded into a
+  what two of them add to an input. The words are in `prompts/trials/`, one file an arm (since batch 365
+  `with-outline`'s are `prompts/final_synthesis_outline.md`: §110, AD4), loaded into a
   table of their own, so `passes_prompts` holds nothing an ordinary run is not given.
 - **How the words reach a pass.** A pass's system prompt is built afresh for every call from the pass's
   name, so text added where a pass is started would miss its corrective retries and a resume. It
@@ -6659,7 +6672,8 @@ same claims and report.
 **What the trial arms do not do.**
 
 - **None of the five has shipped, and this says nothing yet about whether one should.** That takes a
-  study on a real provider and a person who grades it. Nothing here has run against one.
+  study on a real provider and a person who grades it. Nothing here has run against one. *(Batch 365:
+  `with-outline`'s change is also a setting, `synthesis_outline`, off as shipped: §110, AD4.)*
 - **`with-wider-queries` changes only the plan's prompt.** Pass 1 is given the searches as part of the
   plan, which its input calls loose context, so it may ignore them. The trace says how many the
   plan wrote, and Pass 1's thread shows the searches it ran. Pass 3c and Pass 4 read the plan too, so
@@ -6911,17 +6925,17 @@ Zotero closed said in the answer.
   no cited sources in it; what grounding wants is asked on the resume, after Pass 3a.
 - **A scout's report is replaced when its resume finishes.** The list stays in the trace and in
   `wanted_sources.json`'s questions, and the resumed run's record is the run's whole one.
-- **Bounds.** Past 200,000 characters a supplied file is not held, the corpus keeps its first 20,000
-  (§106's limit, for fetched pages too), and a file under 16 characters is readable but not in the
-  corpus.
+- **Bounds.** Past 200,000 characters a supplied file is not held, by `read_source` or by the corpus
+  (which kept the first 20,000 until batch 324, §106 SO1), and a file under 16 characters is readable
+  but not in the corpus.
 - **A 404 is still wanted.** WT10 words and orders it; nothing tells a moved paper from an address
   the model made up.
 - **The hosted demo** shows the question, and nobody there can put a file in the server's folder, so
   a scout there has nothing to resume with.
 - **The link test is skipped on Windows** (creating a link needs privilege there); CI runs it on
   Linux.
-- **The wiki** (a separate repository) does not yet describe `wanted_sources.json`, the question,
-  `supplied/`, `--unattended` or `--scout`.
+- ~~**The wiki** (a separate repository) does not yet describe `wanted_sources.json`, the question,
+  `supplied/`, `--unattended` or `--scout`.~~ It does (Research Runs, read on 2026-12-23).
 
 ---
 
@@ -7305,7 +7319,8 @@ one does, into exactly its two topics. Batch 356 built on this (LG15).
   reads it on every install, not only where `scholar_lookup` is on. A cloned repository's `.env`
   could name a key of its owner's, under which OpenAlex would count this user's lookups. Whether
   that matters depends on what OpenAlex shows a key's owner, which was not measured.
-- **The wiki does not describe the tool or the keys.**
+- **The wiki does not describe the tool or the keys.** Still so on 2026-12-23: its pages are for
+  release 0.3.50, and this came in 0.3.51.
 
 ---
 
@@ -7402,8 +7417,8 @@ request after seeing it.
 ## §110. The draft you can read, with its checks on it
 
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; AD1 and AD2 accepted by the owner and
-built in batch 285 (2026-11-23). AD3 stays a proposal there, gated on §115, where a study can try it
-since batch 364 (its `with-outline` arm, ME10).** The researcher reads
+built in batch 285 (2026-11-23). AD3 built in batch 365 (2026-12-23) as a setting that ships off,
+AD4.** The researcher reads
 the raw Pass 1 draft and finds `report.md` hard to use: the draft sets its assumptions out one at a
 time, so a reader can reject one and know which conclusions to drop, while in a synthesis each point
 leans on others out of sight and the subtle problems compound. The owner kept the unannotated draft
@@ -7435,21 +7450,23 @@ proposal's §110 is this section; the feedback document now points here.
   LaTeX), or reworded. Placed in order, the claims ran forward through the draft with 2 steps back in
   66, and one span occurred twice. The 81-claim run's annotated draft renders in 0.16 s.
 
-### Decisions (AD1, AD2)
+### Decisions (AD1-AD4)
 
 | # | Decision |
 |---|---|
 | **AD1** | **Every research run writes `01_annotated_draft.md` in code, beside `01_raw_response.md`, which is unchanged** (owner). It is the draft, each surviving candidate under its own heading in ensemble mode, with every claim marked where it was made: the claim's id and tier as a code span, `` `c012 LOW` ``, at the end of the sentence its span ends in (owner: this short mark, over the reason inline and over Markdown footnotes). A span is placed by the first of three steps that answers: normalised, which places a verbatim span too; the fragments either side of an ellipsis; one verbatim run covering most of the span (60%, and at least 20 characters). A span that occurs twice is the one after the claim before it, and a claim is looked for only in the candidates that asserted it. A mark never goes inside a code span or a fenced block (it follows the fence, on a line of its own) and never past a table cell's closing `|`. After the draft, one entry per claim in the order they were made: id, tier, score and type, the published text, the first statement when it differs, the rounds when they ran out, what limited a flagged claim (§105's reason, with the weights the run was scored with, which the run now keeps), grounding, the critic's findings, what it rests on, the candidates that asserted it, and its sources with their titles. A claim no step places is listed after them under a count, with what Pass 2 recorded, so a placement failure is never silent |
 | **AD2** | **`report_style` in `config.yaml`, `synthesis` as shipped or `draft-first`** (owner: the synthesis stays the default). Under `synthesis`, `report.md` is the synthesis, opening with a link to the annotated draft. Under `draft-first` it is the annotated draft, the synthesis is `report_synthesis.md`, and every shell shows the annotated draft as the run's report: the TUI's answer, `/copy report` and `/copy all`, and the CLI's printout (owner), through one function, `annotated_draft.shown_report`. `report.pdf` renders whatever `report.md` is. A draft that cannot be rendered is skipped with a warning and the synthesis is the report, whatever the style (#81). Not an authority key: it names one of two files the run already wrote |
-| **AD3** | *Still proposed*: final synthesis is given the draft's outline. Gated on §115; batch 364 built it as a study's `with-outline` arm (ME10), and no other run is given it |
+| **AD3** | **Final synthesis is given the draft's outline**: its headings in order, and under each the ids of the claims made there, placed as AD1 places its marks, with the unplaced ones listed last. It comes at the end of the input, and words at the end of the prompt say to follow the draft's argument, to reword or drop a heading the claims no longer support, and not to mention the outline, the draft or an id. Built in batch 364 as a study's `with-outline` arm (ME10), and in batch 365 for any run, under AD4 |
+| **AD4** | **`synthesis_outline` in `config.yaml`, off as shipped** (owner, over giving it to every run at once, which would have set the gate aside, and over running a study before any of it was built). §115 now gates the DEFAULT: it is turned on for everyone only once a graded study shows the report is better for it. The setting and the arm read one prompt file and one function, so what a study of the arm measures is what the setting sends. The §20 review's second synthesis is given the outline when the first was. A run it was on for records it, with a digest of the words, so `--compare-runs` names it as the difference between two runs. A study naming `with-outline` is refused while the setting is on and a pipeline run has yet to start, and a case whose pipeline run was given the outline records the arm as `not_applicable` (ME14's rule). Not an authority key. Batch 365 |
 
 AD1's mark and AD2's default and shells are the owner's choices; the rest of AD1 is the proposal's,
 with the placement ladder taken from the measurement above.
 
 ### What §110 deliberately does not change
 
-- **The synthesis, its prompt and its input.** AD3, handing final synthesis the draft's outline,
-  changes the report's text, and §115 gates such a change.
+- **The synthesis, its prompt and its input**, as the project ships. AD3, handing final synthesis
+  the draft's outline, changes the report's text, and §115 gates such a change. *(Batch 365: a
+  setting makes it, for whoever turns it on; the shipped report is what it was.)*
 - **`01_raw_response.md` and `01_candidate_N.md`**, byte for byte.
 - **The database.** The annotated draft is derived when the files are written, from the claims and
   the draft the run holds, and is not stored. `PipelineRun.confidence_weights` is in-memory working
@@ -7475,8 +7492,35 @@ with the placement ladder taken from the measurement above.
 
 Tests: `tests/test_annotated_draft.py` (63): each placement step and its bounds, on drafts built so the steps after it cannot answer instead; a repeated span; where a mark goes after a sentence, a quote, in a table row, past a code span and after a fence; marks that only add; every line of an entry; the ensemble sections; both styles on disk and in the PDF; a draft that cannot render; the CLI's printout, `/copy report` and `/copy all`, and the TUI's answer under each style; and the run keeping its weights. Sixty-six mutations, one per line that carries a decision, were each killed by a failed assertion. The first pass left four alive, all gaps in the tests: a dash and a re-wrapped line were each placed anyway by the longest-run step, so those tests now split the span in the middle; the code-span test never put a sentence end inside one; and a multi-line claim was caught only by its first-statement line.
 
+### Built (batch 365)
+
+**Asked for.** On 2026-12-23 the owner asked for §110, whose one part left was AD3. It was held
+behind a graded study, and none has run, so how to build it was the owner's to say: AD4.
+
+- **`prompts/final_synthesis_outline.md`**: batch 364's words, moved out of `prompts/trials/`, which
+  holds what no ordinary run can be given. The arm reads them from there.
+- **`annotated_draft.outline_input`** makes the block and says what it holds, for the arm and the
+  setting alike.
+- **`orchestrator.py`** reads the setting once a run. The words go on the authorization bundle, as
+  an arm's do (ME11), so a corrective retry and a resume have them; `_with_outline` adds the block,
+  at both places final synthesis is started. A run of the arm itself is not given it twice. An outline
+  that cannot be made is a warning and a trace line, and the report is written without it (#81).
+- **`run_settings.py`**, **`study_run.py`** and **`doctor.py`**: the record, the refusal and the
+  not-applicable cell, and the line `/doctor` prints.
+
+**Measured.** `tests/test_synthesis_outline.py` drives the real pipeline with the real prompts and
+only the model scripted. With it on, final synthesis gained exactly the words and the block, and
+every other call was byte for byte what it was; a run with the setting on and a run of the arm sent
+the same calls.
+
 ### Gap register (§110)
 
+- **Nobody has shown the outline makes a better report.** No study has run, and this has not been
+  tried on a live provider. That is why it ships off.
+- **Nothing checks that the report kept the outline to itself.** The words say not to mention it or a
+  claim's id, and a model can.
+- **A resume reads the setting as it is then**, so a run stopped before its synthesis is given the
+  outline if the setting was turned on since. Each attempt records its own.
 - **Placement is approximate, as the span is.** A span Pass 2 reworded or wrote in other notation is
   listed unplaced. A short span that also occurs before the claim before it is placed at the first
   occurrence after that claim, which is usually right and can be wrong.
@@ -7485,8 +7529,8 @@ Tests: `tests/test_annotated_draft.py` (63): each placement step and its bounds,
 - **A draft with CRLF line ends** gets an LF before a mark that follows a fenced block.
 - **A run stored before this batch has no annotated draft**, and nothing renders one for a stored run
   from the shells.
-- **The wiki's Research Runs page** (a separate repository) does not yet describe the annotated
-  draft or `report_style`.
+- ~~**The wiki's Research Runs page** (a separate repository) does not yet describe the annotated
+  draft or `report_style`.~~ It does (read on 2026-12-23). It does not describe `synthesis_outline`.
 
 ---
 
@@ -7534,7 +7578,8 @@ Tests: `tests/test_doctor.py` (51 tests); `tests/test_cli.py` (+2 tests for `--d
 ### Gap register (§109)
 
 - **Pass-level effort overrides.** Every research pass currently inherits the run's single effective effort (plus critic/submodel/ensemble pairs when configured), which `/doctor` reports; if a future section adds per-pass effort keys, `core/doctor.py` should read that resolver too.
-- **Wiki pages** (a separate repository) do not yet document `--doctor` and `/doctor`.
+- ~~**Wiki pages** (a separate repository) do not yet document `--doctor` and `/doctor`.~~ They do
+  (Configuration, read on 2026-12-23).
 
 ---
 
@@ -7718,7 +7763,8 @@ status listed newest first, the limit, and an old run reading `{}`. The mutation
 - ~~**The CLI's waiting line is for research passes.** A CLI chat turn waiting on the model prints
   nothing until it answers.~~ Closed in batch 284 (§102, MW3): a chat turn prints it too, and the
   TUI's prompt border says `waiting 4m12s`.
-- **The wiki's user guide** (a separate repository) does not describe the sidebar's new figures.
+- ~~**The wiki's user guide** (a separate repository) does not describe the sidebar's new
+  figures.~~ It does (Research Runs, read on 2026-12-23).
 
 ---
 
@@ -7888,7 +7934,8 @@ Linux too, where the lock is `fcntl`'s.
 - **Other 4xx answers are not remembered**, so a malformed query asked twice is two requests.
 - **Nothing has seen a live 429.** The 429 rules rest on OpenAlex's documentation and offline tests;
   the live check was a 404 and a 200, keyless.
-- **The wiki** (a separate repository) does not describe the key or `scholar_retry_base_delay_s`.
+- **The wiki** (a separate repository) does not describe `scholar_retry_base_delay_s`. It describes
+  the key (Research Runs, read on 2026-12-23).
 
 ---
 
@@ -8120,7 +8167,8 @@ outweighs "no source", and a test now covers that case.
   recorded then.
 - **The section's text is the claims' own.** A claim containing Markdown renders as Markdown inside
   its quotes, as the synthesis model's text always has.
-- **The wiki's user guide** (a separate repository) may still describe D2's UNVERIFIED fallback.
+- ~~**The wiki's user guide** (a separate repository) may still describe D2's UNVERIFIED
+  fallback.~~ It says such a claim keeps its tier (FAQ, read on 2026-12-23).
 - **A "retry honesty" figure** (the owner's notes, outside this repository) can now be computed from
   `loop_exhausted`; it is not built.
 
@@ -8253,7 +8301,8 @@ are the controls and the endings that are not cuts. The mutation result is in `D
   window, which raising `max_tokens` does not help, and it ends `complete` as before.
 - **Nothing has seen a live cut** through this code. The branches' spellings are the pinned SDKs'
   own, and the cases above are offline.
-- **The wiki** (a separate repository) does not describe the stop.
+- ~~**The wiki** (a separate repository) does not describe the stop.~~ It does (Research Runs, read
+  on 2026-12-23).
 
 ### Batching the JSON passes (batch 350: OC2, OC3, OC10, OC11, OC12)
 
@@ -8348,7 +8397,8 @@ assertion; the 26 that pass are the 18 tests of the new pure module and the 8 co
   rule: a field argues for itself); the trace line does.
 - **No live run has been batched.** Every case above is the scripted model through the real
   pipeline, and 20 is measured only against two stored answers' sizes.
-- **The wiki** does not describe `research_claims_per_call`.
+- **The wiki** does not describe `research_claims_per_call`. Still so on 2026-12-23: its pages are
+  for release 0.3.50, and this came in 0.3.51.
 
 ---
 
@@ -8448,8 +8498,8 @@ reader through a poll and counts what arrived). The mutation result is in `DEVLO
   its source text.
 - **No key scrolls the transcript from the prompt.** Not new, but SV1 makes scrolling up matter
   more.
-- **The wiki's user guide** (a separate repository) may still say the transcript cannot be
-  selected.
+- ~~**The wiki's user guide** (a separate repository) may still say the transcript cannot be
+  selected.~~ It says how to select it (FAQ, read on 2026-12-23).
 
 ---
 
@@ -8585,7 +8635,8 @@ new ones. The mutation result is in `DEVLOG.md`.
 - **Google's timeout covers its connect too**, since google-genai takes one figure. A host that never
   accepts a connection waits the whole read timeout there, where openai and anthropic give up in 5 s.
 - **The researcher's seven minutes** is still not known to be a read timeout.
-- **The wiki's user guide** (a separate repository) does not describe the key or the border's wait.
+- ~~**The wiki's user guide** (a separate repository) does not describe the key or the border's
+  wait.~~ It does both (FAQ, read on 2026-12-23).
 
 ---
 
@@ -8879,9 +8930,9 @@ The other three are guards that held before too.
   0.3.19 when this was built. A process keeps the code it started with, so its retries stay
   unseen until a run starts on an update.
 - **A pass's requests stay large** (TECHNICAL_DEBT 123).
-- **A text reply cut off by the provider's output limit is still corrected as malformed JSON**
+- ~~**A text reply cut off by the provider's output limit is still corrected as malformed JSON**
   (TECHNICAL_DEBT 122). A retry for that reason is now visible, which makes the cost easy to
-  see but no smaller.
+  see but no smaller.~~ Closed in batch 289 (§104, OC1): the pass fails at once, naming the ceiling.
 
 ---
 
@@ -8987,6 +9038,8 @@ refusal, both shells. `tests/test_storage_e2e.py` runs the listing on real SQLit
 - **The 6a/6b loop's points are per pass, not per claim.** A round's 6a and its 6b each end
   with a point, and a failure between them resumes from 6a's, through 6b's own thread. That is
   as fine as the passes are: 6a and 6b are each one batched call across the round's claims.
+  *(Batch 350, §104 OC2 and OC11: they take 20 claims a call, and a point follows each batch, so a
+  resume asks only for the claims not yet answered.)*
 - **A run left 'running' in another live process can be resumed from here.** Two processes would
   then write one record. Nothing in the record can tell a live run from an abandoned one, and
   RS1 says so in the listing instead of guessing.
@@ -9327,9 +9380,11 @@ which a sibling test caught first, was re-run against its own test and killed th
   the loop (through the pass's entry point since §99) and gets RO2's own ask, so a pass that never answers spends six
   calls at the default `max_json_retries: 2`. Whether the corrective recovers the measured model
   is not measured: the tests drive the real loop under a scripted provider.
-- **A reasoning-only reply cut off by the token limit is asked about the same way.**
+- ~~**A reasoning-only reply cut off by the token limit is asked about the same way.**
   `ModelResponse` carries no provider finish reason, and a step cut off mid-reasoning gets the
-  same ask, which is still a reasonable thing to ask.
+  same ask, which is still a reasonable thing to ask.~~ Closed in batch 289 (§104, OC4): the
+  response says when the ceiling cut it, and that ends the turn before the ask, which would have
+  spent another step the same way.
 
 ---
 

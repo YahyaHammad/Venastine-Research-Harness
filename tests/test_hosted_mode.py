@@ -13,6 +13,7 @@ constants -- rather than re-importing under a changed environment.
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import signal
@@ -205,17 +206,23 @@ class TestAHostedSessionHardensItself:
         def alive() -> bool:
             # A reap between the open and the read fails the read with ESRCH
             # rather than the open with ENOENT; both mean the session is gone.
+            # So does a state nothing runs in: Z, a zombie waiting to be
+            # reaped, and X, which it is for a moment while it is reaped.
             try:
                 with open(f"/proc/{pid}/status", encoding="utf-8") as handle:
-                    return "\nState:\tZ" not in handle.read()
+                    state = handle.read().split("\nState:\t")[1][0]
             except (FileNotFoundError, ProcessLookupError):
                 return False
+            return state not in "ZX"
 
+        # The verdict is the poll's last answer, never a second look: a session
+        # the poll found gone has gone on changing by the time it is asked again.
         deadline = time.monotonic() + 10
-        while alive() and time.monotonic() < deadline:
+        while (living := alive()) and time.monotonic() < deadline:
             time.sleep(0.1)
-        if alive():
-            os.kill(int(pid), signal.SIGKILL)
+        if living:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pid), signal.SIGKILL)
             pytest.fail("the session outlived the process that started it")
 
     @pytest.mark.skipif(sys.platform.startswith("linux"),

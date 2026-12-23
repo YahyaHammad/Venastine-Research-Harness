@@ -38298,3 +38298,99 @@ The version is 0.3.57-b.1 (`trial-arms`).
 **Main 0.3.58 came in before the push**, and with it batches 361 and 362, above. The test counts, the count of
 readable documents, the version, the roadmap's index rows and the place of these entries conflicted; no code did, and
 a branch keeps its version when it takes main in. The whole suite again: 14313 passed, 160 skipped on Windows with 3.13.
+
+## Batch 365 -- the synthesis can follow the draft's outline (ROADMAP_v3 §110, AD3 and AD4) (2026-12-23)
+
+**Asked for:** §110, whose one part left was AD3: give final synthesis the draft's headings, with the claims made
+under each, so the report follows the argument the draft made.
+
+**The fork.** AD3 was held behind §115: ship it once a graded study shows it helps. Batch 364 built it as a study's
+arm, and no study has run. The owner was given three ways on: a setting that ships off, every run at once, or a
+study first. **The owner chose the setting** (AD4). What waits on a study now is the default.
+
+**Built.** `synthesis_outline` in `config.yaml`, false. With it on, final synthesis's prompt ends with batch 364's
+words and its input with the outline. The study's arm and the setting read one prompt file, moved out of
+`prompts/trials/` because that folder holds what no ordinary run can be given, and one function makes the block.
+
+- **The §20 review starts final synthesis a second time**, after an accepted correction, from another place. It is
+  given the outline when the first was; without it, one accepted correction would also have rearranged the report.
+- **A study cannot compare the arm with itself.** With the setting on every pipeline run would be the arm, so a
+  study naming it is refused before anything is spent, and a case whose pipeline run already had the outline
+  records the arm as not applicable. Which of a resumed run's attempts wrote the report is what decides.
+- **An outline that cannot be made costs the report its outline and nothing else**: a warning, a trace line, and
+  the usual input.
+- The run's settings record it only when it was on, so a run with it off records what it always did.
+
+**Checked.** 27 new tests in `test_synthesis_outline.py`, through the real pipeline and the real prompts with only
+the model scripted: a run with it on and a run of the arm sent the same calls, byte for byte. 18 guards were
+each broken in a throwaway copy; 17 were caught, and the case the other needed was only in another file, so it is
+here now as well.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13: 14341 passed, 158 skipped, 1 failed. The
+one was the total test count README, AGENTS.md and ARCHITECTURE.md state, which only a whole run can check; it is
+14500 now. Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** Nothing has run on a live provider, and nobody has judged a report written with it.
+
+The version is 0.3.59-b.1 (`synthesis-outline`).
+
+## Batch 366 -- §149 is built, and the roadmap's stale notes corrected (ROADMAP_v3 §149, ST45) (2026-12-23)
+
+**Asked for:** mark §149 built, and correct whatever else in the roadmap is out of date.
+
+**§149 is complete.** ST45 held the wiki's SSH setup for the release that ships `/ssh`. That was 0.3.46 (7dd08a6,
+2026-12-12), and the pages went live on 2026-12-20 (wiki commit ce8e716), read again for this batch. The index row,
+the section's opening, its register, README's Status and AGENTS.md's map say so. §60 is the one section of
+ROADMAP_v3 still to build. AGENTS.md's map also names §151, which batch 349 built and did not add.
+
+**Every section's gap register was read, 316 entries, and each one a later batch looked to have changed was checked
+against the code.** Ten had been. They are struck through or marked closed where the gap is gone, and corrected
+where only a figure moved:
+
+| entry | what changed it |
+|---|---|
+| §51, a fetched page readable past 65,536 bytes; §52 and §53, the 64 KB they rest on | batch 240 (§92): 200,000 characters of a page's text are held, and HTML and PDF downloads have bounds of their own |
+| §61, a stop during a retry's wait costs one more call | batch 284 (§102, MW4) |
+| §95, a reasoning-only reply the ceiling cut is asked again; §99, a cut JSON reply is corrected as malformed | batch 289 (§104) |
+| §98, 6a and 6b are one call each | batch 350 (§104, OC2 and OC11) |
+| §113, the corpus keeps a supplied file's first 20,000 characters | batch 324 (§106, SO1) |
+| §123, a nested repository's `.git` is not mounted read-only | batch 322 (§140, CD2), within bounds |
+| §135, a page fetched from arxiv.org is not paced | batches 313 and 323 (§136; §107, OA2) |
+
+**Eleven more said the wiki lacks something.** Read against the live pages, eight are closed (§102, §103, §104's
+stop, §105, §108, §109, §110, §113), one is half closed (§107: the key is described, `scholar_retry_base_delay_s`
+is not), and two still hold, for the `citations` tool and `research_claims_per_call`, which came in 0.3.51 while the
+pages are for 0.3.50. The pages in #359 describe both.
+
+**The feedback document's opening** said nothing in it was built but a list that left out §106, §113, §115 and §116.
+It says what is still open instead, which is the shorter list: SO4, DG3, LG4, §114, ME4 and QA3.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14342 passed, 158 skipped.
+Ruff and gitleaks are clean.
+
+No code changed. The version is 0.3.59-b.2 (`synthesis-outline`).
+
+## Batch 367 -- a session being reaped is a gone session (2026-12-24)
+
+**Asked for:** one of the checks on #368 failed. `py313-info` failed `test_a_session_does_not_outlive_its_bridge`
+with `ProcessLookupError` on the pull request's run, and passed on the push run of the same commit. Nothing on the
+branch touches the test or what it drives.
+
+**The session had died with its bridge, as it should.** The test polled `/proc/<pid>/status` until the session was
+gone, then asked a second time whether it was alive before killing it. A process on its way out reads `Z`, and for a
+moment while it is reaped `X`. The poll saw `Z` and stopped; the second look saw `X`, which the test did not count as
+gone, and the kill found no process. On Linux 6.6 under WSL a read after `Z` gave `X` 8 times in 63440 exits. Batch
+218 fixed another moment of the same reap, the read that fails with ESRCH.
+
+**Two changes to the test, none to the harness.** `X` counts as gone, as `Z` does. And the verdict is the poll's last
+answer, never a second look, since either one alone leaves a way to fail over a session that is gone. A session that
+does outlive its bridge still fails the test, and one that dies just before the kill now fails it with that message
+rather than with `ProcessLookupError`.
+
+**Checked** by feeding the test's own body scripted `/proc` answers: `Z` then `X` gives the old body CI's error and
+passes with the new one, and a session that stays alive fails both. The real test passed 20 of 20 under WSL.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14342 passed, 158 skipped.
+`test_hosted_mode.py` under WSL: 95 passed, 2 skipped. Ruff, bandit and gitleaks are clean.
+
+The version is 0.3.59-b.3 (`synthesis-outline`).

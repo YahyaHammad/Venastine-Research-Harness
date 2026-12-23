@@ -435,7 +435,7 @@ class TestEnsemble:
 
 
 # ===========================================================================
-# ---- The outline a study's `with-outline` arm hands over (§115, ME10) -------
+# ---- The outline final synthesis can be given (AD3; §115, ME10) -------------
 # ===========================================================================
 
 class TestTheOutline:

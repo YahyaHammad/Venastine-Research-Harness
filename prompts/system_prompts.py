@@ -134,12 +134,18 @@ BASELINE_PUSH_FILE = "agent_baseline_push.md"
 # ship, which no run but that arm's is given (core/reasoning/trial_arms.py
 # says which passes, and pass_prompt() takes it as `addition`). Kept apart from
 # passes_prompts, so what an ordinary pass is told cannot come to include one.
+#
+# ONE OF THEM AN ORDINARY RUN CAN BE GIVEN: `with-outline`'s words are what
+# `synthesis_outline` adds to final synthesis (§110, AD4), so its file is
+# beside the passes' own and not in trials/, and the arm and the setting read
+# the one copy. What a study measures is then what the setting sends.
+SYNTHESIS_OUTLINE_FILE = "final_synthesis_outline.md"
 TRIAL_FILES = {
     "with-wider-queries": "trials/with-wider-queries.md",
     "with-whole-sources": "trials/with-whole-sources.md",
     "with-pages-at-once": "trials/with-pages-at-once.md",
     "with-lineage": "trials/with-lineage.md",
-    "with-outline": "trials/with-outline.md",
+    "with-outline": SYNTHESIS_OUTLINE_FILE,
 }
 
 
@@ -173,6 +179,7 @@ def get_system_prompts() -> dict:
 passes_prompts = get_system_prompts()
 BASELINE_PUSH = _prompt_text(BASELINE_PUSH_FILE)
 TRIAL_PROMPTS = {arm: _prompt_text(name) for arm, name in TRIAL_FILES.items()}
+SYNTHESIS_OUTLINE = _prompt_text(SYNTHESIS_OUTLINE_FILE)
 
 
 def with_skill_catalog(base_prompt: str, active=None) -> str:

@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 import config
 from core import config_loader, model_windows, pipeline_models
 from core.reasoning.source_scoring import prefixes_for
+from prompts import system_prompts
 from safety.policy_enforcement import redact_diagnostic_text
 from security.posture import current as current_posture
 
@@ -92,7 +93,8 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             roster: list, scorer, source_scoring: dict, confidence: dict, scholar_enabled: bool,
             authorization, review_enabled: bool, review, ask, unattended: bool, scout: bool,
             resume_point, max_rounds: int, json_retries: int, knock_out=None,
-            trial=None, branched_from: str | None = None) -> dict:
+            trial=None, branched_from: str | None = None,
+            outlined: bool = False) -> dict:
     from core.client import embedding_origin
     from tools.registry import registry
 
@@ -161,6 +163,11 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         # §115 (ME10), by the same rule.
         from core.reasoning import trial_arms
         settings["trial"] = trial_arms.settings(trial)
+    if outlined:
+        # §110 (AD4), by the same rule: only on a run it was on for, with a
+        # digest of the words final synthesis was given.
+        settings["synthesis_outline"] = {"prompt_sha256": hashlib.sha256(
+            system_prompts.SYNTHESIS_OUTLINE.encode("utf-8")).hexdigest()[:16]}
     attempt = {
         "id": str(uuid4()),
         # ROADMAP_v3 §115 (ME6). A branch starts after a stage another run

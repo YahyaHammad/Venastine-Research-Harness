@@ -85,9 +85,10 @@ arms: [pipeline, without-grounding, without-revision]
 #### Trial arms: the pipeline with one proposed change
 
 Each of these is a research run with one change added that the project has
-proposed and not shipped, to see whether a grader can tell the difference.
-No other run has any of them. Each is off unless `arms` names it, and each
-needs `pipeline`, which is the arm to read it against.
+proposed and does not ship on, to see whether a grader can tell the
+difference. No other run has any of them, unless you turn `with-outline`'s
+on yourself with `synthesis_outline`. Each is off unless `arms` names it, and
+each needs `pipeline`, which is the arm to read it against.
 
 | arm | what it adds | to |
 |---|---|---|
@@ -100,7 +101,13 @@ needs `pipeline`, which is the arm to read it against.
 `with-lineage` needs `scholar_lookup: true` in `config.yaml`, because a run
 builds its lineage only while that is on.
 
-The words each arm adds are in `prompts/trials/`, one file an arm.
+`with-outline` needs `synthesis_outline: false`, which is how it ships. That
+setting gives every run what the arm tries, so with it on the pipeline run
+beside the arm would be the same run. A case whose pipeline run already had
+the outline is graded without the arm.
+
+The words each arm adds are in `prompts/trials/`, one file an arm, except
+`with-outline`'s, which are `prompts/final_synthesis_outline.md`.
 
 ```yaml
 arms: [pipeline, with-pages-at-once, with-outline]
