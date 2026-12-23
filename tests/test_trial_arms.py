@@ -230,9 +230,11 @@ class TestTheArms:
     def test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm(self):
         assert set(system_prompts.TRIAL_FILES) == set(trial_arms.ARMS)
         folder = os.path.join(os.path.dirname(system_prompts.__file__), "trials")
-        # An arm with a setting (§110, AD4; §112, LG21) reads the setting's
-        # words, which are not among the ones no ordinary run can be given.
-        assert sorted(os.listdir(folder)) == sorted(
+        # An arm with a setting (§106, SO8; §110, AD4; §112, LG21) reads the
+        # setting's words, which are not among the ones no ordinary run can be
+        # given. Since batch 372 that is every arm, and there is no folder.
+        held = os.listdir(folder) if os.path.isdir(folder) else []
+        assert sorted(held) == sorted(
             f"{arm}.md" for arm in trial_arms.ARMS if arm not in trial_arms.SETTING_OF)
         for trial in trial_arms.TRIALS:
             assert all(words.strip() for words in trial.additions.values()), trial.arm

@@ -292,25 +292,42 @@ def _complete_pipeline(st, state, key, case, run_id: str) -> None:
 # The knock-out and trial arms (ROADMAP_v3 §115, ME5-ME14)
 # ---------------------------------------------------------------------------
 
-def _settings_for(history, pass_id: str) -> dict:
-    """The settings the attempt that ran `pass_id` recorded: the last one to
-    start before that pass was done. A later attempt went on from after it,
-    and what its settings say of the pass was never used."""
+#: The passes an arm with a setting changes that a run does in parts, a batch
+#: or a round at a time, with a resume keeping the parts done (§104, OC11). For
+#: each: the last stage done before its first part, and the first stage whose
+#: end says there are no more parts to come.
+_IN_PARTS = {"Pass 3a": ("D0", "Pass 3a"), "Pass 6b": ("Pass 6a", "Pass 6c")}
+
+
+def _settings_for(history, pass_id: str) -> list:
+    """The settings of every attempt whose words `pass_id` may have been given.
+
+    For a pass done in one call, the last attempt to start before it was done:
+    a later attempt went on from after it, and what its settings say of the
+    pass was never used. A pass done in parts can have had one from each of
+    several attempts, so it is every attempt that started before the last part
+    and got as far as the first. An attempt records the stage it started
+    after and not the round, so one that started after a round of Pass 6b
+    counts whether or not another round followed."""
     from core.reasoning import resume
 
-    before = [attempt for attempt in history or ()
-              if resume.position(attempt.get("after_stage")) < resume.position(pass_id)]
-    return (before[-1].get("settings") or {}) if before else {}
+    ready, over = map(resume.position, _IN_PARTS.get(pass_id, (pass_id, pass_id)))
+    attempts = list(history or ())
+    starts = [resume.position(attempt.get("after_stage")) for attempt in attempts]
+    return [attempt.get("settings") or {}
+            for attempt, start, then in zip(attempts, starts, [*starts[1:], None])
+            if start < over and (then is None or then >= ready)]
 
 
 def _nothing_to_change(arm: str, record: dict) -> str | None:
     """Why `arm` would change nothing in a case whose pipeline run is
     `record`, or None: that run was given the change already, by the arm's
-    setting (§110, AD4; §112, LG21), or it has no lineage to hand over (ME14).
+    setting (§106, SO8; §110, AD4; §112, LG21; §116, QA3), or it has no
+    lineage to hand over (ME14).
     A run's last save point holds the lineage it built."""
     key = trial_arms.SETTING_OF.get(arm)
-    if key and any(key in _settings_for(record.get("settings_history"), pass_id)
-                   for pass_id in trial_arms.BY_ARM[arm].passes):
+    if key and any(key in given for pass_id in trial_arms.BY_ARM[arm].passes
+                   for given in _settings_for(record.get("settings_history"), pass_id)):
         return f"its pipeline run was given that change already: {key} was on"
     if arm != trial_arms.WITH_LINEAGE:
         return None

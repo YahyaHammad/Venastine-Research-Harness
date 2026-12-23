@@ -372,6 +372,7 @@ class HarnessConfig(_Model):
     research_claims_per_call: NonNegativeInt
     plan_wider_queries: StrictBool
     read_whole_sources: StrictBool
+    read_pages_together: StrictBool
 
     # -- Ensemble mode -----------------------------------------------------
     ensemble_mode: StrictBool

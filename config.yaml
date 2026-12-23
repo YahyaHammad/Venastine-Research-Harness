@@ -142,6 +142,14 @@ plan_wider_queries: false
 # the answer is better for it; docs/STUDIES.md says how to run one.
 read_whole_sources: false
 
+# Whether the passes that read sources (1, 3a and 6b) are told to ask for all
+# the pages they need of a long document in one reply, and not one page a
+# reply: every reply sends everything before it again. A pass told this also
+# tends to ask for more pages, so a run is not sure to cost less. Off, because
+# no study has yet shown what it does to a run; docs/STUDIES.md says how to
+# run one.
+read_pages_together: false
+
 # ======================================================================
 # Ensemble mode
 # ======================================================================
