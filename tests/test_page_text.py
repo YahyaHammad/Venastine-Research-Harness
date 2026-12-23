@@ -24,6 +24,8 @@ PDFs are built here from raw PDF objects, so nothing binary is committed.
 """
 
 import base64
+import tracemalloc
+import zlib
 
 import pytest
 
@@ -43,6 +45,22 @@ pytestmark = pytest.mark.usefixtures("public_dns")
 # ---------------------------------------------------------------------------
 # ---- Building PDFs --------------------------------------------------------
 # ---------------------------------------------------------------------------
+
+def _assemble(objects, catalog):
+    """The PDF file those numbered objects make, `catalog` its root."""
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += (b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (len(objects) + 1, catalog, xref))
+    return bytes(out)
+
 
 def _pdf(pages):
     """A valid PDF with one Helvetica text page per list of lines."""
@@ -71,18 +89,7 @@ def _pdf(pages):
     objects[catalog - 1] = b"<< /Type /Catalog /Pages %d 0 R >>" % pages_obj
     objects[pages_obj - 1] = (b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
         b" ".join(b"%d 0 R" % k for k in kids), len(kids)))
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for number, body in enumerate(objects, start=1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
-    xref = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-    for offset in offsets:
-        out += b"%010d 00000 n \n" % offset
-    out += (b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n"
-            % (len(objects) + 1, catalog, xref))
-    return bytes(out)
+    return _assemble(objects, catalog)
 
 
 def _in_process(monkeypatch):
@@ -526,6 +533,54 @@ class TestThePdfReader:
             "data": base64.b64encode(b"%PDF-1.4 garbage").decode(),
             "start": 0, "limit": 10})
         assert result["error"].startswith("this PDF could not be read")
+
+
+class TestAPdfTakesMemoryInProportion:
+    """Batch 360. A page's streams are compressed, so a small file can hold a
+    large one, and reading it must cost in proportion to what it unpacks to.
+    pypdf 6.21.4 took 24 times that for both of these, and 7.4.2 takes 3.4.
+    On Windows the child has no memory limit of its own to stop it."""
+
+    SHOW = b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET"
+
+    def _read(self, contents, filters, font_map):
+        def stream(data, names=b"/FlateDecode"):
+            packed = zlib.compress(data, 9)
+            return (b"<< /Length %d /Filter %s >>\nstream\n"
+                    % (len(packed), names) + packed + b"\nendstream")
+
+        data = _pdf_text.encode(_assemble([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents "
+            b"4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            stream(contents, filters),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+            b"/ToUnicode 6 0 R >>",
+            stream(b"1 beginbfchar\n" + font_map + b"\nendbfchar\n")], 1))
+        assert len(data) < 10_000
+        tracemalloc.start()
+        try:
+            result = _pdf_text.pdf_window(
+                {"data": data, "start": 0, "limit": 100})
+            return result, tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    def test_a_very_long_font_map_is_refused_before_it_is_split(self):
+        font_map = b"<41> <0041> " * 200_000
+        result, peak = self._read(self.SHOW, b"/FlateDecode", font_map)
+        assert "LimitReachedError" in result["error"]
+        assert peak < 8 * len(font_map)
+
+    def test_an_ascii85_stream_is_decoded_a_piece_at_a_time(self):
+        # In ASCII85 one `z` stands for four zero bytes.
+        contents = (base64.a85encode(self.SHOW.ljust(40)) + b"z" * 1_000_000
+                    + b"~>")
+        result, peak = self._read(contents, b"[/FlateDecode /ASCII85Decode]",
+                                  b"<48> <0048>")
+        assert result["text"].endswith("Hello")
+        assert peak < 8 * 4_000_000
 
 
 # ---------------------------------------------------------------------------
