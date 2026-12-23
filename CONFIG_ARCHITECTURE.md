@@ -415,6 +415,23 @@ A run records the number it used in its settings (`limits.research_claims_per_ca
 runs compared under §115 say whether they were batched alike, and a resume continues with
 the claims a failed batch was asked about, whatever this number is now (OC11).
 
+### `plan_wider_queries`
+
+ROADMAP_v3 §112 (LG4, LG21, LG22). Whether Pass 0's plan also writes three to six searches
+for work on the same problem in other fields, and Pass 1 is told to try them. Lines of research
+that solve one problem often do not cite each other, because each has its own words for it, so a
+search in the question's own words does not find them.
+
+The plan is told to take the question's own subject out of it first and then to write one search
+for each other field that meets what is left. That order matters: asked only to use another
+field's words, a live model wrote searches of the question's own field.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: it changes what every run reads, and no graded
+study has shown the answers are better for it (§115). It costs Pass 1 up to six more searches and
+whatever they lead it to read, for each ensemble candidate. `docs/STUDIES.md` says how to run a
+study; its `with-wider-queries` arm sends exactly what this does, and is refused while this is on.
+The trace says how many searches the plan wrote. A resumed run whose plan holds none is told of none.
+
 ## Spend cap (batch 27, #4)
 
 There is NO default spend ceiling any more. The loop's cumulative
@@ -900,6 +917,26 @@ them.
 
 The rule's own numbers are not here (LG20). They were measured together
 over 24 topics, no others were, and `lineage.json` records them.
+
+### `completeness_lineage`
+
+ROADMAP_v3 §112 (LG4, LG21). Whether Pass 3c, which asks what a complete
+answer would need, is given the lineage and asked what is missing from it: a
+line of work the run read nothing in, a work the field cites and these papers
+do not, or a literature that is not there at all, which it is told to search
+for. What it names becomes a coverage gap, which the assumption audit reads
+and the report discloses. It still sees nothing of the answer itself.
+
+It does nothing while `scholar_lookup` is off, because a run then has no
+lineage, and the trace and `/doctor` say so. A run whose papers OpenAlex does
+not know has none either: the pass is asked all the same to look for
+literature that is missing, and the trace says it was given no lineage.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule. No graded study has shown the
+report is better for it (§115). `docs/STUDIES.md` says how to run one; its
+`with-lineage` arm sends exactly what this does, and is refused while this is
+on. It spends no OpenAlex request: the lineage is already built. Nothing in it
+is scored (LG3), whatever this says.
 
 ## Reasoning effort (ROADMAP_v2 §16; default changed batch 25, #139)
 

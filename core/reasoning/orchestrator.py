@@ -1350,25 +1350,33 @@ def _synthesis_input(run: PipelineRun, directives: list | None = None) -> str:
     return text
 
 
-def _with_outline(run: PipelineRun, text: str, outlined: bool) -> str:
-    """Final synthesis's input with the draft's outline at its end, while
-    `synthesis_outline` is on (ROADMAP_v3 §110, AD3 and AD4), and the trace
-    line saying so.
+def _with_block(run: PipelineRun, pass_id: str, text: str, make, what: str,
+                why_none: str = "") -> str:
+    """`pass_id`'s input with the block a setting gives it at its end, and the
+    trace line saying so. `make` returns (the block, what the trace says of
+    it), and `why_none` is added when there is no block.
 
-    At the END because that is where its prompt says to look. A draft no
-    outline can be made of costs the report its outline and nothing else: this
-    is the last model call of a finished run, and #81's rule for the annotated
-    draft, which places claims the same way, holds here too."""
+    At the END because that is where the setting's words in the pass's prompt
+    say to look. A block that cannot be made costs the run that block and
+    nothing else (#81's rule): the pass does its work without it, as it does
+    with the setting off."""
+    try:
+        block, said = make()
+    except Exception as e:
+        logger.warning("The %s was skipped (it could not be made): %s",
+                       what, e, exc_info=True)
+        block, said = "", f"was given no {what}, because it could not be made"
+    run.log(f"{pass_id} {said}{'' if block else why_none}.")
+    return f"{text}\n\n{block}" if block else text
+
+
+def _with_outline(run: PipelineRun, text: str, outlined: bool) -> str:
+    """Final synthesis's input, with the draft's outline while
+    `synthesis_outline` is on (ROADMAP_v3 §110, AD3 and AD4)."""
     if not outlined:
         return text
-    try:
-        block, said = annotated_draft.outline_input(run)
-    except Exception as e:
-        logger.warning("The draft's outline was skipped (it could not be "
-                       "made): %s", e, exc_info=True)
-        block, said = "", "was given no outline, because it could not be made"
-    run.log(f"Final synthesis {said}.")
-    return f"{text}\n\n{block}" if block else text
+    return _with_block(run, "Final synthesis", text,
+                       lambda: annotated_draft.outline_input(run), "outline")
 
 
 # ===========================================================================
@@ -2079,17 +2087,6 @@ def stream_deep_research_pipeline(
         from core.approval import RunAuthorization
         authorization = RunAuthorization()
     authorization.corpus = corpus
-    # ROADMAP_v3 §115 (ME11). What a trial arm adds to its passes' prompts,
-    # on the bundle for the corpus's reason; `{}` for every other run, set
-    # rather than left, so a bundle used twice carries nothing over.
-    authorization.pass_additions = on_trial.additions if on_trial else {}
-    # ROADMAP_v3 §110 (AD4). Read ONCE, so final synthesis's prompt and its
-    # input cannot disagree about it, nor a re-synthesis with the first. The
-    # `with-outline` arm brings the outline itself, and is not given it twice.
-    outlined = config.SYNTHESIS_OUTLINE and trial != trial_arms.WITH_OUTLINE
-    if outlined:
-        authorization.pass_additions["Final synthesis"] = (
-            system_prompts.SYNTHESIS_OUTLINE)
 
     # §45 (SQ2). Resolved ONCE, before Pass 0, so the warning about
     # running without one is the first thing the trace says rather than
@@ -2106,6 +2103,36 @@ def stream_deep_research_pipeline(
     # scorer's reason: its cohort cache and its give-up flag are both
     # run-scoped.
     scholar = ScholarLookup(knobs=scoring_knobs)
+
+    # ROADMAP_v3 §110 (AD4), §112 (LG21). The changes config.yaml makes for
+    # any run, each off as shipped. Read ONCE, so a pass's prompt and its
+    # input cannot disagree about one, nor a re-synthesis with the first. An
+    # arm that tries one brings it itself, and is not given it twice.
+    outlined = config.SYNTHESIS_OUTLINE and trial != trial_arms.WITH_OUTLINE
+    # Pass 1 is told of the plan's searches only when the plan is still to be
+    # written or holds some: a resumed run's was written under the setting of
+    # that day, and a knock-out arm can have no plan at all.
+    widened = (config.PLAN_WIDER_QUERIES
+               and trial != trial_arms.WITH_WIDER_QUERIES
+               and not removed("Pass 0")
+               and (not done("Pass 0") or bool(trial_arms.wider_queries(run.plan))))
+    asked_lineage = (config.COMPLETENESS_LINEAGE
+                     and trial != trial_arms.WITH_LINEAGE)
+    # Likewise a run that has a lineage, or is about to build one. A resumed
+    # run can hold one built before the lookup was turned off.
+    lineaged = asked_lineage and (scholar.enabled or bool(run.lineage))
+    given = {setting: system_prompts.SETTING_PROMPTS[setting]
+             for setting, on in (("plan_wider_queries", widened),
+                                 ("completeness_lineage", lineaged),
+                                 ("synthesis_outline", outlined)) if on}
+    # ROADMAP_v3 §115 (ME11). What those and a trial arm add to their passes'
+    # prompts, on the bundle for the corpus's reason. Set rather than left, so
+    # a bundle used twice carries nothing over, and joined, because an arm can
+    # change a pass a setting changes too.
+    words = {}
+    for added in (*given.values(), on_trial.additions if on_trial else {}):
+        words = trial_arms.joined(words, added)
+    authorization.pass_additions = words
 
     # §45 (SQ6). Both knob sections resolved ONCE, here, with warn=True so
     # a mistyped weight is said once per run rather than once per claim --
@@ -2154,7 +2181,7 @@ def stream_deep_research_pipeline(
         resume_point=point, max_rounds=MAX_RETRIES, json_retries=MAX_JSON_RETRIES,
         knock_out=knock, trial=on_trial,
         branched_from=point.branched_from if point else None,
-        outlined=outlined,
+        given=given,
     )
     # Save settings with the status change, before the first model call.
     # A branch is a new run (§115, ME6), with a record of its own.
@@ -2425,9 +2452,10 @@ def stream_deep_research_pipeline(
                                            done=mark("Pass 0"))
         if not done("Pass 0") and not removed("Pass 0"):
             run.plan = _parse_json_response((yield from _run_pass_with_json_retry("Pass 0", user_query, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 0"))))
-            wrote = trial_arms.plan_line(on_trial, run.plan)
-            if wrote:
-                run.log(wrote)
+            if widened or trial == trial_arms.WITH_WIDER_QUERIES:
+                said = trial_arms.plan_said(run.plan)
+                run.log(f"Trial: {said}." if not widened
+                        else f"Pass 0: {said}.")
             yield from progress.checkpoint(f"Pass 0: plan produced ({len(run.plan.get('key_entities_or_subjects', []))} key entities anticipated).", done=(kept := mark("Pass 0")))
             keep(kept)
 
@@ -2583,9 +2611,10 @@ def stream_deep_research_pipeline(
         # --- §112 (LG5-LG9): the lineage of the papers Pass 1 read ---
         # Code and OpenAlex, no model call, and only while scholar_lookup is
         # on (LG6): through the run's own lookup, so its key, pace, cache
-        # and failure state are the ones Pass 3a's scoring then meets. No
-        # pass reads the record (LG7), but for a study's `with-lineage` arm
-        # (§115, ME10); lineage.json and the report's section are where it goes.
+        # and failure state are the ones Pass 3a's scoring then meets. It goes
+        # to lineage.json and the report's section (LG7), and to no pass but
+        # Pass 3c, under `completeness_lineage` (LG21) or a study's
+        # `with-lineage` arm (§115, ME10).
         if scholar.enabled and not done("Lineage"):
             yield from _stage("Lineage")
             drafts = ([entry.get("text") for entry in run.candidates]
@@ -2796,7 +2825,17 @@ def stream_deep_research_pipeline(
             keep(kept)
         if not done("Pass 3c") and not removed("Pass 3c"):
             pass3c_input = f"Original query:\n{user_query}\n\nPreliminary plan:\n{json.dumps(run.plan)}"
-            run.completeness = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3c", tried("Pass 3c", told("Pass 3c", pass3c_input)), model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 3c"))))
+            pass3c_input = tried("Pass 3c", told("Pass 3c", pass3c_input))
+            if asked_lineage:
+                # §112 (LG4, LG21). What is around the papers the answer drew
+                # on, for the pass that asks what a complete one would need.
+                # It still sees nothing of the answer itself.
+                pass3c_input = _with_block(
+                    run, "Pass 3c", pass3c_input,
+                    lambda: lineage.completeness_input(run.lineage),
+                    "citation lineage",
+                    "" if scholar.enabled else ": scholar_lookup is off")
+            run.completeness = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3c", pass3c_input, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 3c"))))
             yield from progress.checkpoint(
                 f"Pass 3c: coverage_score={run.completeness.get('coverage_score')}, "
                 f"{len(run.completeness.get('gaps', []))} gap(s) identified.",

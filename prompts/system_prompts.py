@@ -129,23 +129,32 @@ BASELINE_INSTRUCTION_SOURCE = (
 BASELINE_PUSH_FILE = "agent_baseline_push.md"
 
 
-# ROADMAP_v3 §115 (ME10, ME11). What each of a study's trial arms adds to
-# the prompt of the passes it changes: a proposed change, worded as it would
-# ship, which no run but that arm's is given (core/reasoning/trial_arms.py
-# says which passes, and pass_prompt() takes it as `addition`). Kept apart from
-# passes_prompts, so what an ordinary pass is told cannot come to include one.
+# ROADMAP_v3 §110 (AD4), §112 (LG21). What a config.yaml setting that ships off
+# adds to the prompt of each pass it changes: setting -> pass -> file. Kept
+# apart from passes_prompts, so what a run is told with every one of them off
+# cannot come to include any.
+SETTING_FILES = {
+    "plan_wider_queries": {"Pass 0": "preliminary_plan_wider_queries.md",
+                           "Pass 1": "initial_generation_wider_queries.md"},
+    "completeness_lineage": {"Pass 3c": "completeness_lineage.md"},
+    "synthesis_outline": {"Final synthesis": "final_synthesis_outline.md"},
+}
+
+# ROADMAP_v3 §115 (ME10, ME11). What each of a study's trial arms adds to the
+# passes it changes: a proposed change, worded as it would ship
+# (core/reasoning/trial_arms.py says what each is, and pass_prompt() takes the
+# words as `addition`).
 #
-# ONE OF THEM AN ORDINARY RUN CAN BE GIVEN: `with-outline`'s words are what
-# `synthesis_outline` adds to final synthesis (§110, AD4), so its file is
-# beside the passes' own and not in trials/, and the arm and the setting read
-# the one copy. What a study measures is then what the setting sends.
-SYNTHESIS_OUTLINE_FILE = "final_synthesis_outline.md"
+# AN ARM WITH A SETTING READS THE SETTING'S FILES, the same object, so what a
+# study of the arm measures is what the setting sends. The rest are in
+# trials/, which holds what no run but that arm's is given.
 TRIAL_FILES = {
-    "with-wider-queries": "trials/with-wider-queries.md",
-    "with-whole-sources": "trials/with-whole-sources.md",
-    "with-pages-at-once": "trials/with-pages-at-once.md",
-    "with-lineage": "trials/with-lineage.md",
-    "with-outline": SYNTHESIS_OUTLINE_FILE,
+    "with-wider-queries": SETTING_FILES["plan_wider_queries"],
+    "with-whole-sources": {"Pass 1": "trials/with-whole-sources.md"},
+    "with-pages-at-once": dict.fromkeys(("Pass 1", "Pass 3a", "Pass 6b"),
+                                        "trials/with-pages-at-once.md"),
+    "with-lineage": SETTING_FILES["completeness_lineage"],
+    "with-outline": SETTING_FILES["synthesis_outline"],
 }
 
 
@@ -178,8 +187,11 @@ def get_system_prompts() -> dict:
 
 passes_prompts = get_system_prompts()
 BASELINE_PUSH = _prompt_text(BASELINE_PUSH_FILE)
-TRIAL_PROMPTS = {arm: _prompt_text(name) for arm, name in TRIAL_FILES.items()}
-SYNTHESIS_OUTLINE = _prompt_text(SYNTHESIS_OUTLINE_FILE)
+#: {setting: {pass: the words}} and {arm: {pass: the words}}.
+SETTING_PROMPTS = {setting: {pass_id: _prompt_text(name) for pass_id, name in files.items()}
+                   for setting, files in SETTING_FILES.items()}
+TRIAL_PROMPTS = {arm: {pass_id: _prompt_text(name) for pass_id, name in files.items()}
+                 for arm, files in TRIAL_FILES.items()}
 
 
 def with_skill_catalog(base_prompt: str, active=None) -> str:
@@ -365,9 +377,10 @@ def pass_prompt(pass_id: str, callable_only: bool = False,
     since #68 that includes the two facts, or a retry would see a
     different tool set than the attempt it is correcting.
 
-    `addition` is what a study's trial arm adds to this pass (ROADMAP_v3
-    §115, ME11), at the end of the pass's own prompt, which is where the
-    text would stand if the change were kept: before the catalogs."""
+    `addition` is what a study's trial arm (ROADMAP_v3 §115, ME11) or a
+    setting (§110, AD4; §112, LG21) adds to this pass, at the end of the
+    pass's own prompt, which is where the text would stand if the change
+    were kept: before the catalogs."""
     base = passes_prompts[pass_id]
     if addition:
         base = f"{base}\n\n{addition}"

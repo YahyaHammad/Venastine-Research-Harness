@@ -2,7 +2,7 @@
 core/reasoning/lineage.py
 
 ROADMAP_v3 §112 (LG1-LG3, LG5-LG10, batch 351; LG11-LG14, batch 355; LG15,
-batch 356; LG16-LG20, batch 357). The papers a research run read, with what
+batch 356; LG16-LG20, batch 357; LG21-LG23, batch 368). The papers a research run read, with what
 each one cites and what cites it, the works the field around them cites that
 none of them do, whether those papers are one literature or several that
 hardly meet, and the lines of work around them.
@@ -20,10 +20,11 @@ names, are the seeds (LG5); each one's references and its best citers are
 looked up through the run's own ScholarLookup, so the key, the pace, the
 cache and the failure state are §107's; and the works those citers cite
 most that no seed cites are listed. The record is `lineage.json` and a
-report section written here (LG7). NO PASS SEES IT and nothing is scored
-from it: citation counts choose what is read and never what is believed
-(LG3), and handing the lineage to the plan and completeness passes is LG4,
-which waits on §115.
+report section written here (LG7). NO PASS SEES IT unless
+`completeness_lineage` is on, which gives `completeness_input` to Pass 3c and
+asks what is missing from it (LG4's second half, LG21; off, because no graded
+study has shown it helps), and nothing is ever scored from it: citation counts
+choose what is read and never what is believed (LG3).
 
 ONE ORDER FOR A LIST OF WORKS (LG8, the owner's choice). OpenAlex's own
 field-and-age `citation_normalized_percentile` where a work has one; where
@@ -68,6 +69,7 @@ OpenAlex, and only through the ScholarLookup it is handed.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections import Counter
@@ -1054,9 +1056,9 @@ def _brief(work: dict) -> dict:
 
 
 def summary(record) -> dict:
-    """The lineage as a study's `with-lineage` arm hands it to Pass 3c
-    (ROADMAP_v3 §115, ME10; §112, LG4), or {} when there is none to hand over:
-    the lookup was off, or OpenAlex knew no paper the run read or cited.
+    """The lineage as Pass 3c can be given it (ROADMAP_v3 §112, LG4 and LG21;
+    `completeness_input` is what it reads), or {} when there is none to hand
+    over: the lookup was off, or OpenAlex knew no paper the run read or cited.
 
     Data for a model rather than the report's prose, and the same facts: the
     run's papers, whether they are one literature, the lines of work around
@@ -1114,6 +1116,23 @@ def summary(record) -> dict:
     if record.get("status") == STOPPED:
         told["partial"] = "OpenAlex stopped answering part way"
     return told
+
+
+def completeness_input(record) -> tuple[str, str]:
+    """(the block Pass 3c's input ends with, what the trace says was given),
+    or ("", why there is none).
+
+    ONE place, for `completeness_lineage` (LG21) and a study's `with-lineage`
+    arm (§115, ME10), so the arm measures exactly what the setting sends."""
+    held = summary(record)
+    if not held:
+        return "", "was given no citation lineage, because this run has none"
+    return ("Citation lineage of the papers this run read or cited, from "
+            f"OpenAlex:\n{json.dumps(held, ensure_ascii=False)}",
+            f"was given the citation lineage: {len(held['papers'])} paper(s), "
+            f"{len(held.get('lines_of_work') or ())} line(s) of work and "
+            f"{len(held['cited_by_their_field_and_not_by_them'])} work(s) the "
+            "field cites beyond them")
 
 
 def with_section(report: str, record) -> str:

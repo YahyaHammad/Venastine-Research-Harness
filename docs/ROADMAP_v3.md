@@ -59,7 +59,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§109. A launch you can read before it runs** - **(BUILT in batch 348: LC1, LC3 and LC5-LC7; LC2 declined; LC4 superseded by §124)** (nothing showed a resolved launch before it ran -- provider/model/effort/window provenance, per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and their grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. `/doctor` in both shells and `--doctor` at launch now print the resolved view read-only from the real resolvers, with zero network calls, zero prompts, no database or log files created, launch-preview flags supported, and a redacted session view in shared hosted mode; `read`/`write`/`edit` stay off without a new first-run prompt (LC2 declined), `remember` is unchanged and reported as on, approval-gated and `GRANT_NEVER`, and provider keys already live in §124's encrypted store)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 BUILT in batch 365 as `synthesis_outline`, with the owner's AD4: it ships off, and §115 gates turning it on for everyone)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report. `synthesis_outline: true` gives final synthesis the draft's headings, with the claims made under each, to follow)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
-- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115, whose `with-wider-queries` and `with-lineage` arms can try it since batch 364)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
+- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 BUILT in batch 368 as two settings, `plan_wider_queries` and `completeness_lineage`, with the owner's LG21 and LG22, and LG23: both ship off, and §115 gates turning either on for everyone)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 361)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; its trial arms BUILT in batch 364 with the owner's ME10-ME14; ME4 remains a proposal)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, under the pipeline with one model pass removed, and under the pipeline with one proposed change added, both branched from the case's pipeline run)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115, whose `with-whole-sources` arm can try it since batch 364)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
@@ -6642,9 +6642,9 @@ written. Its two halves are therefore two arms, each measured alone.
 **Built.**
 
 - **`core/reasoning/trial_arms.py`** names the five arms, the passes each changes, the branch point, and
-  what two of them add to an input. The words are in `prompts/trials/`, one file an arm (since batch 365
-  `with-outline`'s are `prompts/final_synthesis_outline.md`: §110, AD4), loaded into a
-  table of their own, so `passes_prompts` holds nothing an ordinary run is not given.
+  what two of them add to an input. The words are in `prompts/trials/`, one file an arm (since batches 365
+  and 368 the three arms that are also settings read the settings' files, beside the passes' own
+  prompts: §110, AD4; §112, LG21), loaded into a table of their own, so `passes_prompts` holds nothing an ordinary run is not given.
 - **How the words reach a pass.** A pass's system prompt is built afresh for every call from the pass's
   name, so text added where a pass is started would miss its corrective retries and a resume. It
   travels on `RunAuthorization.pass_additions`, on the bundle every call of a run is already handed, and
@@ -6673,8 +6673,11 @@ same claims and report.
 
 - **None of the five has shipped, and this says nothing yet about whether one should.** That takes a
   study on a real provider and a person who grades it. Nothing here has run against one. *(Batch 365:
-  `with-outline`'s change is also a setting, `synthesis_outline`, off as shipped: §110, AD4.)*
-- **`with-wider-queries` changes only the plan's prompt.** Pass 1 is given the searches as part of the
+  `with-outline`'s change is also a setting, `synthesis_outline`, off as shipped: §110, AD4. Batch 368:
+  so are both of LG4's, `plan_wider_queries` and `completeness_lineage`: §112, LG21. One live model has now
+  been given LG4's words, ungraded: §112.)*
+- ~~**`with-wider-queries` changes only the plan's prompt.**~~ *(Batch 368 tells Pass 1 to try them, LG22; a
+  live model that was not told ran none.)* Pass 1 is given the searches as part of the
   plan, which its input calls loose context, so it may ignore them. The trace says how many the
   plan wrote, and Pass 1's thread shows the searches it ran. Pass 3c and Pass 4 read the plan too, so
   they see them.
@@ -6697,7 +6700,7 @@ same claims and report.
 | **ME7** | Every model pass after the removed one is told: its input ends with a bracketed line naming the removed pass. The owner's choice over leaving the removed pass's output empty and telling nothing. The grading packet removes the line where a model copied it word for word; in a model's own words it stays, and the blinding stays partial. Batch 353. |
 | **ME8** | Studies only: no flag or command starts a knock-out run. The arm is recorded in the run's settings, only on a knock-out run, and in every resume point, so a resume -- the study's or `--resume` -- goes on without the same pass; a knock-out run has no §20 review. `--compare-runs` refuses to set one beside a full run, and the model table and the constants sweep's every-run default leave knock-out runs out and say how many. Batch 353, the owner's choice. |
 | **ME9** | A knock-out cell runs on the main model and effort its case's pipeline run recorded, unattended, nothing granted, and is skipped with the reason when that run has not finished, is gone from the store, or ran on more than one main model. A cell stopped part way is resumed; one whose run cannot be resumed, or whose parent cannot be branched from, starts again as a fresh run. Batch 353, following ME3's agent arms. |
-| **ME10** | Five trial arms, each the pipeline with one parked proposal added, each off unless a case file names it and each needing `pipeline`: `with-wider-queries` (Pass 0 also writes searches outside the question's own literature) and `with-lineage` (Pass 3c is given the citation lineage and asked what is missing from it), the two halves of §112's LG4; `with-whole-sources` (Pass 1, §116's QA3); `with-pages-at-once` (Passes 1, 3a and 6b, §106's SO4); and `with-outline` (final synthesis is given the draft's outline, §110's AD3). ME8 holds for them: studies only, the arm in the run's settings with a digest of its words and in every resume point, no §20 review, and left out of what reads every run. Being an arm ships nothing. Batch 364, the owner's choice. |
+| **ME10** | Five trial arms, each the pipeline with one parked proposal added, each off unless a case file names it and each needing `pipeline`: `with-wider-queries` (Pass 0 also writes searches outside the question's own literature) and `with-lineage` (Pass 3c is given the citation lineage and asked what is missing from it), the two halves of §112's LG4; `with-whole-sources` (Pass 1, §116's QA3); `with-pages-at-once` (Passes 1, 3a and 6b, §106's SO4); and `with-outline` (final synthesis is given the draft's outline, §110's AD3). ME8 holds for them: studies only, the arm in the run's settings with a digest of its words and in every resume point, no §20 review, and left out of what reads every run. Being an arm ships nothing. Batch 364, the owner's choice. (Batch 368: `with-wider-queries` changes Pass 1 too, and both halves of LG4 are settings that ship off: LG21, LG22.) |
 | **ME11** | An arm's words go at the end of the system prompt of the passes it changes, before the catalogs, carried on the run's authorization bundle (`pass_additions`), so every attempt, corrective retry, batch, ensemble candidate and resume of such a pass has them. Two arms also add a block to the end of the input. No other pass is told, unlike ME7 (the owner's choice): nothing is missing from the run, and a pass that was told would measure what would not ship. A run that had nothing to add says so in its trace. Batch 364. |
 | **ME12** | A trial run branches as ME6 has a knock-out branch: from its case's pipeline run at the newest kept save point before the first pass it changes. A pipeline cell keeps one after Pass 0 for this, so an arm that changes Pass 1 keeps that run's plan. `with-wider-queries` changes Pass 0 and is always a fresh run. ME9 holds for its cells. Batch 364. |
 | **ME13** | The results give, for a trial arm, the input and output tokens its cells spent beside what their pipeline runs spent on the same passes: those after the branch, or all of them for a fresh run, from the per-pass figures each run stored. The owner's choice. Calls that reported no counts are said. Batch 364. |
@@ -6945,9 +6948,9 @@ Zotero closed said in the answer.
 references and citers. LG11, LG13 and LG14 BUILT in batch 355 (2026-12-22): the run's papers
 grouped into literatures. The ring flag was measured and refused there (LG12). LG15 BUILT in
 batch 356 (2026-12-22): the one work a group hangs on is named. LG16-LG20 BUILT in batch 357
-(2026-12-22): the lines of work around the run's papers, which completes LG2. LG4 stays a proposal
-in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#112-looking-where-the-paper-would-not-have-looked-citations-both-ways-and-out-of-network),
-gated on §115, where a study can try each half since batch 364.** An assessment the researcher passed on found a run's prior-art survey possibly
+(2026-12-22): the lines of work around the run's papers, which completes LG2. LG4 BUILT in batch
+368 (2026-12-24) as two settings that ship off, LG21-LG23; a study can try each half since batch
+364.** An assessment the researcher passed on found a run's prior-art survey possibly
 circular, the seed paper's own reference list re-sorted, and the researcher found the run had
 followed citations toward the high-level work and missed the cross-disciplinary work, whose lines
 often do not cite each other. They suggested building the citation network itself: who cites a
@@ -7151,7 +7154,7 @@ best was 0.61-0.72 on 80% of the works.
 | **LG1** | **A `citations` tool over OpenAlex** (owner: allowed with no approval, like `arxiv_search`): a paper named by DOI, arXiv id, OpenAlex id or an address holding one; `references` or `cited_by`; up to 50 rows, 20 by default, best first by LG8, each with its title, year, venue, type, citation count, standing, basis, retraction and link. Asked through a `ScholarLookup` of its own, so §107's key, pace, cache and status rules hold, and whatever `scholar_lookup` says. Its links are supplied addresses for §148. A title or venue is redacted, then cut (300 and 200 characters), with control and format characters dropped |
 | **LG2** | **A lineage stage, one hop each way, capped** -- BUILT in part: each seed's references and its best citers. **Clusters, and a ring flag where a cluster's members mostly cite each other, remain proposed** (owner), because the measured neighbourhood was one component. (Batch 355: the ring flag is refused, LG12, and the seeds are grouped instead, LG11; clusters of the whole neighbourhood remain proposed. Batch 357: built, as LG16) |
 | **LG3** | **Citation counts choose what is read and never enter the confidence score**: the stage moves no score, tier or route, and no pass reads its record |
-| **LG4** | **Plan and completeness passes see the lineage and are asked for out-of-network searches** (proposed, gated on §115). As written it cannot be built whole: the lineage is made from the papers Pass 1 read, so no plan can see it. Batch 364 built its two halves as study arms, `with-wider-queries` and `with-lineage` (ME10), and no other run is given either |
+| **LG4** | **Plan and completeness passes see the lineage and are asked for out-of-network searches** -- BUILT in two halves. As written it cannot be built whole: the lineage is made from the papers Pass 1 read, so no plan can see it. Batch 364 built its two halves as study arms, `with-wider-queries` and `with-lineage` (ME10), and batch 368 gives either to any run that asks, under LG21 and LG22 |
 | **LG5** | **The seeds are the papers the run read** (owner): every source Pass 1 read in full that has a DOI or an arXiv id, then every paper Pass 1's draft cites by address, DOI or `arXiv:` id, then every one the question names, each once, through `doi_for`. A search snippet or an abstract the draft does not cite is not a seed. The stage is `Lineage`, after Pass 1 and before Pass 2, a resume stage of its own, and a scout ends before it |
 | **LG6** | **It runs only while `scholar_lookup` is on, through the run's own `ScholarLookup`** (owner), so the stage and Pass 3a's scoring share one key, one cache and one failure state, and it is still the one network call outside the tool layer |
 | **LG7** | **The record is `lineage.json` and a report section, `What the field cites beyond these sources`**, written in code after the sources the run could not read (owner). The record rides in every later resume point, so a resumed run spends no request on it again. A run with no seed still writes the file, saying so; a run with the lookup off writes neither |
@@ -7168,10 +7171,14 @@ best was 0.61-0.72 on 80% of the works.
 | **LG18** | **The report lists every group** (owner), in `Lines of work around these sources`, between LG13's section and what the field cites, and names the ones that hold none of the run's papers. `lineage_nearby_groups` is how many it lists, 12 as shipped, the most measured; the rest are counted, and all are in `lineage.json`. 0 groups nothing and asks for no more than before |
 | **LG19** | **The works shown for a group are the three its own works cite most** (owner), then by citation count, then by id: the one exception to LG8 |
 | **LG20** | **The rule's numbers are constants in `citation_groups.py`** (owner: one key only), written into `lineage.json`. They were measured together and no others were |
+| **LG21** | **Two settings in `config.yaml`, `plan_wider_queries` and `completeness_lineage`, both off as shipped** (owner, over one setting for both, over giving them to every run, and over running a study before any of it was built). AD4's rule: §115 now gates the DEFAULTS. Each setting and its arm read one set of prompt files and one function, so what a study of the arm measures is what the setting sends. A run one was on for records it, with a digest of its words, so `--compare-runs` names it. A study naming an arm whose setting is on is refused while a pipeline run has yet to start, and a case whose pipeline run was given the change records the arm as `not_applicable`: what counts is the attempt that ran the pass, not the run's last, and this holds for `with-outline` too. `completeness_lineage` reaches a run that has a lineage or is about to build one, so with `scholar_lookup` off it changes nothing, and the trace and `/doctor` say so. A pass a setting and an arm both change is given both, the setting's words first. Neither is an authority key |
+| **LG22** | **Pass 1 is told to try the plan's searches** (owner, over leaving them in the plan for it to find), in the arm as in the setting: run each with its search tools before it finishes, use what bears on the question, and mention none of it. It is told only when the plan is still to be written or holds some searches, so a resumed run whose plan has none, and a knock-out run with no plan, are not |
+| **LG23** | **The words are the ones a live run held up** (measured below). The plan takes the question's own subject out first, then names other fields that meet what is left and writes one search for each. Pass 3c writes each gap about the question, and never mentions the lineage, the run or what was read, because the report discloses its gaps to a reader who has seen none of them |
 
 ### What it does not change
 
-No prompt and no pass input: Passes 0-6, final synthesis and the review see what they saw.
+No prompt and no pass input as the project ships: Passes 0-6, final synthesis and the review see what
+they saw. *(Batch 368: two settings change three of them, for whoever turns them on.)*
 Scoring, tiers and routing are untouched, and so is the scholarly lookup's authority scoring. With
 `scholar_lookup` off, as shipped, a run makes no request it did not make before. The `citations`
 tool is a new call to `api.openalex.org` that a model can make unasked, sending the work it names;
@@ -7289,9 +7296,57 @@ one does, into exactly its two topics. Batch 356 built on this (LG15).
   seventeen were gaps in the tests, now filled; two were guards that could never act, now removed;
   and one changed nothing and was replaced. All 88 are killed.
 
+### Built (batch 368)
+
+**Asked for.** On 2026-12-24 the owner asked for LG4, the last of §112. It was held behind a graded study,
+and none has run, so how to build it was the owner's to say: LG21 and LG22.
+
+- **`prompts/preliminary_plan_wider_queries.md`** and **`prompts/completeness_lineage.md`**: batch 364's
+  words, moved out of `prompts/trials/` and rewritten (LG23). **`prompts/initial_generation_wider_queries.md`**
+  is new (LG22). `system_prompts.SETTING_FILES` names what each setting adds to which pass, and an arm
+  with a setting names the same object.
+- **`orchestrator.py`** reads the settings once a run. The words go on the authorization bundle, as
+  an arm's do (ME11), joined where a setting and an arm change one pass. `_with_block` adds the lineage
+  to Pass 3c's input as it adds the outline to final synthesis's; one that cannot be made is a warning
+  and a trace line, and the pass runs without it (#81).
+- **`lineage.completeness_input`** makes the block and says what it holds, for the arm and the setting.
+- **`trial_arms.py`**: an arm's passes can each have words of their own; `SETTING_OF`, `joined`, `digest`.
+- **`run_settings.py`**, **`study_run.py`** and **`doctor.py`**: the record, the refusal and the
+  not-applicable cell for all three settings, and the line `/doctor` prints.
+
+### Measured on a live provider (batch 368)
+
+With the owner's key, one inexpensive model at low effort. Each run was stopped after the lineage, and Pass 3c
+was then run by itself. The searches were sorted by reading them.
+
+- **Telling Pass 1 is what makes it search.** Told, it ran the plan's searches nearly word for word, all
+  six on one question and five of six on another. Not told, as batch 364's arm was, it ran none of eight.
+- **Batch 364's words for the plan did not do what LG4 asks.** Asked for another field's words, the model
+  wrote its own field's: on phantom traffic jams, all six were the traffic literature's own models. Over six
+  questions about 7 of 39 searches left the question's field. With LG23's words about 33 of 36 did: packet
+  networks and serial production lines for traffic jams, interbank default cascades for power grids.
+- **Batch 364's words for Pass 3c had it talk about the lineage.** Over twelve replies on two saved lineages,
+  27 of 100 gaps named the lineage or the run, one of them "Literature not represented in the run's citation
+  lineage". With LG23's words none of 103 did, and they still named works the lineage lists.
+- **Both settings together, with LG23's words**, on a question about ants that asked for papers by DOI. The plan
+  asked for multi-robot allocation, peer-to-peer load balancing, labour supply, microbial division of labour,
+  workforce switching and human organisations. Pass 1 searched all six, after the papers the question asked for,
+  and **nothing from those fields reached the draft**. The run cited 30 papers, so the lineage had 10 seeds and 10
+  lines of work, 5 of them holding none of the run's papers. Pass 3c named works the field cites and the
+  run had not used, and none of its 16 gaps mentioned the lineage.
+- **Nobody has judged an answer.** These say the settings do what they say, not that a report is better.
+
 ### Gaps
 
-- **LG4**, as above. *(Batch 364: on trial in a study, as two arms.)*
+- ~~**LG4**, as above.~~ Built in batch 368. **Neither default has a graded study behind it**, which is why
+  both ship off.
+- **The live measurements are one model's**, at one effort, on a handful of questions, sorted by one reader.
+- **A far field's work can mislead.** A search in another field's words also returns work that only shares
+  a word with the question. Pass 1 is told to judge each result by what it says, and nothing checks it did.
+- **`plan_wider_queries` costs every ensemble candidate its own searches**, since each drafts alone.
+- **The lineage is often thin when Pass 3c gets it.** It is built from papers with a DOI or an arXiv id: one
+  of the live runs had none and two had one, and then there is little for the pass to ask about.
+- **A resume reads the settings as they are then**, as `synthesis_outline`'s does. Each attempt records its own.
 - **Most works are in no group** (LG16), about six in ten. That is what makes the groups hold still, and
   it means a line of work under eight works, or one that shades into its neighbours, does not show.
 - **One close set with little around it can be missed** (LG16, measured above): most often after a

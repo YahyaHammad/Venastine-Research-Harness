@@ -370,6 +370,7 @@ class HarnessConfig(_Model):
     max_pipeline_retries: NonNegativeInt
     max_json_retries: NonNegativeInt
     research_claims_per_call: NonNegativeInt
+    plan_wider_queries: StrictBool
 
     # -- Ensemble mode -----------------------------------------------------
     ensemble_mode: StrictBool
@@ -423,6 +424,7 @@ class HarnessConfig(_Model):
     lineage_group_min_share: Unit
     lineage_group_min_works: PositiveInt
     lineage_nearby_groups: NonNegativeInt
+    completeness_lineage: StrictBool
 
     # -- Reasoning effort --------------------------------------------------
     default_effort: Optional[str]

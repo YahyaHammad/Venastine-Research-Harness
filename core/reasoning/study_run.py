@@ -105,7 +105,7 @@ def run(st: study.Study, *, provider_name: str, model: str, effort=None,
         yield _line(_all_run(st, state))
         return
     _refuse_a_lineage_that_cannot_be(st, state)
-    _refuse_an_outline_every_run_has(st, state)
+    _refuse_a_change_every_run_has(st, state)
     yield _line(f"Study {st.name}: {len(todo)} of {total} cell(s) to run.")
     skipped = 0
     for case, arm in todo:
@@ -159,20 +159,23 @@ def _refuse_a_lineage_that_cannot_be(st, state) -> None:
             "arms. Nothing was run.")
 
 
-def _refuse_an_outline_every_run_has(st, state) -> None:
-    """Refuse a study that names `with-outline` with `synthesis_outline` on and
-    a pipeline cell not yet started (§110, AD4). Those pipeline runs would be
-    given the outline as well, so the arm would be compared with itself."""
-    if trial_arms.WITH_OUTLINE not in st.arms or not config.SYNTHESIS_OUTLINE:
+def _refuse_a_change_every_run_has(st, state) -> None:
+    """Refuse a study that names a trial arm whose setting is on, with a
+    pipeline cell not yet started (§110, AD4; §112, LG21). Those pipeline runs
+    would be given the change as well, so the arm would be compared with
+    itself."""
+    if all(study.cell(state, case.id, study.PIPELINE) is not None for case in st.cases):
         return
-    if any(study.cell(state, case.id, study.PIPELINE) is None for case in st.cases):
+    for arm in st.arms:
+        key = trial_arms.SETTING_OF.get(arm)
+        if key is None or not getattr(config, key.upper()):
+            continue
         raise study.StudyError(
-            f"The {trial_arms.WITH_OUTLINE} arm gives final synthesis the "
-            "draft's outline, and synthesis_outline is on, which gives it to "
-            "every run, so the pipeline run beside it would be the same. Set "
-            "synthesis_outline: false in config.yaml before the pipeline runs, "
-            f"or take {trial_arms.WITH_OUTLINE} out of the case file's arms. "
-            "Nothing was run.")
+            f"The {arm} arm is the pipeline with one change: "
+            f"{trial_arms.BY_ARM[arm].what}. {key} is on, which makes that "
+            "change in every run, so the pipeline run beside it would be the "
+            f"same. Set {key}: false in config.yaml before the pipeline runs, "
+            f"or take {arm} out of the case file's arms. Nothing was run.")
 
 
 # ---------------------------------------------------------------------------
@@ -289,17 +292,26 @@ def _complete_pipeline(st, state, key, case, run_id: str) -> None:
 # The knock-out and trial arms (ROADMAP_v3 §115, ME5-ME14)
 # ---------------------------------------------------------------------------
 
+def _settings_for(history, pass_id: str) -> dict:
+    """The settings the attempt that ran `pass_id` recorded: the last one to
+    start before that pass was done. A later attempt went on from after it,
+    and what its settings say of the pass was never used."""
+    from core.reasoning import resume
+
+    before = [attempt for attempt in history or ()
+              if resume.position(attempt.get("after_stage")) < resume.position(pass_id)]
+    return (before[-1].get("settings") or {}) if before else {}
+
+
 def _nothing_to_change(arm: str, record: dict) -> str | None:
     """Why `arm` would change nothing in a case whose pipeline run is
-    `record`, or None. A run's last save point holds the lineage it built, and
-    its last attempt, the one that wrote the report, whether it was given the
-    draft's outline (§110, AD4)."""
-    if arm == trial_arms.WITH_OUTLINE:
-        last = (record.get("settings_history") or [{}])[-1]
-        if "synthesis_outline" in (last.get("settings") or {}):
-            return ("its pipeline run was given the draft's outline already: "
-                    "synthesis_outline was on")
-        return None
+    `record`, or None: that run was given the change already, by the arm's
+    setting (§110, AD4; §112, LG21), or it has no lineage to hand over (ME14).
+    A run's last save point holds the lineage it built."""
+    key = trial_arms.SETTING_OF.get(arm)
+    if key and any(key in _settings_for(record.get("settings_history"), pass_id)
+                   for pass_id in trial_arms.BY_ARM[arm].passes):
+        return f"its pipeline run was given that change already: {key} was on"
     if arm != trial_arms.WITH_LINEAGE:
         return None
     lineage = (record.get("resume") or {}).get("lineage")

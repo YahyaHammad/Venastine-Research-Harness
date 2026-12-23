@@ -15,14 +15,28 @@ other name.
 
 ---
 
+## The two halves of LG4 as settings (batch 368, ROADMAP_v3 §112)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A setting and its trial arm drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_an_arm_with_a_setting_has_the_setting_s_words` | LG21. `system_prompts.TRIAL_FILES` names the same object `SETTING_FILES` does, and `lineage.completeness_input` makes the block for both. A study of the arm is evidence about the setting only while they send the same bytes |
+| **`Trial.text` is gone** | `test_words_two_changes_give_one_pass_are_joined_in_order`, `test_the_digest_reads_every_pass_s_words_and_shared_ones_once` | LG22. An arm's passes can have words of their own now, so ask `trial.additions[pass_id]`. `passes` is read from them. An arm whose passes share one text keeps the digest its stored runs recorded |
+| **What a run adds to a pass is assigned, not joined** | `test_an_arm_that_changes_the_same_pass_keeps_its_words_after_them` | LG21. Pass 1 is changed by `plan_wider_queries` and by two arms, and `pass_additions` holds one text a pass |
+| **Pass 1 told of searches its plan does not hold** | `test_a_resume_tells_pass_1_of_searches_its_plan_holds_and_only_those`, `test_a_run_with_no_plan_is_told_of_no_searches` | LG22 |
+| **Which attempt's settings say what a pipeline run was given** | `test_one_whose_pass_ran_without_it_is_a_fair_comparison`, `test_a_pipeline_run_that_had_it_leaves_the_arm_nothing_to_change` | LG21. The last attempt to start before the pass was done, not the run's last: a resume after it records a setting the pass never saw |
+| **A gap that talks about the lineage** | `test_the_gaps_are_asked_for_without_a_word_of_the_lineage` | LG23. The report discloses gaps. Measure on a live model before rewording |
+| **Either setting turned on in the shipped config** | `test_each_ships_off_and_config_offers_it`, `test_an_arm_with_a_setting_has_the_setting_s_words` | LG21. The defaults wait on a graded study (§115) |
+| **14558 tests** | `test_the_documented_count_is_the_real_one` | 55 of `test_out_of_network.py`, 4 more in `test_trial_arms.py`, one fewer in `test_synthesis_outline.py` |
+| **207 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `plan_wider_queries` and `completeness_lineage` |
+
 ## The draft's outline as a setting (batch 365, ROADMAP_v3 §110)
 
 | Change | Test | Fix |
 |---|---|---|
 | **A new place that starts final synthesis** | `test_the_re_synthesis_is_given_what_the_first_was` | AD4. The words reach every call of the pass through `RunAuthorization.pass_additions`, but the block is added where the input is built, through `_with_outline(run, text, outlined)`. A site without it tells the model to follow an outline it was not given |
-| **The `with-outline` arm and `synthesis_outline` drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_it_is_recorded_with_a_digest_of_its_words` | AD4. Both read `system_prompts.SYNTHESIS_OUTLINE_FILE` and `annotated_draft.outline_input`. A change to either is a change to both, or a study measures something the setting does not send |
-| **A second trial arm that changes final synthesis** | `test_only_the_outline_arm_adds_to_the_synthesis` | AD4. `pass_additions` holds one text a pass, and the setting writes this one. Join the two texts in the orchestrator before adding such an arm |
-| **`with-outline`'s words are not in `prompts/trials/`** | `test_every_arm_has_one_prompt_file_and_every_file_an_arm` | AD4. That folder holds what no ordinary run can be given |
+| **The `with-outline` arm and `synthesis_outline` drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_it_is_recorded_with_a_digest_of_its_words` | AD4. Both read `system_prompts.SETTING_FILES` (batch 368; `SYNTHESIS_OUTLINE_FILE` before it) and `annotated_draft.outline_input`. A change to either is a change to both, or a study measures something the setting does not send |
+| ~~**A second trial arm that changes final synthesis**~~ | ~~`test_only_the_outline_arm_adds_to_the_synthesis`~~ | Gone since batch 368, which joins what a setting and an arm add to one pass (`trial_arms.joined`); `test_an_arm_that_changes_the_same_pass_keeps_its_words_after_them` holds it |
+| **`with-outline`'s words are not in `prompts/trials/`** | `test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm` (~~`test_every_arm_has_one_prompt_file_and_every_file_an_arm`~~ until batch 368) | AD4. That folder holds what no ordinary run can be given |
 | **`synthesis_outline` turned on in the shipped config** | `test_it_ships_off`, `test_off_says_and_sends_nothing`, `test_what_is_not_refused` | AD4. The default waits on a graded study (§115) |
 | **14500 tests** | `test_the_documented_count_is_the_real_one` | The 27 of `test_synthesis_outline.py` |
 | **205 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `synthesis_outline` |
