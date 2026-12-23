@@ -38503,3 +38503,51 @@ Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are 
 **Not done.** Nobody has judged an answer written with it on, and no stronger model or higher effort has been tried.
 
 The version is 0.3.61-b.2 (`whole-sources`).
+
+## Batch 371 -- a draft is asked for the pages it left unread (ROADMAP_v3 §116, QA6) (2026-12-24)
+
+**Asked for:** the note batch 370 found and left to the owner. Told to read its sources whole, the model opened 18 long
+documents and finished 1, and five wordings did not change that; a note naming the unread pages did, in 2 of 3 tries.
+
+**The fork.** Those tries put the note just before the answer. The harness cannot stand there, because a reply with no
+tool call IS the draft. The owner was given the two places left: after the draft, once, which costs a second draft and
+which nobody had tried; or under every set of results, which is closer to what was tried and repeats through the whole
+pass. They chose **after the draft, once** (QA6), and allowed a second check on the live provider.
+
+**Built.** `core/reasoning/unread_pages.py`: what a thread's pages leave unread, the message, and `standing()`, which
+says which of the thread's two drafts its pass stands on. `_run_pass` asks through the turn a corrective retry already
+takes (§99), so the reading shows on screen and its pages reach the corpus as a retry's do. The row is stored as the
+harness's own, by a new `follow_up_record` on `stream_deep_research_mode`.
+
+**Found while building: a resume would have carried on with the wrong text.** It takes a pass's last reply as the pass's
+answer, and after this ask that can be "Nothing more to read.". So the rule that picks a draft reads the thread alone,
+and `resume.last_answer` and the live run both call it. The first draft stands unless the second read something,
+finished, and is at least half the length of the first. An ask that fails is a trace line: the draft was complete
+before anything was asked.
+
+**Checked on the live provider**, four runs of two questions stopped after Pass 1, as in batch 370. None of the 27 long
+documents had been read whole when the drafts were written, and 17 had after the ask. The drafts kept 82 of their 86
+citations and gained 44. The table and what it does not show are in §116.
+
+**A guard no test held, and a test that did not hold it.** 28 guards were each broken in a throwaway copy, against a
+green control, and all are caught. One was not at first: it asked a resumed draft although the setting was off, and the
+test then written for it passed over the same break. The scripted model recorded only the replies it had a script for,
+and the unwanted ask had none. It records every call now.
+
+**Missed until the code was read back:** the ask went to any draft with text in it, so also to one the spend cap had
+stopped, which §95 rules out (an exhausted turn is not asked), and to one the output ceiling had cut, which would be
+cut in the same place again (§104, OC1). Only a draft that finished is asked.
+
+**Checked.** 66 tests in `test_unread_pages.py`. The pages are made by the tools' own code, and one test reads a document
+by the offsets the ask names and finds nothing left.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14493 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**What the first full run caught.** Three failures, none in the pipeline: two tests replaced `resume._rows` by its name,
+which this batch made `thread_rows`, and `read_project_doc` reaches a 78th file, the new prompt.
+
+**Not done.** Nobody has judged an answer written with it on, and no stronger model or higher effort has been tried. The
+wiki does not describe the setting or the limits of batch 369.
+
+The version is 0.3.61-b.3 (`whole-sources`).

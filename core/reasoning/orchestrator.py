@@ -94,6 +94,7 @@ from core.reasoning import (
     run_settings,
     thin_evidence,
     trial_arms,
+    unread_pages,
     wanted_sources,
 )
 from core.reasoning.base import Claim, PipelineRun, resolve_by_id
@@ -791,21 +792,68 @@ def _corrections(pass_id: str, thread_id, model: str, provider_name: str,
     owner's Pass 6b spent 25 minutes and 14 model calls correcting one
     answer with nothing on screen. `json_retry` holds the loop; this is
     only its route into the model."""
-    def turn(message: str):
+    def turn(message: str, record: dict | None = None):
+        # §116 (QA6): `record` marks the row as the harness's own.
+        marked = {} if record is None else {"follow_up_record": record}
         return _translate(pass_id, RunAgentLoop.stream_deep_research_mode(
             pass_input=None, model=model, pass_id=pass_id,
             provider_name=provider_name, temperature=temperature,
             authorization=authorization, effort=effort, activity=activity,
-            follow_up=message, **_pass_kwargs(on_thread, thread_id),
+            follow_up=message, **marked, **_pass_kwargs(on_thread, thread_id),
         ), corpus=corpus, streamed=streamed)
     return turn
+
+
+def _read_further(pass_id: str, text: str, thread_id, turn, ask: bool,
+                  authorization, trace: list[str] | None, checkpoint):
+    """ROADMAP_v3 §116 (QA6). A finished draft's one ask to read what it left
+    unread, RETURNING the draft the pass stands on.
+
+    `text` is the answer the pass has, and a run is never worse off for the
+    ask: a second draft that was not finished, or came of reading nothing, or
+    is only a word about the first, leaves the first standing, and an ask
+    that fails is a trace line and not a failed pass. unread_pages.standing
+    decides, from the thread, which is what a resume decides from.
+
+    `ask` is whether the run reads its sources whole and the draft finished.
+    Without it this still settles a thread an earlier attempt of the run
+    asked."""
+    from core.reasoning import resume as resume_module
+
+    rows = resume_module.thread_rows(thread_id)
+    stands = unread_pages.standing(rows)
+    documents = unread_pages.part_read(rows) if ask and not stands.asked else []
+    if not stands.asked and not documents:
+        return text
+
+    def say(line: str):
+        if trace is not None:
+            trace.append(line)
+
+    if documents:
+        say(unread_pages.asked_line(pass_id, documents))
+        if checkpoint is not None:
+            yield from checkpoint()
+        try:
+            response = yield from turn(unread_pages.ask_text(documents),
+                                       {"kind": unread_pages.KIND})
+        except Exception as exc:  # noqa: BLE001 -- the draft is already whole
+            logger.warning("%s: reading further failed", pass_id, exc_info=True)
+            say(f"{pass_id}: reading further failed ({type(exc).__name__}: "
+                f"{exc}), so the first draft stands.")
+            return text
+        _record_granted_calls(pass_id, response, authorization)
+        stands = unread_pages.standing(resume_module.thread_rows(thread_id))
+    say(unread_pages.settled_line(pass_id, stands))
+    return stands.text or text
 
 
 def _run_pass(pass_id: str, pass_input: str, model: str, provider_name: str,
               temperature: float | None = None, authorization=None,
               trace: list[str] | None = None, pass_threads: list | None = None,
               effort: str | None = None, corpus=None, activity=None,
-              on_thread=None, resume_thread=None, checkpoint=None):
+              on_thread=None, resume_thread=None, checkpoint=None,
+              finish_reading: bool = False):
     """One LLM-backed pass. Every actual model call in this file goes
     through this single function.
 
@@ -838,6 +886,10 @@ def _run_pass(pass_id: str, pass_input: str, model: str, provider_name: str,
     (RS3), and `resume_thread` is a failed pass's thread for a resume to
     continue (RS4, `_resumed_attempt`). A resumed answer goes through the
     same text retry as a fresh one.
+
+    ROADMAP_v3 §116 (QA6): with `finish_reading` a finished answer is asked
+    once for the documents it opened and did not read to the end
+    (`_read_further`). Pass 1's, while the run reads its sources whole.
     """
     yield PipelineEvent(kind="pass_start", pass_id=pass_id)
     streamed = _Streamed()
@@ -860,21 +912,36 @@ def _run_pass(pass_id: str, pass_input: str, model: str, provider_name: str,
         _record_granted_calls(pass_id, response, authorization)
         _record_pass_thread(pass_id, response, pass_threads)
         _check_not_truncated(pass_id, response, trace)
+        # The pass's own entry point, so a retry runs under the prompt
+        # the attempt ran under: a retry that saw a different tool set
+        # than the attempt it corrects is a different pass.
+        turn = _corrections(
+            pass_id, response.thread_id, model, provider_name,
+            temperature, authorization, effort, activity, corpus,
+            streamed, on_thread)
+        ended = response
+
+        def settle(reply):
+            nonlocal ended
+            _settle_text_retry(pass_id, reply, authorization, trace)
+            ended = reply
+
         text = yield from stream_until_text(
             response,
             label=pass_id,
-            # The pass's own entry point, so a retry runs under the prompt
-            # the attempt ran under: a retry that saw a different tool set
-            # than the attempt it corrects is a different pass.
-            turn=_corrections(
-                pass_id, response.thread_id, model, provider_name,
-                temperature, authorization, effort, activity, corpus,
-                streamed, on_thread),
+            turn=turn,
             trace=trace,
-            on_response=lambda r: _settle_text_retry(
-                pass_id, r, authorization, trace),
+            on_response=settle,
             announce=checkpoint,
         )
+        if finish_reading or resume_thread is not None:
+            # A draft something stopped is not asked, by §95's rule for the
+            # spend cap and §104's (OC1) for the output ceiling: the one has
+            # nothing left to spend, and the other would be cut again.
+            finished = getattr(ended, "stop_reason", None) in (None, "complete")
+            text = yield from _read_further(
+                pass_id, text, response.thread_id, turn,
+                finish_reading and finished, authorization, trace, checkpoint)
         counted.settle(trace)
     except Exception as exc:
         # E14/#115, UNIFORM: a fatal pass reports itself before its
@@ -2118,6 +2185,8 @@ def stream_deep_research_pipeline(
                and (not done("Pass 0") or bool(trial_arms.wider_queries(run.plan))))
     reading = (config.READ_WHOLE_SOURCES
                and trial != trial_arms.WITH_WHOLE_SOURCES)
+    # QA6: the ask after the draft goes with the words, whoever brought them.
+    finish_reading = reading or trial == trial_arms.WITH_WHOLE_SOURCES
     asked_lineage = (config.COMPLETENESS_LINEAGE
                      and trial != trial_arms.WITH_LINEAGE)
     # Likewise a run that has a lineage, or is about to build one. A resumed
@@ -2519,7 +2588,8 @@ def stream_deep_research_pipeline(
                                 authorization=authorization, corpus=corpus,
                                 trace=run.trace,
                                 pass_threads=run.pass_threads, effort=effort,
-                                activity=activity, **via("Pass 1"))))
+                                activity=activity,
+                                finish_reading=finish_reading, **via("Pass 1"))))
                         except Exception as e:
                             # NAMED, TRACED, SKIPPED (E7) -- §20's containment rule.
                             # An optional generation strategy must not flip a
@@ -2585,7 +2655,7 @@ def stream_deep_research_pipeline(
                                 "each provider's error."
                             )
                 else:
-                    run.raw_response = yield from _run_pass("Pass 1", told("Pass 1", pass1_input), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 1"))
+                    run.raw_response = yield from _run_pass("Pass 1", told("Pass 1", pass1_input), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, finish_reading=finish_reading, **via("Pass 1"))
                     pass1_threads = [_last_thread(run.pass_threads, "Pass 1")]
                     run.log("Pass 1: initial generation complete.")
                 if scout:

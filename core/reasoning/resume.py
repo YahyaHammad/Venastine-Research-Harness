@@ -46,6 +46,7 @@ from datetime import UTC, datetime
 from typing import Optional
 from uuid import UUID
 
+from core.reasoning import unread_pages
 from core.reasoning.base import Claim, PipelineRun
 from core.reasoning.json_retry import parse_json_response
 from core.reasoning.pipeline_storage import (
@@ -284,7 +285,7 @@ def _as_uuid(value) -> Optional[UUID]:
         return None
 
 
-def _rows(thread_id) -> list:
+def thread_rows(thread_id) -> list:
     """A thread's whole archive, or [] when it cannot be read. Through the
     module attribute, so the suite's fake storage answers it."""
     import storage
@@ -315,7 +316,7 @@ def thread_tail(thread_id) -> tuple:
                          before the model replied, so the loop resends.
       ("missing", None)  nothing could be read back. The pass starts again.
     """
-    rows = _rows(thread_id)
+    rows = thread_rows(thread_id)
     if not rows:
         return ("missing", None)
     last = rows[-1]
@@ -329,11 +330,11 @@ def thread_tail(thread_id) -> tuple:
 
 def last_answer(thread_id) -> Optional[str]:
     """The text of a completed pass, read back from its thread: its last
-    assistant turn, which is the response the pass returned."""
-    for row in reversed(_rows(thread_id)):
-        if row.get("role") == "assistant":
-            return row.get("text") or ""
-    return None
+    assistant turn, which is the response the pass returned. A Pass 1 that
+    was asked to read further (ROADMAP_v3 §116, QA6) returned its first
+    draft when the second was no better founded, and `standing` is the rule
+    it chose by."""
+    return unread_pages.standing(thread_rows(thread_id)).text
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +377,7 @@ def rebuild_corpus(corpus, pass_threads) -> tuple:
         if uid is None or uid in seen:
             continue
         seen.add(uid)
-        rows = _rows(uid)
+        rows = thread_rows(uid)
         try:
             times = storage.tool_result_times(uid)
         except Exception:  # noqa: BLE001 -- a time is provenance, not content

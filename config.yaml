@@ -135,7 +135,9 @@ plan_wider_queries: false
 
 # Whether the draft is told to read the whole of each source it relies on,
 # asking for a long document's pages together, and to search for a citation
-# rather than write one from memory. A run then reads more and costs more,
+# rather than write one from memory. Once the draft is written, the harness
+# asks once for the documents it opened and did not finish, and the draft is
+# written again from what that reads. A run then reads more and costs more,
 # and max_iterations is what bounds it. Off, because no study has yet shown
 # the answer is better for it; docs/STUDIES.md says how to run one.
 read_whole_sources: false

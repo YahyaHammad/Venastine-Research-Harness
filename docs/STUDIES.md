@@ -93,7 +93,7 @@ and each needs `pipeline`, which is the arm to read it against.
 | arm | what it adds | to |
 |---|---|---|
 | `with-wider-queries` | the plan also writes three to six searches in the words another field would use, and the draft is told to try them | Passes 0 and 1 |
-| `with-whole-sources` | the draft is told to read whole sources, asking for a long document's pages together, and to search for a citation rather than recall it | Pass 1 |
+| `with-whole-sources` | the draft is told to read whole sources, asking for a long document's pages together, and to search for a citation rather than recall it; once written, it is asked once for the documents it did not finish, and written again | Pass 1 |
 | `with-pages-at-once` | the passes that read sources are told to ask for a long document's pages in one reply, not one page a reply | Passes 1, 3a and 6b |
 | `with-lineage` | the completeness pass is given the run's citation lineage and asked what is missing from it | Pass 3c |
 | `with-outline` | the final synthesis is given the draft's headings, with the claims made under each | Final synthesis |
@@ -107,7 +107,7 @@ tries, each off as shipped:
 | arm | setting | its words, in `prompts/` |
 |---|---|---|
 | `with-wider-queries` | `plan_wider_queries` | `preliminary_plan_wider_queries.md`, `initial_generation_wider_queries.md` |
-| `with-whole-sources` | `read_whole_sources` | `initial_generation_whole_sources.md` |
+| `with-whole-sources` | `read_whole_sources` | `initial_generation_whole_sources.md`, and `initial_generation_unread_pages.md` for what is asked after the draft |
 | `with-lineage` | `completeness_lineage` | `completeness_lineage.md` |
 | `with-outline` | `synthesis_outline` | `final_synthesis_outline.md` |
 

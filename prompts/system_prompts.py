@@ -141,6 +141,11 @@ SETTING_FILES = {
     "synthesis_outline": {"Final synthesis": "final_synthesis_outline.md"},
 }
 
+# ROADMAP_v3 §116 (QA6). What the harness sends a setting's pass in the pass's
+# own thread, once the pass has answered: setting -> file. Beside SETTING_FILES
+# and not in it, because these words are in no system prompt.
+ASK_FILES = {"read_whole_sources": "initial_generation_unread_pages.md"}
+
 # ROADMAP_v3 §115 (ME10, ME11). What each of a study's trial arms adds to the
 # passes it changes: a proposed change, worded as it would ship
 # (core/reasoning/trial_arms.py says what each is, and pass_prompt() takes the
@@ -191,6 +196,7 @@ BASELINE_PUSH = _prompt_text(BASELINE_PUSH_FILE)
 #: {setting: {pass: the words}} and {arm: {pass: the words}}.
 SETTING_PROMPTS = {setting: {pass_id: _prompt_text(name) for pass_id, name in files.items()}
                    for setting, files in SETTING_FILES.items()}
+SETTING_ASKS = {setting: _prompt_text(name) for setting, name in ASK_FILES.items()}
 TRIAL_PROMPTS = {arm: {pass_id: _prompt_text(name) for pass_id, name in files.items()}
                  for arm, files in TRIAL_FILES.items()}
 

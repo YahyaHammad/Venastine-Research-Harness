@@ -15,6 +15,17 @@ other name.
 
 ---
 
+## The ask after a draft (batch 371, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **What a page result holds: `url`, `offset`, `content`, `chars_available`, `total_chars`** | `test_one_page_of_five_leaves_the_other_four`, `test_a_file_the_person_supplied_is_a_document_too` | QA6. `unread_pages.PAGED` names the length field of each paged tool. A renamed field makes every document look unopened and the ask is never sent, with nothing failing in a run |
+| **A new tool that pages a document** | none | Add it to `unread_pages.PAGED`, or what a pass left unread through it is not counted |
+| **How a pass's answer is read back from its thread** | `test_the_draft_the_run_went_on_with_is_read_back` | Through `unread_pages.standing`. The last reply can be "Nothing more to read." |
+| **The ask's row losing its harness record** | `test_it_goes_into_the_draft_s_own_thread_as_the_harness_s`, `test_one_stopped_while_it_read_on_is_not_asked_again` | `stream_deep_research_mode(follow_up_record=)`. Without it a resume asks again and takes the wrong draft |
+| **The phrase the ask offers when nothing needs reading** | `test_the_way_out_it_offers_leaves_the_draft_standing` | Any phrase does while it is far shorter than a draft |
+| **14652 tests** | `test_the_documented_count_is_the_real_one` | The 66 of `test_unread_pages.py` |
+
 ## Reading whole sources as a setting (batch 370, ROADMAP_v3 §116)
 
 | Change | Test | Fix |

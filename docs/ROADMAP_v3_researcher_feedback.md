@@ -696,7 +696,7 @@ the missing piece in front of them -- how to ask.
 |---|---|
 | **QA1** | **A question guide built from the researcher's worked example** |
 | **QA2** | **A model table generated from measured runs only** |
-| **QA3** | **Two Pass 1 sentences on reading whole sources and searching rather than recalling** (built in batch 370 as a setting that ships off, with QA5; §115 gates turning it on for everyone) |
+| **QA3** | **Two Pass 1 sentences on reading whole sources and searching rather than recalling** (built in batch 370 as a setting that ships off, with QA5, and batch 371's QA6; §115 gates turning it on for everyone) |
 | **QA4** | **Setup guidance states what host fallback does before recommending it** |
 
 ---

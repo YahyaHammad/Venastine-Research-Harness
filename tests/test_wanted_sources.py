@@ -1058,7 +1058,7 @@ class TestTheResumePoint:
              "content": str({"url": "https://pub.example/b",
                              "content": "the text of b " * 4})},
         ]
-        mocker.patch.object(resume, "_rows", return_value=rows)
+        mocker.patch.object(resume, "thread_rows", return_value=rows)
         mocker.patch("storage.tool_result_times", return_value={})
         corpus = SourceCorpus()
         resume.rebuild_corpus(corpus, [{"pass": "Pass 1", "thread_id": str(thread)}])
@@ -1534,7 +1534,7 @@ class TestTheWiring:
              "content": str({"url": "https://pub.example/article",
                              "content": "the article's text " * 4})},
         ]
-        mocker.patch.object(resume, "_rows", return_value=rows)
+        mocker.patch.object(resume, "thread_rows", return_value=rows)
         mocker.patch("storage.tool_result_times", return_value={})
         corpus = SourceCorpus()
         resume.rebuild_corpus(corpus, [{"pass": "Pass 1",
