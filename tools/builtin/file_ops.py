@@ -126,7 +126,6 @@ from pydantic import BaseModel, Field
 import config
 import credentials
 import json_store
-from json_store import write_text_atomic
 from security import git_hooks
 from security.protected_paths import (
     hardlinked_segment,
@@ -679,7 +678,7 @@ def _write_text(resolved: str, content: str) -> None:
     if _inside(resolved) and json_store.beneath_supported():
         json_store.write_text_beneath(WORKSPACE_ROOT, resolved, content)
     else:
-        write_text_atomic(resolved, content)
+        json_store.write_text_atomic(resolved, content)
 
 
 def _protected_roots() -> list[str]:

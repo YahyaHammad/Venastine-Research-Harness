@@ -23,6 +23,13 @@ stored like any other; `agent` is one agent loop with the same model,
 effort and research tools, capped at the tokens that case's pipeline run
 spent; `agent-pushed`, off unless a case file names it, is asked to check
 and improve its answer until the next round would not fit in that budget.
+
+THE KNOCK-OUT ARMS (ME5-ME9), each off unless a case file names it, are the
+pipeline with one model pass removed: a stored research run too, branched
+from the case's pipeline run where that run kept a save point before the
+pass (core/reasoning/knockout.py). A pipeline cell keeps those points in
+`<stem>.study/points/<case>.json`, whatever arms the file names, so an arm
+added to the case file later can still branch.
 """
 
 from __future__ import annotations
@@ -39,12 +46,18 @@ from pathlib import Path
 
 import yaml
 
+from core.reasoning import knockout
+
 PIPELINE = "pipeline"
 AGENT = "agent"
 AGENT_PUSHED = "agent-pushed"
 #: Every arm, in the order a case's cells run: the pipeline first, because
-#: the agent arms are matched to its spend.
-ARMS = (PIPELINE, AGENT, AGENT_PUSHED)
+#: the agent arms are matched to its spend and the knock-out arms branch
+#: from its run (ROADMAP_v3 §115, ME5, ME6).
+ARMS = (PIPELINE, AGENT, AGENT_PUSHED) + knockout.ARMS
+#: The arms whose cell is a stored research run, read back for its report
+#: and its spend; every other arm's cell holds its own answer.
+RUN_ARMS = (PIPELINE,) + knockout.ARMS
 #: The arms a case file that names none runs (the owner: pushed-to-spend
 #: is available and off by default).
 DEFAULT_ARMS = (PIPELINE, AGENT)
@@ -187,8 +200,9 @@ def _arms(value) -> tuple:
         raise StudyError("`arms` names an arm twice.")
     if PIPELINE not in value:
         raise StudyError(
-            "The agent arms are matched to the tokens the case's pipeline "
-            "run spent, so `arms` must include pipeline.")
+            "Every other arm is matched to the case's pipeline run -- an agent "
+            "arm to the tokens it spent, a knock-out arm to the run it "
+            "branches from -- so `arms` must include pipeline.")
     return tuple(arm for arm in ARMS if arm in value)
 
 
@@ -382,6 +396,62 @@ def save_state(study: Study, state: dict) -> None:
         raise
 
 
+def points_path(study: Study, case_id: str) -> Path:
+    """Where a case's pipeline cell keeps its save points (ME6). A case id
+    is already a safe name for a file: `_ID` admits nothing else."""
+    return study.folder / "points" / f"{case_id}.json"
+
+
+def keep_point(study: Study, case_id: str, stage: str, point: dict) -> None:
+    """Keep the save point a case's pipeline run reached `stage` with
+    (ROADMAP_v3 §115, ME6), for a knock-out arm to branch from. The file
+    holds one run's points: a point from another run -- the cell started
+    again -- replaces them. Written whole, as the record is."""
+    path = points_path(study, case_id)
+    run_id = str(point.get("run_id") or "")
+    kept = _read_points(path)
+    if kept.get("run_id") != run_id:
+        kept = {"run_id": run_id, "points": {}}
+    kept["points"][stage] = point
+    _write_whole(path, kept)
+
+
+def kept_points(study: Study, case_id: str, run_id) -> dict:
+    """{stage: point} the case's pipeline run `run_id` kept, or {} --
+    none kept, or kept by another run."""
+    kept = _read_points(points_path(study, case_id))
+    if kept.get("run_id") != str(run_id):
+        return {}
+    return kept["points"]
+
+
+def _read_points(path: Path) -> dict:
+    """A points file, or an empty one when it is missing or unreadable:
+    a knock-out arm without a point is a fresh run, which says so."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if (not isinstance(data, dict) or not isinstance(data.get("run_id"), str)
+            or not isinstance(data.get("points"), dict)):
+        return {}
+    return data
+
+
+def _write_whole(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(
+        "w", dir=path.parent, prefix=f"{path.stem}.", suffix=".tmp",
+        delete=False, encoding="utf-8")
+    try:
+        with handle:
+            json.dump(data, handle, ensure_ascii=False)
+        os.replace(handle.name, path)
+    except BaseException:
+        Path(handle.name).unlink(missing_ok=True)
+        raise
+
+
 def cell(state: dict, case_id: str, arm: str) -> dict | None:
     found = state["cells"].get(cell_key(case_id, arm))
     return found if isinstance(found, dict) else None
@@ -486,11 +556,18 @@ def _cell_status(found: dict | None, arm: str) -> str:
     if found is None:
         return f"{arm} not run"
     state = found.get("status")
-    if arm == PIPELINE:
+    if arm in RUN_ARMS:
         run = str(found.get("run_id") or "")[:8]
+        how = ""
+        if arm != PIPELINE:
+            # ROADMAP_v3 §115 (ME6): branched or fresh, as the run began.
+            parent = str(found.get("branched_from") or "")[:8]
+            how = (f", branched from {parent} after {found.get('after_stage')}"
+                   if parent else ", a fresh run")
         if state == "complete":
-            return f"{arm} complete (run {run})"
-        return f"{arm} started (run {run}, not finished; --study run resumes it)"
+            return f"{arm} complete (run {run}{how})"
+        return (f"{arm} started (run {run}{how}, not finished; --study run "
+                "resumes it)")
     if state == "complete":
         return (f"{arm} complete ({found.get('spent', 0):,} of "
                 f"{found.get('budget', 0):,} tokens, {found.get('stop')})")
@@ -499,8 +576,9 @@ def _cell_status(found: dict | None, arm: str) -> str:
 
 __all__ = [
     "ACTIONS", "AGENT", "AGENT_PUSHED", "ARMS", "Case", "DEFAULT_ARMS", "DEFAULT_RUBRIC",
-    "PIPELINE", "RESERVED_COLUMNS", "RubricItem", "STATE_VERSION", "Study",
-    "StudyError", "act", "cell", "cell_key", "empty_state", "is_complete", "load",
-    "load_state", "missing_cells", "now", "question_digest", "save_state",
-    "spent", "state_path", "status",
+    "PIPELINE", "RESERVED_COLUMNS", "RUN_ARMS", "RubricItem", "STATE_VERSION",
+    "Study", "StudyError", "act", "cell", "cell_key", "empty_state", "is_complete",
+    "keep_point", "kept_points", "load", "load_state", "missing_cells", "now",
+    "points_path", "question_digest", "save_state", "spent", "state_path",
+    "status",
 ]

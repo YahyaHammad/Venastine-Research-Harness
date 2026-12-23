@@ -36,10 +36,11 @@ import it without a cycle.
 from collections.abc import Iterable, Iterator
 
 #: The tools whose results bring addresses in from outside the model: the
-#: two searches, a fetched page with its numbered links, and the files the
-#: person supplied for a research run.
+#: two searches, a fetched page with its numbered links, the files the
+#: person supplied for a research run, and the works OpenAlex lists as a
+#: paper's references or citers (ROADMAP_v3 §112, LG1), each with its link.
 SUPPLYING_TOOLS = frozenset({"web_search", "arxiv_search", "fetch_url",
-                             "read_source"})
+                             "read_source", "citations"})
 
 #: What the approval prompt says above a composed URL (UP3).
 NOTICE = ("This address did not appear in your messages, a search result, a "

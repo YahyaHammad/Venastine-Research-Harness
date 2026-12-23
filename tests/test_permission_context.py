@@ -157,11 +157,10 @@ def test_ac3_context_false_does_not_suppress_tool_approval_check(reg, monkeypatc
     so the TOOL no longer demands approval for it and this test would
     have been asserting the override, not the tool.
 
-    `cat /etc/shadow` is the replacement because its answer comes from
-    the tool under every configuration: it is HOST_READ, which is
-    UNCONTAINED without consulting Docker, so no probe runs and the
-    assertion still does not depend on the host."""
+    Pin a running container so the call is eligible. Reads outside the
+    workspace still ask and the tool can no longer infer the destination."""
     from tools.builtin import shell
+    monkeypatch.setattr(shell, "is_docker_available", lambda: True)
 
     reg.register(ToolSpec("shell", {"name": "shell"}, _handler,
                           approval_check=shell._shell_approval_check))

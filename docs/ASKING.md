@@ -151,8 +151,8 @@ off (`tool_permissions.shell: false`). If you turn them on, the commands the age
 container, from Docker or Podman, with networking off unless the command is one that needs it
 (`network_allowed_commands`) or the call declares that it does.
 
-**Without Docker or Podman, the shell tools cannot run.** The only other way to run them is
-directly on this machine, as you, with no filesystem or network isolation; setting
-`allow_insecure_sandbox_fallback: true` in `config.yaml` allows that, and it is not a setting to
-turn on to get started. With `auto_approve_sandbox_fallback: true` beside it, those commands run
-without asking, and [SECURITY.md](SECURITY.md) explains why the project does not defend that pair.
+**Host commands run directly on this machine, as you, with full file and network access.**
+The agent can request them with `allow_host_backend: true` in `config.yaml`. Adding
+`allow_insecure_sandbox_fallback: true` also permits fallback when the backend is omitted
+and no container runtime answers. With `auto_approve_host_commands: true`, ordinary host
+commands run without asking even under `always`. See [SECURITY.md](SECURITY.md) for the risk of that pair.

@@ -37352,7 +37352,717 @@ constants keeps the claim true if they change.
 
 The branch keeps `main`'s 0.3.46, and the pull request is labelled `release:skip`.
 
-## Batch 348 -- the README and docs set out for researchers; the pipeline diagram drew a retired penalty (2026-12-12)
+## Batch 348 -- §109: /doctor and --doctor (2026-12-15)
+
+ROADMAP_v3 §109 ("A launch you can read before it runs"), built from `origin/main` (`a9c9466`,
+`v0.3.47`) after confirming that none of the 20 open PRs on GitHub belong to ROADMAP v3 (15 stacked
+draft PRs are ROADMAP v4 §151-§165, two are ROADMAP v4 §166-§167, one is standalone presentation
+docs, and two are Dependabot).
+
+**Decided with the owner** before implementation (recorded as `LC1`-`LC7` in `docs/ROADMAP_v3.md`
+§109):
+
+- **LC1**: `/doctor` in both shells and `--doctor` at launch share one core module
+  (`core/doctor.py`) that builds the report from the real resolvers (`config_schema`,
+  `core/config_loader`, `core/client`, `core/compaction`, `core/pipeline_models`,
+  `security/posture`, `security/permissions`, `security/sandbox`, `security/hosted`, `credentials`,
+  `provider_store`, `tools/registry`, `mcp_client/config`, `ssh_targets`, `env_secrets`) with
+  origin provenance for every resolved setting.
+- **LC2 (declined)**: `read`/`write`/`edit` stay off by default and no first-run folder-purpose
+  prompt is added. Since §109 was proposed, §123 (workspace `.` + one-time narrowing notice), §141
+  (`--preset` / `/config preset`), and §148 (`fetch_url` composed-URL gate) already cover that
+  surface, keeping §109 strictly read-only.
+- **LC3**: `remember` stays unchanged; `/doctor` explicitly reports it as on, approval-gated,
+  `GRANT_NEVER`, and hidden on headless research runs.
+- **LC4 (superseded by §124)**: provider keys already live in `~/.config/venastine/providers.db`
+  (AES-256-GCM under the OS keystore or a scrypt passphrase), with `AGENT_PROVIDERS_FILE` as the
+  plaintext override, ChatGPT OAuth in `chatgpt_auth.json` (§83/§137), and §147's launch-folder
+  `providers.json` warning. `/doctor` reports the live store/file/ChatGPT state without unlocking
+  or prompting.
+- **LC5 (read-only & zero side effects)**: probe local sandbox runtimes only
+  (`sandbox.runtime_status(probe=True)` for Docker/Podman, and `sandbox.wsl_available()` only when
+  `allow_wsl_backend` is on). Zero network calls, zero interactive prompts, zero MCP startup, and
+  `--doctor` creates no `app.db` and no `logs/`. In the TUI, `/doctor` runs in a background worker
+  thread and writes straight into `#transcript` (selectable, `/copy`-able, no modal).
+- **LC6 (`--doctor` preview flags & refusals)**: `--doctor` accepts read-only launch-preview flags
+  (`--provider`, `--model`, `--effort`, `--mode`, `--attended`/`--unattended`,
+  `--review`/`--no-review`, `--grant`/`--grant-tools`, `--scout`, `--ssh-target`); refuses `--tui`
+  naming `/doctor` (LF5), mutating flags (`--preset`, `--trust-project`), and incompatible
+  standalone commands/session flags.
+- **LC7 (shared hosted mode)**: under `hosted.is_shared()`, `/doctor` renders a redacted session
+  view (provider/model, effort, context window, provider flags, effective tools with hosted
+  refusals, OpenAlex/embedder, and in-memory key note) and omits host paths, container/sandbox
+  runtimes, WSL/SSH details, and server environment variables.
+
+**Built.**
+
+- **`config_schema.py`**: `active_env_overrides()`, `SHIPPED_TOOL_PERMISSIONS`, and
+  `SHIPPED_TOOL_APPROVALS` (immutable `MappingProxyType` baselines pinned against `config.yaml`).
+- **`provider_store.py`**: `store_metadata(path=None)` read-only `meta` table reader (returns `{}`
+  if absent/unreadable; never creates a store file, unlocks keys, or touches `keyring`).
+- **`core/client.py`**: `known_effort_levels()` and `describe_effort_levels()` (offline, zero
+  network calls, zero log warnings, zero cache mutations).
+- **`core/compaction.py`**: `describe_context_limit()` (four-tier precedence matching
+  `context_limit()` with zero warning side effects; `context_limit()` delegates to it).
+- **`security/sandbox.py`**: `runtime_status(probe=True)` returning `(name, reason, refused)`.
+- **`core/doctor.py`** (new): `DoctorContext`, `PROVIDER_FLAG_HELP`, `NATIVE_PROVIDERS`,
+  `report_lines()`, `describe_provider_origin()`, `describe_model_origin()`,
+  `describe_effort_origin()`, and `load_settings_readonly()`. Note: `DoctorContext`'s field was
+  named `surface` (`"launch" | "cli" | "tui"`) rather than `shell` after `bandit` flagged `B604` on
+  `DoctorContext(shell=...)` calls, eliminating five false positives with zero `# nosec` markers.
+- **`core/commands.py`**, **`cli_commands.py`**, **`tui/app.py`**, **`main.py`**: registered
+  `CommandSpec("doctor", "show resolved launch, posture and tools")` (47 chars, inside the 50-char
+  80x24 panel budget), tracked `provider_origin`/`model_origin`/`effort_origin` in CLI
+  `ChatSession` and `_model_switched`/`_effort_switched` in `VenastineApp`, added `_cmd_doctor` in
+  both shells (background worker into `#transcript` in TUI), and wired `--doctor` in `main.py`
+  above `configure_logging()`, `_announce_posture()`, `create_db_and_tables()`,
+  `load_project_config()`, `credentials.prepare_store()`, and `setup_mcp()`.
+- **`tests/test_doctor.py`** (new, 43 tests), **`tests/test_cli.py`** (+2 tests: `--doctor` in
+  `_DATA_COMMANDS`), **`tests/test_tui.py`** (three `TestTheWindowSlidesOverTheMatches` bare-slash
+  ordinal tests updated for `/doctor` sorting before `/effort` and `/embedder`). Suite collected
+  count: 13653 -> **13698**.
+
+**Verification.**
+
+- **Live smoke run**: `python main.py --doctor --mode research --attended --review` in an empty
+  temp directory exited 0, printed all seven sections cleanly, and left `os.listdir(cwd) == []`
+  (no `app.db`, no `logs/`).
+- **Targeted suites** (Windows, Python 3.13.13, `AGENT_WORKSPACE` unset):
+  - `tests/test_doctor.py`: **43 passed** in 3.99s.
+  - `tests/test_doctor.py`, `test_cli.py`, `test_cli_commands.py`, `test_command_catalog.py`,
+    `test_config_presets.py`, `test_compaction.py`, `test_context_window.py`,
+    `test_client_effort.py`, `test_hosted_mode.py`, `test_probe_isolation.py`: **797 passed, 6
+    skipped, 0 failed** in 19.41s.
+  - `tests/test_provider_store.py`, `test_provider_store_launch.py`, `test_shell.py`,
+    `test_shell_sessions.py`: **525 passed, 3 skipped, 0 failed** in 59.98s.
+  - `tests/test_tui.py::TestTheWindowSlidesOverTheMatches`: **12 passed** in 11.36s (whole
+    `test_tui.py`: **602 passed, 0 failed** after updating the third window-highlight ordinal test).
+- **Revert checks** (11 single-line mutations verified with `py_compile`, unconditional byte-for-byte
+  restore): **11/11 killed** (shipped permissions/approvals baselines, `describe_context_limit` and
+  `describe_effort_levels` zero-mutation guarantees, `store_metadata` non-creation, LC7 shared
+  hosted redaction, LC3 `remember` reporting, `--doctor --preset` refusal, `--doctor` skipping
+  `configure_logging()`, `--tui --doctor` refusal, and `API_KEY` non-leakage). Two catches from the
+  revert pass itself: (1) M8 revealed that `test_doctor_cli_refuses_mutating_and_incompatible_flags`
+  did not stub `main._apply_preset` / `workspace_trust.grant_trust`, so a broken refusal actually
+  wrote `config.yaml` on disk — both are now stubbed to fail loudly without touching disk; (2) M11
+  showed that testing key non-leakage only against a shut encrypted store is vacuous for loaded
+  plaintext keys, so the check runs against `test_reports_plaintext_provider_file_protection` where
+  `entry["API_KEY"]` is in memory.
+- **Docs consistency gates** (`tests/test_docs_consistency.py`): all count, tree-count, ROADMAP_v3
+  index/marker, README Status, decision-id (`LC1`-`LC7`), and guard-log checks pass (caught a
+  misspelled `TestCliDoctorFlag` -> `TestDoctorCli` entry in `tests/BREAKING_CHANGES.md` on the
+  first run, fixed and re-verified). Full-tree AST walkers (`test_docs_consistency.py` x6,
+  `test_process_memos.py`, `test_config_edit.py` x2, `test_provider_entry_messages.py`,
+  `test_agents.py`, `test_line_pattern.py`, `test_stdin_is_terminal.py`) see pre-existing local
+  `.claude/worktrees/` and `.worktrees/` checkouts in this workspace; verified 0 hits outside those
+  directories across every changed and new file.
+- **Full suite** (Windows sandbox, system Python 3.13.13, `AGENT_WORKSPACE` unset): **13,299 passed,
+  220 skipped, 161 failed, 18 errors** in 6m47s (13,698 collected). Every failure/error is from
+  three pre-existing host/sandbox conditions unrelated to this batch: (1) system Python 3.13 SDK
+  versions differing from `requirements.txt` pins (`httpx2.Client` / `anthropic.lib._tracing`
+  across 5 SDK-wire test files, 91 tests), (2) sandbox blocking loopback sockets, `git`, and
+  Windows link creation (`test_decision_classifier.py`, `test_artifact_links.py`,
+  `test_release_after_merge.py`, `test_chatgpt_auth.py`, `test_deploy_demo.py`, 1 `git` test in
+  `test_docs_consistency.py`), and (3) pre-existing `.claude/worktrees/`, `.worktrees/`, and
+  Windows CRLF `config.yaml` checkout (14 census/CRLF tests). Zero failures in any code or test
+  touched by §109.
+- **Linters & scanners**: `ruff 0.15.21` clean across the repo tree (excluding `.claude` and
+  `.worktrees`); `bandit 1.9.4` exits 0 over all 392 tracked `.py` files plus `core/doctor.py` and
+  `tests/test_doctor.py` against a throwaway Windows-path copy of `.github/bandit-baseline.json`;
+  `scripts/bandit-count-check.py` reports 62 (file, test) pairs in the baseline, none grew;
+  `gitleaks 8.30.1` scanned a 21.25 MB clean tree export (`--no-git -c .github/gitleaks.toml`) with
+  no leaks found.
+
+Built on branch `doctor` as `0.3.47-b.1.doctor.r48a7cae39c41` (`0.3.47b1+doctor.r48a7cae39c41`).
+
+**Review follow-up (2026-12-16, PR #349).**
+
+Addressed all eight review findings on `86c4333` plus the owner's LC7 `API_URL` decision:
+
+- **TUI `/doctor` provenance (`main.py`, `tui/app.py`)**: `main()` now passes distinct
+  `provider_origin`, `model_origin`, and `effort_origin` (including `tui.effort` and `--effort
+  auto`) to `tui.app.run` / `VenastineApp.__init__` matching `run_chat`, updated on remembered
+  restore, `/model`, `/effort`, and `_apply_effort_validation` fallback
+  (`"auto (previous level unsupported by model)"`).
+- **Shared effort-level resolver & live-pending warning (`core/client.py`, `core/doctor.py`)**:
+  extracted `_local_effort_levels()` and `_filter_chatgpt_effort_levels()` so `_effort_levels()`
+  and `describe_effort_levels()` cannot drift; uncached `LIVE_EFFORT_PROVIDERS` (`ANTHROPIC`,
+  `CHATGPT`) return `known=False` even with a static-table fallback, and `core/doctor.py` reports
+  `"may be dropped (provider API decides on first send)"` for uncached live providers while
+  non-live `default_effort_levels` models report `"will be dropped unless added to
+  model_effort_levels in config.yaml"`.
+- **Strict `accepts_images` parity (`core/client.py`, `core/doctor.py`)**: shared
+  `entry_accepts_images()` (`is True`) across `accepts_images()`, `_section_provider_flags()`, and
+  `_section_tools()`.
+- **MCP server names with `__` (`mcp_client/registration.py`, `core/doctor.py`)**: added
+  `registered_servers()` and `_connected_mcp_server_names()` (authoritative `_registered` table,
+  then longest-prefix match against configured servers, then `split("__", 2)[1]` fallback).
+- **Read-only SQLite URI (`provider_store.py`)**: `store_metadata()` opens via
+  `Path(os.path.abspath(path)).as_uri() + "?mode=ro"` (`uri=True`) so a TOCTOU deletion race never
+  creates an empty DB.
+- **Stale comment (`config_schema.py`)**: corrected shipped tool baseline comment from
+  `tests/test_config_presets.py` to `tests/test_doctor.py`.
+- **Shared hosted mode redaction (`core/doctor.py`, LC7)**: redacted `credentials.store_problem()`
+  and provider read errors (no host paths, `AGENT_PROVIDERS_FILE`, or OS keystore names), omitted
+  `env or .env` on unset `OPENALEX_API_KEY`, and per the owner's decision redacted operator-configured
+  `API_URL` endpoints to `configured (redacted in shared demo)` while keeping visitor session
+  `/connect` URLs visible.
+- **Tests & verification**: added 8 regression tests in `tests/test_doctor.py` (43 -> **51 tests**,
+  collected suite 13698 -> **13706**); updated `tests/test_cli.py`'s explicit-signature `tui.app.run`
+  stub and `tests/BREAKING_CHANGES.md`. Verified:
+  - `tests/test_tui.py`: **602 passed, 0 failed**.
+  - Affected unit suites (14 files, 1,101 tests): 1,093 passed, 7 skipped (the sole failure was a
+    test-only `Transcript.clear()` race in the new TUI provenance test under load, fixed by
+    waiting for `count("Credential stores:") >= 2`).
+  - Post-fix `tests/test_doctor.py`, `tests/test_versioning.py`, and non-worktree
+    `tests/test_docs_consistency.py` gates: **80 passed, 2 skipped, 0 failed** (including all 51
+    tests in `tests/test_doctor.py` and `test_every_test_name_the_guard_log_cites_exists`).
+  - `ruff check`: clean across all modified files; `bandit -s B101,B105,B106`: exit 0 with zero
+    new findings; `scripts/bandit-count-check.py`: 62 pairs, none grew.
+
+Updated on branch `doctor` as `0.3.47-b.2.doctor.r48a7cae39c41` (`0.3.47b2+doctor.r48a7cae39c41`).
+
+---
+
+## Batch 349 -- Choosing the native host shell (ROADMAP_v3 §151, HS1–HS6) (2026-12-17)
+
+The owner wanted the agent to choose the native toolchain even when Docker works.
+This changes §46 EP5 and EP6. Previously an outside read could select the host,
+and a missing runtime could move an inert command there. Both routes bypassed
+the new consent boundary. Now every native command requires `allow_host_backend`.
+The approval gate and both runners share the route decision. Explicit selections
+stay on the requested backend. Only omission can use the separate fallback grant.
+
+The owner also requested unattended host execution inside an already isolated
+installation. `auto_approve_host_commands` overrides `always` for ordinary host
+commands. This changes §48 CE6. The badge reports that override. WSL has its own
+setting and continues to respect `always`. The upgrade leaves the new grants off.
+Interactive sessions remain container-only pending a decision on later input.
+
+The Windows offline suite passed with 13,768 tests and 160 skips using the pinned
+dependencies. The PowerShell integration test passed. Live one-shot, background
+and monitor commands filtered harness variables and redacted a test credential
+with both scrubbed and inherited environments.
+
+
+## Batch 350 -- the JSON passes take their claims in batches (ROADMAP_v3 §104, OC2, OC3, OC10-OC12) (2026-12-20)
+
+The owner asked to take an open roadmap item. ROADMAP_v3 had one unbuilt section, §60 (the
+Unified Harness Protocol), and the checkout's `uhp-child-protocol` branch held an uncommitted entry
+choosing its slice 1. Read first: the protocol has moved twice since §60 was written (versions
+`2026-10-04` and `2026-10-19` after the pinned `2026-09-28`), and `2026-10-19` adds a way for a
+task to end by asking the person (`input_requests`) and exempts loopback development from TLS --
+the first undoes the caveat §60 calls "the whole of the risk". The owner set §60 aside and chose
+from the open proposals in `ROADMAP_v3_researcher_feedback.md`, of which four can ship without a
+§115 study run; they chose §104's OC2 and OC3, batching the JSON passes. The branch is
+`claim-batching`, new from main `8ad5480` (0.3.50) in its own worktree, with
+`uhp-child-protocol` left as it was.
+
+**Measured before deciding.**
+
+- On a stored 77-claim run (77 factual claims, 41 entities), three entities name 23, 21 and 17
+  claims, and claims linked by any shared entity form one group of 76. The proposal's "a
+  deduplicated entity's claims stay in one batch" would have been one batch of 76.
+- That run's grounding answer was 26,812 characters and fit: `max_tokens` has been 32,000 since
+  batch 302. The researcher's was cut past character 36,142 at 16,000.
+- Pass 3a is a tool-using pass, so a batch divides its searching as well as its answer; Pass 4's
+  three lists are read by nothing but `04_assumptions.json`; and a resume point is a stage
+  boundary, with a failed pass continued in its own thread when exactly one thread opened after it.
+
+**Decided with the owner** (two rounds; recorded in ROADMAP_v3 §104):
+
+- **OC2** as the owner shaped it: grouped by each claim's FIRST entity (over packing by overlap or
+  plain order), batched up front at `research_claims_per_call` (20) with one halving on a cut
+  (over splitting only after a cut), and Passes 3a, 3b, 4, 6a and 6b -- Pass 4 added.
+- **OC3**: 3b sees the other claims by id and text only, over the whole list with grounding
+  (88,607 characters on the 77-claim run, with every batch).
+- **OC10** (new): Pass 4's lists concatenated, an exact repeat kept once.
+- **OC11** (new): a resume redoes only the failed batch, over the whole pass.
+- **OC12** (new): batches one after another, over in parallel.
+
+**Built.**
+
+- `core/reasoning/claim_batches.py` (new): `batches`, `halves`, `context_listing`,
+  `merge_answers`.
+- `core/reasoning/orchestrator.py`: `batched` and `outside_scope`/`dropped_note` inside the
+  pipeline; `mark` keeps the last boundary and the pass in progress; the five passes give it an
+  input and an apply; `cut_is_handled`; `_note_thread`/`recorder` record a batch's `claims` and
+  `halved`; `_check_not_truncated` raises `CutOffAnswer` for a reply with no text.
+- `core/reasoning/resume.py`: version 2, `READABLE_RESUME_VERSIONS`, `in_progress`,
+  `ResumePoint.answered`/`pending_batch`.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `research_claims_per_call`;
+  `run_settings` records it.
+- Docs: ROADMAP_v3 §104 (its index row, opening, decisions, gap register), the feedback document,
+  AGENTS.md (documentation map and a paragraph of things not to undo), ARCHITECTURE.md (the pass
+  table, both trees, 195 settable scalars), README (the config table), BREAKING_CHANGES.
+
+**Found by the tests, before anything was committed.** The first draft of `batched` caught every
+`CutOffAnswer` and halved, including the cuts it had not armed: a one-claim batch halves into
+itself and an empty list, so a cut with batching off, or of one claim, looped for ever. Four tests
+hung rather than failed; a stack dump under `faulthandler_timeout` showed Pass 3a called again and
+again from `batched`. It re-raises any cut it did not arm now, and those four tests are the guard.
+The first draft also wrote a batch's "dropped" line before the pass's result line, which
+`test_the_checkpoint_line_still_comes_first` caught: the first line a pass id begins is its result.
+
+**Tests.** `tests/test_claim_batches.py` (60), through the real pipeline with only the model
+scripted. Against 0.3.50's orchestrator, resume and run settings, 34 fail, every one on an
+assertion; the 26 that pass are the 18 tests of the new module and 8 controls (the same outcome,
+a round counted once, the result line first, one call within the limit, an unbatched cut failing
+at once). Changed: `test_wanted_sources.py`'s four stand-in points answer the two new questions,
+and `test_config_edit.py`'s settable-scalar count is 195.
+
+**Verification.** The full suite in the pinned venv (Python 3.13, `AGENT_WORKSPACE` unset), with the
+new files intent-to-add so every gate reading `git ls-files` saw them: **13831 passed, 157 skipped**
+in 4:17, 13,988 collected against main's 13,928. The run before the docs were written failed nine:
+five gates read the orchestrator's source for `_run_pass_with_json_retry("Pass ..."` and now also
+read `batched("Pass ..."` (the JSON passes, the critic's passes, and each id-checking pass handed
+its ids, `batched`'s one call included), and four were the record's own gates.
+
+The branch-only CI checks: `ruff check .` clean (0.15.21); bandit on the changed files reports
+nothing, and `scripts/bandit-count-check.py` says none of the baseline's 62 pairs grew; `pip-audit`
+finds no known vulnerability in `requirements.txt` or `requirements-test.txt`; gitleaks 8.30.1
+over an export of `git ls-files` finds no leaks.
+
+The version is 0.3.50-b.1 (`claim-batching`, r8a62c72ff2ee). Not pushed. The wiki does not
+describe `research_claims_per_call`, and no live run has been batched (both in §104's gap
+register). The uncommitted batch 350 on `uhp-child-protocol` (marking §149 built) now shares this
+number; whichever lands second renumbers.
+
+## Batch 351 -- the citations tool and the lineage of a run's papers (ROADMAP_v3 §112, LG1, LG3, LG5-LG10, LG2 in part) (2026-12-20)
+
+The owner asked how many roadmap items were left, counted with the researcher proposals and without
+§60: fifteen, in eight sections, of which four could be built before §115's measurement (§112's
+first three decisions and §113's WT4). The count turned up a collision: §112's proposed decision
+ids were LN1-LN4, and §133 took LN1-LN6 for the dependency notices in batch 308, so either would have
+named two decisions once §112 entered the record. The owner asked to fix it and start §112 on a new
+branch from main. The branch is `citation-lineage`, from main `2e34e2b` (0.3.51) in its own
+worktree; the checkout's `uhp-child-protocol` and its uncommitted batch were left as they were.
+
+**Renamed.** §112's ids are LG1-LG4 in the feedback document, which says why; nothing else used LG.
+
+**Measured before deciding** (against OpenAlex, keyless, no `mailto`; recorded in §112):
+
+- What it costs: a lookup by id or DOI no credit, a list request one, a search ten, of the 1,000 a
+  day OpenAlex gives an address without a key -- shared with everyone on it, its own notice says.
+  One hop each way on five seeds was about six credits for what the design keeps.
+- One filter ORs 100 values, not the proposal's 50; OpenAlex has no citation context; references are
+  there for a preprint and a 1953 paper alike.
+- Pass 0's plan names no works, so the proposal's seeds did not exist.
+- Ranking by citations per year changed four or five of a seed's best twenty against the raw count;
+  a newest-first list added none. OpenAlex's percentile was missing on 3 of 356 works in one field
+  and on 18 and 38 of 200 citers of a preprint, nearly all preprints.
+- The five seeds' neighbourhood was one connected component of 333 of 357 works.
+- The citers' references held 140 works cited by at least five citers and no seed, led by the
+  field's landmark reviews and a 1995 theory paper from a neighbouring discipline.
+
+**Decided with the owner** (three rounds; LG5-LG10 are theirs): seeds are the papers the run read or
+cited, so the stage runs after Pass 1 (LG5); it rides on `scholar_lookup` and its client (LG6); the
+tool ships on, like `arxiv_search` (LG1); the lineage goes to a file and a report section (LG7); the
+order is OpenAlex's percentile where there is one and citations per year otherwise, the two combined
+by ranking the second within its list (LG8, the third round, asked once the two scales were seen to
+need one order); clusters and the ring flag wait (LG2 in part); the caps are four `config.yaml`
+keys at 10, 20, 15 and 3 (LG9); and the tool's rows go to the model only (LG10).
+
+**Asked mid-batch:** whether an OpenAlex key can be supplied to go past the keyless budget. It can:
+`OPENALEX_API_KEY` in the environment, a `.env` found from the launch folder up, or the file
+`AGENT_ENV_FILE` names; nothing in the app sets it, and by design there is no user-level fallback.
+OpenAlex reads it as the harness sends it: a made-up key in `Authorization: Bearer` was HTTP 401,
+as in `api_key=`. README now says where to put it, and that the environment variable is the one that
+covers every project.
+
+**Built.**
+
+- `core/reasoning/scholar.py`: `record` (by DOI or OpenAlex id), `works` (a hundred to a request),
+  `citers` (one request, most cited first), `openalex_id`, `OR_LIMIT`, `PAGE_LIMIT`.
+- `core/reasoning/lineage.py` (new): seeds, the one order, a row's bounded third-party text, what the
+  field cites beyond the seeds, `build`, the trace line and the report section.
+- `core/reasoning/orchestrator.py`: the `Lineage` stage between Pass 1 and Pass 2, and its section
+  last in the report; `PipelineRun.lineage`; `resume.py`'s stage list and the point's record;
+  `output_writer.py`'s `lineage.json`; `run_settings`' source policy.
+- `tools/builtin/citations.py` (new), registered `GRANT_ANYWHERE`; `url_supply.SUPPLYING_TOOLS`
+  (a row's link is an address the model did not compose); `tui/ravens.py`.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `citations` in both tool tables and
+  the four `lineage_*` keys.
+- Docs: ROADMAP_v3 §112 (moved from the feedback document, with its index row), the feedback
+  document, AGENTS.md (the map and a paragraph of things not to undo), ARCHITECTURE.md (both trees,
+  the tool table, 33 registered tools and 201 settable scalars), README, PRIVACY.md, `.env.example`
+  and TECHNICAL_DEBT 56: the `citations` tool is the first shipped tool to read `.env`, so the
+  sentences saying none does were no longer true.
+
+**Found by the tests, before anything was committed.** The first fixtures used DOIs like `10.1/a`,
+which `doi_for` rightly does not read -- a DOI's registrant has four to nine digits -- so the seeds
+test found nothing. And `_plain` dropped control characters before collapsing whitespace, so a title
+with a line break in it lost the space; whitespace is kept until it is collapsed now.
+
+**Run live**, keyless, HOME redirected, outside a pipeline: two real seeds and a made-up DOI gave 2
+seeds, 182 references, 40 citers and 15 listed works in 9 requests and 9.7 s; the tool returned a
+preprint's 94 references and ranked 200 of its 131,891 citers. All 40 kept citers had OpenAlex's
+percentile at 1.0, so among a famous paper's most cited citers the order is the raw count, its
+tiebreak (in §112's gap register).
+
+**Tests.** `tests/test_lineage.py` (52) and `tests/test_citations_tool.py` (28), and
+`TestTheLists` in `test_scholar.py` (13), which drives the lists through the real transport.
+Changed: `test_config_edit.py`'s counts (33 tools, 62 table leaves, 201 settable scalars).
+
+**Verified.** 26 reverts, one per guard, against a green control. 25 were killed, each by the test
+written for it. One test was strengthened first: its ties sorted the same way by id as by count, so
+dropping the raw-count tiebreak passed. The 26th, `works` stopping after a spent budget, survived
+because `_get` already sends nothing then; the redundant check was removed, not tested. Full suite
+13923 passed, 158 skipped (14081 collected) in 4:59, on Python 3.13 with `AGENT_WORKSPACE` unset;
+the one warning is `test_installers.py`'s deliberate duplicate zip entry, as on main. ruff clean;
+bandit finds nothing the baseline does not hold and `bandit-count-check.py` none grown; pip-audit
+2.10.1 none known; gitleaks 8.30.1 on a `git ls-files` export, from inside it with CI's `-c`, no
+leaks.
+
+The version is 0.3.51-b.1 (`citation-lineage`, r77c25eb10dca). Not pushed. No live research run has
+had a Lineage stage, no shipped agent lists `citations`, and the wiki describes neither (all in §112's
+gap register). The uncommitted batch 350 on `uhp-child-protocol` shares a number with main's batch
+350 already; this batch is 351 on main's numbering.
+
+## Batch 352 -- every open code scanning alert triaged again (2026-12-21)
+
+**The owner's request:** take a roadmap item and, on the same branch, check the code scanning alerts
+and fix them. The branch is `knockout-arms`, from main `a7f47ad` (0.3.52) in its own worktree; the
+checkout's `uhp-child-protocol` and its uncommitted batch were left as they were. Eighty-seven alerts
+were open, all on `main`, all quality notes and warnings from the weekly runs of 2026-11-30,
+2026-12-07 and 2026-12-14, and every one of them found on `a9c9466`. None was a security alert.
+Thirty-six are fixed here, and the rest are dismissed with their reasons (below). Batch 170's and
+batch 236's rulings decided the form of each.
+
+The line numbers had moved since the scan, so each alert was mapped to the code now by the text of
+its line at `a9c9466` before anything was changed.
+
+### Fixed in code, with no change in behaviour
+
+- **One import form per module (16, `py/import-and-import-from`).** `tui/app.py` imported
+  `credentials` by name in seven functions and as a module in nine, and `provider_store` both ways
+  in five; `main.py` did the same with `credentials`, and `tools/builtin/file_ops.py` with
+  `json_store`. Each now imports the module and names what it uses through it. Batch 236 went the
+  other way for #92, when one `import credentials` stood among nine imports by name. The modules
+  have since gained more of the first form, so it is the one kept. `file_ops`
+  now calls `json_store.write_text_atomic`, so the two tests that replaced the function under
+  `file_ops`'s name replace it on `json_store` (`test_file_link_escape.py`,
+  `test_tool_failure_lines.py`). (#181-#189, #207-#212, #257)
+- **A sentence wrapped across lines inside a list is in parentheses (12,
+  `py/implicit-string-concatenation-in-list`)**, in `model_table.py`, `question_guide.py`,
+  `study_grading.py` and `wanted_sources.py`. Batches 170 and 236 dismissed this shape as a false
+  positive; the query skips a parenthesised string, so here the intent is written down instead and
+  the alert closes. Every string is the same text as before. (#176-#180, #200-#206)
+- **Two empty `except` blocks say why** on the `pass` line, the form the owner chose in batch 170:
+  a folder another writer made between the check and the `mkdir` in `json_store`, and a git
+  directory with no `commondir` in `security/git_hooks.py`. (#272, #273)
+- **Two names nothing read are gone**: `_TIERS` in `claim_graph_page.py` and `_PASSWORD_SUFFIXES`
+  in `security/askpass.py`. (#175, #254)
+- **`ssh_targets` puts this launch's pick back through one function.** The assignment before the
+  `raise` in `_write_moving_pick` was the one CodeQL read as never used; `_set_launch` makes it an
+  assignment that reaches a function's end, as the others do. (#255)
+- **The SSH unlock drops the typed passphrase with `del`**, not by assigning `None` to a name
+  nothing reads afterwards. (#256)
+- **`SessionRows` says what its equality is.** It adds `generation` to a list and kept the list's
+  `__eq__`, which is right (two sets holding the same rows are equal whenever each was taken), so
+  `__eq__` is now written out with that reason. (#198)
+- **The study worker re-raises inside its handler.** It caught `BaseException`, posted the ending,
+  and raised the exception after the `try`; it now raises in the handler, which CodeQL reads as a
+  re-raise. The three other workers of that shape were dismissed in batch 170 and were not
+  re-raised as alerts. (#249)
+
+### Dismissed
+
+- **Won't fix, 49 (`py/cyclic-import`), on the owner's word.** Each is a cycle closed by a
+  function-level import, batch 236's ruling for this rule. Measured rather than read: a script built
+  the load-time import graph of every first-party module (module-level imports, including those
+  under a module-level `if`, `try` or `with`, excluding `TYPE_CHECKING` blocks and function
+  bodies), and found no cycle among the 167 modules on this branch or the 163 at `a9c9466`. It
+  found the one cycle in a control repository built with a load-time cycle, a function-level
+  import and a `TYPE_CHECKING` import. And each of the 31 modules the alerts name imports first in
+  a fresh interpreter.
+- **Two came back from earlier rulings, under new numbers, because their lines moved, and are put
+  to the owner:** `json_store`'s `0o666` (#253; batch 170 dismissed it as #15, won't fix: it is
+  `open()`'s own mode and the umask decides) and `provider_store._with_deadline`'s hand-off of an
+  exception across its thread (#197; a false positive: the worker stores whatever it raised,
+  `SystemExit` included, and the caller raises it, so a narrower `except` would lose one).
+
+## Batch 353 -- a study's knock-out arms: the pipeline with one pass removed (ROADMAP_v3 §115, ME5-ME9) (2026-12-21)
+
+**The owner's request** was batch 352's: take one of the roadmap items. Of the three that no
+measurement gated, the owner chose §115's knock-out arms, the instrument six proposals are held
+behind (§114's falsification pass, §106 SO4, §110 AD3, §111 DG3, §112 LG4, §116 QA3): a pass can
+only be shown to earn its place beside a run made without it. Same branch and worktree as batch 352.
+
+**Decided with the owner** (one round of four questions; ME5-ME9 record them):
+
+- **Which passes:** every model pass but the draft and the claims, so seven arms --
+  `without-plan`, `without-grounding`, `without-critique`, `without-completeness`,
+  `without-assumptions`, `without-revision` (the 6a/6b loop) and `without-synthesis` (ME5).
+  Recommended.
+- **What a cell runs:** a branch from its case's pipeline run at the last kept boundary before the
+  removed pass, so the draft and the claims are the full run's own, and a fresh run only where no
+  point was kept (ME6). Recommended.
+- **What the passes after it receive:** they are told the pass did not run (ME7). The
+  recommendation was to leave the removed pass's output empty and tell nothing, so that an arm
+  measured one change; the owner chose telling. A model that is told can say so in its own words,
+  and the packet removes the line only where it was copied word for word, so for these arms the
+  blinding stays partial.
+- **Where:** studies only, with no flag (ME8). Recommended.
+
+ME9 follows ME3's agent arms: a knock-out cell runs on the setup its pipeline run recorded, is
+skipped with the reason when it cannot, and starts again fresh when its run cannot be resumed.
+
+**Built.**
+
+- **`core/reasoning/knockout.py`** (new) names the arms, what each removes, the line each later pass
+  is told and the lines the trace gets, and chooses the kept point a branch starts from. It imports
+  nothing of the project at load, so every module below can read it.
+- **The orchestrator** takes `knock_out`, `branch` and `keep_points`. A removed pass's stage ends on
+  `<pass>: removed in this run (study arm ...)` and leaves its output empty. Gate D1 sends nothing
+  to a removed loop, and a flagged claim keeps the tier Pass 5 gave it. With no synthesis the
+  report is the annotated draft (`annotated_draft.NO_SYNTHESIS`), drawn once the run knows what it
+  could not read. Every model pass after the removed one gets the arm's line, bracketed, at the end
+  of its input. A knock-out run has no §20 review. `keep_points` is handed a JSON copy of the save
+  point at gate D0, Pass 3a, Pass 3b, Pass 3c, Pass 5 and Merge.
+- **`resume.branch`** rebuilds a run as it stood at a kept point: the parent's trace and pass
+  threads cut to the boundary, nothing spent, no run id. It refuses before any record is made when
+  the parent or the point cannot be read back. The run then takes the orchestrator's resume path as
+  a new run with a record of its own. Every resume point carries the arm. A resume keeps it, and
+  refuses to change it.
+- **The study** (`study.py`, `study_run.py`, `study_grading.py`). The seven arms join `ARMS`. Each
+  is off unless named, and each needs `pipeline`. A pipeline cell keeps its points in
+  `<stem>.study/points/<case>.json` whatever arms are named, so an arm added later can still
+  branch. The packet grades a knock-out run's report: it takes a without-synthesis report back to
+  the draft Pass 1 wrote (`annotated_draft.unannotated`), and removes the told line from every
+  answer. The results count how many of an arm's cells branched, and `status` says whether each
+  branched or ran fresh.
+- **What reads every run.** `run_settings` records the arm, only on a knock-out run, and records a
+  branch's attempt as kind `branch`, naming its parent. So `--compare-runs` refuses one beside a
+  full run by its own rule. The model table and the constants sweep's every-run default leave
+  knock-out runs out and say how many.
+
+**Found by the tests, before anything was committed.** The first branch test ended with different
+claims from a fresh run of the same arm. The point kept at gate D0 carried Pass 3a's grounding by
+the end of the run: `snapshot` stores each claim's own `vars()`, the live dict, which is safe for a
+resume point only because it is written as JSON at once. `keep` hands over a JSON copy taken at the
+boundary.
+
+**Tests.** `tests/test_knockout_arms.py` (85) drives every arm through the real pipeline on the
+real loop. The model is scripted, and records each call's pass and input. Three things are tested:
+
+- the removed pass makes no call;
+- every later pass is told, and no earlier one is;
+- a branch from a full run's kept point ends with the same claims, tiers and report as a fresh run
+  of the same arm, and calls no pass before its boundary.
+
+The study tests use `test_study.py`'s stand-ins, and bind the call to the real signature once. No
+existing test changed. `docs/STUDIES.md` names every arm, as `test_study.py` requires.
+`tests/BREAKING_CHANGES.md` has a section for the five new rules and for batch 352's patch point.
+
+**Found by the full suite.** Its first run failed 13 tests in `test_wanted_sources.py`. They
+resume from a point built as a `MagicMock`, whose `knock_out` reads as a truthy stand-in, and
+the new check refused each resume as an arm this build does not have. The orchestrator now reads
+only a string as an arm, as it reads only `True` as a scout, and
+`test_a_stand_in_s_attribute_names_no_arm` pins it. No existing test changed for it.
+
+**Verified.** 24 reverts were run, one per guard, against a green control, and all 24 were killed.
+Two were killed only after their test was strengthened. A branch that kept the parent's whole trace,
+or all its pass threads, still began with the parent's prefix and still logged its own line. The
+test now asserts the cut itself: one synthesis in the branch's trace, and no thread that the parent
+opened after the point. One row timed out because the machine slept during it; run again, it failed
+four tests, the one written for it among them. Results of the other checks:
+
+- full suite: 14008 passed, 158 skipped (14166) in 5:22, on Python 3.13 with `AGENT_WORKSPACE`
+  unset; the one warning is `test_installers.py`'s deliberate duplicate zip entry, as on main;
+- ruff: clean;
+- bandit: 47 findings, none new against the baseline, and `bandit-count-check.py` finds none grown;
+- pip-audit 2.10.1: none known in the three requirement files;
+- gitleaks 8.30.1: no leaks, on an export of the tracked files with CI's config.
+
+The version is 0.3.52-b.2 (`knockout-arms`, r328b5722bc29). Not pushed. Not run against a real
+provider or the stand-in server, and ME4, a model grader, is not built. The two alerts that came
+back in batch 352 (#253, #197) are still the owner's to rule on.
+
+## Batch 354 -- the alerts left open after batch 352, dismissed on the owner's word (2026-12-22)
+
+**The owner's ruling** on the two alerts batch 352 found back from earlier rulings under new
+numbers: dismiss both. Same branch and worktree as batches 352 and 353. No code changed.
+
+Each reason was measured again against `main` (`a7f47ad`) before anything was sent:
+
+- **#253, won't fix** (`py/overly-permissive-file`, `json_store.py:273`). The `0o666` is the mode
+  `open()` passes, so the umask decides, which is right for the files the agent writes in a
+  workspace. Every production caller of the atomic writers was listed: the stores that hold a
+  secret, a consent or a trust decision all pass `0o600` (`credentials`, `core/chatgpt_auth`,
+  `core/workspace_trust`, `security/secrets`, and both of `mcp_client/config`'s stores),
+  `provider_store` opens its own file at `0o600`, and the writers that pass no mode hold none
+  (`ssh_targets` records only which secrets the secrets store has; the rest are preferences, launch
+  notices, model windows, pipeline models, the project generator, the run's outputs and the files
+  the tools write). Batch 170's ruling on the same line, then #15.
+- **#197, false positive** (`py/catch-base-exception`, `provider_store.py:178`). `_with_deadline`
+  runs the keystore call on a daemon thread, and the worker hands whatever it raised to the caller,
+  which raises `KeystoreUnavailable` from it. Batch 352 said the caller raises the exception
+  itself; it wraps it, and the reason holds either way. Measured with a thread of the same shape:
+  under `except BaseException` a `SystemExit` reaches the caller; under `except Exception` the
+  thread ends silently (`threading` ignores a `SystemExit`), nothing is stored, and the call would
+  return `None` as though the keystore had answered.
+
+Both were dismissed through the code scanning API with those reasons as their comments, and read
+back dismissed.
+
+**Found while checking: 18 new alerts, dismissed on the owner's second word.** The weekly scan of 2026-12-21 ran on
+`a7f47ad`, after batch 352's triage, and opened #274-#291, all `py/cyclic-import`: six in the two
+modules PR #358 added (the citations tool, the Lineage stage) and twelve in six modules they reach
+(`core/presets`, `tools/registry`, `core/reasoning/scholar`, `tools/builtin/shell`,
+`tools/builtin/shell_sessions`, `core/reasoning/source_corpus`), some on lines an earlier
+dismissal covered (`shell_sessions.py:52` was #143). Batch 352's measurement, run again on
+`a7f47ad` read from git and on this branch, finds no load-time cycle among 167 and 168 modules:
+every cycle the rule follows passes through an import made inside a function (#285, `scholar`'s
+import of `source_corpus`, is itself one). Each of the eight modules imports first in a fresh
+interpreter. The owner's word in batch 352 covered the 49 open then, so these were put to them,
+and they said dismiss all 18: won't fix, with batch 352's comment naming this measurement and
+the scanned commit. All 18 read back dismissed.
+
+Still open after this: 36, exactly the alerts batch 352 fixed in code, which close at the first
+Monday scan after the merge.
+
+The version is 0.3.52-b.3 (`knockout-arms`). Not pushed.
+
+## Batch 355 -- a run's papers, one literature or several, and the ring flag refused (ROADMAP_v3 §112, LG11-LG14) (2026-12-22)
+
+**The owner asked for one roadmap item on a new branch, and picked §112's clusters and ring flag**
+over §60's child protocol and §113's Zotero server. They had left both parts of LG2 for a slice
+"measured on several topics first", so the measurement came before the design and changed it.
+
+**Measured, keyless, through the shipped `ScholarLookup`**: 12 topics of six papers, and 12 more
+fetched once the rule was fixed. §112 has the figures. In short:
+
+- Clusters of the whole neighbourhood beat a rewired graph and do not agree with themselves: 0.57
+  (adjusted Rand) between two runs on citations, 0.77-0.81 on shared references.
+- The run's own papers, compared by the works around each, separate cleanly. The rule fixed on the
+  first 12 topics kept 64 of 66 pairs of the next 12 apart, and 10 of the 12 whole.
+- A ring marks nothing: over 32 matched pairs a review's references cite each other no more than
+  an article's.
+
+**The owner's decisions**: group the run's papers by default, with whole-neighbourhood clusters
+still worth exploring (LG11); drop the ring flag and record why (LG12); say it in every report, one
+group or several (LG13); and make the two numbers `config.yaml` keys, saying that changing them is
+not supported and makes the groups unreliable, if it does (LG14). It does, outside 0.015-0.03 of
+the smaller set and 3-10 works, and the comment says that range and what goes wrong on each side.
+
+**Built.** `lineage.literatures` links two papers whose surroundings share at least five works and
+2% of the smaller set, and groups what the links connect. A paper linked to none stands alone only
+with 50 works around it and an answer about its citers; otherwise it is not placed. A lookup that
+stopped compares nothing: with their citers missing, 13 of 24 topics came apart, so a gap in the
+answers would have read as a finding. The report gains *Whether these sources are one literature*
+before what the field cites, the trace line says how many groups, and `lineage.json` (version 2)
+holds the groups, the works between them and every pair's overlap. It spends no request but, where
+the field list has none, one to name the works between groups. No pass sees it and nothing is
+scored from it (LG3).
+
+**Corrected on the way.** The owner was told that whole-neighbourhood clusters need extra requests.
+They do not: the stage already asks for the references by id, and their own reference lists would
+ride in the same request, at about 4.6 kB each. §112's gap says so.
+
+**Two live research runs**, the first with the stage in a pipeline, both stopped once it had
+answered (so no live run has yet written the section into a finished report). Ten papers on working memory
+training came out as one literature, every pair linked. Ten on fish oil and Raynaud's phenomenon,
+picked to come out as two, came out as one, and the reason is worth more than the expected answer
+would have been: the two sides are joined by one citing work, Swanson's 1986 paper that first joined
+them, and split five and five without it. The same check over the 24 topics takes none of the 22
+real groups apart, and one of the three wrong joins. The rule was left as decided and the gap
+recorded: the report does not say when a group hangs on one work.
+
+**Tests.** 28 new in `tests/test_lineage.py` (80), against the scripted OpenAlex. 35 reverts, one
+per guard, against a green control: two survived, and both were gaps in the tests (a small linked
+paper was never the first seed, and no work near fewer groups was near more papers). Fixed, all 35
+are killed.
+
+The full suite: 14036 passed, 158 skipped, with `AGENT_WORKSPACE` unset. Ruff, both bandit checks,
+pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.53-b.1 (`lineage-clusters`). Not pushed.
+
+## Batch 356 -- the one work a literature hangs on, named in the report (ROADMAP_v3 §112, LG15) (2026-12-22)
+
+**On the owner's answer to batch 355's open question.** Its live run on fish oil and Raynaud's
+phenomenon came out as one literature through a single citing work, and the report did not say so.
+Asked whether it should name such a work, the owner said to name the bridge.
+
+**Measured first, on batch 355's data.** Take one work away with what only it brings, group the rest
+again, and see what falls apart. Over 506 sets of 3 to 6 papers on one subject, a single paper came
+loose in up to 36, so that is not a sign of anything; two sides of two or more papers came apart in
+none. And the work can be one of the run's own papers: citing works alone found two of the three
+pairs of subjects the rule wrongly joins, and with the run's own papers all three are found.
+
+**Built.** `lineage.bridges` tries every kept citer and every one of the run's papers in each group,
+by the same rule that made the groups, whose overlap and grouping are now functions both use. The
+report says "one connected literature, held together by one work", names it, says whether it is the
+run's own or how many of the papers it cites, and lists the sides; up to two more works it also
+hangs on are named, and `lineage.json` has them all. The trace line says it too. The group stays
+one group, no pass sees it and nothing is scored from it. It asks OpenAlex nothing: a kept citer is
+already in the record.
+
+**Checked.** The built code marks 0 of the 506 sets and all three wrong joins, and gives the live
+run as the 1986 paper with five papers on each side. Its stored comparison came out of the changed
+code as it went in. 20 new tests (100 in `tests/test_lineage.py`). 43 reverts against a green
+control: one survived, because the ids in the ordering test were already in the order it asserts.
+Fixed, all 43 are killed.
+
+The full suite: 14056 passed, 158 skipped, with `AGENT_WORKSPACE` unset. Ruff, both bandit checks,
+pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.53-b.2 (`lineage-clusters`). Not pushed.
+
+## Batch 357 -- the lines of work around a run's papers (ROADMAP_v3 §112, LG16-LG20, the rest of LG2) (2026-12-22)
+
+**The owner's pick** from a survey of what the roadmap has left. Batch 355 had left clusters of the
+whole neighbourhood open: every method it tried disagreed with itself when rerun, so a reader would
+have been shown groups the next run did not have.
+
+**Measured first, and the question turned round.** Each of those methods had to put every work
+somewhere, and the works lying between two groups were what moved. So this asked what is left when
+a work may belong to nothing: group by shared references 30 times, a fifth of the works left out
+each time, and keep two together only where nine in ten agree. Two steps were needed on top. A work
+tied to under half of its group leaves it, because one work between two groups joined them
+(agreement 0.83, and 0.98 with the step). And two works are alike only beyond what luck gives,
+because shuffled references had made a third as many groups as real ones. The rule was fixed on
+batch 355's first 12 topics and run on its other 12: 96 groups, 0.97 agreement on 80% of the works
+against batch 355's best of 0.61-0.72, and none from 36 shuffles. The price is that about six works in ten
+are in no group. §112 has the table.
+
+**Decided with the owner:** groups named by the topic OpenAlex gives most of their works (LG17); the
+report lists every one, not only those the run read nothing in (LG18); the works shown for a group are
+the ones it cites most itself, an exception to LG8's order (LG19); one key, how many to list (LG18,
+LG20). The question about the key gave 5 as its default, which would have cut the "every group" just
+chosen, so it ships at 12, the most any topic had.
+
+**Built.** `core/reasoning/citation_groups.py` is the rule, on the standard library alone and with
+nothing drawn at random: a work's own hash says which tries leave it out, so one answer from OpenAlex always
+gives one grouping. `lineage.nearby` applies it to the papers, their references and their kept citers,
+and the report gains *Lines of work around these sources* between its other two lineage sections. No
+request is added; the references are asked for with their own reference lists and topics. No pass sees
+it and nothing is scored from it.
+
+**Found on the way: a study's blind packet could give an arm away.** `study_grading.blind` cuts a report
+at the sections the harness appends, and batch 351 had added the lineage's without telling it. A
+pipeline run with `scholar_lookup` on could carry them to the grader. `lineage.HEADINGS` now names them
+all and the packet is cut at the first.
+
+**And a limit the tests turned up.** A single close set of works with little around it can be cut in a
+different place on every try and end in no group: 15 of 144 neighbourhoods of one paper have such a
+set. The rule was left as measured. The report's sentence for no groups, which had said that nothing
+hung together, now says what was seen and that such a set can be missed.
+
+**Checked.** The built module gives the same 193 groups on the 24 topics as the measured rule, in any
+order and any process. The stored live run on fish oil and Raynaud's phenomenon, replayed keyless,
+has 7 lines of work, three of which the run read nothing in. 71 new tests. 88 reverts against a green
+control: twenty were not caught at first, seventeen of them gaps in the tests, now filled, two guards that
+could never act, now removed, and one revert that changed nothing, replaced. All 88 are killed.
+
+The full suite: 14127 passed, 158 skipped, with `AGENT_WORKSPACE` unset. Ruff, both bandit checks,
+pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.54-b.1 (`neighbourhood-clusters`). Not pushed. No live research run has written the
+section into a finished report, and the wiki does not describe it.
+
+## Batch 359 -- the README and docs set out for researchers; the pipeline diagram drew a retired penalty (2026-12-12)
 
 The number is provisional: this batch takes the next free number on `main` when it merges, and the
 branches after it renumber when they rebase.

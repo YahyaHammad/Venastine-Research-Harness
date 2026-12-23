@@ -1032,11 +1032,10 @@ def pick_for_launch(name: str) -> None:
     """`--ssh-target NAME`: SSH commands go to *name* for this launch, and
     the file is not written, so the next launch is where it was (ST10).
     Raises `TargetsError` with `launch_pick_problem`'s clause."""
-    global _launch
     problem = launch_pick_problem(name)
     if problem:
         raise TargetsError(problem)
-    _launch = _LaunchPick(name)
+    _set_launch(_LaunchPick(name))
     # Nothing is written, but the target in force changed: the backend is
     # told as a write would tell it (ST12), so a read made before this --
     # none is, at launch -- could not outlive it.
@@ -1183,14 +1182,19 @@ def _write_moving_pick(store: Store, data: dict,
     """`_write`, with this launch's pick moved to *pick* first, so the
     listeners see the target in force after the change; put back when the
     write fails, since then nothing changed."""
-    global _launch
     before = _launch
-    _launch = pick
+    _set_launch(pick)
     try:
         _write(store, data)
     except TargetsError:
-        _launch = before
+        _set_launch(before)
         raise
+
+
+def _set_launch(pick: Optional[_LaunchPick]) -> None:
+    """This launch's pick is *pick* (`None`: no pick)."""
+    global _launch
+    _launch = pick
 
 
 def delete(name: str) -> bool:

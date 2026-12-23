@@ -235,8 +235,11 @@ class TestTheGuide:
     def test_the_json_passes_it_lists_are_the_pipelines(self):
         source = (ROOT / "core" / "reasoning" / "orchestrator.py").read_text(
             encoding="utf-8")
+        # A pass that answers for claims is called through `batched`
+        # since batch 350 (ROADMAP_v3 §104, OC2).
         labels = sorted(set(re.findall(
-            r'_run_pass_with_json_retry\("Pass (\w+)"', source)),
+            r'_run_pass_with_json_retry\("Pass (\w+)"', source))
+            | set(re.findall(r'\bbatched\(\s*"Pass (\w+)"', source)),
             key=lambda label: (int(label[0]), label))
         assert labels == ["0", "2", "3a", "3b", "3c", "4", "6a", "6b"]
         written = ", ".join(labels[:-1]) + f" and {labels[-1]}"
@@ -246,7 +249,9 @@ class TestTheGuide:
         source = (ROOT / "core" / "reasoning" / "orchestrator.py").read_text(
             encoding="utf-8")
         critic = sorted(set(re.findall(
-            r'_run_pass_with_json_retry\("Pass (\w+)", [^\n]*?critic_model', source)))
+            r'_run_pass_with_json_retry\("Pass (\w+)", [^\n]*?critic_model', source))
+            | set(re.findall(r'\bbatched\(\s*"Pass (\w+)",[^)]*?'
+                             r'model=critic_model', source)))
         assert critic == ["3a", "3b", "6b"]
         assert "runs Passes 3a, 3b and 6b on another model" in GUIDE_TEXT
 
@@ -263,7 +268,7 @@ class TestTheGuide:
         "max_json_retries", "max_tokens",
         "critic_model", "default_effort", "model_context_windows",
         "network_allowed_commands", "allow_insecure_sandbox_fallback",
-        "auto_approve_sandbox_fallback"])
+        "auto_approve_host_commands"])
     def test_every_setting_it_names_exists(self, key):
         assert f"`{key}" in GUIDE_TEXT
         text = (ROOT / "config.yaml").read_text(encoding="utf-8")

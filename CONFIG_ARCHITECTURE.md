@@ -226,9 +226,10 @@ every provider's spelling: a chat turn ends `[stopped early: max_tokens --
 the reply reached the 16,000-token output ceiling (max_tokens in
 config.yaml)]`, a research pass's JSON answer it cut is used only if it
 still parses and otherwise fails the pass naming this key, and a resume
-after raising it asks the pass once for the whole answer. It is the remedy
+after raising it asks the pass once for the whole answer. It was the remedy
 for a JSON pass that answers for many claims in one call until §104's
-batching (OC2) is built.
+batching (OC2) was built in batch 350; `research_claims_per_call` is the
+other half now.
 
 32,000 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure; 16,000
 from batch 16 until then. Nothing clamps it to a model, so a model capped
@@ -386,6 +387,33 @@ max corrective follow-up attempts when a pass returns malformed JSON
 Since batch 267 the same budget covers Pass 1 and Final synthesis coming back with no
 text at all: each is asked again that many times, then the pass fails (ROADMAP_v3 §95,
 RO6 amended).
+
+### `research_claims_per_call`
+
+How many claims Passes 3a, 3b, 4, 6a and 6b ask about in one call (ROADMAP_v3 §104, OC2,
+batch 350). Shipped **20**.
+
+Each of those passes answers for every claim it is given in one reply, and a long run's reply
+outgrew the provider's output ceiling: the researcher's Pass 3a grounded 63 claims in one
+answer and was cut at character 36,142. Since OC1 a cut answer fails the pass at once, naming
+`max_tokens`; this is the other half of the remedy, a smaller question. More claims than this
+are split into batches, run one after another (OC12), each claim with the others that name
+the same entity first, and a batch the ceiling still cuts is asked again as two halves, once.
+
+**20 is the proposal's number, and it is measured against the ceiling, not the model.** A
+stored 77-claim run's grounding answer was 26,812 characters, about 350 per claim, and the
+researcher's 63-claim answer was cut past character 36,142, at least 570 per claim. At those
+rates 20 claims is 7,000 to 11,500 characters, a few thousand tokens under the 32,000-token
+ceiling, which leaves the rest for thinking where a provider counts both against it. A run
+of 20 claims or fewer asks exactly what it asked before: one call, the same input.
+
+**0 turns batching off**: every claim in one call, and a cut answer fails the pass as OC1
+says, with no halves. Raising it trades calls for size; lowering it below about 10 mostly
+adds calls, since Pass 3a then researches more shared entities in more than one batch.
+
+A run records the number it used in its settings (`limits.research_claims_per_call`), so two
+runs compared under §115 say whether they were batched alike, and a resume continues with
+the claims a failed batch was asked about, whatever this number is now (OC11).
 
 ## Spend cap (batch 27, #4)
 
@@ -767,6 +795,88 @@ renormalise, rather than being scored as low impact.
 
 A retracted paper is not evidence, whatever its venue or citation count
 -- and a heavily cited retraction is the most dangerous shape there is.
+
+## The lineage of a run's papers (ROADMAP_v3 §112)
+
+Read only while `scholar_lookup` is on: the Lineage stage after Pass 1
+asks OpenAlex through the run's own lookup, so each of these bounds
+requests the run spends of the same budget Pass 3a's scoring spends.
+Measured keyless (2026-12-20): a seed's record costs no credit, a list
+request one, and five seeds at these numbers took about six of the
+1,000 a day. Run settings record them all, because two runs that
+differ in them list different works or groups.
+
+### `lineage_max_seeds`
+
+How many of the papers the run read or cited become seeds, the most
+cited kept (LG9, the owner's choice). Each seed costs one request for
+its citers and its share of the references' requests.
+
+### `lineage_citers_per_seed`
+
+How many of a seed's citing works are kept, the best of its 200 most
+cited by OpenAlex's own percentile or else citations per year (LG8).
+Twenty because the measured order changed four or five of the best
+twenty against the raw count, and the kept citers' references are
+the next request: 4.6 kB a row.
+
+### `lineage_field_works`
+
+How many works the report lists that the kept citers cite and no seed
+does. 0 lists none and still writes `lineage.json`.
+
+### `lineage_field_min_citers`
+
+How many of the kept citers must cite a work before it is listed. At
+three, five seeds' 58 citers left 433 candidates; the list is the
+most cited of them, so this is a floor, not the cut.
+
+### `lineage_group_min_share` and `lineage_group_min_works`
+
+When two of the run's papers count as one literature (LG11): the works
+around them -- a paper, its references, its kept citers and what those
+cite -- share at least `lineage_group_min_works`, and at least
+`lineage_group_min_share` of the smaller set. Both must hold. The check
+for one work that holds a group together (LG15) uses the same two.
+
+**Change them only to experiment** (LG14, the owner's choice: keys, with
+this said). They are measured values rather than preferences, and no
+others are supported. Over 24 topics of six papers each, how many
+topics stayed in one group, and how many of 132 pairs of topics stayed
+apart when put together:
+
+| share | 1 work | 3 works | 5 works | 10 works | 20 works |
+|---|---|---|---|---|---|
+| 0 | 23, 35 | 23, 92 | 23, 101 | 23, 113 | 18, 126 |
+| 0.01 | 23, 112 | 23, 118 | 23, 119 | 23, 121 | 18, 127 |
+| 0.015 | 22, 115 | 22, 123 | 22, 125 | 22, 126 | 16, 128 |
+| **0.02** | 22, 120 | 22, 125 | **22, 129** | 22, 129 | 16, 129 |
+| 0.03 | 22, 124 | 22, 127 | 22, 130 | 22, 130 | 16, 130 |
+| 0.05 | 20, 128 | 20, 129 | 20, 131 | 20, 131 | 16, 131 |
+| 0.1 | 15, 131 | 15, 131 | 15, 131 | 15, 131 | 13, 131 |
+
+So from 0.015 to 0.03 with 3 to 10 works the groups hardly change, and
+outside that they stop being reliable, in a known direction: lower,
+unrelated fields run together; at 0.05, or at 20 works, one subject
+breaks into pieces. Groups from two runs with different values cannot
+be compared. `lineage.json` records both, and every pair's overlap, so
+a reader can see how near a pair was to the line.
+
+### `lineage_nearby_groups`
+
+How many lines of work the report lists around the run's papers (LG18,
+the owner's choice of one key): groups of all the works the stage asked
+about that cite the same literature and hold still when a fifth of the
+works is left out. Twelve because the owner asked for every group and no
+topic measured had more; past it the report counts the rest, and
+`lineage.json` has them all. 0 turns the grouping off, and the
+references are then asked for without their own reference lists. On, it
+adds no request: only longer answers, about 4.6 kB a reference, and a
+second or so of work where a run's papers have hundreds of works around
+them.
+
+The rule's own numbers are not here (LG20). They were measured together
+over 24 topics, no others were, and `lineage.json` records them.
 
 ## Reasoning effort (ROADMAP_v2 §16; default changed batch 25, #139)
 
@@ -1289,13 +1399,33 @@ name: a project's settings beat the user's, and a cloned repository naming
 
 auto-detect if empty
 
+### `allow_host_backend`
+
+Permits a native shell running as the user with full file and network access. Frozen at launch.
+Required for all native execution, including reads, sessions and fallback. Private hosted
+sessions permit only fallback and shared deployments refuse the shell tools.
+
 ### `allow_insecure_sandbox_fallback`
 
-explicitly enable subprocess fallback
+Requires host access. Only an omitted backend can fall back when no runtime answers.
+An explicit container request fails closed. A command failure never retries on the host.
 
-### `auto_approve_sandbox_fallback`
+### `auto_approve_host_commands`
 
-auto-approve fallback runs (no per-run prompt)
+Runs ordinary host commands unprompted even under `always`. Without this setting, each
+host command requires a matching approval and is refused under `never`. Root checks, protected
+paths, Git hooks and stricter agent policies retain their effect.
+
+### `allow_unisolated_host_commands`
+
+Host commands inherit PATH and environment variables that may include credentials, except
+for harness control variables. Unix CPU, memory and file-size limits are removed. Windows
+executable lookup protection, wall-clock timeout, process cleanup and disk monitoring remain.
+
+### `auto_approve_wsl_commands`
+
+Independent WSL opt-in for ordinary commands under `tiered`, `contained` and `classified`.
+WSL still requires `allow_wsl_backend`. Root commands still ask in these modes.
 
 ### `allow_wsl_backend`
 
@@ -1511,7 +1641,7 @@ is SS38's GnuWin32 `cat` on a third route.
 ROADMAP_v2 §28 (G3). WHICH shell commands need a human to say yes.
 
 ```text
-  "always"     every command is asked about, whatever it does.
+  "always"     every command asks except opted-in host auto-approval.
   "tiered"     the classifier decides -- see security/capability.py for
                the one rule, and security/sandbox.py:classify_command for
                how a command is measured against it. Since §48 (CE1) only
@@ -1528,10 +1658,8 @@ ROADMAP_v2 §28 (G3). WHICH shell commands need a human to say yes.
   "never"      nothing is ever asked about.
 ```
 
-`auto_approve_sandbox_fallback` is honoured under "tiered" and
-"contained" (§48, CE5) -- the one written exception to "code asks" under
-"tiered" -- and never under "always", whose check returns before the
-opt-in is read (CE6).
+The host and WSL auto-approval settings above are the backend-specific exceptions.
+No approval mode enables a backend.
 
 There is no list of interpreters behind "tiered", deliberately. `python
 -c` is the obvious case, but `pytest` runs a conftest.py, `make` runs a
@@ -1547,12 +1675,7 @@ flags, so the whole thing was a pass-through for one boolean and the
 harness had exactly two settings: ask about everything, or ask about
 nothing. "tiered" is the rung that docstring already claimed existed.
 
-"never" is that second setting, preserved deliberately and now NAMED.
-It is the pre-§28 `ToolApprovals.shell = False` behaviour exactly: an
-inert command runs on the HOST with unrestricted arguments, so `cat
-~/.aws/credentials` returns your keys to the model. You reach that by
-writing "never", not by switching off a field that reads like "stop
-nagging me" -- which is the actual fix for audit #157.
+Under "never", native commands require explicit host auto-approval.
 The legal set lives with the code that ENFORCES it --
 security/capability.APPROVAL_MODES, which validate_mode() reads. A second
 copy here was read by nothing but a test asserting its literal, so the two
@@ -1841,10 +1964,8 @@ WARNING: a word added here is a promise that the program neither writes
 nor runs code -- under `tiered` it is the ONLY tier that runs unasked
 (§48, CE1), so an entry that can execute its arguments or a file (`find
 -exec`, `sort --compress-program`, `tar --to-command`) is an unprompted
-code path. An inert command runs in the container when Docker or Podman is up and
-on the host when it is not (§46, EP5); one whose argument reaches outside
-the workspace is HOST_READ, runs on the host, and always asks. The risk of
-the host path is information disclosure, not modification.
+code path. INERT and HOST_READ use an argument list in the container. Neither tier
+selects a destination. Host commands always use the native shell.
 
 ### `max_granted_tool_calls`
 
@@ -2401,6 +2522,13 @@ the tool was added. Allowed by default, matching web_search -- it is
 already constrained by policy_enforcement's blocked-domain list and
 its output goes through secret redaction like every other tool's.
 
+#### `tool_permissions.citations`  -- ships `true`
+
+ROADMAP_v3 §112 (LG1, the owner's choice): like `arxiv_search`. It
+asks OpenAlex for a paper's references or citers, sending the work the
+model names, and whatever `scholar_lookup` says: that switch decides
+whether a RUN looks papers up by itself.
+
 #### `tool_permissions.shell_background` / `shell_monitor`  -- ship `false`
 
 ROADMAP_v3 §49 (SS11). The two tools that START a background session,
@@ -2624,6 +2752,12 @@ from `remember`. A todo list is thread-scoped and reversible, and
 rewriting it costs some prompt budget inside a conversation the user
 can see. Gating it would also make it invisible in every research pass
 (§13), which is where a checklist across ten passes helps most.
+
+#### `tool_approvals.citations`  -- ships `false`
+
+ROADMAP_v3 §112 (LG1): UNGATED, as `arxiv_search` is. A gated tool is
+hidden from the research passes, which cannot ask (§13), and they are
+where following a citation matters.
 
 #### `tool_approvals.read_source`  -- ships `false`
 

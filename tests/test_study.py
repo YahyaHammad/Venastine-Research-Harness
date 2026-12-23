@@ -25,6 +25,7 @@ import pytest
 from core import usage_view
 from core.client import ModelResponse
 from core.reasoning import (
+    lineage,
     pipeline_storage,
     study,
     study_grading,
@@ -704,6 +705,25 @@ class TestBlinding:
     def test_either_section_alone_is_removed(self):
         report = f"The answer.\n\n{wanted_sources.HEADING}\n\n- a source"
         assert study_grading.blind(report) == "The answer."
+
+    @pytest.mark.parametrize("heading", lineage.HEADINGS)
+    def test_a_lineage_section_is_removed(self, heading):
+        """With `scholar_lookup` on, and no thin claim or unread source, these
+        are the first thing after the answer (ROADMAP_v3 §112)."""
+        report = f"The answer.\n\n{heading}\n\n- a work"
+        assert study_grading.blind(report) == "The answer."
+
+    def test_no_lineage_section_can_be_missed(self):
+        """Every heading a lineage section opens with is one the packet cuts."""
+        seeds = [{"id": "W1", "citers": []}]
+        record = {"seeds": seeds, "works": {}, "citers_read": 3, "candidates": 1,
+                  "literatures": {"status": lineage.ONE_PAPER},
+                  "nearby": {"status": lineage.NOT_COMPARED, "reason": "spent"},
+                  "field": [{"id": "W2", "citers": 3}]}
+        opened = [line for line in lineage.section(record).splitlines()
+                  if line.startswith("#")]
+        assert len(opened) == 3
+        assert set(opened) <= set(study_grading.APPENDED_HEADINGS)
 
     @pytest.mark.parametrize("tier", ["HIGH", "MEDIUM", "LOW", "UNVERIFIED", "UNVERIFIED_COVERAGE"])
     def test_a_tier_tag_is_removed(self, tier):

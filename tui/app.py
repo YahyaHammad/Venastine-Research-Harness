@@ -1038,6 +1038,13 @@ class VenastineApp(App):
     # reachable precisely so the user can stop what is running there --
     # a second key meaning something adjacent would make neither clear.
     _cancel = None
+    # ROADMAP_v3 §109 (LC1). Launch and in-session provenance for provider,
+    # model and effort, updated on restore, /model, /effort and effort
+    # validation fallback so `/doctor` stays truthful without guessing from
+    # combined launch flags.
+    _provider_origin: str | None = None
+    _model_origin: str | None = None
+    _effort_origin: str | None = None
 
     def __init__(self, provider_name: str = DEFAULT_PROVIDER,
                  model: str = None, settings: dict | None = None,
@@ -1045,7 +1052,10 @@ class VenastineApp(App):
                  startup_notices: "list[str] | None" = None,
                  effort: str | None = None, effort_pinned: bool = False,
                  launch_thread: UUID | None = None,
-                 launch_refs: "list[str] | None" = None):
+                 launch_refs: "list[str] | None" = None,
+                 provider_origin: str | None = None,
+                 model_origin: str | None = None,
+                 effort_origin: str | None = None):
         super().__init__()
         # ROADMAP_v3 §101. What this launch's command line asked for beyond
         # the pair: the conversation to open (LF2) and the threads to
@@ -1079,8 +1089,13 @@ class VenastineApp(App):
         # about which pair the session is on. Sets _model_restored, which
         # the banner reads so a restored pair is stated rather than
         # guessed at (#138's rule).
+        self._provider_origin = provider_origin
+        self._model_origin = model_origin
         self._model_restored = False
         self.provider_name, self.model = self._startup_model()
+        if self._model_restored:
+            self._provider_origin = "remembered /model"
+            self._model_origin = "remembered /model"
         # #138, corrected in batch 44. Launch-time provider findings for
         # the pair this session will ACTUALLY use.
         #
@@ -1099,9 +1114,10 @@ class VenastineApp(App):
         # TranscriptLogHandler attaches only at mount, so on_mount is still
         # the one route that reaches a user. Empty list is the healthy case
         # and stays silent.
-        from credentials import provider_startup_issues
+        import credentials
 
-        self._startup_warnings = provider_startup_issues(self.provider_name)
+        self._startup_warnings = credentials.provider_startup_issues(
+            self.provider_name)
         # §79. A hosted session starts with nothing connected BY DESIGN,
         # and its remedy is a command rather than a file, so the file-shaped
         # warnings give way to the banner `_hosted_banner` writes.
@@ -1142,6 +1158,11 @@ class VenastineApp(App):
         # `effort` is main.resolve_effort's answer, so "auto" has already
         # become None there and means off here exactly as in the CLI.
         self._effort_pinned = effort_pinned
+        self._effort_origin = (
+            effort_origin
+            if effort_origin is not None
+            else ("--effort flag" if effort_pinned else None)
+        )
         if effort_pinned:
             self.effort = effort
         else:
@@ -1700,12 +1721,12 @@ class VenastineApp(App):
         if (remembered["settings_provider"] != self._settings.get("default_provider")
                 or remembered["settings_model"] != self._settings.get("default_model")):
             return self.provider_name, self.model
-        from credentials import load_provider_data, location
+        import credentials
 
-        if remembered["provider"] not in load_provider_data():
+        if remembered["provider"] not in credentials.load_provider_data():
             logger.warning(
                 "Remembered provider %r is not in %s; starting on %s | %s "
-                "instead.", remembered["provider"], location(),
+                "instead.", remembered["provider"], credentials.location(),
                 self.provider_name, self.model)
             return self.provider_name, self.model
         self._model_restored = True
@@ -2339,6 +2360,7 @@ class VenastineApp(App):
             f"{origin} {self.effort!r} is not usable: {detail}. "
             "Falling back to auto.")
         self.effort = None
+        self._effort_origin = "auto (previous level unsupported by model)"
         self.query_one("#effort-raven", EffortRaven).effort = None
 
     def _apply_effort_command(self, message: EffortLevelsReady) -> None:
@@ -2354,6 +2376,8 @@ class VenastineApp(App):
             self._transcript.write_error(line)
             return
         self.effort = effort
+        if message.requested:
+            self._effort_origin = "session /effort"
         self.query_one("#effort-raven", EffortRaven).effort = self.effort
         self._transcript.write_system(line)
 
@@ -6327,14 +6351,14 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     running worker would leave the transcript claiming one model and the
     thread recording another.
     """
-    from credentials import load_provider_data
+    import credentials
 
     if not args:
         app._transcript.write_system(
             f"Provider: {app.provider_name} | model: {app.model}")
         app._transcript.write_system(
             "Providers with a key: "
-            f"{model_connect.configured_providers(load_provider_data())}")
+            f"{model_connect.configured_providers(credentials.load_provider_data())}")
         app._transcript.write_system(model_connect.MODEL_USAGE)
         return
 
@@ -6352,6 +6376,8 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
 
     app.provider_name = provider
     app.model = model
+    app._provider_origin = "session /model"
+    app._model_origin = "session /model"
     # §43 (RM3). The banner's marker describes the LAUNCH -- "this pair
     # came back from the store rather than from a config file". A pair
     # chosen a moment ago in this session is not that, whatever the
@@ -6381,9 +6407,10 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     # auth, and finding that out one turn later is the worse trade. The
     # ChatGPT plan has no key at all and is asked about its sign-in
     # instead (§83, batch 189).
-    from credentials import missing_credential_message
+    import credentials
 
-    missing = missing_credential_message(provider, providers[provider])
+    missing = credentials.missing_credential_message(
+        provider, providers[provider])
     if missing:
         app._transcript.write_error(missing)
 
@@ -6968,7 +6995,6 @@ def _start_study(app: VenastineApp, st, case_file: str) -> None:
 
     def work() -> None:
         from core.reasoning import study, study_run
-        error = None
         try:
             events = study_run.run(
                 st, provider_name=app.provider_name, model=app.model,
@@ -6988,10 +7014,8 @@ def _start_study(app: VenastineApp, st, case_file: str) -> None:
             # toasted again.
             app.post_message(StudyFinished(case_file, error=refused))
         except BaseException as e:  # noqa: BLE001 -- reported, then re-raised
-            error = e
             app.post_message(StudyFinished(case_file, error=e))
-        if error is not None:
-            raise error
+            raise
 
     app.run_worker(work, thread=True, exit_on_error=False, name="study")
 
@@ -7373,6 +7397,83 @@ def _cmd_classifier(app: VenastineApp, args: str) -> None:
 
     app.run_worker(work, thread=True, exit_on_error=False,
                    name="classifier-test")
+
+
+def _cmd_doctor(app: VenastineApp, args: str) -> None:
+    """ROADMAP_v3 §109 (LC1, LC3, LC5, LC7): read-only launch, posture,
+    provider flags, tool permissions and sandbox report.
+
+    Runs in a background worker thread so local Docker/Podman or WSL probes
+    never freeze the UI thread, and writes directly into the transcript so
+    the output stays selectable and copyable with `/copy`.
+    """
+    if args.strip():
+        app._transcript.write_error("Usage: /doctor (takes no arguments).")
+        return
+    from core import config_loader, doctor, workspace_trust
+
+    settings = app._settings or config_loader.get_settings()
+    tui_effort = (settings.get("tui") or {}).get("effort")
+    project_path = config_loader.get_project_path()
+    has_content = (
+        bool(workspace_trust.content_files(project_path))
+        if project_path else False
+    )
+    trusted = workspace_trust.is_trusted(project_path) if project_path else None
+    provider_origin = (
+        app._provider_origin
+        or doctor.describe_provider_origin(
+            None,
+            settings,
+            remembered=bool(app._model_restored),
+        )
+    )
+    model_origin = (
+        app._model_origin
+        or doctor.describe_model_origin(
+            None,
+            settings,
+            remembered=bool(app._model_restored),
+        )
+    )
+    effort_origin = (
+        app._effort_origin
+        or doctor.describe_effort_origin(
+            "--effort" if app._effort_pinned else None,
+            settings,
+            tui_effort=tui_effort,
+        )
+    )
+    ctx = doctor.DoctorContext(
+        surface="tui",
+        mode="chat",
+        provider=app.provider_name,
+        provider_origin=provider_origin,
+        model=app.model,
+        model_origin=model_origin,
+        effort=app.effort,
+        effort_origin=effort_origin,
+        project_path=project_path,
+        project_trusted=trusted,
+        has_project_content=has_content,
+        active_agent=(app.active_agent.name
+                      if app.active_agent is not None else None),
+        active_skills=tuple(app.active_skills),
+        mcp_connected=True,
+    )
+
+    def show(lines: list) -> None:
+        for line in lines:
+            app._transcript.write_system(line)
+
+    def work() -> None:
+        try:
+            lines = doctor.report_lines(ctx)
+        except Exception as exc:  # noqa: BLE001 -- reported to the user
+            lines = [f"/doctor failed: {exc}"]
+        app.call_from_thread(show, lines)
+
+    app.run_worker(work, thread=True, exit_on_error=False, name="doctor")
 
 
 def _cmd_network(app: VenastineApp, args: str) -> None:
@@ -7875,7 +7976,7 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
     api_initialization would raise the same ValueError on the next run, a
     long way from the typo that caused it.
     """
-    from credentials import load_provider_data
+    import credentials
 
     parts = args.split()
     if len(parts) == 1:
@@ -7888,7 +7989,7 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
             f"or /{command} off.")
         return None
 
-    providers = load_provider_data()
+    providers = credentials.load_provider_data()
     if provider not in providers:
         app._transcript.write_error(
             f"Unknown provider {provider!r}. Configured: "
@@ -7897,9 +7998,10 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
     # WARN, don't refuse -- _cmd_model's rule, through its one test. An
     # OpenAI-compatible endpoint running locally legitimately takes no key,
     # and the ChatGPT plan has none at all (§83, batch 189).
-    from credentials import missing_credential_message
+    import credentials
 
-    missing = missing_credential_message(provider, providers[provider])
+    missing = credentials.missing_credential_message(
+        provider, providers[provider])
     if missing:
         app._transcript.write_error(missing)
     return provider, model
@@ -9654,12 +9756,12 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
             app.run_worker(work, thread=True, exit_on_error=False,
                            name="disconnect")
             return
+        import credentials
         import provider_store
         from core.client import forget_client
-        from credentials import forget_key
 
         try:
-            kept = forget_key(provider)
+            kept = credentials.forget_key(provider)
         except provider_store.StoreError as exc:
             err(f"Could not remove {provider}'s key: {exc}")
             return
@@ -9734,13 +9836,13 @@ def _provider_row(name: str, entry: dict, session_only: bool) -> str:
     Never the key. `has_key` is what a store that is not open this session
     says instead of a key (§124, KS5).
     """
-    from provider_store import KEY_UNREADABLE
+    import provider_store
 
     if session_only:
         held = "this session only"
     elif entry.get("API_KEY") or entry.get("has_key"):
         held = "key held"
-    elif entry.get(KEY_UNREADABLE):
+    elif entry.get(provider_store.KEY_UNREADABLE):
         # ROADMAP_v3 §130 (PL1).
         held = "key does not decrypt"
     elif name == "CHATGPT":
@@ -10295,6 +10397,7 @@ def register_builtin_commands() -> None:
         bind("window", _cmd_window),
         bind("trigger", _cmd_trigger),
         bind("network", _cmd_network),
+        bind("doctor", _cmd_doctor),
         bind("usage", _cmd_usage),
         bind("classifier", _cmd_classifier),
         bind("config", _cmd_config, complete=_config_rows),
@@ -10321,7 +10424,9 @@ register_init_commands()  # §24: /init
 def run(provider_name: str, model: str, settings: dict | None = None,
         cli_pinned: bool = False, startup_notices: "list[str] | None" = None,
         effort: str | None = None, effort_pinned: bool = False,
-        thread_id: UUID | None = None, refs: "list[str] | None" = None):
+        thread_id: UUID | None = None, refs: "list[str] | None" = None,
+        provider_origin: str | None = None, model_origin: str | None = None,
+        effort_origin: str | None = None):
     """Entry point used by main.py --tui.
 
     `cli_pinned` says whether --provider/--model named this launch's
@@ -10354,4 +10459,7 @@ def run(provider_name: str, model: str, settings: dict | None = None,
                         startup_notices=startup_notices,
                         effort=effort, effort_pinned=effort_pinned,
                         launch_thread=thread_id,
-                        launch_refs=refs).run()
+                        launch_refs=refs,
+                        provider_origin=provider_origin,
+                        model_origin=model_origin,
+                        effort_origin=effort_origin).run()

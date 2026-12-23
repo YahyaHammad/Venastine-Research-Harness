@@ -60,7 +60,6 @@ _PAD = 20
 _CHARS = 38           # characters on one line of a node
 
 _LINK = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
-_TIERS = ("HIGH", "MEDIUM", "LOW", "UNVERIFIED")
 
 _STYLE = """
 :root{color-scheme:dark;--bg:#161615;--fg:#e8e8e3;--muted:#a3a39b;

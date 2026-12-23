@@ -162,7 +162,7 @@ def _reads_fail(monkeypatch, file_ops):
 def _writes_fail(monkeypatch, file_ops):
     """`_reads_fail`'s pair: `write_text_atomic` by path, and
     `json_store.write_text_beneath` through handles."""
-    monkeypatch.setattr(file_ops, "write_text_atomic", _disk_full)
+    monkeypatch.setattr(file_ops.json_store, "write_text_atomic", _disk_full)
     monkeypatch.setattr(file_ops.json_store, "write_text_beneath",
                         _disk_full)
 
@@ -207,7 +207,6 @@ def _shell(monkeypatch, tmp_path):
     monkeypatch.setattr(shell, "uncontained_refusal", lambda *_a: None)
     monkeypatch.setattr(shell, "classifier_refusal", lambda *_a: None)
     monkeypatch.setattr(shell, "is_docker_available", lambda: True)
-    monkeypatch.setattr(shell, "fallback_changed_refusal", lambda *_a: None)
     monkeypatch.setattr(shell, "classify_command", lambda *_a, **_k: "x")
 
     def broken(**_kwargs):

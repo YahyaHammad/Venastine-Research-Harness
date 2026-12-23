@@ -39,6 +39,8 @@ from core.reasoning import (
     annotated_draft,
     claim_graph,
     claim_graph_page,
+    knockout,
+    lineage,
     run_settings,
     wanted_sources,
 )
@@ -103,6 +105,10 @@ def write_run_artifacts(run: PipelineRun) -> str:
       supplied/               §113 files you put here in answer to the
                               run's question; made as a run that can ask
                               starts, and read only by the harness
+      lineage.json            §112 the papers the run read, what each
+                              cites and what cites it, and what the field
+                              cites beyond them (only if scholar_lookup was
+                              on; core/reasoning/lineage.py)
 
     A scout (§113, WT2) stopped after Pass 1, so it writes what it has:
     00_plan.md, the draft(s), wanted_sources.json, pass_threads.json,
@@ -216,6 +222,13 @@ def write_run_artifacts(run: PipelineRun) -> str:
     wanted = run.wanted_sources or {}
     if wanted.get("sources") or wanted.get("asks") or wanted.get("supplied"):
         write(wanted_sources.FILENAME, json.dumps(wanted, indent=2))
+
+    # ROADMAP_v3 §112 (LG7). Written whenever the Lineage stage ran, a run
+    # that found no seed included: a record saying so is the answer to "did
+    # it look", and with scholar_lookup off the stage never runs.
+    record = getattr(run, "lineage", None)
+    if record:
+        write(lineage.FILENAME, json.dumps(record, indent=2))
 
     # §27 AC6: which thread each pass ran in. Written unconditionally
     # (unlike the two above), because it is not a signal about how the run
@@ -355,6 +368,10 @@ def _write_reports(run: PipelineRun, write) -> str:
     rendered is skipped with a warning, and report.md is then the synthesis
     whatever the style says, with no link to a file that was not written."""
     style = getattr(config, "REPORT_STYLE", "synthesis")
+    if getattr(run, "knock_out", None) == knockout.WITHOUT_SYNTHESIS:
+        # ROADMAP_v3 §115 (ME5). No synthesis was written: the report the
+        # run ended with is the annotated draft and the sections after it.
+        style = annotated_draft.NO_SYNTHESIS
     try:
         draft = annotated_draft.render(run, style)
     except Exception as e:
@@ -364,6 +381,9 @@ def _write_reports(run: PipelineRun, write) -> str:
         write("report.md", run.final_report)
         return run.final_report
     write(annotated_draft.FILENAME, draft)
+    if style == annotated_draft.NO_SYNTHESIS:
+        write("report.md", run.final_report)
+        return run.final_report
     if style == annotated_draft.DRAFT_FIRST:
         write(annotated_draft.SYNTHESIS_FILENAME, run.final_report)
         write("report.md", draft)

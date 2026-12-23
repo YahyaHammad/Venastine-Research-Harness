@@ -119,6 +119,13 @@ max_pipeline_retries: 2
 # Total attempts per pass is this plus one.
 max_json_retries: 2
 
+# How many claims Passes 3a, 3b, 4, 6a and 6b ask about in one call
+# (ROADMAP_v3 section 104, OC2). More claims than this are split into
+# batches, each claim with the others that name the same entity first, and
+# a batch the output ceiling cuts is asked again as two halves, once. 0
+# asks about every claim in one call, as before.
+research_claims_per_call: 20
+
 # ======================================================================
 # Ensemble mode
 # ======================================================================
@@ -503,6 +510,48 @@ scholar_min_citation_age_days: 60
 # scores.
 scholar_retracted_authority: 0.05
 
+# The lineage of a research run's papers (ROADMAP_v3 §112), built after
+# Pass 1 while scholar_lookup is on: what each paper the run read or
+# cited cites, what cites it, and what the field cites beyond them, in
+# lineage.json and a report section. No pass reads it and nothing is
+# scored from it. At most this many seed papers, the most cited kept.
+lineage_max_seeds: 10
+
+# How many of each seed's citing works are kept, the best by OpenAlex's
+# field-and-age citation percentile, or by citations per year where a
+# work has none. One request per seed ranks its 200 most cited.
+lineage_citers_per_seed: 20
+
+# How many works the report lists that the kept citing works cite and no
+# seed does, the most cited by them first...
+lineage_field_works: 15
+
+# ...each cited by at least this many of them.
+lineage_field_min_citers: 3
+
+# When two of the run's papers count as one literature: the works around
+# them (their references, their citing works, and what those cite) share at
+# least this part of the smaller set...
+#
+# CHANGE THESE TWO ONLY TO EXPERIMENT: they are measured values, not
+# preferences, and others are not supported. From 0.015 to 0.03 here, with
+# 3 to 10 below, the groups hardly change. Outside that they stop being
+# reliable: lower, unrelated fields run together; at 0.05 here, or 20 or
+# more below, one subject breaks into pieces. Groups from two runs with
+# different values cannot be compared.
+lineage_group_min_share: 0.02
+
+# ...and at least this many works. Both must hold.
+lineage_group_min_works: 5
+
+# How many lines of work the report lists around the run's papers: groups of
+# works that cite the same literature, the largest first, saying which hold
+# none of the papers the run read or cited. All of them are in lineage.json.
+# Twelve is the most any of the 24 topics measured had. 0 turns the grouping
+# off; it takes no extra request, and seconds of time where a run's papers
+# have a thousand or more works around them.
+lineage_nearby_groups: 12
+
 # ======================================================================
 # Reasoning effort
 # ======================================================================
@@ -778,16 +827,30 @@ preset: default
 # which is the shipped value. AGENT_SHELL overrides.
 shell_binary: ''
 
-# AUTHORITY -- part of the frozen security posture. Enables the weak
-# host-subprocess backend, which is unbounded code on the host. Bound once
-# at first read and frozen, so no tool call, settings file, environment
-# variable or slash command can move it.
+# AUTHORITY -- let the agent request backend "host" for shell, background
+# and monitor commands. They use your native shell as you, with access to
+# your files and network. All presets leave this off. Restart after editing.
+allow_host_backend: false
+
+# AUTHORITY -- also allow the host when a command omits its backend and no
+# Docker or Podman runtime answers. Requires allow_host_backend. An explicit
+# container request always needs a container. A failed run is never retried.
 allow_insecure_sandbox_fallback: false
 
-# AUTHORITY -- runs that fallback with no per-run prompt. The pair above and
-# here reads as worse than either alone. Honoured under `tiered` and
-# `contained`; under `always` every command still asks, this one included.
-auto_approve_sandbox_fallback: false
+# AUTHORITY -- arbitrary host code without a prompt, EVEN under always.
+# Includes fallback. Protected paths, hooks and elevation checks still apply.
+# With this off, shell_approval_mode 'never' blocks host commands.
+auto_approve_host_commands: false
+
+# AUTHORITY -- host commands inherit your environment and PATH, including
+# possible credentials, and skip Unix CPU, memory and file-size limits.
+# Harness variables are stripped. Timeouts, disk monitoring and Windows
+# executable lookup protection remain. Has no effect without host access.
+allow_unisolated_host_commands: false
+
+# AUTHORITY -- independently allow WSL commands without asking under
+# tiered, classified and contained. Root commands still ask.
+auto_approve_wsl_commands: false
 
 # AUTHORITY -- part of the frozen security posture. Lets the agent ask
 # for a command to run in WSL (ROADMAP_v3 §49, slice 3). It is NOT a
@@ -859,7 +922,7 @@ ssh_host_key: ''
 ssh_binary: ''
 
 # AUTHORITY -- THE gate for shell approval, and part of the frozen posture.
-#   always    -- every command asks
+#   always    -- every command asks except opted-in host auto-approval
 #   tiered    -- read-only commands from inert_commands, every argument
 #                inside the workspace, run unprompted; every other command
 #                asks, including anything that can run code
@@ -868,18 +931,18 @@ ssh_binary: ''
 #                container and that tiered would ask about. If it passes
 #                your thresholds, the command runs unprompted. Compound
 #                commands (any of ; | & $ ` > < ( ) { } ! # ~ ' " \),
-#                reads outside the workspace, the host fallback, WSL and
-#                SSH are never sent to it and ask exactly as under tiered
+#                reads outside the workspace, native host commands, WSL and
+#                SSH are never sent to it and follow the tiered rules
 #   contained -- anything that runs in the container without network runs
 #                unprompted, code included; reads outside the workspace and
 #                network commands still ask
-#   never     -- nothing asks
+#   never     -- nothing asks. Host execution needs auto_approve_host_commands
 # An unknown value raises at startup rather than falling back, because one
 # direction of a fallback asks about everything and the other about
 # nothing, and a typo cannot pick. Rejected by name from settings.json at
 # every tier: a cloned repo could otherwise set `never`.
-# Shell approval is governed solely here: `tool_approvals` deliberately has
-# no `shell` key, so there is no second switch that can disagree with this.
+# The host and WSL approval settings above apply to their own backends.
+# The tool_approvals mapping has no shell key.
 shell_approval_mode: tiered
 
 # AUTHORITY -- the decision model `classified` asks (ROADMAP_v3 §56). Only
@@ -1012,7 +1075,7 @@ sandbox_read_only_root: false
 sandbox_drop_mknod_setfcap: true
 
 # AUTHORITY -- the disk a command may use (ROADMAP_v3 §140), for every
-# command that runs on this machine: the container, the host fallback and
+# command that runs on this machine: the container, the native host shell and
 # WSL, one-shot or session. The harness watches the disks holding the
 # workspace and your home folder (and / on Linux and macOS) while the
 # command runs, and stops it. 0 turns each off.
@@ -1030,7 +1093,7 @@ sandbox_min_free_disk_mb: 1024
 sandbox_max_disk_growth_mb: 0
 
 # AUTHORITY -- no single file a command writes may grow past this many MB
-# (--ulimit fsize in the container, RLIMIT_FSIZE for the host fallback on
+# (--ulimit fsize in the container, RLIMIT_FSIZE for native commands on
 # Linux and macOS). Measured: the writer is killed with "File size limit
 # exceeded" and its file is cut at the limit. Off: it stops a large
 # download.
@@ -1372,6 +1435,9 @@ hf_oauth_client_id: "3a823316-767d-4abe-8e55-6c0354ce2c27"
 # providers.json before it is offered at all (ROADMAP_v3 §81, IM6).
 # read_source pages through the files you supplied for a research run, and
 # is offered only in a run that has some (ROADMAP_v3 §113, WT3).
+# citations asks OpenAlex what a paper cites or what cites it, whether or
+# not scholar_lookup is on, as arxiv_search asks arXiv (ROADMAP_v3 §112,
+# LG1); OPENALEX_API_KEY raises its daily budget as it does the lookup's.
 # Every registered tool must appear in BOTH tables or the harness refuses
 # to start (D24).
 tool_permissions:
@@ -1379,6 +1445,7 @@ tool_permissions:
   fetch_url: true
   get_time: true
   arxiv_search: true
+  citations: true
   symbolic_math: true
   linear_algebra: true
   probability_stats: true
@@ -1426,6 +1493,7 @@ tool_approvals:
   fetch_url: false
   get_time: false
   arxiv_search: false
+  citations: false
   symbolic_math: false
   linear_algebra: false
   probability_stats: false
