@@ -38195,3 +38195,60 @@ with 3.11. Ruff, both bandit checks, gitleaks and pip-audit on both requirements
 Dependabot's PR #342 moves twelve packages, pypdf to 7.4.1 among them, and was left alone.
 
 The version is 0.3.55-b.1 (`pypdf-advisory`). Not pushed.
+
+## Batch 361 -- Zotero through a read-only MCP server (ROADMAP_v3 §113, WT4) (2026-12-22)
+
+**The request** was to take an open roadmap item. §60 was left alone: batch 350's entry records an
+uncommitted branch on its slice 1. SO4, AD3, DG3, LG4, §114 and QA3 wait on §115. WT4 waited on nothing, and
+no branch or pull request had it.
+
+**Built as the proposal words it**: a documented, tested, read-only server config, and no code in the
+harness. `docs/ZOTERO.md` is the guide and `docs/zotero-mcp.json` the entry.
+
+**Chosen here, for the owner to confirm:** the server. `zotero-fulltext` over `kujenga/zotero-mcp`, because
+the second returns a paper whole and A79 cuts it. The cost is a young package with one author, so its
+version is pinned, what it depends on is held to a date, and its code was read: the client whole, the
+rest searched for network, process and file use. The published wheel matched the tag.
+
+**The measurement changed the entry.** Under the server's defaults the harness cut a page of 65,004
+characters to 49,998, and the page still said to go on from the end of the uncut one: paragraphs
+lost in the middle of a paper, with only the cut note to say so. And the server listed the whole library
+before it answered, inside the 20 seconds a server has to connect. Two settings answer both. §113 has
+the figures.
+
+**Not done:** no real Zotero was used, only a stand-in written from its documentation; and a paper read
+this way is not in the run's corpus, so its quotes are not checked. Both are in §113's gap register.
+
+**Tests.** 15 offline in `tests/test_zotero_config.py`, and 3 marked `integration` that run the real
+server. Eight breakages of the entry and the guide, one at a time against a green
+control, were each caught.
+
+## Batch 362 -- what the review of the Zotero entry found (ROADMAP_v3 §113, WT4) (2026-12-23)
+
+**The owner's review of the pull request** raised six points on batch 361. All six were right about what a
+user would meet, and all are fixed. §113 has the table of what was seen for each.
+
+**The entry changed twice.** It now carries `--offline`: `uvx` asks PyPI again when its cached answer is
+stale, so a computer with no network got no server, and the guide's remedy failed the same way. And its
+page is 36,000 characters, not 40,000, with the guide's rule for a lower `max_read_chars` a fixed
+14,000 less instead of four fifths.
+
+**One figure in the review came from another version.** It was measured with MCP SDK 2.3.0, which indents
+a result; the pinned server resolves 2.4.0, which does not, and 200 short paragraphs fitted at 40,000.
+Text full of quotes and backslashes did not, so the page is smaller all the same, and the tests now
+write it both ways: batch 361's test had only the compact one.
+
+**The guide and PRIVACY.md now say** what the server saves (abstracts and tags among it), that two
+libraries need two folders, that Zotero 8 and 9 hide a paper just added, and that a paper with several
+hundred authors loses text.
+
+**What `--offline` costs, found on Linux:** the fetch and the launch have to look in the same place. A
+server is not given the shell's variables, so with a `UV_` one set only there the launch chose another
+Python, whose packages were not in the cache, and failed. The guide says to copy such a variable, or
+`XDG_CACHE_HOME`, into `env`.
+
+**Not done:** still no real Zotero. The Zotero 8 and 9 case was run on the stand-in, holding the version
+still as Zotero's documentation describes.
+
+**Tests.** 12 more in `tests/test_zotero_config.py` (27). Seven reverts of the entry, the guide and
+PRIVACY.md, one at a time against a green control, were each caught.

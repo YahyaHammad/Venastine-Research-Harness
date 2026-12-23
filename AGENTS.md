@@ -94,11 +94,11 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 14332 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 14359 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
-pytest -m integration                             # opt-in, 11 tests covering stdio MCP servers, the Windows fallback shell, the Docker image and the installers with uv
+pytest -m integration                             # opt-in, 14 tests covering stdio MCP servers, the Zotero server docs/ZOTERO.md sets up, the Windows fallback shell, the Docker image and the installers with uv
 
 # PARALLEL BY DEFAULT since batch 109 -- pytest.ini's addopts carries
 #   `-n auto --dist loadscope`, and nothing below needs typing normally.
@@ -3483,7 +3483,7 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   and source files are out of scope entirely — widening to those turns it into
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
-  named build files, which on a clean checkout of this repository is **70 files
+  named build files, which on a clean checkout of this repository is **71 files
   and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it
@@ -3507,7 +3507,9 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   study, with no configuration or executable content and no model named, and
   the agent baseline's two prompts, `prompts/agent_baseline.md` and
   `prompts/agent_baseline_push.md`, instructions to a model as every research
-  pass's prompt already is; each was read before it was counted. A study's
+  pass's prompt already is; each was read before it was counted. The 71st is
+  `docs/ZOTERO.md` (batch 361), read before it was counted: how to connect
+  Zotero's app, with an entry to copy and no key in it. A study's
   case file is the user's own and outside the repository, so it moves nothing
   here. **It said 40
   files and ~1.1 MB until batch 128**, when it was re-measured through the
