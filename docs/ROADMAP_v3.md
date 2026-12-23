@@ -70,7 +70,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
 - **§151. Choosing the native host shell** - **(BUILT in batch 349)** Explicit local opt-in, independent fallback and WSL controls, host approval bound to the command and destination, and no implicit host reads. HS1-HS6.
 - **§150. NUL is not a terminal** - **(BUILT in batch 345)** (found by a live probe on Windows: the C runtime's `isatty()` calls NUL a terminal, so a run with stdin from NUL passed every "is someone there to ask?" check in `main.py`, and each printed its question and read end-of-input as the answer where a pipe is refused up front; IC1-IC3)
-- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- BUILT in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- BUILT in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- BUILT in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- BUILT in batch 343; the words -- ST11 and ST42-ST45 -- BUILT in batch 344, the wiki's page held for the release that ships `/ssh`)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
+- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(BUILT in batches 339-344, designed with the owner in batch 338: the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- in batch 343; the words -- ST11 and ST42-ST45 -- in batch 344. Released in 0.3.46, and its wiki page is live)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
 - **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
 - **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334, BN6-BN9 in batch 358 and BN10 in batch 359)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5. Python 3.11's `shutil.which` ignores that variable and an MCP server does not inherit it, so the first is corrected and the second is given it; BN6-BN9. PATH can name the folder too, on any system, so only its full paths are kept; BN10)
@@ -894,9 +894,11 @@ decisions above are corrected by measurement rather than implemented.**
   and RB6):** a sweep on write, and an entry cap, both in the shared class. This entry said the eviction
   policy was "a decision about a cache this batch only needed to make correct", which was the right call
   at the time and is what made it a one-paragraph decision rather than a rushed one.
-- **Still open, and recorded rather than decided:** a reachable window larger than 65,536 bytes, which
+- **Still open, and recorded rather than decided:** ~~a reachable window larger than 65,536 bytes, which
   would need the security bound re-argued rather than raised (PG6), and is the owner's call rather than a
-  batch's; `web_search`'s overlapping pages, which are the provider's behaviour and are disclosed rather
+  batch's~~ (closed in batch 240, §92: a page is held as its text, 200,000 characters of it, and an HTML
+  or PDF download has a bound of its own); `web_search`'s overlapping pages, which are the
+  provider's behaviour and are disclosed rather
   than corrected, since de-duplicating across pages would mean holding a result set the tool does not
   otherwise keep; and a cross-run or on-disk page cache, deliberately not built -- the held body is
   process-local and expires, like the two caches beside it.
@@ -998,7 +1000,8 @@ one of them states the exact mechanism that defeats the redactor:
   guarantee the transcript enforces. If some other producer ever hands the model two adjacent fragments,
   no redactor sees them together. Unchanged by §52 and stated because §51's register raised it.
 - **`MAX_ENTRIES` is a count and the thing it bounds is bytes.** For `fetch_url` the two are equivalent
-  only because `MAX_CONTENT_BYTES` holds an entry to ~64 KB; for `arxiv` and `web_search` the entries are
+  only because `HELD_CHARS` holds an entry to 200,000 characters (~64 KB until batch 240); for `arxiv`
+  and `web_search` the entries are
   much smaller, so the same cap is far looser for them than for the caller it was derived from. Accepted:
   a byte-accounting cache would need every caller to declare a size function, which is a cost paid by
   three callers to bound one.
@@ -1148,7 +1151,8 @@ for `/quit`, because `/network` now sorts ahead of `/new` under `/n`.
   on this process's loop events; a timer would be a wall-clock repaint in every test. `/network`
   reads the ledger afresh.
 - **Bytes the kernel received after a read stopped early are not counted.** `fetch_url` stops at its
-  64 KB cap and closes; what was already in the socket buffer crossed the wire and is in no
+  cap (`fetch_max_html_mb`, `fetch_max_pdf_mb`, or 64 KB for anything else) and closes; what was
+  already in the socket buffer crossed the wire and is in no
   figure. IO5's list says so.
 
 ---
@@ -1787,7 +1791,8 @@ record it if it is appropriate and possible. It is both, with one caveat large e
 stated here rather than discovered during implementation: **UHP has no concept of approval**, and
 the approval gate is the most heavily designed subsystem in this repository.
 
-Specified in slices, none of them built. The design round that locks the remaining shapes happens
+Specified in slices, none of the protocol's built: slice 0, cancellation, is its own section,
+§61 (UH6). The design round that locks the remaining shapes happens
 when a slice is picked up, which is the §49 cycle.
 
 ### What UHP is, verified against the specification
@@ -2083,8 +2088,10 @@ for abandonment and the wrong one for a cancellation, which has a status of its 
   say they are stopping, so a slow stop reads as a stop rather than as a dead key.
 - **A long tool call delays the stop by its own duration** (CN6). A `shell` call running a test suite
   is the realistic worst case, and `shell_kill` is the existing control for it.
-- **A cancel during a retry backoff costs one more model call.** Batch 91's retry sleeps in
-  `provider_errors.wait(delay)` and nothing checks the token across it, so the next attempt starts
+- **A cancel during a retry backoff costs one more model call.** *(Closed in batch 284, §102 MW4: the
+  wait looks for the stop, and a stopped turn is not retried. What follows is how it was.)* Batch 91's
+  retry sleeps in `provider_errors.wait(delay)` and nothing checks the token across it, so the next
+  attempt starts
   and the stop lands on its first token. Not a correctness problem -- the extra call is accounted
   and persisted like any other -- and deliberately left rather than fixed here, because the obvious
   fix interacts with the retraction: `partial` holds the failed attempt's text, which batch 113
@@ -3132,7 +3139,9 @@ store, the backend reading it and the import of the retired keys, and decided ST
 Batch 340 built the master passphrase at first use and decided ST16-ST18. Batch 341 built `/ssh` in
 the TUI and decided ST19-ST26. Batch 342 built the alias import and the host key's fetch and copy,
 and decided ST27-ST33. Batch 343 built the CLI's `--ssh` and `--ssh-target` and decided ST34-ST41.
-Batch 344 built the words and decided ST42-ST45; the wiki's page waits for a release (ST45).** Setting up
+Batch 344 built the words and decided ST42-ST45. Release 0.3.46 shipped `/ssh` on 2026-12-12, and
+the wiki's page went live on 2026-12-20 with the rest of the wiki, checked against release 0.3.50
+(ST45). §149 is complete.** Setting up
 the SSH backend meant seven flat `ssh_*` keys in `config.yaml`, each a separate row in `/config` that
 says nothing about how it relates to the others, and secret entries in `/secrets` whose names
 (`ssh.<host>.key_passphrase`, `ssh.<host>.login`, `ssh.<host>.sudo`) nothing in the TUI or the wiki
@@ -3244,9 +3253,8 @@ between.
   is plain JSON, written by hand or named by `AGENT_SSH_TARGETS_FILE` for tests and a hosted image.
 - **Windows' own `ssh-keyscan` is not used anywhere.** It fails against current servers (ST27), so
   the refusal for a target with no pinned key, and the pin check's, point at the form's fetch.
-- **The wiki is not live yet** (ST45). The pages are committed in a local clone with a patch in the
-  shared notes; until a release carries `/ssh` and the owner pushes them, the live wiki still
-  names the retired keys.
+- ~~**The wiki is not live yet** (ST45).~~ Live since 2026-12-20: Shell and Sandbox has the
+  step-by-step setup.
 - **`--ssh edit` cannot lift a running session's quarantine** (ST42). It runs in its own process;
   the TUI's `/ssh` is the in-session fix, and the refusal names both.
 
@@ -3326,7 +3334,8 @@ collision the unmerged side renumbers.
    `ssh_targets.json`, `secrets.json` and their two variables; CONFIG_ARCHITECTURE.md is ST44;
    SECURITY.md, PRIVACY.md and AGENTS.md are corrected; SS46 is corrected below its table. The
    wiki's Shell and Sandbox page gets the step-by-step setup and a table of which secret goes
-   where, with small edits to five other pages, committed locally and held (ST45).
+   where, with small edits to five other pages, committed locally and held (ST45). **Live on
+   2026-12-20**, after release 0.3.46 carried `/ssh`.
 
 Every batch runs the full suite in the pinned venv and the branch-only CI checks (ruff, bandit with
 its count check, pip-audit, gitleaks), and a revert check for each guard it adds.
@@ -4508,8 +4517,9 @@ A mutation pass made 12 mutations, one per claim, against a green control: the i
 
 - **Two machines, or two deployments, are not paced together.** The terms count all of a user's
   machines; nothing here can see another one.
-- **`fetch_url` of an arxiv.org page or PDF is not paced** by this; arXiv's robots.txt governs
-  those once §136 reads it.
+- **`fetch_url` of an arxiv.org page or PDF is not paced** by this. Both halves of what governs
+  those came later: §136 reads arXiv's robots.txt (batch 313), and §107's OA2 (batch 323) starts
+  requests to any one host a second apart.
 - **The pace directory's 0700 is asserted on POSIX only**; the Windows run cannot check a mode.
 
 ---
@@ -5544,9 +5554,11 @@ first chosen read-only hooks and config. After the measurement they chose a read
 
 ### Gap register (§123)
 
-- **Only the workspace's top `.git` is mounted.** A repository nested deeper, such as a vendored
+- ~~**Only the workspace's top `.git` is mounted.** A repository nested deeper, such as a vendored
   checkout with its own `.git` directory, is protected from the file tools, whose rule is by segment,
-  but not in the container. Finding every one would walk the whole tree at each command.
+  but not in the container. Finding every one would walk the whole tree at each command.~~ Closed in
+  batch 322 (§140, CD2), within bounds: repositories up to three folders down are mounted read-only
+  too. §140's register says which are missed.
 - **A `.git` that does not exist at launch is not protected in the container.** A sandboxed
   `git init` makes one the agent can write, hooks included. It only matters if someone later uses
   that repository on the host.
@@ -6913,17 +6925,17 @@ Zotero closed said in the answer.
   no cited sources in it; what grounding wants is asked on the resume, after Pass 3a.
 - **A scout's report is replaced when its resume finishes.** The list stays in the trace and in
   `wanted_sources.json`'s questions, and the resumed run's record is the run's whole one.
-- **Bounds.** Past 200,000 characters a supplied file is not held, the corpus keeps its first 20,000
-  (§106's limit, for fetched pages too), and a file under 16 characters is readable but not in the
-  corpus.
+- **Bounds.** Past 200,000 characters a supplied file is not held, by `read_source` or by the corpus
+  (which kept the first 20,000 until batch 324, §106 SO1), and a file under 16 characters is readable
+  but not in the corpus.
 - **A 404 is still wanted.** WT10 words and orders it; nothing tells a moved paper from an address
   the model made up.
 - **The hosted demo** shows the question, and nobody there can put a file in the server's folder, so
   a scout there has nothing to resume with.
 - **The link test is skipped on Windows** (creating a link needs privilege there); CI runs it on
   Linux.
-- **The wiki** (a separate repository) does not yet describe `wanted_sources.json`, the question,
-  `supplied/`, `--unattended` or `--scout`.
+- ~~**The wiki** (a separate repository) does not yet describe `wanted_sources.json`, the question,
+  `supplied/`, `--unattended` or `--scout`.~~ It does (Research Runs, read on 2026-12-23).
 
 ---
 
@@ -7307,7 +7319,8 @@ one does, into exactly its two topics. Batch 356 built on this (LG15).
   reads it on every install, not only where `scholar_lookup` is on. A cloned repository's `.env`
   could name a key of its owner's, under which OpenAlex would count this user's lookups. Whether
   that matters depends on what OpenAlex shows a key's owner, which was not measured.
-- **The wiki does not describe the tool or the keys.**
+- **The wiki does not describe the tool or the keys.** Still so on 2026-12-23: its pages are for
+  release 0.3.50, and this came in 0.3.51.
 
 ---
 
@@ -7516,8 +7529,8 @@ the same calls.
 - **A draft with CRLF line ends** gets an LF before a mark that follows a fenced block.
 - **A run stored before this batch has no annotated draft**, and nothing renders one for a stored run
   from the shells.
-- **The wiki's Research Runs page** (a separate repository) does not yet describe the annotated
-  draft or `report_style`.
+- ~~**The wiki's Research Runs page** (a separate repository) does not yet describe the annotated
+  draft or `report_style`.~~ It does (read on 2026-12-23). It does not describe `synthesis_outline`.
 
 ---
 
@@ -7565,7 +7578,8 @@ Tests: `tests/test_doctor.py` (51 tests); `tests/test_cli.py` (+2 tests for `--d
 ### Gap register (§109)
 
 - **Pass-level effort overrides.** Every research pass currently inherits the run's single effective effort (plus critic/submodel/ensemble pairs when configured), which `/doctor` reports; if a future section adds per-pass effort keys, `core/doctor.py` should read that resolver too.
-- **Wiki pages** (a separate repository) do not yet document `--doctor` and `/doctor`.
+- ~~**Wiki pages** (a separate repository) do not yet document `--doctor` and `/doctor`.~~ They do
+  (Configuration, read on 2026-12-23).
 
 ---
 
@@ -7749,7 +7763,8 @@ status listed newest first, the limit, and an old run reading `{}`. The mutation
 - ~~**The CLI's waiting line is for research passes.** A CLI chat turn waiting on the model prints
   nothing until it answers.~~ Closed in batch 284 (§102, MW3): a chat turn prints it too, and the
   TUI's prompt border says `waiting 4m12s`.
-- **The wiki's user guide** (a separate repository) does not describe the sidebar's new figures.
+- ~~**The wiki's user guide** (a separate repository) does not describe the sidebar's new
+  figures.~~ It does (Research Runs, read on 2026-12-23).
 
 ---
 
@@ -7919,7 +7934,8 @@ Linux too, where the lock is `fcntl`'s.
 - **Other 4xx answers are not remembered**, so a malformed query asked twice is two requests.
 - **Nothing has seen a live 429.** The 429 rules rest on OpenAlex's documentation and offline tests;
   the live check was a 404 and a 200, keyless.
-- **The wiki** (a separate repository) does not describe the key or `scholar_retry_base_delay_s`.
+- **The wiki** (a separate repository) does not describe `scholar_retry_base_delay_s`. It describes
+  the key (Research Runs, read on 2026-12-23).
 
 ---
 
@@ -8151,7 +8167,8 @@ outweighs "no source", and a test now covers that case.
   recorded then.
 - **The section's text is the claims' own.** A claim containing Markdown renders as Markdown inside
   its quotes, as the synthesis model's text always has.
-- **The wiki's user guide** (a separate repository) may still describe D2's UNVERIFIED fallback.
+- ~~**The wiki's user guide** (a separate repository) may still describe D2's UNVERIFIED
+  fallback.~~ It says such a claim keeps its tier (FAQ, read on 2026-12-23).
 - **A "retry honesty" figure** (the owner's notes, outside this repository) can now be computed from
   `loop_exhausted`; it is not built.
 
@@ -8284,7 +8301,8 @@ are the controls and the endings that are not cuts. The mutation result is in `D
   window, which raising `max_tokens` does not help, and it ends `complete` as before.
 - **Nothing has seen a live cut** through this code. The branches' spellings are the pinned SDKs'
   own, and the cases above are offline.
-- **The wiki** (a separate repository) does not describe the stop.
+- ~~**The wiki** (a separate repository) does not describe the stop.~~ It does (Research Runs, read
+  on 2026-12-23).
 
 ### Batching the JSON passes (batch 350: OC2, OC3, OC10, OC11, OC12)
 
@@ -8379,7 +8397,8 @@ assertion; the 26 that pass are the 18 tests of the new pure module and the 8 co
   rule: a field argues for itself); the trace line does.
 - **No live run has been batched.** Every case above is the scripted model through the real
   pipeline, and 20 is measured only against two stored answers' sizes.
-- **The wiki** does not describe `research_claims_per_call`.
+- **The wiki** does not describe `research_claims_per_call`. Still so on 2026-12-23: its pages are
+  for release 0.3.50, and this came in 0.3.51.
 
 ---
 
@@ -8479,8 +8498,8 @@ reader through a poll and counts what arrived). The mutation result is in `DEVLO
   its source text.
 - **No key scrolls the transcript from the prompt.** Not new, but SV1 makes scrolling up matter
   more.
-- **The wiki's user guide** (a separate repository) may still say the transcript cannot be
-  selected.
+- ~~**The wiki's user guide** (a separate repository) may still say the transcript cannot be
+  selected.~~ It says how to select it (FAQ, read on 2026-12-23).
 
 ---
 
@@ -8616,7 +8635,8 @@ new ones. The mutation result is in `DEVLOG.md`.
 - **Google's timeout covers its connect too**, since google-genai takes one figure. A host that never
   accepts a connection waits the whole read timeout there, where openai and anthropic give up in 5 s.
 - **The researcher's seven minutes** is still not known to be a read timeout.
-- **The wiki's user guide** (a separate repository) does not describe the key or the border's wait.
+- ~~**The wiki's user guide** (a separate repository) does not describe the key or the border's
+  wait.~~ It does both (FAQ, read on 2026-12-23).
 
 ---
 
@@ -8910,9 +8930,9 @@ The other three are guards that held before too.
   0.3.19 when this was built. A process keeps the code it started with, so its retries stay
   unseen until a run starts on an update.
 - **A pass's requests stay large** (TECHNICAL_DEBT 123).
-- **A text reply cut off by the provider's output limit is still corrected as malformed JSON**
+- ~~**A text reply cut off by the provider's output limit is still corrected as malformed JSON**
   (TECHNICAL_DEBT 122). A retry for that reason is now visible, which makes the cost easy to
-  see but no smaller.
+  see but no smaller.~~ Closed in batch 289 (§104, OC1): the pass fails at once, naming the ceiling.
 
 ---
 
@@ -9018,6 +9038,8 @@ refusal, both shells. `tests/test_storage_e2e.py` runs the listing on real SQLit
 - **The 6a/6b loop's points are per pass, not per claim.** A round's 6a and its 6b each end
   with a point, and a failure between them resumes from 6a's, through 6b's own thread. That is
   as fine as the passes are: 6a and 6b are each one batched call across the round's claims.
+  *(Batch 350, §104 OC2 and OC11: they take 20 claims a call, and a point follows each batch, so a
+  resume asks only for the claims not yet answered.)*
 - **A run left 'running' in another live process can be resumed from here.** Two processes would
   then write one record. Nothing in the record can tell a live run from an abandoned one, and
   RS1 says so in the listing instead of guessing.
@@ -9358,9 +9380,11 @@ which a sibling test caught first, was re-run against its own test and killed th
   the loop (through the pass's entry point since §99) and gets RO2's own ask, so a pass that never answers spends six
   calls at the default `max_json_retries: 2`. Whether the corrective recovers the measured model
   is not measured: the tests drive the real loop under a scripted provider.
-- **A reasoning-only reply cut off by the token limit is asked about the same way.**
+- ~~**A reasoning-only reply cut off by the token limit is asked about the same way.**
   `ModelResponse` carries no provider finish reason, and a step cut off mid-reasoning gets the
-  same ask, which is still a reasonable thing to ask.
+  same ask, which is still a reasonable thing to ask.~~ Closed in batch 289 (§104, OC4): the
+  response says when the ceiling cut it, and that ends the turn before the ask, which would have
+  spent another step the same way.
 
 ---
 

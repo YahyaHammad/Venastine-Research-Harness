@@ -38333,3 +38333,39 @@ one was the total test count README, AGENTS.md and ARCHITECTURE.md state, which 
 **Not done.** Nothing has run on a live provider, and nobody has judged a report written with it.
 
 The version is 0.3.59-b.1 (`synthesis-outline`).
+
+## Batch 366 -- §149 is built, and the roadmap's stale notes corrected (ROADMAP_v3 §149, ST45) (2026-12-23)
+
+**Asked for:** mark §149 built, and correct whatever else in the roadmap is out of date.
+
+**§149 is complete.** ST45 held the wiki's SSH setup for the release that ships `/ssh`. That was 0.3.46 (7dd08a6,
+2026-12-12), and the pages went live on 2026-12-20 (wiki commit ce8e716), read again for this batch. The index row,
+the section's opening, its register, README's Status and AGENTS.md's map say so. §60 is the one section of
+ROADMAP_v3 still to build. AGENTS.md's map also names §151, which batch 349 built and did not add.
+
+**Every section's gap register was read, 316 entries, and each one a later batch looked to have changed was checked
+against the code.** Ten had been. They are struck through or marked closed where the gap is gone, and corrected
+where only a figure moved:
+
+| entry | what changed it |
+|---|---|
+| §51, a fetched page readable past 65,536 bytes; §52 and §53, the 64 KB they rest on | batch 240 (§92): 200,000 characters of a page's text are held, and HTML and PDF downloads have bounds of their own |
+| §61, a stop during a retry's wait costs one more call | batch 284 (§102, MW4) |
+| §95, a reasoning-only reply the ceiling cut is asked again; §99, a cut JSON reply is corrected as malformed | batch 289 (§104) |
+| §98, 6a and 6b are one call each | batch 350 (§104, OC2 and OC11) |
+| §113, the corpus keeps a supplied file's first 20,000 characters | batch 324 (§106, SO1) |
+| §123, a nested repository's `.git` is not mounted read-only | batch 322 (§140, CD2), within bounds |
+| §135, a page fetched from arxiv.org is not paced | batches 313 and 323 (§136; §107, OA2) |
+
+**Eleven more said the wiki lacks something.** Read against the live pages, eight are closed (§102, §103, §104's
+stop, §105, §108, §109, §110, §113), one is half closed (§107: the key is described, `scholar_retry_base_delay_s`
+is not), and two still hold, for the `citations` tool and `research_claims_per_call`, which came in 0.3.51 while the
+pages are for 0.3.50. The pages in #359 describe both.
+
+**The feedback document's opening** said nothing in it was built but a list that left out §106, §113, §115 and §116.
+It says what is still open instead, which is the shorter list: SO4, DG3, LG4, §114, ME4 and QA3.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14342 passed, 158 skipped.
+Ruff and gitleaks are clean.
+
+No code changed. The version is 0.3.59-b.2 (`synthesis-outline`).

@@ -4,12 +4,11 @@
 researcher gave in a chat thread on 2026-11-18 and 2026-11-19 after running the harness against one
 OpenAI-compatible provider, plus the replies in the same thread. The researcher, the provider and its
 models are not named, and the researcher's words are paraphrased rather than quoted: the thread was a
-private conversation and this repository is public. Keep it that way in any edit. Except §101,
-§102, §103, §105, §108 and §109, which were accepted and built (batches 277, 284, 281, 280,
-282–283 and 348) and now live in `ROADMAP_v3.md`, §110's AD1 and AD2 (batch 285) and AD3 (batch 365), §107's OA1 and
-OA3 (batch 288), §104's OC1 (batch 289) and OC2 and OC3 (batch 350), §111's DG1 and DG2
-(batch 300), and §112's LG1, LG2 and LG3 (batches 351, 355 and 357), nothing here is built
-and **no decision below is locked**: every Design Decisions table is a proposal for the
+private conversation and this repository is public. Keep it that way in any edit. **Still open here:**
+§106's SO4, §111's DG3, §112's LG4, §114 (FP1–FP4), §115's ME4 and §116's QA3. Everything else was
+accepted and built, except §109's LC2 and LC4 (declined, and superseded by §124), and lives in
+`ROADMAP_v3.md` under the same number, which is the record; the index below says in which batches.
+**No decision below is locked**: every Design Decisions table is a proposal for the
 owner to accept, change or refuse, in the convention the three roadmaps already use. A section the owner
 accepts keeps its number; one refused is recorded as refused rather than renumbered, so `§N` keeps one
 meaning.
@@ -66,7 +65,7 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 
 **Measurement — before any of the above changes a number**
 
-- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326 its knock-out arms in batch 353 and its trial arms in batch 364, now in `ROADMAP_v3.md`; ME4 remains proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
+- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, its knock-out arms in batch 353 and its trial arms in batch 364, now in `ROADMAP_v3.md`; ME4 remains proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325, each as the owner shaped it: now `ROADMAP_v3.md` §116; QA3 still proposed here, gated on §115, where a study can try it since batch 364)** (the gap the researcher put first: no guidance on what questions the harness is good at, which models suit it, or what effort to choose. Documentation and two prompt sentences, the prompt half gated on §115)
 
 **Dependencies, read once.** §101–§105 are independent and small. §106 makes §112's graph cheap and
