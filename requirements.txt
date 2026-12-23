@@ -305,7 +305,15 @@ defusedxml==0.7.1
 # security fix, as it did for mcp 2.2.0 in batch 165. Exact, for defusedxml's
 # reason: a parser of hostile input is where a silent bump changes what is
 # refused.
-pypdf==6.21.4
+#
+# 7.4.2, batch 360, the owner's choice again, and four days old: 6.21.4 has
+# CVE-2026-150312 (fixed in 7.2.0), and the newest release two weeks old,
+# 7.3.1, still took 5.8 GB for a 59 KB file. 7.4.1 and 7.4.2 limit that.
+# The major version changes nothing this project calls. On BERT and Llama 2
+# it separates 292 pairs of words that 6.21.4 ran together, and joins 26
+# that 6.21.4 kept apart. What to re-measure when this moves: those papers,
+# and TestAPdfTakesMemoryInProportion.
+pypdf==7.4.2
 
 # ROADMAP_v3 §124 (KS1), batch 298, the owner's choice: the encrypted provider
 # store keeps its data key in the OS keystore -- Windows Credential Manager,
