@@ -6790,18 +6790,29 @@ the user grants in a dialog; the entry carries none, and the server has no code 
 
 | | the server's defaults | the entry |
 |---|---|---|
-| one page of the paper | 65,004 characters, cut to 49,998 | 43,690, whole |
+| one page of the paper | 65,004 characters, cut to 49,998 | 39,628, whole |
 | what the page says to read next | the paragraph after the UNCUT page, so the ones between are never read | the next paragraph |
 | requests to Zotero before the server answers | the whole library's list; one that took 9 s made connecting take 14.2 s of the 20 | none |
 
-So the entry sets `ZOTERO_MAX_FULLTEXT_CHARS` to 40000 and turns `ZOTERO_STARTUP_SYNC` off. At 40,000 a
-page reaches the model once: the structured copy does not fit beside the text and is dropped, with
+So the entry sets `ZOTERO_MAX_FULLTEXT_CHARS` to 36000 (40000 until batch 362) and turns
+`ZOTERO_STARTUP_SYNC` off. At 36,000 a page reaches the model once: the structured copy does not fit beside the text and is dropped, with
 a note. At 20,000 both copies fit and the model is sent every page twice.
 
-**Built:** the guide, the entry, and `tests/test_zotero_config.py` (15, offline): the entry is read by the
-harness's own parser, asks about every call, pins what it runs and carries no key; its page passes
-`_normalize` whole where the server's own does not; and the guide's copy, commands and tool names are
-the entry's. `tests/test_zotero_integration.py` (3, `integration`) runs the real server under the entry
+**What the review of the pull request changed** (batch 362, 2026-12-23), each point checked first:
+
+| point | what was seen |
+|---|---|
+| a launch asks PyPI again once `uvx`'s cached answer is stale | with the index out of reach `uvx` exited 2 after 16 s; with `--offline` it ran in 2 s. The entry carries `--offline` |
+| the setting counts paragraph text only | the pinned server (MCP SDK 2.4.0) writes compact JSON, about 28 characters a paragraph; SDK 2.3.0 indents, about 53. 200 paragraphs of 199 characters came to 46,050 at 40,000, whole, but the same length in quotes and backslashes, which JSON writes twice, was cut. 36,000 holds either form, and the guide's rule is now 14,000 less than `max_read_chars` |
+| every page carries the author list | whole at 500 authors, 37 of 40 paragraphs at 700, none at 3,000 |
+| two libraries share one saved list | the file's name holds no library, so the guide gives a group library its own `ZOTERO_CACHE_DIR` |
+| Zotero 8 and 9 report synced versions | with a version that does not move, as Zotero documents it, a paper added to the stand-in was not found, nor after a restart, and was once the folder was deleted |
+| the saved list holds more than names | abstracts, tags, DOIs, links, dates and collections; both documents say so |
+
+**Built:** the guide, the entry, and `tests/test_zotero_config.py` (27, offline): the entry is read by the
+harness's own parser, asks about every call, asks no package index, pins what it runs and carries no
+key; its page passes `_normalize` whole, compact or indented, where the server's own does not, and so
+does the guide's rule at lower bounds; and the guide's copy, commands and tool names are the entry's. `tests/test_zotero_integration.py` (3, `integration`) runs the real server under the entry
 against `tests/zotero_local_fixture.py`: the paper read to its last sentence with no paragraph missed,
 only `GET` seen after every tool was called, every tool offered to a research run's grant, and
 Zotero closed said in the answer.
@@ -6815,6 +6826,9 @@ Zotero closed said in the answer.
   wanted stays wanted. The guide says to put a paper a claim rests on in `supplied/`.
 - **A `fulltext_search` with many long matches can pass the bound** and is cut, with the note. Asking
   for fewer matches is the way round.
+- **A page can still be cut** when its text is mostly quotes and backslashes or its paper has several
+  hundred authors, and it still says to go on past the cut. The harness's note says it was cut; no
+  value of the setting covers every paper.
 - **The entry's page is sized for the shipped `max_read_chars`.** A user who lowers that must lower the
   page too; the guide says so and nothing checks it.
 - **Matching is by identifiers only.** A file named otherwise and holding no DOI or arXiv id on its

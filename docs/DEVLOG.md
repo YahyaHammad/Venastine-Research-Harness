@@ -38222,3 +38222,28 @@ this way is not in the run's corpus, so its quotes are not checked. Both are in 
 **Tests.** 15 offline in `tests/test_zotero_config.py`, and 3 marked `integration` that run the real
 server. Eight breakages of the entry and the guide, one at a time against a green
 control, were each caught.
+
+## Batch 362 -- what the review of the Zotero entry found (ROADMAP_v3 §113, WT4) (2026-12-23)
+
+**The owner's review of the pull request** raised six points on batch 361. All six were right about what a
+user would meet, and all are fixed. §113 has the table of what was seen for each.
+
+**The entry changed twice.** It now carries `--offline`: `uvx` asks PyPI again when its cached answer is
+stale, so a computer with no network got no server, and the guide's remedy failed the same way. And its
+page is 36,000 characters, not 40,000, with the guide's rule for a lower `max_read_chars` a fixed
+14,000 less instead of four fifths.
+
+**One figure in the review came from another version.** It was measured with MCP SDK 2.3.0, which indents
+a result; the pinned server resolves 2.4.0, which does not, and 200 short paragraphs fitted at 40,000.
+Text full of quotes and backslashes did not, so the page is smaller all the same, and the tests now
+write it both ways: batch 361's test had only the compact one.
+
+**The guide and PRIVACY.md now say** what the server saves (abstracts and tags among it), that two
+libraries need two folders, that Zotero 8 and 9 hide a paper just added, and that a paper with several
+hundred authors loses text.
+
+**Not done:** still no real Zotero. The Zotero 8 and 9 case was run on the stand-in, holding the version
+still as Zotero's documentation describes.
+
+**Tests.** 12 more in `tests/test_zotero_config.py` (27). Seven reverts of the entry, the guide and
+PRIVACY.md, one at a time against a green control, were each caught.
