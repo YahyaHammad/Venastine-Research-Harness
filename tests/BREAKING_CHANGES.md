@@ -15,6 +15,18 @@ other name.
 
 ---
 
+## A study's trial arms (batch 364, ROADMAP_v3 §115)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A pass's prompt built without the run's bundle** | `test_its_text_reaches_its_passes_and_nothing_else_changes`, `test_a_corrective_retry_is_given_it_too`, `test_every_batch_of_a_pass_is_given_it`, `test_every_ensemble_candidate_is_given_it` | ME11. A trial arm's words are on `RunAuthorization.pass_additions`, and `stream_deep_research_mode` hands them to `pass_prompt(addition=)`. A second place that builds a pass's prompt must pass them too, or a trial run loses its change there without a word |
+| **A new input to a pass, or one reworded** | `test_its_text_reaches_its_passes_and_nothing_else_changes`, `test_it_ends_as_a_fresh_run_of_the_arm_running_only_what_follows` | ME10. These compare whole inputs between two runs, so an input that differs from run to run (a time, a random id, an unsorted set) fails here first. That is a defect in the input, which also breaks a branch's claim to be the same run up to its boundary |
+| **A proposal shipped while its arm stays** | `test_no_arm_s_text_is_in_an_ordinary_prompt` | ME10. Move the words into the pass's own prompt file and take the arm out in the same change |
+| **`BRANCH_STAGES` gained Pass 0** | `test_a_run_keeps_a_point_at_every_branch_stage_it_reaches`, `test_where_it_branches_and_that_it_reruns_nothing_it_shares` | ME12. A pipeline cell keeps seven points, not six |
+| **The model table and the sweep count "one pass removed or one change added"** | `test_a_knock_out_run_is_in_no_row_and_is_counted`, `test_the_model_table_counts_it_out` | ME10. One count for both kinds of arm. Ask `trial_arms.study_arm`, which reads both |
+| **`study_run._knockout_cell` is now `_arm_cell`** | `test_it_waits_for_its_pipeline_run` | Batch 364. One runner for both kinds of arm |
+| **14473 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 90 of `test_trial_arms.py`, which has its own line in ARCHITECTURE.md's tree, 12 in `test_annotated_draft.py`, 12 in `test_lineage.py`, and the 27 of `test_zotero_config.py`, which main had first |
+
 ## A study's knock-out arms (batch 353, ROADMAP_v3 §115)
 
 | Change | Test | Fix |

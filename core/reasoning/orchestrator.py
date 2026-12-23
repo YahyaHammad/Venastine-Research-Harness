@@ -93,6 +93,7 @@ from core.reasoning import (
     lineage,
     run_settings,
     thin_evidence,
+    trial_arms,
     wanted_sources,
 )
 from core.reasoning.base import Claim, PipelineRun, resolve_by_id
@@ -1847,13 +1848,17 @@ def stream_deep_research_pipeline(
     # only -- no shell flag passes it -- and a resume keeps the arm the run
     # was started as. None is the whole pipeline.
     knock_out: str | None = None,
-    # (ME6) (parent run id, kept save point): a knock-out run that starts
+    # (ME6) (parent run id, kept save point): a study arm's run that starts
     # from that run as it stood at that boundary, as a new run.
     branch=None,
-    # (ME6) Called with (stage, point) at each boundary a knock-out arm may
+    # (ME6) Called with (stage, point) at each boundary a study's arm may
     # branch from (`knockout.BRANCH_STAGES`); a study's pipeline cell
     # keeps them. None keeps nothing.
     keep_points=None,
+    # (ME10) A study's trial arm, by name: the run goes with that one
+    # proposed change added, under `knock_out`'s rules, and tells no other
+    # pass. None is the pipeline as it ships.
+    trial: str | None = None,
 ):
     """The pipeline, as a generator of PipelineEvents (§22). The terminal
     `run_complete` event carries the finished PipelineRun.
@@ -1902,6 +1907,9 @@ def stream_deep_research_pipeline(
     `_Progress.checkpoint(done=...)`. That is the only place it is written,
     so it always names a boundary the run reached in full.
 
+    trial (ROADMAP_v3 §115, ME10-ME12) is a study's too:
+    core/reasoning/trial_arms.py says what each arm adds, to which passes.
+
     knock_out, branch and keep_points (ROADMAP_v3 §115, ME5-ME8) are a
     study's: core/reasoning/knockout.py says what each arm removes, and
     core/reasoning/study_run.py is their one caller. A removed pass's stage
@@ -1936,11 +1944,16 @@ def stream_deep_research_pipeline(
                          "mode it was started in")
     if knock_out is not None and knock_out not in knockout.BY_ARM:
         raise ValueError(f"there is no knock-out arm {knock_out!r}")
-    if knock_out is not None and scout:
-        raise ValueError("a scout is not a knock-out arm")
-    if branch is not None and (knock_out is None or resume is not None):
-        # §115 (ME6). A branch is a NEW knock-out run, never a resume.
-        raise ValueError("a branch starts a new knock-out run")
+    if trial is not None and trial not in trial_arms.BY_ARM:
+        raise ValueError(f"there is no trial arm {trial!r}")
+    if knock_out is not None and trial is not None:
+        raise ValueError("a run is one study arm: a knock-out or a trial")
+    if (knock_out is not None or trial is not None) and scout:
+        raise ValueError("a scout is not a study's arm")
+    if branch is not None and ((knock_out is None and trial is None)
+                               or resume is not None):
+        # §115 (ME6). A branch is a NEW run of an arm, never a resume.
+        raise ValueError("a branch starts a new run of a study's arm")
 
     # ROADMAP_v3 §98. A resume is prepared BEFORE the record is touched, so a
     # refusal leaves a failed run failed. `point` stays None for a new run,
@@ -1961,9 +1974,15 @@ def stream_deep_research_pipeline(
             raise resume_module.ResumeRefused(
                 f"it was started as the knock-out arm {started_as!r}, "
                 "which this build does not have")
-        if knock_out is not None and knock_out != started_as:
+        tried_as = point.trial if isinstance(point.trial, str) else None
+        if tried_as is not None and tried_as not in trial_arms.BY_ARM:
+            raise resume_module.ResumeRefused(
+                f"it was started as the trial arm {tried_as!r}, which this "
+                "build does not have")
+        if ((knock_out is not None and knock_out != started_as)
+                or (trial is not None and trial != tried_as)):
             raise ValueError("a resumed run keeps the arm it was started as")
-        knock_out = started_as
+        knock_out, trial = started_as, tried_as
         run = point.run
         user_query = run.user_query
     elif branch is not None:
@@ -1975,7 +1994,9 @@ def stream_deep_research_pipeline(
         run = PipelineRun(user_query=user_query)
     knock = knockout.BY_ARM.get(knock_out)
     run.knock_out = knock_out
-    if knock is not None:
+    on_trial = trial_arms.BY_ARM.get(trial)
+    run.trial = trial
+    if knock is not None or on_trial is not None:
         # §115 (ME8). Run as its study runs its pipeline cell, however it is
         # resumed: no §20 review, whose corrections would be a change the
         # full run beside it never had, and which can write the synthesis
@@ -1990,6 +2011,14 @@ def stream_deep_research_pipeline(
         """A pass's input, with the line a pass after a removed one is
         told (§115, ME7)."""
         return knockout.told(knock, pass_id, text)
+
+    def tried(pass_id: str, text: str) -> str:
+        """A pass's input, with what a trial arm adds to it, and the trace
+        line saying so (§115, ME11)."""
+        block, line = trial_arms.added_input(on_trial, pass_id, run)
+        if line:
+            run.log(line)
+        return f"{text}\n\n{block}" if block else text
 
     def done(stage: str, round_no: int = 0) -> bool:
         return point is not None and point.done(stage, round_no)
@@ -2023,6 +2052,10 @@ def stream_deep_research_pipeline(
         from core.approval import RunAuthorization
         authorization = RunAuthorization()
     authorization.corpus = corpus
+    # ROADMAP_v3 §115 (ME11). What a trial arm adds to its passes' prompts,
+    # on the bundle for the corpus's reason; `{}` for every other run, set
+    # rather than left, so a bundle used twice carries nothing over.
+    authorization.pass_additions = on_trial.additions if on_trial else {}
 
     # §45 (SQ2). Resolved ONCE, before Pass 0, so the warning about
     # running without one is the first thing the trace says rather than
@@ -2085,7 +2118,8 @@ def stream_deep_research_pipeline(
         authorization=authorization, review_enabled=subagent_review, review=review,
         ask=ask, unattended=unattended, scout=scout or resuming_scout,
         resume_point=point, max_rounds=MAX_RETRIES, json_retries=MAX_JSON_RETRIES,
-        knock_out=knock, branched_from=point.branched_from if point else None,
+        knock_out=knock, trial=on_trial,
+        branched_from=point.branched_from if point else None,
     )
     # Save settings with the status change, before the first model call.
     # A branch is a new run (§115, ME6), with a record of its own.
@@ -2130,12 +2164,12 @@ def stream_deep_research_pipeline(
         return snapshot(run, stage, round_no=round_no, flagged=batch,
                         effective_n=effective_n, pass1_threads=pass1_threads,
                         scout=scout, in_progress=in_progress,
-                        knock_out=knock_out)
+                        knock_out=knock_out, trial=trial)
 
     def keep(done_point: dict) -> None:
         """§115 (ME6). Hand a boundary's save point to `keep_points`, with
         the run it belongs to and how much of its trace was written then,
-        for a knock-out arm to branch from. Warned, never raised: like a
+        for a study's arm to branch from. Warned, never raised: like a
         resume point, it is an aid to a later run and no reason to fail
         this one."""
         if keep_points is None or done_point.get("stage") not in knockout.BRANCH_STAGES:
@@ -2313,9 +2347,16 @@ def stream_deep_research_pipeline(
                 knock, "the plan is the pipeline's first pass"
                 if knock.first == "Pass 0"
                 else "it was given no save point to branch from"))
+        if on_trial is not None and point is None:
+            run.log(trial_arms.fresh_line(
+                on_trial, "the plan is the pipeline's first pass"
+                if on_trial.first == "Pass 0"
+                else "it was given no save point to branch from"))
         if branch is not None:
-            run.log(knockout.branch_line(
-                knock, point.branched_from,
+            arm, arms = ((knock, knockout) if knock is not None
+                         else (on_trial, trial_arms))
+            run.log(arms.branch_line(
+                arm, point.branched_from,
                 resume_module.describe_stage(point.stage, point.round)))
         elif point is not None:
             run.log(resume_module.describe(point, provider_name, model))
@@ -2349,7 +2390,11 @@ def stream_deep_research_pipeline(
                                            done=mark("Pass 0"))
         if not done("Pass 0") and not removed("Pass 0"):
             run.plan = _parse_json_response((yield from _run_pass_with_json_retry("Pass 0", user_query, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 0"))))
-            yield from progress.checkpoint(f"Pass 0: plan produced ({len(run.plan.get('key_entities_or_subjects', []))} key entities anticipated).", done=mark("Pass 0"))
+            wrote = trial_arms.plan_line(on_trial, run.plan)
+            if wrote:
+                run.log(wrote)
+            yield from progress.checkpoint(f"Pass 0: plan produced ({len(run.plan.get('key_entities_or_subjects', []))} key entities anticipated).", done=(kept := mark("Pass 0")))
+            keep(kept)
 
         # --- Pass 1: initial generation (ensemble mode: N candidates) ---
         if not done("Pass 1") or resuming_scout:
@@ -2504,8 +2549,8 @@ def stream_deep_research_pipeline(
         # Code and OpenAlex, no model call, and only while scholar_lookup is
         # on (LG6): through the run's own lookup, so its key, pace, cache
         # and failure state are the ones Pass 3a's scoring then meets. No
-        # pass reads the record (LG7); lineage.json and the report's
-        # section are where it goes.
+        # pass reads the record (LG7), but for a study's `with-lineage` arm
+        # (§115, ME10); lineage.json and the report's section are where it goes.
         if scholar.enabled and not done("Lineage"):
             yield from _stage("Lineage")
             drafts = ([entry.get("text") for entry in run.candidates]
@@ -2716,7 +2761,7 @@ def stream_deep_research_pipeline(
             keep(kept)
         if not done("Pass 3c") and not removed("Pass 3c"):
             pass3c_input = f"Original query:\n{user_query}\n\nPreliminary plan:\n{json.dumps(run.plan)}"
-            run.completeness = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3c", told("Pass 3c", pass3c_input), model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 3c"))))
+            run.completeness = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3c", tried("Pass 3c", told("Pass 3c", pass3c_input)), model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 3c"))))
             yield from progress.checkpoint(
                 f"Pass 3c: coverage_score={run.completeness.get('coverage_score')}, "
                 f"{len(run.completeness.get('gaps', []))} gap(s) identified.",
@@ -3017,7 +3062,7 @@ def stream_deep_research_pipeline(
                 knockout.removed_line(knock, "Final synthesis"),
                 done=mark("Final synthesis"))
         if not done("Final synthesis") and not removed("Final synthesis"):
-            run.final_report = yield from _run_pass("Final synthesis", told("Final synthesis", _synthesis_input(run)), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Final synthesis"))
+            run.final_report = yield from _run_pass("Final synthesis", tried("Final synthesis", told("Final synthesis", _synthesis_input(run))), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Final synthesis"))
             yield from progress.checkpoint("Final synthesis complete.", done=mark("Final synthesis"))
 
         # --- §20: review, consent, correct ---

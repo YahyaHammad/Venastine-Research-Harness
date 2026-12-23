@@ -38252,3 +38252,49 @@ still as Zotero's documentation describes.
 
 **Tests.** 12 more in `tests/test_zotero_config.py` (27). Seven reverts of the entry, the guide and
 PRIVACY.md, one at a time against a green control, were each caught.
+
+## Batch 364 -- a study can try a proposed change before it ships (ROADMAP_v3 §115, ME10-ME14) (2026-12-23)
+
+**Asked for:** one of the open roadmap items. Three were offered, and the owner chose §115's trial arms. The
+number skips 361 to 363: an open pull request and a branch not yet merged use them.
+
+**The gap.** Four proposals were parked "behind §115" (§106 SO4, §110 AD3, §112 LG4, §116 QA3), and §115 had no arm
+that could try one. Each adds something to what a pass is told; a study could only run the pipeline whole, with a
+pass taken out, or not at all. So each waited on a measurement that needed it shipped first.
+
+**One of them could not be built as written.** LG4 has the plan see the citation lineage, and the lineage is made
+from the papers the draft read, after the plan. The owner was asked, and it became two arms: the plan writes
+searches in another field's words, or the completeness pass is given the lineage.
+
+**Decided with the owner:** those two arms; SO4 in the three passes that read sources; no pass told it is on
+trial, where a knock-out's are; and one new results line, the tokens an arm spent beside what the pipeline run
+spent on the same passes.
+
+**Built.** Five arms, off unless a case file names them, each starting from its case's pipeline run at the last
+save point before the first pass it changes. Their words are files of their own that no other run is given. Two
+problems shaped the rest. A pass's prompt is built again for every call, so the words travel on the bundle every
+call already carries, or a retry and a resume would have run without them. And a case is graded only when every arm
+has run, so an arm with nothing to change would have held its case back for good: it is recorded as not
+applicable, and a study that could never have a lineage is refused before it spends anything.
+
+**Nothing ships by this.** An ordinary run sends what it sent before: the tests compare every prompt and every
+input of a whole run against a trial's, byte for byte. Whether any of the five earns its place takes a study
+on a real provider and a person to grade it, and neither has happened.
+
+**Checked.** 114 new tests, 90 of them in `test_trial_arms.py`, which drives the real pipeline and the real
+prompts with only the model scripted. 55 guards were each broken in a throwaway copy: 53 were caught, and the two
+that were not were gaps in the tests, one of which had compared two empty strings. Both are filled, and all 55 are
+caught.
+
+The full suite with `AGENT_WORKSPACE` unset: 14286 passed, 160 skipped on Windows with Python 3.13. On Linux with
+3.11: 14373 passed, 71 skipped, 2 failed, both in `test_confine.py` and both the same on main in a virtual
+environment there. The first run on Windows failed one test, and only because the batch was committed by then: a
+pass may read the project's documents, the five prompt files are five more, and AGENTS.md states the number. Through
+the real command line, a study naming `with-lineage` with `scholar_lookup` off is refused and nothing is run. Ruff,
+both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+The version is 0.3.57-b.1 (`trial-arms`).
+
+**Main 0.3.58 came in before the push**, and with it batches 361 and 362, above. The test counts, the count of
+readable documents, the version, the roadmap's index rows and the place of these entries conflicted; no code did, and
+a branch keeps its version when it takes main in. The whole suite again: 14313 passed, 160 skipped on Windows with 3.13.

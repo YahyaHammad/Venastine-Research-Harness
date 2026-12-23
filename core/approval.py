@@ -146,3 +146,10 @@ class RunAuthorization:
     # reason -- every pass, retry and resume of the run carries it -- and
     # set by the orchestrator when it makes the corpus.
     corpus: Optional[object] = None
+    # ROADMAP_v3 §115 (ME11). pass id -> the text a study's trial arm adds to
+    # that pass's system prompt. On the bundle for `corpus`'s reason: every
+    # attempt, batch, retry and resume of a pass carries it, so none of them
+    # can run under a different prompt from the others. The orchestrator sets
+    # it, and it is empty for every run but a trial arm's. It authorises
+    # nothing.
+    pass_additions: dict = field(default_factory=dict)

@@ -34,6 +34,13 @@ removed pass, which the pipeline cell kept in the study's folder (ME6), so
 only the stages from there on run; with no such point it is a fresh run,
 and both its line and the record say which. Stopped part way, it is
 resumed as a pipeline cell is, still without its pass.
+
+A TRIAL CELL (ME10-ME14) is a research run with one proposed change added, and
+runs by every rule a knock-out cell does. `with-lineage` alone can have
+nothing to change: a study that names it is refused before anything is
+spent while `scholar_lookup` is off and a pipeline run is still to come, and a
+case whose pipeline run has no citation lineage gets a `not_applicable`
+cell instead of a run that would be the pipeline over again.
 """
 
 from __future__ import annotations
@@ -43,9 +50,10 @@ import logging
 import time
 from uuid import UUID
 
+import config
 from core import usage_view
 from core.loop import RunAgentLoop
-from core.reasoning import knockout, model_table, study
+from core.reasoning import knockout, model_table, study, trial_arms
 from core.reasoning.events import PipelineEvent
 from prompts import system_prompts
 
@@ -94,9 +102,9 @@ def run(st: study.Study, *, provider_name: str, model: str, effort=None,
     todo = study.missing_cells(st, state)
     total = len(st.cases) * len(st.arms)
     if not todo:
-        yield _line(f"Study {st.name}: all {total} cell(s) have run; "
-                    "--study packet makes the grading packet.")
+        yield _line(_all_run(st, state))
         return
+    _refuse_a_lineage_that_cannot_be(st, state)
     yield _line(f"Study {st.name}: {len(todo)} of {total} cell(s) to run.")
     skipped = 0
     for case, arm in todo:
@@ -108,8 +116,8 @@ def run(st: study.Study, *, provider_name: str, model: str, effort=None,
                 write_artifacts=write_artifacts, provider_name=provider_name,
                 model=model, effort=effort, ensemble_mode=ensemble_mode,
                 ensemble_n=ensemble_n, activity=activity)
-        elif arm in knockout.BY_ARM:
-            ran = yield from _knockout_cell(
+        elif arm in study.RUN_ARMS:
+            ran = yield from _arm_cell(
                 st, state, case, arm, pipeline=pipeline,
                 write_artifacts=write_artifacts, ensemble_mode=ensemble_mode,
                 ensemble_n=ensemble_n, activity=activity)
@@ -122,8 +130,32 @@ def run(st: study.Study, *, provider_name: str, model: str, effort=None,
         yield _line(f"Study {st.name}: {left} cell(s) could not run "
                     f"({skipped} skipped above); --study status lists them.")
     else:
-        yield _line(f"Study {st.name}: all {total} cell(s) have run; "
-                    "--study packet makes the grading packet.")
+        yield _line(_all_run(st, state))
+
+
+def _all_run(st, state) -> str:
+    apart = sum(study.not_applicable(state, case.id, arm)
+                for case in st.cases for arm in st.arms)
+    total = len(st.cases) * len(st.arms)
+    return (f"Study {st.name}: all {total} cell(s) have run"
+            + (f", {apart} of them not applicable" if apart else "")
+            + "; --study packet makes the grading packet.")
+
+
+def _refuse_a_lineage_that_cannot_be(st, state) -> None:
+    """Refuse a study that names `with-lineage` with `scholar_lookup` off and
+    a pipeline cell not yet started (ME14). Those runs would have no
+    citation lineage, so the arm would have nothing to change in any of
+    them, and the study would say so only after paying for them."""
+    if trial_arms.WITH_LINEAGE not in st.arms or config.SCHOLAR_LOOKUP:
+        return
+    if any(study.cell(state, case.id, study.PIPELINE) is None for case in st.cases):
+        raise study.StudyError(
+            f"The {trial_arms.WITH_LINEAGE} arm needs the citation lineage, "
+            "which a run builds only while scholar_lookup is on, and it is "
+            "off. Set scholar_lookup: true in config.yaml before the pipeline "
+            f"runs, or take {trial_arms.WITH_LINEAGE} out of the case file's "
+            "arms. Nothing was run.")
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +173,7 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
     resume = None
 
     def keep(stage, point):
-        # ROADMAP_v3 §115 (ME6): for a knock-out arm to branch from.
+        # ROADMAP_v3 §115 (ME6): for a study's arm to branch from.
         study.keep_point(st, case.id, stage, point)
     if found and found.get("run_id"):
         stored = _stored_run(load_pipeline_run, found["run_id"])
@@ -227,8 +259,8 @@ def _stored_run(load, run_id: str):
 
 
 def _complete_pipeline(st, state, key, case, run_id: str) -> None:
-    """Record a run cell -- the pipeline's or a knock-out arm's -- as
-    complete, keeping what its entry already says."""
+    """Record a run cell -- the pipeline's, or an arm's -- as complete,
+    keeping what its entry already says."""
     entry = dict(state["cells"].get(key) or {})
     entry.update(status="complete", run_id=run_id, finished_at=study.now(),
                  question_sha256=study.question_digest(case.question))
@@ -237,17 +269,34 @@ def _complete_pipeline(st, state, key, case, run_id: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# The knock-out arms (ROADMAP_v3 §115, ME5-ME9)
+# The knock-out and trial arms (ROADMAP_v3 §115, ME5-ME14)
 # ---------------------------------------------------------------------------
 
-def _knockout_cell(st, state, case, arm, *, pipeline, write_artifacts,
-                   ensemble_mode, ensemble_n, activity):
-    """Run one knock-out cell; returns whether it ran (False when its
-    case's pipeline run is not there to match, which is said why)."""
+def _nothing_to_change(arm: str, record: dict) -> str | None:
+    """Why `arm` would change nothing in a case whose pipeline run is
+    `record`, or None. A run's last save point holds the lineage it built."""
+    if arm != trial_arms.WITH_LINEAGE:
+        return None
+    lineage = (record.get("resume") or {}).get("lineage")
+    if isinstance(lineage, dict) and lineage.get("seeds"):
+        return None
+    return ("its pipeline run has no citation lineage: scholar_lookup was off, "
+            "or OpenAlex has no record of a paper that run read or cited")
+
+
+def _arm_cell(st, state, case, arm, *, pipeline, write_artifacts,
+              ensemble_mode, ensemble_n, activity):
+    """Run one knock-out or trial cell; returns whether it ran (False when
+    its case's pipeline run is not there to match, which is said why)."""
     from core.reasoning.pipeline_storage import load_pipeline_run
     from core.reasoning.resume import ResumeRefused, describe_stage
 
-    knock = knockout.BY_ARM[arm]
+    if arm in knockout.BY_ARM:
+        how, named = knockout.BY_ARM[arm], {"knock_out": arm}
+        before = how.what
+    else:
+        how, named = trial_arms.BY_ARM[arm], {"trial": arm}
+        before = f"{how.first}, the first pass it changes"
     key = study.cell_key(case.id, arm)
     pipeline_cell = study.cell(state, case.id, study.PIPELINE)
     if not study.is_complete(state, case.id, study.PIPELINE):
@@ -270,6 +319,16 @@ def _knockout_cell(st, state, case, arm, *, pipeline, write_artifacts,
                     "and effort to match.")
         return False
     provider_name, model, effort = setup
+    why = _nothing_to_change(arm, record)
+    if why is not None:
+        state["cells"][key] = {
+            "status": study.NOT_APPLICABLE, "reason": why,
+            "pipeline_run": parent, "finished_at": study.now(),
+            "question_sha256": study.question_digest(case.question)}
+        study.save_state(st, state)
+        yield _line(f"Study {st.name}: case {case.id}, arm {arm} does not apply: "
+                    f"{why}. The case is graded without it.")
+        return True
 
     found = study.cell(state, case.id, arm)
     resume = None
@@ -309,11 +368,11 @@ def _knockout_cell(st, state, case, arm, *, pipeline, write_artifacts,
             ensemble_mode=ensemble_mode, ensemble_n=ensemble_n,
             authorization=None, review=None, subagent_review=False,
             effort=effort, activity=activity, resume=resume_id, ask=None,
-            unattended=True, knock_out=arm, branch=branch)
+            unattended=True, branch=branch, **named)
 
     branch = None
     if resume is None:
-        chosen = knock.branch_point(study.kept_points(st, case.id, parent))
+        chosen = how.branch_point(study.kept_points(st, case.id, parent))
         if chosen is not None:
             stage, point = chosen
             branch = (parent, point)
@@ -323,9 +382,9 @@ def _knockout_cell(st, state, case, arm, *, pipeline, write_artifacts,
         else:
             yield _line(f"Study {st.name}: case {case.id}, arm {arm} is a fresh "
                         "run: " + ("the plan is the first pass"
-                                   if knock.first == "Pass 0" else
+                                   if how.first == "Pass 0" else
                                    f"pipeline run {parent[:8]} kept no save "
-                                   f"point before {knock.what}") + ".")
+                                   f"point before {before}") + ".")
         started(branch)
     try:
         run = yield from _pipeline_events(st, state, key, case,

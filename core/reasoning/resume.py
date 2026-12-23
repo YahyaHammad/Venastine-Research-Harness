@@ -182,6 +182,9 @@ class ResumePoint:
     # as, or None. A resume goes on without the same pass, as a scout goes
     # on as one; core/reasoning/knockout.py names the arms.
     knock_out: Optional[str] = None
+    # (ME10) The trial arm it was started as, or None, kept the same way;
+    # core/reasoning/trial_arms.py names them.
+    trial: Optional[str] = None
     # (ME6) The run a branch starts from, for its first line; None for a
     # resume, which picks its own run up.
     branched_from: Optional[str] = None
@@ -226,7 +229,8 @@ class ResumePoint:
 def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
              flagged=(), effective_n: int = 0, pass1_threads=(),
              scout: bool = False, in_progress: Optional[dict] = None,
-             knock_out: Optional[str] = None) -> dict:
+             knock_out: Optional[str] = None,
+             trial: Optional[str] = None) -> dict:
     """The resume point the orchestrator saves at the end of `stage`
     (RS2). Everything a later stage reads that is not already in a
     column, plus the claims themselves: claims_json is also written on the
@@ -262,6 +266,8 @@ def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
         # §115 (ME8). Absent from a point an older build wrote: the whole
         # pipeline.
         "knock_out": knock_out,
+        # §115 (ME10). Absent the same way: no change on trial.
+        "trial": trial,
     }
 
 
@@ -494,7 +500,9 @@ def _from_point(record: dict, point: dict) -> ResumePoint:
         scout=point.get("scout") is True,
         in_progress=_in_progress_from(point.get("in_progress")),
         knock_out=(point.get("knock_out")
-                   if isinstance(point.get("knock_out"), str) else None))
+                   if isinstance(point.get("knock_out"), str) else None),
+        trial=(point.get("trial")
+               if isinstance(point.get("trial"), str) else None))
     by_id = {c.id: c for c in run.claims}
     resume.flagged = [by_id[i] for i in point.get("flagged") or () if i in by_id]
     _restore_pass1(resume, record)
@@ -622,7 +630,7 @@ def prepare(run_id) -> ResumePoint:
 
 
 def branch(parent_id, kept: dict) -> ResumePoint:
-    """A knock-out run's start (ROADMAP_v3 §115, ME6): run `parent_id` as it
+    """A study arm's start (ROADMAP_v3 §115, ME6, ME12): run `parent_id` as it
     stood at the boundary `kept` was saved at, for a NEW run to go on from.
 
     `kept` is a save point the parent's pipeline cell kept (`snapshot`'s
@@ -655,7 +663,7 @@ def branch(parent_id, kept: dict) -> ResumePoint:
                             f"{uid} than its record holds")
     cut = dict(record, trace=trace[:trace_length], pass_threads=passes[:threads],
                usage={})
-    point = dict(kept, in_progress=None, knock_out=None)
+    point = dict(kept, in_progress=None, knock_out=None, trial=None)
     resume = _from_point(cut, point)
     resume.run.run_id = None
     resume.pending = None

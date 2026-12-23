@@ -92,7 +92,7 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             roster: list, scorer, source_scoring: dict, confidence: dict, scholar_enabled: bool,
             authorization, review_enabled: bool, review, ask, unattended: bool, scout: bool,
             resume_point, max_rounds: int, json_retries: int, knock_out=None,
-            branched_from: str | None = None) -> dict:
+            trial=None, branched_from: str | None = None) -> dict:
     from core.client import embedding_origin
     from tools.registry import registry
 
@@ -157,6 +157,10 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         # this key as the difference.
         from core.reasoning import knockout
         settings["knock_out"] = knockout.settings(knock_out)
+    if trial is not None:
+        # §115 (ME10), by the same rule.
+        from core.reasoning import trial_arms
+        settings["trial"] = trial_arms.settings(trial)
     attempt = {
         "id": str(uuid4()),
         # ROADMAP_v3 §115 (ME6). A branch starts after a stage another run
