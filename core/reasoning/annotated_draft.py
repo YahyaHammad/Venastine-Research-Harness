@@ -386,6 +386,79 @@ def _counts(claims, unplaced: int) -> str:
     return line
 
 
+def _placements(claims, drafts, parsed):
+    """(claim's position in `claims`, draft index, start, end) for every place
+    a claim was made, claim by claim. In ensemble mode a claim is looked for
+    in the candidates that asserted it, and in every one when none is named."""
+    ensemble = drafts[0][2] is not None
+    hints = [0] * len(drafts)
+    for order, claim in enumerate(claims):
+        wanted = set(claim.asserted_by_candidates or ()) if ensemble else set()
+        for index, (_, _, number) in enumerate(drafts):
+            if wanted and number not in wanted:
+                continue
+            placed = parsed[index].place(claim.source_span, hints[index])
+            if placed is None:
+                continue
+            start, end = placed
+            hints[index] = start
+            yield order, index, start, end
+
+
+#: A heading as a draft writes one: Markdown's, or a line that is bold and
+#: nothing else, which models use for the same thing.
+_DRAFT_HEADING = re.compile(
+    r"^ {0,3}(?:#{1,6}[ \t]+\S.*|\*\*[^*\n]+\*\*:?[ \t]*)$", re.MULTILINE)
+_MAX_HEADING = 200
+
+
+def outline(run) -> tuple[str, int, int]:
+    """(the outline of `run`'s draft, its headings, the claims it places), for
+    a study's `with-outline` arm (ROADMAP_v3 §115, ME10; §110, AD3).
+
+    Each draft's headings in order, and under each the ids of the claims made
+    there, in the order the draft makes them, placed as the marks above are.
+    A heading inside a code block is not one. A claim no draft places is
+    listed at the end, so the reader of the outline has every claim's id."""
+    claims = list(run.claims or [])
+    drafts = _drafts(run)
+    parsed = [_Draft(text) for _, text, _ in drafts]
+    made: list[list] = [[] for _ in drafts]
+    placed = set()
+    for order, index, start, _end in _placements(claims, drafts, parsed):
+        made[index].append((start, order))
+        placed.add(order)
+
+    def ids(orders) -> str:
+        return ", ".join(_one_line(claims[order].id) for order in orders) or "none"
+
+    out, total = [], 0
+    for index, (_, text, number) in enumerate(drafts):
+        fences = _fenced_lines(text)
+        headings = [(m.start(), _one_line(m.group())[:_MAX_HEADING])
+                    for m in _DRAFT_HEADING.finditer(text)
+                    if not any(a <= m.start() < b for a, b in fences)]
+        total += len(headings)
+        here = sorted(made[index])
+        if number is not None:
+            out += [f"Candidate {number}:", ""]
+        if not headings:
+            out += ["The draft has no headings. Its claims, in the order it "
+                    f"makes them: {ids(order for _, order in here)}", ""]
+            continue
+        before = [order for start, order in here if start < headings[0][0]]
+        if before:
+            out += [f"Before the first heading: {ids(before)}", ""]
+        ends = [start for start, _ in headings[1:]] + [len(text) + 1]
+        for (start, heading), end in zip(headings, ends):
+            out += [heading, "Claims: " + ids(
+                order for at, order in here if start <= at < end), ""]
+    unplaced = [order for order in range(len(claims)) if order not in placed]
+    if unplaced:
+        out += [f"Not placed in the draft: {ids(unplaced)}", ""]
+    return "\n".join(out).rstrip("\n"), total, len(placed)
+
+
 def render(run, style: str | None = None, weights: dict | None = None) -> str:
     """The annotated draft of `run`, as Markdown (AD1).
 
@@ -405,20 +478,10 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
     fences = [_fenced_lines(text) for _, text, _ in drafts]
     marks: list[dict] = [{} for _ in drafts]
     first_seen: dict[int, tuple[int, int]] = {}
-    hints = [0] * len(drafts)
-    for order, claim in enumerate(claims):
-        wanted = set(claim.asserted_by_candidates or ()) if ensemble else set()
-        for index, (_, _, number) in enumerate(drafts):
-            if wanted and number not in wanted:
-                continue
-            placed = parsed[index].place(claim.source_span, hints[index])
-            if placed is None:
-                continue
-            start, end = placed
-            hints[index] = start
-            at = _mark_point(drafts[index][1], end, fences[index])
-            marks[index].setdefault(at, []).append(_mark(claim))
-            first_seen.setdefault(order, (index, start))
+    for order, index, start, end in _placements(claims, drafts, parsed):
+        at = _mark_point(drafts[index][1], end, fences[index])
+        marks[index].setdefault(at, []).append(_mark(claims[order]))
+        first_seen.setdefault(order, (index, start))
 
     titles = {}
     for document in getattr(run, "source_documents", None) or []:

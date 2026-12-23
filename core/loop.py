@@ -474,6 +474,16 @@ def clear_refs(memory: ConversationMemory) -> int:
     return len(refs)
 
 
+def _pass_addition(authorization, pass_id: str) -> dict:
+    """What a study's trial arm adds to `pass_id`'s prompt, as `pass_prompt`
+    takes it (ROADMAP_v3 §115, ME11), and {} for every other run, which
+    then calls it exactly as it did before there were trial arms. Only text
+    is an addition: a stand-in bundle answers every attribute."""
+    additions = getattr(authorization, "pass_additions", None)
+    text = additions.get(pass_id) if isinstance(additions, dict) else None
+    return {"addition": text} if isinstance(text, str) and text else {}
+
+
 def _authorization_kwargs(authorization) -> dict:
     """Unpack a RunAuthorization into _run()'s primitives.
 
@@ -2820,7 +2830,8 @@ class RunAgentLoop:
             # be told to spawn a subagent it will not be given.
             _callable_only, _granted = advertisement_facts(authorization)
             system_prompt = system_prompts.pass_prompt(
-                pass_id, callable_only=_callable_only, granted=_granted)
+                pass_id, callable_only=_callable_only, granted=_granted,
+                **_pass_addition(authorization, pass_id))
             response = None
             for event in RunAgentLoop._run(
                 memory, system_prompt, provider_name, model, context,

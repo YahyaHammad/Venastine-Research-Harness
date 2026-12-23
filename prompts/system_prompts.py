@@ -129,6 +129,20 @@ BASELINE_INSTRUCTION_SOURCE = (
 BASELINE_PUSH_FILE = "agent_baseline_push.md"
 
 
+# ROADMAP_v3 §115 (ME10, ME11). What each of a study's trial arms adds to
+# the prompt of the passes it changes: a proposed change, worded as it would
+# ship, which no run but that arm's is given (core/reasoning/trial_arms.py
+# says which passes, and pass_prompt() takes it as `addition`). Kept apart from
+# passes_prompts, so what an ordinary pass is told cannot come to include one.
+TRIAL_FILES = {
+    "with-wider-queries": "trials/with-wider-queries.md",
+    "with-whole-sources": "trials/with-whole-sources.md",
+    "with-pages-at-once": "trials/with-pages-at-once.md",
+    "with-lineage": "trials/with-lineage.md",
+    "with-outline": "trials/with-outline.md",
+}
+
+
 def _prompt_text(filename: str) -> str:
     current_dir = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(current_dir, filename), encoding="utf-8") as file:
@@ -158,6 +172,7 @@ def get_system_prompts() -> dict:
 
 passes_prompts = get_system_prompts()
 BASELINE_PUSH = _prompt_text(BASELINE_PUSH_FILE)
+TRIAL_PROMPTS = {arm: _prompt_text(name) for arm, name in TRIAL_FILES.items()}
 
 
 def with_skill_catalog(base_prompt: str, active=None) -> str:
@@ -334,13 +349,20 @@ def with_catalogs(base_prompt: str, active_skills=None, context=None,
 
 
 def pass_prompt(pass_id: str, callable_only: bool = False,
-                granted=None) -> str:
+                granted=None, addition: str | None = None) -> str:
     """A research pass's system prompt with the catalogs it can use.
 
     BOTH the pass entry point (loop.stream_deep_research_mode) and the §3
     JSON-retry path (orchestrator) must go through here so the catalogs
     cannot diverge between an original attempt and its retry -- and
     since #68 that includes the two facts, or a retry would see a
-    different tool set than the attempt it is correcting."""
-    return with_catalogs(passes_prompts[pass_id],
+    different tool set than the attempt it is correcting.
+
+    `addition` is what a study's trial arm adds to this pass (ROADMAP_v3
+    §115, ME11), at the end of the pass's own prompt, which is where the
+    text would stand if the change were kept: before the catalogs."""
+    base = passes_prompts[pass_id]
+    if addition:
+        base = f"{base}\n\n{addition}"
+    return with_catalogs(base,
                          callable_only=callable_only, granted=granted)

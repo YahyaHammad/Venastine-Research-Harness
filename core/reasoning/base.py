@@ -250,6 +250,9 @@ class PipelineRun:
     # column: the settings and every resume point carry it (ME8); the
     # output writer and the shown report read it here.
     knock_out: Optional[str] = None
+    # (ME10) And the trial arm it is (core/reasoning/trial_arms.py), or None
+    # for the pipeline as it ships.
+    trial: Optional[str] = None
     final_report: str = ""
     # ROADMAP_v3 §108 (PW5): the run's calls, tokens and wall time, by pass
     # and then by model -- `usage_view.RunUsage.to_dict`'s form, refreshed

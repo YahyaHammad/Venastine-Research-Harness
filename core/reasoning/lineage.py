@@ -1041,6 +1041,81 @@ def field_section(record) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _brief(work: dict) -> dict:
+    """A work as `summary` names it. No link: the DOI is what the citations
+    tool takes, and a title is what a search takes."""
+    told = {"title": work.get("title") or f"OpenAlex work {work.get('id')}"}
+    for key in ("year", "venue", "doi"):
+        if work.get(key):
+            told[key] = work[key]
+    if work.get("retracted"):
+        told["retracted"] = True
+    return told
+
+
+def summary(record) -> dict:
+    """The lineage as a study's `with-lineage` arm hands it to Pass 3c
+    (ROADMAP_v3 §115, ME10; §112, LG4), or {} when there is none to hand over:
+    the lookup was off, or OpenAlex knew no paper the run read or cited.
+
+    Data for a model rather than the report's prose, and the same facts: the
+    run's papers, whether they are one literature, the lines of work around
+    them and the works their field cites. Bounded by the caps the record was
+    built under, so it lists as many lines as the report does, and like the
+    report it says how many papers and lines it leaves out: a pass asked
+    what is missing must not take a cut list for a whole one."""
+    seeds = (record or {}).get("seeds") or []
+    if not seeds:
+        return {}
+    works = record.get("works") or {}
+
+    def brief(key):
+        return _brief(works.get(key) or {"id": key})
+
+    held = record.get("literatures") or {}
+    groups = held.get("groups") or []
+    if held.get("status") == ONE_PAPER:
+        one = "only one paper, so there is nothing to compare"
+    elif held.get("status") != COMPARED or _placed(held) < 2:
+        one = "not known: too little of what is around them could be read"
+    elif len(groups) > 1:
+        one = f"{len(groups)} groups whose citations hardly overlap"
+    elif held.get("bridges"):
+        one = "one connected literature, held together by one work"
+    else:
+        one = "one connected literature"
+    told = {"papers": [brief(seed["id"]) for seed in seeds],
+            "are_they_one_literature": one}
+    unlisted = (record.get("candidates") or 0) - len(seeds)
+    if unlisted > 0:
+        told["papers_read_or_cited_and_not_listed"] = unlisted
+    if len(groups) > 1:
+        told["groups"] = [[brief(key)["title"] for key in group]
+                          for group in groups]
+    if held.get("not_placed") and _placed(held) >= 2:
+        told["papers_with_too_little_around_them_to_compare"] = [
+            brief(key)["title"] for key in held["not_placed"]]
+    nearby_held = record.get("nearby") or {}
+    if nearby_held.get("status") == COMPARED:
+        lines = nearby_held.get("groups") or []
+        shown = lines[:max(0, (record.get("caps") or {}).get("nearby_groups") or 0)]
+        told["lines_of_work"] = [{
+            "topics": [topic["name"] for topic in group.get("topics") or ()],
+            "works": len(group["works"]),
+            "works_that_are_this_runs_papers": len(group["papers"]),
+            "most_cited_within_it": [brief(example["id"])
+                                     for example in group["examples"]],
+        } for group in shown]
+        if len(lines) > len(shown):
+            told["smaller_lines_of_work_not_listed"] = len(lines) - len(shown)
+    told["cited_by_their_field_and_not_by_them"] = [
+        {**brief(entry.get("id")), "citing_works": entry.get("citers")}
+        for entry in record.get("field") or ()]
+    if record.get("status") == STOPPED:
+        told["partial"] = "OpenAlex stopped answering part way"
+    return told
+
+
 def with_section(report: str, record) -> str:
     """`report` with the section after it, once: a resumed run reaches this
     again with the section already on a stored report."""

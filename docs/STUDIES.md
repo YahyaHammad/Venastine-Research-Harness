@@ -21,7 +21,8 @@ nothing.
 
 This is ROADMAP_v3 §115's third instrument (ME3). It covers the case file,
 the runner, the agent baselines, the arms that remove one pass at a time
-(ME5-ME9), and blind grading. Not built yet: a model that grades.
+(ME5-ME9), the arms that add one proposed change (ME10-ME14), and blind
+grading. Not built yet: a model that grades.
 
 ## The case file
 
@@ -79,6 +80,30 @@ arms: everything after them reads what they wrote.
 
 ```yaml
 arms: [pipeline, without-grounding, without-revision]
+```
+
+#### Trial arms: the pipeline with one proposed change
+
+Each of these is a research run with one change added that the project has
+proposed and not shipped, to see whether a grader can tell the difference.
+No other run has any of them. Each is off unless `arms` names it, and each
+needs `pipeline`, which is the arm to read it against.
+
+| arm | what it adds | to |
+|---|---|---|
+| `with-wider-queries` | the plan also writes three to six searches in the words another field would use, and the draft is given them with the plan | Pass 0 |
+| `with-whole-sources` | the draft is told to read whole sources, and to search for a citation rather than recall it | Pass 1 |
+| `with-pages-at-once` | the passes that read sources are told to ask for a long document's pages in one reply, not one page a reply | Passes 1, 3a and 6b |
+| `with-lineage` | the completeness pass is given the run's citation lineage and asked what is missing from it | Pass 3c |
+| `with-outline` | the final synthesis is given the draft's headings, with the claims made under each | Final synthesis |
+
+`with-lineage` needs `scholar_lookup: true` in `config.yaml`, because a run
+builds its lineage only while that is on.
+
+The words each arm adds are in `prompts/trials/`, one file an arm.
+
+```yaml
+arms: [pipeline, with-pages-at-once, with-outline]
 ```
 
 ### The rubric
@@ -145,9 +170,22 @@ same command goes on from where it stopped.
   line such as "This run was made without Pass 3a, grounding: ...". So a
   knock-out arm measures the pass and the telling together, and a model
   that was told may say so in its report (see blinding, below).
-- A knock-out cell is skipped, with the reason, when its pipeline run has
-  not finished, is gone from the run store, or ran on more than one main
-  model.
+- **A trial cell** runs by the same rules: on its pipeline run's setup,
+  branched from that run's last save point before the first pass it
+  changes, resumed when stopped. `with-wider-queries` changes the first
+  pass, so it is always a fresh run.
+- **No pass is told it is on trial**, unlike a knock-out: only the passes in
+  the table are given anything, and what they are given is what they would
+  be given if the change shipped.
+- `with-lineage` has nothing to add where the pipeline run has no citation
+  lineage: OpenAlex may have no record of a paper that run read or cited.
+  Its cell is then **not applicable**. No run is made, and the case is
+  graded without it. A study that names this arm while `scholar_lookup` is
+  off is refused before anything runs, unless every pipeline cell has
+  already started.
+- A knock-out or trial cell is skipped, with the reason, when its pipeline
+  run has not finished, is gone from the run store, or ran on more than one
+  main model.
 
 The agent baseline's prompt is `prompts/agent_baseline.md`. Each cell
 records a digest of the prompts it ran with.
@@ -171,7 +209,8 @@ arm stays in `state.json`.
 - `grades.csv` has a row per answer for the grader to fill in. A cell left
   empty is not graded; `note` is free text.
 - A case goes in a packet whole, every arm at once, once every arm has
-  run. A case whose answers have all been graded is not sent again.
+  run. A case whose answers have all been graded is not sent again. An arm
+  that does not apply to a case is not waited for.
 
 **Blinding is partial.** The packet removes what the harness adds to a
 pipeline report: the "Where the evidence is thin" and "Sources it could
@@ -204,13 +243,19 @@ venastine --study results my-cases.yaml
 By arm: cells run and graded, each rubric question's answers counted (and
 a mean for a numeric scale), the tokens a cell spent, for the agent arms
 the share of the matched budget spent and how each ended, and for a
-knock-out arm how many of its cells branched. A branched cell's tokens
-are only what it spent after the branch. Nothing is sent.
+knock-out or trial arm how many of its cells branched. A branched cell's
+tokens are only what it spent after the branch. Nothing is sent.
 
-A knock-out run is kept out of what reads every run: `--compare-runs`
-refuses to set it beside a full run, the model table leaves it out, and
-so does the confidence sweep unless you name it. Each says how many it
-left out.
+So a trial arm has one more line, which does compare: **the same passes**.
+It gives the input and output tokens the arm's cells spent, beside what
+their pipeline runs spent on those same passes. For `with-pages-at-once`,
+which is meant to cost less, that line is the result as much as the grades
+are.
+
+A knock-out or trial run is kept out of what reads every run:
+`--compare-runs` refuses to set it beside a full run, the model table
+leaves it out, and so does the confidence sweep unless you name it. Each
+says how many it left out.
 
 ## The held-out half
 
@@ -225,5 +270,8 @@ it for the end.
 Every case runs the whole pipeline, which can take hours, and each agent
 arm can spend as much again. A knock-out arm that branches costs only the
 stages after its pass's boundary: `without-synthesis` makes no model call
-at all, and `without-grounding` runs nearly the whole pipeline again. Questions whose answers predate the model's
-training measure its memory, not its research.
+at all, and `without-grounding` runs nearly the whole pipeline again. Of the
+trial arms, `with-outline` makes one model call, `with-lineage` runs from
+Pass 3c on, and the other three run the draft again, which is where most of a
+run's cost is. Questions whose answers predate the model's training measure
+its memory, not its research.

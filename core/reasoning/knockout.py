@@ -66,16 +66,23 @@ class KnockOut:
     def branch_point(self, kept: dict):
         """(stage, point) of the newest kept save point before the removed
         pass, or None: a fresh run. `kept` maps a stage to its point."""
-        from core.reasoning.resume import position
-        limit = position(_stage(self.first), 0)
-        usable = [(position(stage, int(point.get("round") or 0)), stage, point)
-                  for stage, point in (kept or {}).items()
-                  if stage in BRANCH_STAGES and isinstance(point, dict)
-                  and position(stage, 0) < limit]
-        if not usable:
-            return None
-        _where, stage, point = max(usable, key=lambda item: item[0])
-        return stage, point
+        return newest_point_before(self.first, kept)
+
+
+def newest_point_before(pass_id: str, kept: dict):
+    """(stage, point) of the newest kept save point before `pass_id`, or
+    None when none was kept (ME6). The trial arms start by the same rule
+    (trial_arms.py, ME12)."""
+    from core.reasoning.resume import position
+    limit = position(_stage(pass_id), 0)
+    usable = [(position(stage, int(point.get("round") or 0)), stage, point)
+              for stage, point in (kept or {}).items()
+              if stage in BRANCH_STAGES and isinstance(point, dict)
+              and position(stage, 0) < limit]
+    if not usable:
+        return None
+    _where, stage, point = max(usable, key=lambda item: item[0])
+    return stage, point
 
 
 def _stage(pass_id: str) -> str:
@@ -119,10 +126,12 @@ KNOCK_OUTS = (
 BY_ARM = {knock.arm: knock for knock in KNOCK_OUTS}
 ARMS = tuple(BY_ARM)
 
-#: The boundaries a pipeline cell keeps a save point at, for a knock-out
-#: arm to branch from (ME6): the last one before each removable pass but
-#: the plan. Each is a stage the resume points already name.
-BRANCH_STAGES = ("D0", "Pass 3a", "Pass 3b", "Pass 3c", "Pass 5", "Merge")
+#: The boundaries a pipeline cell keeps a save point at, for a study's arm
+#: to branch from (ME6): the last one before each removable pass but the
+#: plan, and Pass 0's, which no knock-out starts at and the trial arms that
+#: change Pass 1 do (trial_arms.py, ME12), so they keep the run's plan. Each is
+#: a stage the resume points already name.
+BRANCH_STAGES = ("Pass 0", "D0", "Pass 3a", "Pass 3b", "Pass 3c", "Pass 5", "Merge")
 
 
 def told(knock: KnockOut | None, pass_id: str, text: str) -> str:
@@ -181,8 +190,14 @@ def strip_notes(text: str) -> str:
 
 def recorded_arm(settings_history) -> str | None:
     """The knock-out arm a stored run's first attempt recorded, or None."""
+    return first_attempt_arm(settings_history, "knock_out")
+
+
+def first_attempt_arm(settings_history, key: str) -> str | None:
+    """The arm named under `key` in the settings a stored run's first
+    attempt recorded, or None."""
     for attempt in settings_history or ():
-        found = ((attempt or {}).get("settings") or {}).get("knock_out")
+        found = ((attempt or {}).get("settings") or {}).get(key)
         if isinstance(found, dict) and isinstance(found.get("arm"), str):
             return found["arm"]
         return None
@@ -193,6 +208,7 @@ __all__ = [
     "ARMS", "BRANCH_STAGES", "BY_ARM", "KNOCK_OUTS", "KnockOut",
     "WITHOUT_ASSUMPTIONS", "WITHOUT_COMPLETENESS", "WITHOUT_CRITIQUE",
     "WITHOUT_GROUNDING", "WITHOUT_PLAN", "WITHOUT_REVISION",
-    "WITHOUT_SYNTHESIS", "block", "branch_line", "fresh_line", "recorded_arm",
-    "removed_line", "settings", "strip_notes", "told",
+    "WITHOUT_SYNTHESIS", "block", "branch_line", "first_attempt_arm",
+    "fresh_line", "newest_point_before", "recorded_arm", "removed_line",
+    "settings", "strip_notes", "told",
 ]

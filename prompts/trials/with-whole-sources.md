@@ -1,0 +1,1 @@
+This pass has no time limit, so read the whole of each source you rely on rather than its abstract, its first page or a search result's summary. When you have a citation in mind and have not found it, search for it, and leave it out if the search does not find it: never write a citation from memory.

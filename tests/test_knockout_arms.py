@@ -354,8 +354,8 @@ class TestARemovedPass:
 
     @pytest.mark.parametrize("kwargs, said", [
         ({"knock_out": "without-everything"}, "no knock-out arm"),
-        ({"knock_out": knockout.WITHOUT_PLAN, "scout": True}, "not a knock-out arm"),
-        ({"branch": (uuid4(), {})}, "starts a new knock-out run"),
+        ({"knock_out": knockout.WITHOUT_PLAN, "scout": True}, "not a study's arm"),
+        ({"branch": (uuid4(), {})}, "starts a new run of a study's arm"),
     ])
     def test_what_it_refuses_before_any_record(self, harness, kwargs, said):
         result = harness.drive(**kwargs)
@@ -583,7 +583,7 @@ class TestTheModelTable:
 
     def test_a_knock_out_run_is_in_no_row_and_is_counted(self):
         text = model_table.table([_stored(), _stored(knockout.WITHOUT_PLAN)])
-        assert "1 run made by a study with one pass removed" in text
+        assert "1 run made by a study with one pass removed or one change added" in text
         assert "1 run" in text.split("Left out:")[0]
 
 
@@ -718,7 +718,7 @@ class TestTheCaseFile:
         path = tmp_path / "cases.yaml"
         path.write_text("arms: [without-plan]\ncases:\n  - id: a\n    question: Why?\n",
                         encoding="utf-8")
-        with pytest.raises(study.StudyError, match="knock-out arm to the run it branches from"):
+        with pytest.raises(study.StudyError, match="a knock-out or trial arm to the run it branches from"):
             study.load(path)
 
 
@@ -805,7 +805,7 @@ class TestAKnockOutCell:
         state["cells"]["a/pipeline"] = {"status": "started", "run_id": store.add(
             status="failed"), "question_sha256": study.question_digest("Why?")}
         calls = []
-        generator = study_run._knockout_cell(
+        generator = study_run._arm_cell(
             st, state, st.cases[0], knockout.WITHOUT_PLAN,
             pipeline=_pipeline(calls, store), write_artifacts=lambda run: None,
             ensemble_mode=None, ensemble_n=None, activity=None)

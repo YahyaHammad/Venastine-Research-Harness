@@ -30,6 +30,13 @@ from the case's pipeline run where that run kept a save point before the
 pass (core/reasoning/knockout.py). A pipeline cell keeps those points in
 `<stem>.study/points/<case>.json`, whatever arms the file names, so an arm
 added to the case file later can still branch.
+
+THE TRIAL ARMS (ME10-ME14), off the same way, are the pipeline with one proposed
+change added (core/reasoning/trial_arms.py), run and branched as a knock-out
+is. One of them can have nothing to change in a case: `with-lineage` where the
+pipeline run has no citation lineage. Its cell is then `not_applicable` (ME14),
+which is an outcome and not a gap: the case is graded without that arm rather
+than waiting for a cell that can never run.
 """
 
 from __future__ import annotations
@@ -46,18 +53,20 @@ from pathlib import Path
 
 import yaml
 
-from core.reasoning import knockout
+from core.reasoning import knockout, trial_arms
 
 PIPELINE = "pipeline"
 AGENT = "agent"
 AGENT_PUSHED = "agent-pushed"
 #: Every arm, in the order a case's cells run: the pipeline first, because
-#: the agent arms are matched to its spend and the knock-out arms branch
-#: from its run (ROADMAP_v3 §115, ME5, ME6).
-ARMS = (PIPELINE, AGENT, AGENT_PUSHED) + knockout.ARMS
+#: the agent arms are matched to its spend and the knock-out and trial arms
+#: branch from its run (ROADMAP_v3 §115, ME5, ME6, ME10).
+ARMS = (PIPELINE, AGENT, AGENT_PUSHED) + knockout.ARMS + trial_arms.ARMS
 #: The arms whose cell is a stored research run, read back for its report
 #: and its spend; every other arm's cell holds its own answer.
-RUN_ARMS = (PIPELINE,) + knockout.ARMS
+RUN_ARMS = (PIPELINE,) + knockout.ARMS + trial_arms.ARMS
+#: A cell's status when its arm has nothing to change in that case (ME14).
+NOT_APPLICABLE = "not_applicable"
 #: The arms a case file that names none runs (the owner: pushed-to-spend
 #: is available and off by default).
 DEFAULT_ARMS = (PIPELINE, AGENT)
@@ -201,8 +210,8 @@ def _arms(value) -> tuple:
     if PIPELINE not in value:
         raise StudyError(
             "Every other arm is matched to the case's pipeline run -- an agent "
-            "arm to the tokens it spent, a knock-out arm to the run it "
-            "branches from -- so `arms` must include pipeline.")
+            "arm to the tokens it spent, a knock-out or trial arm to the run "
+            "it branches from -- so `arms` must include pipeline.")
     return tuple(arm for arm in ARMS if arm in value)
 
 
@@ -404,7 +413,7 @@ def points_path(study: Study, case_id: str) -> Path:
 
 def keep_point(study: Study, case_id: str, stage: str, point: dict) -> None:
     """Keep the save point a case's pipeline run reached `stage` with
-    (ROADMAP_v3 §115, ME6), for a knock-out arm to branch from. The file
+    (ROADMAP_v3 §115, ME6), for a study's arm to branch from. The file
     holds one run's points: a point from another run -- the cell started
     again -- replaces them. Written whole, as the record is."""
     path = points_path(study, case_id)
@@ -427,7 +436,7 @@ def kept_points(study: Study, case_id: str, run_id) -> dict:
 
 def _read_points(path: Path) -> dict:
     """A points file, or an empty one when it is missing or unreadable:
-    a knock-out arm without a point is a fresh run, which says so."""
+    an arm without a point is a fresh run, which says so."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -462,11 +471,27 @@ def is_complete(state: dict, case_id: str, arm: str) -> bool:
     return found is not None and found.get("status") == "complete"
 
 
+def not_applicable(state: dict, case_id: str, arm: str) -> bool:
+    """Whether `arm` was found to have nothing to change in this case (ME14):
+    a fact about the pipeline run it is matched to, so it is asked again
+    when that case has another one."""
+    found = cell(state, case_id, arm)
+    parent = cell(state, case_id, PIPELINE) or {}
+    return (found is not None and found.get("status") == NOT_APPLICABLE
+            and found.get("pipeline_run") == parent.get("run_id"))
+
+
+def is_settled(state: dict, case_id: str, arm: str) -> bool:
+    """Whether a cell has nothing left to run: complete, or not applicable."""
+    return (is_complete(state, case_id, arm)
+            or not_applicable(state, case_id, arm))
+
+
 def missing_cells(study: Study, state: dict) -> list:
-    """[(case, arm)] not yet complete, case by case, each case's pipeline
-    first."""
+    """[(case, arm)] with something left to run, case by case, each case's
+    pipeline first."""
     return [(case, arm) for case in study.cases for arm in study.arms
-            if not is_complete(state, case.id, arm)]
+            if not is_settled(state, case.id, arm)]
 
 
 def spent(usage) -> tuple:
@@ -497,11 +522,14 @@ def status(study: Study) -> str:
     state = load_state(study)
     held = sum(1 for case in study.cases if case.held_out)
     total = len(study.cases) * len(study.arms)
-    done = total - len(missing_cells(study, state))
+    apart = sum(not_applicable(state, case.id, arm)
+                for case in study.cases for arm in study.arms)
+    done = total - len(missing_cells(study, state)) - apart
     lines = [
         f"Study {study.name} ({study.path}): {len(study.cases)} case(s), "
         f"{held} held out; arms: {', '.join(study.arms)}.",
-        f"Cells complete: {done} of {total}.",
+        f"Cells complete: {done} of {total}"
+        + (f"; {apart} not applicable." if apart else "."),
     ]
     for case in study.cases:
         parts = [_cell_status(cell(state, case.id, arm), arm)
@@ -512,7 +540,7 @@ def status(study: Study) -> str:
     if packets:
         graded = sum(1 for packet in packets if packet.get("grades"))
         lines.append(f"Packets: {len(packets)} made, {graded} with grades read.")
-    elif done == total:
+    elif done + apart == total:
         lines.append("Every cell has run: --study packet makes the grading packet.")
     return "\n".join(lines)
 
@@ -556,6 +584,8 @@ def _cell_status(found: dict | None, arm: str) -> str:
     if found is None:
         return f"{arm} not run"
     state = found.get("status")
+    if state == NOT_APPLICABLE:
+        return f"{arm} not applicable ({found.get('reason')})"
     if arm in RUN_ARMS:
         run = str(found.get("run_id") or "")[:8]
         how = ""
@@ -576,9 +606,10 @@ def _cell_status(found: dict | None, arm: str) -> str:
 
 __all__ = [
     "ACTIONS", "AGENT", "AGENT_PUSHED", "ARMS", "Case", "DEFAULT_ARMS", "DEFAULT_RUBRIC",
-    "PIPELINE", "RESERVED_COLUMNS", "RUN_ARMS", "RubricItem", "STATE_VERSION",
+    "NOT_APPLICABLE", "PIPELINE", "RESERVED_COLUMNS", "RUN_ARMS", "RubricItem", "STATE_VERSION",
     "Study", "StudyError", "act", "cell", "cell_key", "empty_state", "is_complete",
-    "keep_point", "kept_points", "load", "load_state", "missing_cells", "now",
+    "is_settled", "keep_point", "kept_points", "load", "load_state",
+    "missing_cells", "not_applicable", "now",
     "points_path", "question_digest", "save_state", "spent", "state_path",
     "status",
 ]

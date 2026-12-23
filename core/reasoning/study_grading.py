@@ -45,6 +45,7 @@ from core.reasoning import (
     lineage,
     study,
     thin_evidence,
+    trial_arms,
     wanted_sources,
 )
 
@@ -88,7 +89,7 @@ def _load_run(run_id):
 
 def answer_of(found: dict, arm: str, load=None) -> str | None:
     """A complete cell's answer as it was produced: a run's report -- the
-    pipeline's or a knock-out arm's -- or an agent's last answer. None when
+    pipeline's or an arm's -- or an agent's last answer. None when
     its run is gone from the store."""
     if arm not in study.RUN_ARMS:
         return found.get("answer") or ""
@@ -109,16 +110,18 @@ def _cases_to_grade(st: study.Study, state: dict, held_out: bool):
     A case is put in a packet whole, every arm at once, so its answers are
     graded side by side; one whose every cell has grades read is not put
     in another. One with some cells graded (an arm added to the case file
-    later) goes in again whole, under new codes."""
+    later) goes in again whole, under new codes. An arm that does not apply
+    to a case has no answer there and is not waited for (ME14)."""
     graded = _latest_grades(state)
     ready, waiting, done = [], 0, 0
     for case in st.cases:
         if case.held_out and not held_out:
             continue
-        keys = [study.cell_key(case.id, arm) for arm in st.arms]
+        keys = [study.cell_key(case.id, arm) for arm in st.arms
+                if not study.not_applicable(state, case.id, arm)]
         if all(key in graded for key in keys):
             done += 1
-        elif all(study.is_complete(state, case.id, arm) for arm in st.arms):
+        elif all(study.is_settled(state, case.id, arm) for arm in st.arms):
             ready.append(case)
         else:
             waiting += 1
@@ -149,11 +152,14 @@ def make_packet(st: study.Study, held_out: bool = False, load=None) -> str:
     folder = st.folder / f"packet-{number}"
     taken = {code for packet in state["packets"] for code in packet.get("key", {})}
     rng = secrets.SystemRandom()
-    key, rows, listing, missing = {}, [], [], []
+    key, rows, listing, missing, apart = {}, [], [], [], []
     files = []
     for case in cases:
         entries = []
         for arm in st.arms:
+            if study.not_applicable(state, case.id, arm):
+                apart.append(study.cell_key(case.id, arm))
+                continue
             text = answer_of(study.cell(state, case.id, arm), arm, load)
             if text is None:
                 missing.append(study.cell_key(case.id, arm))
@@ -195,6 +201,8 @@ def make_packet(st: study.Study, held_out: bool = False, load=None) -> str:
         lines.append(f"{waiting} case(s) left out: not every arm has run.")
     if missing:
         lines.append(f"Left out, their runs gone from the store: {', '.join(missing)}.")
+    if apart:
+        lines.append(f"Left out, their arm not applicable to the case: {', '.join(apart)}.")
     if not held_out and any(case.held_out for case in st.cases):
         lines.append("The held-out cases are not in it; --held-out includes them.")
     lines.append(f"Send the grader that folder only. They fill in {GRADES_FILE}; "
@@ -373,7 +381,9 @@ def _arm_lines(st, state, grades, cases, arm, load) -> list:
     done = [case for case in cases if study.is_complete(state, case.id, arm)]
     graded = [grades[study.cell_key(case.id, arm)] for case in done
               if study.cell_key(case.id, arm) in grades]
-    lines = [f"  {arm}: {len(done)} of {len(cases)} cell(s) run, {len(graded)} graded."]
+    apart = sum(study.not_applicable(state, case.id, arm) for case in cases)
+    lines = [f"  {arm}: {len(done)} of {len(cases)} cell(s) run, {len(graded)} graded"
+             + (f", {apart} not applicable." if apart else ".")]
     for item in st.rubric:
         given = [g[item.id] for g in graded if item.id in g]
         if not given:
@@ -394,7 +404,9 @@ def _arm_lines(st, state, grades, cases, arm, load) -> list:
             spends.append(found.get("spent", 0))
     if spends:
         lines.append(f"    tokens a cell: {sum(spends) // len(spends):,} on average")
-    if arm in knockout.BY_ARM and done:
+    if arm in trial_arms.BY_ARM and done:
+        lines += _same_passes_line(state, done, arm, load)
+    if (arm in knockout.BY_ARM or arm in trial_arms.BY_ARM) and done:
         # ROADMAP_v3 §115 (ME6): a branch's run holds only what it spent
         # after the boundary it started from.
         branched = sum(1 for case in done
@@ -413,6 +425,58 @@ def _arm_lines(st, state, grades, cases, arm, load) -> list:
             stops[c.get("stop")] = stops.get(c.get("stop"), 0) + 1
         lines.append("    ended: " + ", ".join(f"{stop} {n}" for stop, n in sorted(stops.items(), key=str)))
     return lines
+
+
+def _tokens_after(usage, after_stage) -> tuple:
+    """(input tokens, output tokens, whether every call reported both) of
+    a run's passes that stand after `after_stage`, or of every pass when it
+    is None. A label that is no pass of the pipeline's is in neither run's
+    figure: where it stands cannot be said."""
+    from core import usage_view
+    from core.reasoning import resume
+
+    boundary = resume.position(after_stage)
+    tokens_in = tokens_out = 0
+    whole = True
+    for label, _runs, _seconds, blocks in usage_view.passes(usage):
+        if label not in resume.LLM_PASSES or resume.position(label, 1) <= boundary:
+            continue
+        for _model, tally in blocks:
+            tokens_in += tally.totals.get("input_tokens", 0)
+            tokens_out += tally.totals.get("output_tokens", 0)
+            whole = whole and all(tally.reported.get(key, 0) >= tally.calls
+                                  for key in ("input_tokens", "output_tokens"))
+    return tokens_in, tokens_out, whole
+
+
+def _same_passes_line(state, done, arm, load) -> list:
+    """What a trial arm's cells spent beside what their cases' pipeline runs
+    spent on the same passes (ROADMAP_v3 §115, ME13; the owner's choice). A
+    branched cell has only its own passes' tokens, so its total cannot be set
+    beside the pipeline's; these two can. From the figures each run stored."""
+    pairs = []
+    for case in done:
+        found = study.cell(state, case.id, arm)
+        parent = study.cell(state, case.id, study.PIPELINE) or {}
+        ran = (load or _load_run)(found.get("run_id"))
+        full = (load or _load_run)(parent.get("run_id"))
+        if ran is None or full is None:
+            continue
+        after = found.get("after_stage")
+        pairs.append((_tokens_after(ran.get("usage"), after),
+                      _tokens_after(full.get("usage"), after)))
+    if not any(tokens[0] or tokens[1] for pair in pairs for tokens in pair):
+        return []
+
+    def mean(side, index):
+        return f"{sum(pair[side][index] for pair in pairs) // len(pairs):,}"
+
+    line = (f"    the same passes: {mean(0, 0)} tokens in and {mean(0, 1)} out "
+            f"a cell, where the pipeline run spent {mean(1, 0)} and "
+            f"{mean(1, 1)} ({len(pairs)} cell(s))")
+    if not all(tokens[2] for pair in pairs for tokens in pair):
+        line += "; some calls reported no counts and are not in it"
+    return [line]
 
 
 def _day(stamp) -> str:
