@@ -953,6 +953,8 @@ Configured in `mcp.json`, at `~/.config/venastine/mcp.json` or `.venastine/mcp.j
 
 Tools are namespaced `mcp__<server>__<tool>`. A server that fails to connect is named and skipped, never fatal.
 
+To let the harness read the papers in your own Zotero library, [ZOTERO.md](./docs/ZOTERO.md) gives a tested, read-only entry and how to use it in a research run.
+
 Per-server entry fields:
 
 | Field | Transports | Meaning |
@@ -1344,7 +1346,7 @@ note that shell approval is governed solely by `shell_approval_mode` -- `tool_ap
 deliberately has no `shell` key, so an old file carrying one is refused at startup
 naming the key — see `tests/BREAKING_CHANGES.md` §24.
 
-Run the test suite with `pytest` — 14446 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eleven further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
+Run the test suite with `pytest` — 14473 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Fourteen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, and three run the pinned Zotero server against a stand-in for Zotero (`pytest -m integration`).
 
 ## Documentation
 
@@ -1354,6 +1356,7 @@ For using it:
 
 - **[STUDIES.md](./docs/STUDIES.md)** — running a study: your own questions, each answered by the pipeline and by one agent on the same budget, graded blind.
 - **[ASKING.md](./docs/ASKING.md)** — how to ask it a research question: what it is good at, what a question that works well names, a worked example, and choosing a model, effort and context window.
+- **[ZOTERO.md](./docs/ZOTERO.md)** — reading the papers in your own Zotero library, in chat and in a research run.
 
 For working on the code:
 

@@ -25,7 +25,7 @@ other name.
 | **`BRANCH_STAGES` gained Pass 0** | `test_a_run_keeps_a_point_at_every_branch_stage_it_reaches`, `test_where_it_branches_and_that_it_reruns_nothing_it_shares` | ME12. A pipeline cell keeps seven points, not six |
 | **The model table and the sweep count "one pass removed or one change added"** | `test_a_knock_out_run_is_in_no_row_and_is_counted`, `test_the_model_table_counts_it_out` | ME10. One count for both kinds of arm. Ask `trial_arms.study_arm`, which reads both |
 | **`study_run._knockout_cell` is now `_arm_cell`** | `test_it_waits_for_its_pipeline_run` | Batch 364. One runner for both kinds of arm |
-| **14446 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 90 of `test_trial_arms.py`, which has its own line in ARCHITECTURE.md's tree, 12 in `test_annotated_draft.py` and 12 in `test_lineage.py` |
+| **14473 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 90 of `test_trial_arms.py`, which has its own line in ARCHITECTURE.md's tree, 12 in `test_annotated_draft.py`, 12 in `test_lineage.py`, and the 27 of `test_zotero_config.py`, which main had first |
 
 ## A study's knock-out arms (batch 353, ROADMAP_v3 §115)
 
