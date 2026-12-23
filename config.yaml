@@ -529,6 +529,29 @@ lineage_field_works: 15
 # ...each cited by at least this many of them.
 lineage_field_min_citers: 3
 
+# When two of the run's papers count as one literature: the works around
+# them (their references, their citing works, and what those cite) share at
+# least this part of the smaller set...
+#
+# CHANGE THESE TWO ONLY TO EXPERIMENT: they are measured values, not
+# preferences, and others are not supported. From 0.015 to 0.03 here, with
+# 3 to 10 below, the groups hardly change. Outside that they stop being
+# reliable: lower, unrelated fields run together; at 0.05 here, or 20 or
+# more below, one subject breaks into pieces. Groups from two runs with
+# different values cannot be compared.
+lineage_group_min_share: 0.02
+
+# ...and at least this many works. Both must hold.
+lineage_group_min_works: 5
+
+# How many lines of work the report lists around the run's papers: groups of
+# works that cite the same literature, the largest first, saying which hold
+# none of the papers the run read or cited. All of them are in lineage.json.
+# Twelve is the most any of the 24 topics measured had. 0 turns the grouping
+# off; it takes no extra request, and seconds of time where a run's papers
+# have a thousand or more works around them.
+lineage_nearby_groups: 12
+
 # ======================================================================
 # Reasoning effort
 # ======================================================================

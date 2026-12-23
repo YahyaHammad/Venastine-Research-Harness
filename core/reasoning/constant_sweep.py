@@ -26,7 +26,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field, fields
 
-from core.reasoning import confidence_scoring, pipeline_storage
+from core.reasoning import confidence_scoring, knockout, pipeline_storage
 from core.reasoning.base import Claim
 from core.reasoning.run_variance import ComparisonError, stored_run
 
@@ -207,7 +207,8 @@ def _cell(runs: list[_Run], path: tuple, step: float) -> _Cell:
     return cell
 
 
-def _select(run_ids) -> list[dict]:
+def _select(run_ids) -> tuple[list[dict], int]:
+    """(the runs to sweep, how many knock-out runs were left out)."""
     if run_ids:
         runs = [stored_run(run_id) for run_id in run_ids]
         if len({run["id"] for run in runs}) != len(runs):
@@ -217,11 +218,17 @@ def _select(run_ids) -> list[dict]:
                 raise ComparisonError(
                     f"Research run {run['id']} is {run['status']}. "
                     f"Select completed runs.")
-        return runs
+        return runs, 0
     ids = pipeline_storage.completed_run_ids()
     if not ids:
         raise ComparisonError("No completed research runs are stored.")
-    return [stored_run(str(run_id)) for run_id in ids]
+    # ROADMAP_v3 §115 (ME8): a study's knock-out run is the pipeline with a
+    # pass removed, so "every completed run" means every full one, and the
+    # report says how many it left. Named, one is swept like any other.
+    runs = [stored_run(str(run_id)) for run_id in ids]
+    full = [run for run in runs
+            if knockout.recorded_arm(run.get("settings_history")) is None]
+    return full, len(runs) - len(full)
 
 
 def _value(number) -> str:
@@ -256,7 +263,12 @@ def sweep(run_ids=None) -> str:
     """The sensitivity report for the named completed runs, or for every
     completed run when none is named. Raises ComparisonError, run_variance's,
     so both shells report it the way they report a comparison."""
-    runs = [_load(run) for run in _select(run_ids)]
+    selected, knocked_out = _select(run_ids)
+    if not selected:
+        raise ComparisonError(
+            "Every completed research run is a study's knock-out run, the "
+            "pipeline with one pass removed; name one to sweep it.")
+    runs = [_load(run) for run in selected]
     total = sum(len(run.claims) for run in runs)
     if not total:
         raise ComparisonError(
@@ -284,6 +296,10 @@ def sweep(run_ids=None) -> str:
                      "280, which published a claim that ran out of rounds "
                      "UNVERIFIED, or when the scoring has changed since the "
                      "run.")
+    if knocked_out:
+        lines.append(f"{knocked_out} knock-out run{'s' if knocked_out != 1 else ''} "
+                     f"from studies left out: each is the pipeline with one "
+                     f"pass removed. Name one to sweep it.")
     if defaults:
         lines.append(f"{defaults} run{'s' if defaults != 1 else ''} recorded no "
                      f"confidence settings and {'are' if defaults != 1 else 'is'} "

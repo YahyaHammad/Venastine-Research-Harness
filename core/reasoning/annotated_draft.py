@@ -50,6 +50,10 @@ logger = logging.getLogger(__name__)
 FILENAME = "01_annotated_draft.md"
 SYNTHESIS_FILENAME = "report_synthesis.md"
 DRAFT_FIRST = "draft-first"
+#: ROADMAP_v3 §115 (ME5). Not a `report_style`: the style of a study's
+#: without-synthesis arm, whose report the annotated draft is because no
+#: synthesis was written.
+NO_SYNTHESIS = "no-synthesis"
 
 TIERS = ("HIGH", "MEDIUM", "LOW", "UNVERIFIED")
 
@@ -427,7 +431,10 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
                   "sources", ())
               if isinstance(s, dict) and isinstance(s.get("url"), str)}
     unplaced = [c for order, c in enumerate(claims) if order not in first_seen]
-    if style == DRAFT_FIRST:
+    if style == NO_SYNTHESIS:
+        where = ("This is the report: this run is a study's without-synthesis "
+                 "arm, which writes no synthesis from the claims.")
+    elif style == DRAFT_FIRST:
         where = (f"This is the report (`report_style: {DRAFT_FIRST}`); the "
                  "synthesis written from the same claims is "
                  f"[{SYNTHESIS_FILENAME}]({SYNTHESIS_FILENAME}).")
@@ -473,6 +480,40 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
     return "\n".join(out).rstrip("\n") + "\n"
 
 
+#: The lines `render` frames the draft with, for `unannotated` to find.
+_HEADING = "# Annotated draft"
+_CLAIMS_HEADINGS = ("## The claims, in the order they were made",
+                    "## Claims not found in the draft (")
+_TIERED_MARK = re.compile(r"[ \n]`[^`\s]+ (?:HIGH|MEDIUM|LOW|UNVERIFIED)`")
+_CANDIDATE = re.compile(r"^(## Candidate \d+) \(.*\)$", re.MULTILINE)
+
+
+def unannotated(text: str) -> str:
+    """`render`'s output with what `render` added taken out again: the
+    heading and the paragraph above the draft, each claim's mark, the
+    models a candidate's heading names, and the claims listed after it.
+    What remains is the text Pass 1 wrote. Text that is not an annotated
+    draft comes back as it was. ROADMAP_v3 §115 (ME5): a study grades the
+    without-synthesis arm's draft as it grades any answer, blind."""
+    if not text.startswith(_HEADING):
+        return text
+    lines = text.split("\n")
+    try:
+        start = lines.index("---") + 1
+    except ValueError:
+        return text
+    end = len(lines)
+    for index in range(start, len(lines)):
+        if lines[index] == "---" and any(
+                line.startswith(_CLAIMS_HEADINGS)
+                for line in lines[index + 1:index + 3]):
+            end = index
+            break
+    body = "\n".join(lines[start:end])
+    body = _TIERED_MARK.sub("", body)
+    return _CANDIDATE.sub(r"\1", body).strip("\n")
+
+
 def shown_report(run) -> str:
     """What every shell shows as the run's report: the annotated draft under
     `report_style: draft-first`, the synthesis otherwise (AD2). One
@@ -483,8 +524,11 @@ def shown_report(run) -> str:
     warning (#81): a finished run must not lose its report over the
     artifact built beside it. A scout's report is its list of what the
     draft could not read (ROADMAP_v3 §113, WT2), whatever the style."""
+    from core.reasoning import knockout
     if (getattr(config, "REPORT_STYLE", "synthesis") != DRAFT_FIRST
-            or getattr(run, "scouted", False)):
+            or getattr(run, "scouted", False)
+            or getattr(run, "knock_out", None) == knockout.WITHOUT_SYNTHESIS):
+        # §115 (ME5): a run with no synthesis has the draft as its report.
         return run.final_report or ""
     try:
         return render(run, DRAFT_FIRST)

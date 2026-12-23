@@ -29,13 +29,16 @@ Is the research pipeline better than one agent given the same tools and the same
 | `pipeline` | The research pipeline, as an ordinary research run, unattended, with no grants and no review |
 | `agent` | One agent with the same model, effort and research tools, capped at the tokens that case's pipeline run spent |
 | `agent-pushed` | The same agent, asked after each answer to check and improve it while another round fits the budget. It's off unless your case file's `arms` names it |
+| `without-plan`, `without-grounding`, `without-critique`, `without-completeness`, `without-assumptions`, `without-revision`, `without-synthesis` | The pipeline with one pass removed, to see whether a grader can tell the difference. Each is off unless `arms` names it, and each needs `pipeline` |
+
+**A knock-out arm starts from the pipeline run's own work.** The `pipeline` cell saves its place before each pass an arm can remove, and the knock-out run picks up from the last save before its pass, so the draft and the claims are the same and only what follows runs again. Every pass after the removed one is told it was removed, so an arm measures the missing pass and the telling together. A knock-out cell is skipped, with the reason, when its pipeline run hasn't finished, is gone, or ran on more than one main model.
 
 The default rubric asks the grader whether each answer is correct, claims more than its evidence supports, misses literature an expert would expect, and would be worth citing. A case file can give its own.
 
 ## Before you run one
 
 - **It costs a lot.** Every case runs the whole pipeline, which can take hours, and each agent arm can spend as much again.
-- **Blinding is partial.** The packet strips what the harness adds to a report, such as its confidence tags, but an answer's style can still give its arm away.
+- **Blinding is partial.** The packet strips what the harness adds to a report, such as its confidence tags and the line a knock-out run's passes were told, but an answer's style can still give its arm away, and so can a model that put that line in its own words.
 - **Keep the held-out cases for the end.** Cases marked `held_out` are left out until you pass `--held-out`, and the study records each time you do.
 - **Ask questions the model can't answer from memory.** A question whose answer predates the model's training measures what it remembers, not how it researches.
 

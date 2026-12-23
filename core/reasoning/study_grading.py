@@ -11,11 +11,17 @@ the study's state.json, never in the packet. Codes are new for every
 packet, so two packets cannot be lined up against each other.
 
 BLINDING IS PARTIAL, AND SAYS SO (the owner's choice). Code removes what
-the harness itself adds to a pipeline report: the two sections appended
-after synthesis ("Where the evidence is thin", "Sources it could not
-read") and confidence tags written as `[HIGH]` and the like. Tiers a model
+the harness itself adds to a pipeline report: the sections appended after
+synthesis ("Where the evidence is thin", "Sources it could not read" and,
+with `scholar_lookup` on, the lineage's: ROADMAP_v3 §112) and confidence
+tags written as `[HIGH]` and the like. Tiers a model
 wrote into its own prose stay, and an answer's shape can still tell a
 reader which arm wrote it. The same function runs on every arm's answer.
+ROADMAP_v3 §115 (ME5, ME7): it also takes the annotated draft a
+without-synthesis run reports back to the text Pass 1 wrote, and removes
+the line a knock-out run's later passes were told wherever a model
+copied it word for word. A model that put it in its own words gives its
+arm away, and that is a reason the blinding is partial too.
 
 THE HELD-OUT HALF IS SHOWN ONLY WHEN ASKED, AND EVERY SHOWING IS RECORDED
 (the owner's choice): a case set tuned against stops measuring, so the
@@ -33,14 +39,25 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
-from core.reasoning import study, thin_evidence, wanted_sources
+from core.reasoning import (
+    annotated_draft,
+    knockout,
+    lineage,
+    study,
+    thin_evidence,
+    wanted_sources,
+)
 
 #: A confidence tag as the harness writes one (Pass 6c's annotation).
 _TIER_TAG = re.compile(
     r"[ \t]?\[(?:HIGH|MEDIUM|LOW|UNVERIFIED_COVERAGE|UNVERIFIED)\]")
 
 #: The sections the harness appends to a pipeline report after synthesis.
-APPENDED_HEADINGS = (thin_evidence.HEADING, wanted_sources.HEADING)
+#: The lineage's are here since batch 357: a run whose `scholar_lookup` is on
+#: ends with them, and one with no thin claim and nothing unread ended with
+#: nothing before them, so a packet carried them and gave the arm away.
+APPENDED_HEADINGS = (thin_evidence.HEADING, wanted_sources.HEADING,
+                     *lineage.HEADINGS)
 
 #: What an empty answer is shown as, so a grader sees it was empty.
 NO_ANSWER = "(no answer)"
@@ -52,7 +69,8 @@ GRADES_FILE = "grades.csv"
 def blind(text: str | None) -> str:
     """`text` with what the harness adds removed: everything from the first
     appended section's heading on, and every `[TIER]` tag."""
-    lines = (text or "").splitlines()
+    text = knockout.strip_notes(annotated_draft.unannotated(text or ""))
+    lines = text.splitlines()
     for index, line in enumerate(lines):
         if line.strip() in APPENDED_HEADINGS:
             lines = lines[:index]
@@ -69,9 +87,10 @@ def _load_run(run_id):
 
 
 def answer_of(found: dict, arm: str, load=None) -> str | None:
-    """A complete cell's answer as it was produced: a pipeline run's report,
-    or an agent's last answer. None when its run is gone from the store."""
-    if arm != study.PIPELINE:
+    """A complete cell's answer as it was produced: a run's report -- the
+    pipeline's or a knock-out arm's -- or an agent's last answer. None when
+    its run is gone from the store."""
+    if arm not in study.RUN_ARMS:
         return found.get("answer") or ""
     record = (load or _load_run)(found.get("run_id"))
     if record is None:
@@ -191,9 +210,10 @@ def _readme(st: study.Study, number: int, listing, answers: int) -> str:
         "answer, named by its code. They were written in different ways, "
         "and which way wrote which is not in this packet: grade each answer "
         "on its own.", "",
-        "Some formatting the software adds to one kind of answer was removed "
-        "so that the answers look alike. Labels a writer put in its own text "
-        "may remain; please grade the content, not the labels.", "",
+        ("Some formatting the software adds to one kind of answer was "
+         "removed so that the answers look alike. Labels a writer put in "
+         "its own text may remain; please grade the content, not the "
+         "labels."), "",
         "## How to grade", "",
         f"Fill in `{GRADES_FILE}`: one row per answer, one column per question "
         "below. Leave a cell empty to skip it. `note` is free text. Keep the "
@@ -366,7 +386,7 @@ def _arm_lines(st, state, grades, cases, arm, load) -> list:
     spends = []
     for case in done:
         found = study.cell(state, case.id, arm)
-        if arm == study.PIPELINE:
+        if arm in study.RUN_ARMS:
             record = (load or _load_run)(found.get("run_id"))
             if record is not None:
                 spends.append(study.spent(record.get("usage"))[0])
@@ -374,7 +394,15 @@ def _arm_lines(st, state, grades, cases, arm, load) -> list:
             spends.append(found.get("spent", 0))
     if spends:
         lines.append(f"    tokens a cell: {sum(spends) // len(spends):,} on average")
-    if arm != study.PIPELINE and done:
+    if arm in knockout.BY_ARM and done:
+        # ROADMAP_v3 §115 (ME6): a branch's run holds only what it spent
+        # after the boundary it started from.
+        branched = sum(1 for case in done
+                       if study.cell(state, case.id, arm).get("branched_from"))
+        lines.append(f"    branched from the case's pipeline run: {branched} of "
+                     f"{len(done)}; a branched cell's tokens are what it spent "
+                     "after the branch")
+    if arm not in study.RUN_ARMS and done:
         cells = [study.cell(state, case.id, arm) for case in done]
         shares = [c.get("spent", 0) / c["budget"] for c in cells if c.get("budget")]
         if shares:

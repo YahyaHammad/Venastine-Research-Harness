@@ -339,7 +339,10 @@ class TestTheRoundTripIsLossless:
         # `file_hook_write` (ROADMAP_v3 §143, HK2). 192:
         # `allow_unisolated_host_commands`. 201 since batch 351: ROADMAP_v3
         # §112's four `lineage_*` keys and `citations` in each tool table.
-        assert touched == 201, f"{touched} settable scalars, expected 201"
+        # 203 since batch 355: `lineage_group_min_share` and
+        # `lineage_group_min_works` (§112, LG14). 204 since batch 357:
+        # `lineage_nearby_groups` (§112, LG18).
+        assert touched == 204, f"{touched} settable scalars, expected 204"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

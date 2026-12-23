@@ -190,7 +190,7 @@ def _signature(top: str) -> tuple:
                 files.append(os.path.join(
                     os.path.normpath(os.path.join(gitdir, named)), "config"))
             except OSError:
-                pass
+                pass  # no commondir: not a linked worktree, no shared config
     configured = os.environ.get("GIT_CONFIG_GLOBAL")
     if configured:
         files.append(configured)

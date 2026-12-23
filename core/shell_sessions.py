@@ -564,6 +564,14 @@ class SessionRows(list):
         super().__init__(rows)
         self.generation = generation
 
+    def __eq__(self, other):
+        """A list's equality: two sets holding the same rows are equal
+        whenever each was taken. `generation` orders sets; it is not part
+        of what one holds."""
+        return list.__eq__(self, other)
+
+    __hash__ = None  # a list's: mutable, so never a key
+
 
 @dataclass
 class _Session:

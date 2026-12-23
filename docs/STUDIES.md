@@ -20,8 +20,8 @@ calls; the other four read and write the study's own record and send
 nothing.
 
 This is ROADMAP_v3 §115's third instrument (ME3). It covers the case file,
-the runner, the agent baselines and blind grading. Not built yet: the arms
-that remove one pass at a time, and a model that grades.
+the runner, the agent baselines, the arms that remove one pass at a time
+(ME5-ME9), and blind grading. Not built yet: a model that grades.
 
 ## The case file
 
@@ -57,6 +57,29 @@ cases:
 
 `agent-pushed` is off unless `arms` names it. The agent arms need
 `pipeline`, because their budget is what its run spent.
+
+#### Knock-out arms: the pipeline without one pass
+
+Each of these is a research run with one model pass removed, to see
+whether a grader can tell the difference. Each is off unless `arms` names
+it, and each needs `pipeline`.
+
+| arm | the pipeline without |
+|---|---|
+| `without-plan` | Pass 0, the preliminary plan |
+| `without-grounding` | Pass 3a, which researches each factual claim and checks it against sources |
+| `without-critique` | Pass 3b, which checks the factual claims for contradictions and fallacies |
+| `without-completeness` | Pass 3c, which looks for what the answer leaves out |
+| `without-assumptions` | Pass 4, the assumption audit |
+| `without-revision` | the revision loop, Passes 6a and 6b: a flagged claim keeps the tier Pass 5 gave it |
+| `without-synthesis` | the final synthesis: the report is the annotated draft |
+
+Pass 1, the draft, and Pass 2, which takes the claims from it, are not
+arms: everything after them reads what they wrote.
+
+```yaml
+arms: [pipeline, without-grounding, without-revision]
+```
 
 ### The rubric
 
@@ -109,6 +132,22 @@ same command goes on from where it stopped.
   or after 10 rounds.
 - An agent cell is skipped, with the reason, when its pipeline run has not
   finished, recorded no token counts, or ran on more than one main model.
+- **A knock-out cell** is a research run too, stored, written and resumed
+  as a `pipeline` cell is, on the main provider, model and effort its
+  case's pipeline run recorded. It **branches from that run**: a
+  `pipeline` cell keeps a save point in `my-cases.study/points/` at each
+  stage boundary an arm can start from, and the knock-out run starts from
+  the last one before its pass, so the draft and the claims are the
+  pipeline run's own and only what comes after runs again. Without a point
+  -- `without-plan`, whose pass is the first, or a pipeline run from before
+  this -- it is a fresh run. The line it starts with says which.
+- **Every pass after the removed one is told.** Its input ends with a
+  line such as "This run was made without Pass 3a, grounding: ...". So a
+  knock-out arm measures the pass and the telling together, and a model
+  that was told may say so in its report (see blinding, below).
+- A knock-out cell is skipped, with the reason, when its pipeline run has
+  not finished, is gone from the run store, or ran on more than one main
+  model.
 
 The agent baseline's prompt is `prompts/agent_baseline.md`. Each cell
 records a digest of the prompts it ran with.
@@ -136,9 +175,15 @@ arm stays in `state.json`.
 
 **Blinding is partial.** The packet removes what the harness adds to a
 pipeline report: the "Where the evidence is thin" and "Sources it could
-not read" sections, and confidence tags written as `[HIGH]`. Confidence a
-model wrote into its own prose stays, and an answer's shape can still give
-its arm away. The same removal runs on every arm's answers.
+not read" sections, the lineage's sections when `scholar_lookup` was on,
+and confidence tags written as `[HIGH]`. From a
+`without-synthesis` report it removes what the annotated draft adds -- the
+claim marks, the list of claims and the heading -- leaving the draft Pass 1
+wrote. It removes the line a knock-out run's passes were told wherever a
+model copied it word for word. Confidence a model wrote into its own
+prose stays, a model that put the told line in its own words gives its
+arm away, and an answer's shape can too. The same removal runs on every
+arm's answers.
 
 When the grades come back:
 
@@ -157,9 +202,15 @@ venastine --study results my-cases.yaml
 ```
 
 By arm: cells run and graded, each rubric question's answers counted (and
-a mean for a numeric scale), the tokens a cell spent, and for the agent
-arms the share of the matched budget spent and how each ended. Nothing is
-sent.
+a mean for a numeric scale), the tokens a cell spent, for the agent arms
+the share of the matched budget spent and how each ended, and for a
+knock-out arm how many of its cells branched. A branched cell's tokens
+are only what it spent after the branch. Nothing is sent.
+
+A knock-out run is kept out of what reads every run: `--compare-runs`
+refuses to set it beside a full run, the model table leaves it out, and
+so does the confidence sweep unless you name it. Each says how many it
+left out.
 
 ## The held-out half
 
@@ -172,5 +223,7 @@ it for the end.
 ## What a study costs
 
 Every case runs the whole pipeline, which can take hours, and each agent
-arm can spend as much again. Questions whose answers predate the model's
+arm can spend as much again. A knock-out arm that branches costs only the
+stages after its pass's boundary: `without-synthesis` makes no model call
+at all, and `without-grounding` runs nearly the whole pipeline again. Questions whose answers predate the model's
 training measure its memory, not its research.

@@ -86,8 +86,10 @@ from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
 from core.loop import MAX_TOKENS_STOP, RunAgentLoop
 from core.reasoning import (
+    annotated_draft,
     claim_batches,
     claim_graph,
+    knockout,
     lineage,
     run_settings,
     thin_evidence,
@@ -1840,6 +1842,18 @@ def stream_deep_research_pipeline(
     # ROADMAP_v3 §113 (WT2). Pass 0 and Pass 1 only, ending 'scouted' on
     # the list of sources the draft could not read; a new run's mode.
     scout: bool = False,
+    # ROADMAP_v3 §115 (ME5, ME8). A study's knock-out arm, by name: the run
+    # goes without that arm's pass and tells the passes after it. Studies
+    # only -- no shell flag passes it -- and a resume keeps the arm the run
+    # was started as. None is the whole pipeline.
+    knock_out: str | None = None,
+    # (ME6) (parent run id, kept save point): a knock-out run that starts
+    # from that run as it stood at that boundary, as a new run.
+    branch=None,
+    # (ME6) Called with (stage, point) at each boundary a knock-out arm may
+    # branch from (`knockout.BRANCH_STAGES`); a study's pipeline cell
+    # keeps them. None keeps nothing.
+    keep_points=None,
 ):
     """The pipeline, as a generator of PipelineEvents (§22). The terminal
     `run_complete` event carries the finished PipelineRun.
@@ -1886,7 +1900,15 @@ def stream_deep_research_pipeline(
 
     A RESUME POINT is saved at the end of every stage (RS2), through
     `_Progress.checkpoint(done=...)`. That is the only place it is written,
-    so it always names a boundary the run reached in full."""
+    so it always names a boundary the run reached in full.
+
+    knock_out, branch and keep_points (ROADMAP_v3 §115, ME5-ME8) are a
+    study's: core/reasoning/knockout.py says what each arm removes, and
+    core/reasoning/study_run.py is their one caller. A removed pass's stage
+    ends on a line saying so and changes nothing but what it would have
+    produced, left empty; every later pass's input ends with the line
+    `knockout.told` adds. A branch is rebuilt by `resume.branch` and then
+    goes through this body as a resume does, as a new run."""
     ensemble_mode = config.ENSEMBLE_MODE if ensemble_mode is None else ensemble_mode
     subagent_review = (config.SUBAGENT_REVIEW if subagent_review is None
                        else subagent_review)
@@ -1912,6 +1934,13 @@ def stream_deep_research_pipeline(
         # resume is the rest of the run, and a full run's is not a scout.
         raise ValueError("scout starts a new run; a resumed run keeps the "
                          "mode it was started in")
+    if knock_out is not None and knock_out not in knockout.BY_ARM:
+        raise ValueError(f"there is no knock-out arm {knock_out!r}")
+    if knock_out is not None and scout:
+        raise ValueError("a scout is not a knock-out arm")
+    if branch is not None and (knock_out is None or resume is not None):
+        # §115 (ME6). A branch is a NEW knock-out run, never a resume.
+        raise ValueError("a branch starts a new knock-out run")
 
     # ROADMAP_v3 §98. A resume is prepared BEFORE the record is touched, so a
     # refusal leaves a failed run failed. `point` stays None for a new run,
@@ -1922,10 +1951,45 @@ def stream_deep_research_pipeline(
     point = None
     if resume is not None:
         point = resume_module.prepare(resume)
+        # §115 (ME8). A knock-out run goes on as the arm it was started as,
+        # however it is resumed; one this build has no arm for is refused
+        # before anything changes, as an unknown stage is. Only a string
+        # names an arm, as only True is a scout below: a stand-in point
+        # (the suite builds them from MagicMock) carries a truthy attribute.
+        started_as = point.knock_out if isinstance(point.knock_out, str) else None
+        if started_as is not None and started_as not in knockout.BY_ARM:
+            raise resume_module.ResumeRefused(
+                f"it was started as the knock-out arm {started_as!r}, "
+                "which this build does not have")
+        if knock_out is not None and knock_out != started_as:
+            raise ValueError("a resumed run keeps the arm it was started as")
+        knock_out = started_as
+        run = point.run
+        user_query = run.user_query
+    elif branch is not None:
+        # §115 (ME6). Refused before any record is made, as a resume is.
+        point = resume_module.branch(*branch)
         run = point.run
         user_query = run.user_query
     else:
         run = PipelineRun(user_query=user_query)
+    knock = knockout.BY_ARM.get(knock_out)
+    run.knock_out = knock_out
+    if knock is not None:
+        # §115 (ME8). Run as its study runs its pipeline cell, however it is
+        # resumed: no §20 review, whose corrections would be a change the
+        # full run beside it never had, and which can write the synthesis
+        # the without-synthesis arm leaves out.
+        subagent_review, review = False, None
+
+    def removed(pass_id: str) -> bool:
+        """Whether this run's knock-out arm removes `pass_id` (§115, ME5)."""
+        return knock is not None and pass_id in knock.removed
+
+    def told(pass_id: str, text: str) -> str:
+        """A pass's input, with the line a pass after a removed one is
+        told (§115, ME7)."""
+        return knockout.told(knock, pass_id, text)
 
     def done(stage: str, round_no: int = 0) -> bool:
         return point is not None and point.done(stage, round_no)
@@ -2021,9 +2085,11 @@ def stream_deep_research_pipeline(
         authorization=authorization, review_enabled=subagent_review, review=review,
         ask=ask, unattended=unattended, scout=scout or resuming_scout,
         resume_point=point, max_rounds=MAX_RETRIES, json_retries=MAX_JSON_RETRIES,
+        knock_out=knock, branched_from=point.branched_from if point else None,
     )
     # Save settings with the status change, before the first model call.
-    if point is None:
+    # A branch is a new run (§115, ME6), with a record of its own.
+    if point is None or branch is not None:
         run.run_id = create_pipeline_run(user_query, settings=settings)
         run.settings_history = [settings]
     else:
@@ -2063,7 +2129,29 @@ def stream_deep_research_pipeline(
         boundary = (stage, round_no, list(batch))
         return snapshot(run, stage, round_no=round_no, flagged=batch,
                         effective_n=effective_n, pass1_threads=pass1_threads,
-                        scout=scout, in_progress=in_progress)
+                        scout=scout, in_progress=in_progress,
+                        knock_out=knock_out)
+
+    def keep(done_point: dict) -> None:
+        """§115 (ME6). Hand a boundary's save point to `keep_points`, with
+        the run it belongs to and how much of its trace was written then,
+        for a knock-out arm to branch from. Warned, never raised: like a
+        resume point, it is an aid to a later run and no reason to fail
+        this one."""
+        if keep_points is None or done_point.get("stage") not in knockout.BRANCH_STAGES:
+            return
+        try:
+            # A COPY, taken now: `snapshot` holds each claim's own `vars()`,
+            # so a point kept by reference would change as later passes
+            # change the claims -- measured, the point kept at gate D0 showed 3a's
+            # grounding by the end of the run. A resume point is safe only
+            # because it is written as JSON at once.
+            kept = json.loads(json.dumps(dict(
+                done_point, run_id=str(run.run_id), trace_length=len(run.trace))))
+            keep_points(done_point["stage"], kept)
+        except Exception:  # noqa: BLE001 -- see the docstring
+            logger.warning("Could not keep the save point after %s for run %s.",
+                           done_point.get("stage"), run.run_id, exc_info=True)
 
     def via(pass_id: str) -> dict:
         """The §98 arguments one pass is given: its thread is recorded as
@@ -2136,7 +2224,8 @@ def stream_deep_research_pipeline(
             halve = bool(claims_per_call) and halvable and len(batch) > 1
             try:
                 text = yield from _run_pass_with_json_retry(
-                    pass_id, ask(batch), model, provider_name, run.trace,
+                    pass_id, told(pass_id, ask(batch)), model, provider_name,
+                    run.trace,
                     authorization=authorization, corpus=corpus,
                     pass_threads=run.pass_threads, claim_ids=ids,
                     effort=effort, activity=activity,
@@ -2201,6 +2290,10 @@ def stream_deep_research_pipeline(
     # read from its trace instead.
     if point is None:
         progress.save_point(mark(None))
+    elif branch is not None:
+        # §115 (ME6). The branch's own record starts at its boundary, so a
+        # branch stopped before its next stage resumes from there.
+        progress.save_point(mark(point.stage, point.round, point.flagged))
     # ROADMAP_v3 §113 (WT3). The run's folder for supplied sources, made
     # as the run starts so it exists before the question names it -- and
     # only where the question can be asked, or where a scout's resume will
@@ -2215,7 +2308,16 @@ def stream_deep_research_pipeline(
     try:
         # --- §98: a resume says where it picks up, before anything runs ---
         yield PipelineEvent(kind="run_started", text=str(run.run_id))
-        if point is not None:
+        if knock is not None and point is None:
+            run.log(knockout.fresh_line(
+                knock, "the plan is the pipeline's first pass"
+                if knock.first == "Pass 0"
+                else "it was given no save point to branch from"))
+        if branch is not None:
+            run.log(knockout.branch_line(
+                knock, point.branched_from,
+                resume_module.describe_stage(point.stage, point.round)))
+        elif point is not None:
             run.log(resume_module.describe(point, provider_name, model))
             for note in point.notes:
                 run.log(note)
@@ -2239,7 +2341,13 @@ def stream_deep_research_pipeline(
             yield from progress.checkpoint()
 
         # --- Pass 0: preliminary plan ---
-        if not done("Pass 0"):
+        if not done("Pass 0") and removed("Pass 0"):
+            # §115 (ME5): no plan, and the passes after are told so.
+            run.plan = {}
+            yield from _stage("Pass 0")
+            yield from progress.checkpoint(knockout.removed_line(knock, "Pass 0"),
+                                           done=mark("Pass 0"))
+        if not done("Pass 0") and not removed("Pass 0"):
             run.plan = _parse_json_response((yield from _run_pass_with_json_retry("Pass 0", user_query, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 0"))))
             yield from progress.checkpoint(f"Pass 0: plan produced ({len(run.plan.get('key_entities_or_subjects', []))} key entities anticipated).", done=mark("Pass 0"))
 
@@ -2295,7 +2403,8 @@ def stream_deep_research_pipeline(
                             # single draft has it and as a resume replays
                             # every candidate's thread into it.
                             candidates.append((yield from _run_pass(
-                                "Pass 1", pass1_input, entry["model"], entry["provider_name"],
+                                "Pass 1", told("Pass 1", pass1_input), entry["model"],
+                                entry["provider_name"],
                                 authorization=authorization, corpus=corpus,
                                 trace=run.trace,
                                 pass_threads=run.pass_threads, effort=effort,
@@ -2365,7 +2474,7 @@ def stream_deep_research_pipeline(
                                 "each provider's error."
                             )
                 else:
-                    run.raw_response = yield from _run_pass("Pass 1", pass1_input, model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 1"))
+                    run.raw_response = yield from _run_pass("Pass 1", told("Pass 1", pass1_input), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 1"))
                     pass1_threads = [_last_thread(run.pass_threads, "Pass 1")]
                     run.log("Pass 1: initial generation complete.")
                 if scout:
@@ -2406,7 +2515,10 @@ def stream_deep_research_pipeline(
                 max_seeds=config.LINEAGE_MAX_SEEDS,
                 citers_per_seed=config.LINEAGE_CITERS_PER_SEED,
                 field_limit=config.LINEAGE_FIELD_WORKS,
-                field_min_citers=config.LINEAGE_FIELD_MIN_CITERS)
+                field_min_citers=config.LINEAGE_FIELD_MIN_CITERS,
+                group_min_share=config.LINEAGE_GROUP_MIN_SHARE,
+                group_min_works=config.LINEAGE_GROUP_MIN_WORKS,
+                nearby_groups=config.LINEAGE_NEARBY_GROUPS)
             for notice in scholar.take_notices():
                 run.log(f"Lineage: {notice}")
             yield from progress.checkpoint(lineage.trace_line(run.lineage),
@@ -2414,7 +2526,7 @@ def stream_deep_research_pipeline(
 
         # --- Pass 2: claim extraction & classification ---
         if not done("Pass 2"):
-            claims_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 2", _pass2_input(run, effective_n), model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, ensemble=effective_n >= 2, effort=effort, activity=activity, **via("Pass 2"))))
+            claims_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 2", told("Pass 2", _pass2_input(run, effective_n)), model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, ensemble=effective_n >= 2, effort=effort, activity=activity, **via("Pass 2"))))
             run.claims = [_claim_from_json(c) for c in claims_json]
             # ROADMAP_v3 §111 (DG4). A premise link naming no claim of this
             # run, or the claim itself, is dropped and said, before the
@@ -2438,12 +2550,20 @@ def stream_deep_research_pipeline(
             yield from progress.checkpoint(
                 f"D0: {len(factual_claims)} factual claim(s) routed to 3a/3b, "
                 f"{len(non_factual_claims)} synthesis/speculative claim(s) routed directly to Pass 4.",
-                done=mark("D0"))
+                done=(kept := mark("D0")))
+            keep(kept)
 
         # --- Pass 3a + 3b: only for factual claims, batched by deduplicated entity ---
         if factual_claims:
             unique_entities = sorted({e for c in factual_claims for e in c.entities})
-            if not done("Pass 3a"):
+            if not done("Pass 3a") and removed("Pass 3a"):
+                # §115 (ME5): the factual claims stay ungrounded, so Pass 5
+                # tiers them on that and D1 sends them to the loop, as an
+                # ungrounded claim always goes.
+                yield from _stage("Pass 3a")
+                yield from progress.checkpoint(
+                    knockout.removed_line(knock, "Pass 3a"), done=mark("Pass 3a"))
+            if not done("Pass 3a") and not removed("Pass 3a"):
                 def ask_3a(batch):
                     # A batch researches its own claims' entities (§104,
                     # OC2); one batch of every claim is the pass as before.
@@ -2499,18 +2619,26 @@ def stream_deep_research_pipeline(
                                   .get("citing") or ())
                     regrounded = [c for c in factual_claims if c.id in needing]
                     if regrounded:
-                        regrounding_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3a", _reground_input(regrounded, pending), critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in regrounded], effort=effort, activity=activity, **via("Pass 3a"))))
+                        regrounding_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3a", told("Pass 3a", _reground_input(regrounded, pending)), critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in regrounded], effort=effort, activity=activity, **via("Pass 3a"))))
                         again = _ground_and_score(run, regrounding_json, corpus,
                                                   scorer, scoring_knobs, scholar,
                                                   claims=regrounded)
                         yield from progress.checkpoint(
                             f"Pass 3a: grounded {again} of {len(regrounded)} "
                             f"claim(s) again with what the answer brought.")
-                yield from progress.checkpoint(done=mark("Pass 3a"))
+                yield from progress.checkpoint(done=(kept := mark("Pass 3a")))
+                keep(kept)
                 for note in dropped_3a:
                     note()
 
-            if not done("Pass 3b"):
+            if not done("Pass 3b") and removed("Pass 3b"):
+                # §115 (ME5): no claim carries a critique.
+                yield from _stage("Pass 3b")
+                yield from progress.checkpoint(
+                    knockout.removed_line(knock, "Pass 3b"),
+                    done=(kept := mark("Pass 3b")))
+                keep(kept)
+            if not done("Pass 3b") and not removed("Pass 3b"):
                 # E13/#77. Two or more survivors: the claims were extracted
                 # from the UNION of the candidates, so the critic sees every
                 # candidate under the labels Pass 2 used -- a claim only
@@ -2565,7 +2693,8 @@ def stream_deep_research_pipeline(
                     "Pass 3b", factual_claims, ask_3b, apply_3b,
                     model=critic_model, provider_name=critic_provider,
                     did="critique applied to", noun="factual claim(s)")
-                yield from progress.checkpoint(f"Pass 3b: critique applied to {critiqued} of {len(factual_claims)} factual claim(s).", done=mark("Pass 3b"))
+                yield from progress.checkpoint(f"Pass 3b: critique applied to {critiqued} of {len(factual_claims)} factual claim(s).", done=(kept := mark("Pass 3b")))
+                keep(kept)
                 for note in dropped_3b:
                     note()
         elif not done("Pass 3b"):
@@ -2574,19 +2703,34 @@ def stream_deep_research_pipeline(
             # panel that simply skipped from Pass 2 to Pass 3c would leave
             # the reader to infer it from an absence.
             yield from _stage("Pass 3a/3b")
-            yield from progress.checkpoint("Pass 3a/3b: skipped -- no factual claims to ground or critique.", done=mark("Pass 3b"))
+            yield from progress.checkpoint("Pass 3a/3b: skipped -- no factual claims to ground or critique.", done=(kept := mark("Pass 3b")))
+            keep(kept)
 
         # --- Pass 3c: completeness, independent of Pass 1's raw_response ---
-        if not done("Pass 3c"):
+        if not done("Pass 3c") and removed("Pass 3c"):
+            # §115 (ME5): no gaps were looked for, so Pass 4 is handed none.
+            run.completeness = {}
+            yield from _stage("Pass 3c")
+            yield from progress.checkpoint(knockout.removed_line(knock, "Pass 3c"),
+                                           done=(kept := mark("Pass 3c")))
+            keep(kept)
+        if not done("Pass 3c") and not removed("Pass 3c"):
             pass3c_input = f"Original query:\n{user_query}\n\nPreliminary plan:\n{json.dumps(run.plan)}"
-            run.completeness = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3c", pass3c_input, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 3c"))))
+            run.completeness = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3c", told("Pass 3c", pass3c_input), model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 3c"))))
             yield from progress.checkpoint(
                 f"Pass 3c: coverage_score={run.completeness.get('coverage_score')}, "
                 f"{len(run.completeness.get('gaps', []))} gap(s) identified.",
-                done=mark("Pass 3c"))
+                done=(kept := mark("Pass 3c")))
+            keep(kept)
 
         # --- Pass 4: assumption audit -- ALL claims, plus completeness ---
-        if not done("Pass 4"):
+        if not done("Pass 4") and removed("Pass 4"):
+            # §115 (ME5): no claim is flagged for an assumption.
+            run.assumptions = {}
+            yield from _stage("Pass 4")
+            yield from progress.checkpoint(knockout.removed_line(knock, "Pass 4"),
+                                           done=mark("Pass 4"))
+        if not done("Pass 4") and not removed("Pass 4"):
             def ask_4(batch):
                 if len(batch) == len(run.claims):
                     heading = "All claims"
@@ -2641,7 +2785,8 @@ def stream_deep_research_pipeline(
                                    weights=confidence_weights)
             yield from _stage("Pass 5")
             yield from _tier_events(run)
-            yield from progress.checkpoint("Pass 5: confidence tiers assigned (pure code, zero LLM calls).", done=mark("Pass 5"))
+            yield from progress.checkpoint("Pass 5: confidence tiers assigned (pure code, zero LLM calls).", done=(kept := mark("Pass 5")))
+            keep(kept)
 
         # --- D1 + the 6a/6b/D2 retry loop ---
         # ROADMAP_v3 §90 (A85). D1 also takes the claims most ensemble
@@ -2658,11 +2803,20 @@ def stream_deep_research_pipeline(
                        if c.confidence_tier in FLAGGED_TIERS or is_contested(c)]
             contested = sum(1 for c in flagged if is_contested(c))
             yield from _stage("D1")
-            yield from progress.checkpoint(
-                f"D1: {len(flagged)} claim(s) flagged for revision"
-                + (f" ({contested} contested by the ensemble)" if contested else "")
-                + f", {len(run.claims) - len(flagged)} already clean.",
-                done=mark("D1", batch=flagged))
+            if removed("Pass 6a"):
+                # §115 (ME5): the loop is removed, so a flagged claim keeps
+                # the tier Pass 5 gave it, as one that ran out of rounds
+                # keeps the tier it earned (§105).
+                yield from progress.checkpoint(
+                    knockout.loop_removed_line(knock, len(flagged)),
+                    done=mark("D1", batch=[]))
+                flagged = []
+            else:
+                yield from progress.checkpoint(
+                    f"D1: {len(flagged)} claim(s) flagged for revision"
+                    + (f" ({contested} contested by the ensemble)" if contested else "")
+                    + f", {len(run.claims) - len(flagged)} already clean.",
+                    done=mark("D1", batch=flagged))
         elif done("Pass 6c"):
             flagged = []
         else:
@@ -2850,11 +3004,20 @@ def stream_deep_research_pipeline(
         # --- Merge (pure code) ---
         if not done("Merge"):
             yield from _stage("Merge")
-            yield from progress.checkpoint(f"Merge: final claim set assembled -- {len(run.claims)} claim(s), {len(run.coverage_gaps)} coverage gap(s).", done=mark("Merge"))
+            yield from progress.checkpoint(f"Merge: final claim set assembled -- {len(run.claims)} claim(s), {len(run.coverage_gaps)} coverage gap(s).", done=(kept := mark("Merge")))
+            keep(kept)
 
         # --- Final synthesis ---
-        if not done("Final synthesis"):
-            run.final_report = yield from _run_pass("Final synthesis", _synthesis_input(run), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Final synthesis"))
+        if not done("Final synthesis") and removed("Final synthesis"):
+            # §115 (ME5): the report is the annotated draft, drawn below once
+            # the run knows which sources it could not read.
+            run.final_report = ""
+            yield from _stage("Final synthesis")
+            yield from progress.checkpoint(
+                knockout.removed_line(knock, "Final synthesis"),
+                done=mark("Final synthesis"))
+        if not done("Final synthesis") and not removed("Final synthesis"):
+            run.final_report = yield from _run_pass("Final synthesis", told("Final synthesis", _synthesis_input(run)), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Final synthesis"))
             yield from progress.checkpoint("Final synthesis complete.", done=mark("Final synthesis"))
 
         # --- §20: review, consent, correct ---
@@ -2869,6 +3032,14 @@ def stream_deep_research_pipeline(
         # shell's copy of the report has it: report.md and report.pdf, the
         # CLI's printout, the TUI's answer and /copy all read final_report.
         # The reviewer reads the report before this, the model's text alone.
+        if removed("Final synthesis"):
+            # §115 (ME5, §110 AD1): with no synthesis the annotated draft is
+            # the report, marked with what the run could not read.
+            run.wanted_sources = wanted_sources.record(
+                corpus, run.claims, run.source_asks,
+                authorization.supplied if authorization is not None else {})
+            run.final_report = annotated_draft.render(
+                run, annotated_draft.NO_SYNTHESIS, confidence_weights)
         run.final_report = thin_evidence.with_section(
             run.final_report, run.claims, confidence_weights)
 
@@ -2884,9 +3055,10 @@ def stream_deep_research_pipeline(
         if closing:
             run.log(closing)
 
-        # --- §112 (LG7): what the field cites beyond the run's papers ---
-        # Last, after the sources it could not read: a list of what to read
-        # next, written from the record the Lineage stage kept.
+        # --- §112 (LG7, LG13, LG18): whether the run's papers are one
+        # literature, the lines of work around them, and what the field
+        # cites beyond them. Last, after the sources it could not read,
+        # written from the record the Lineage stage kept.
         run.final_report = lineage.with_section(run.final_report, run.lineage)
 
         # §108 (PW5): the run's total, last in its trace, shown like any

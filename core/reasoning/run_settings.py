@@ -47,10 +47,12 @@ _SOURCE_POLICY = (
     # Which pages fetch_url may read (ROADMAP_v3 §136), so two runs that
     # differ in it read different sources.
     "RESPECT_ROBOTS_TXT",
-    # How far the lineage reaches (ROADMAP_v3 §112, LG9): two runs that
-    # differ in it list different works in lineage.json and the report.
+    # How far the lineage reaches and what links two papers in it
+    # (ROADMAP_v3 §112, LG9, LG14 and LG18): two runs that differ in these
+    # list different works and groups in lineage.json and the report.
     "LINEAGE_MAX_SEEDS", "LINEAGE_CITERS_PER_SEED", "LINEAGE_FIELD_WORKS",
-    "LINEAGE_FIELD_MIN_CITERS",
+    "LINEAGE_FIELD_MIN_CITERS", "LINEAGE_GROUP_MIN_SHARE",
+    "LINEAGE_GROUP_MIN_WORKS", "LINEAGE_NEARBY_GROUPS",
 )
 
 
@@ -89,7 +91,8 @@ def origin_digest(origin: str | None) -> str | None:
 def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str | None,
             roster: list, scorer, source_scoring: dict, confidence: dict, scholar_enabled: bool,
             authorization, review_enabled: bool, review, ask, unattended: bool, scout: bool,
-            resume_point, max_rounds: int, json_retries: int) -> dict:
+            resume_point, max_rounds: int, json_retries: int, knock_out=None,
+            branched_from: str | None = None) -> dict:
     from core.client import embedding_origin
     from tools.registry import registry
 
@@ -148,9 +151,18 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         "artifacts": {"report_style": config.REPORT_STYLE,
                       "persist_source_text": config.PERSIST_SOURCE_TEXT},
     }
-    return {
+    if knock_out is not None:
+        # ROADMAP_v3 §115 (ME8). Only on a knock-out run, so a full run's
+        # settings are what they were, and a comparison of the two names
+        # this key as the difference.
+        from core.reasoning import knockout
+        settings["knock_out"] = knockout.settings(knock_out)
+    attempt = {
         "id": str(uuid4()),
-        "kind": "start" if resume_point is None else "resume",
+        # ROADMAP_v3 §115 (ME6). A branch starts after a stage another run
+        # reached, under that run's settings for what came before.
+        "kind": ("start" if resume_point is None
+                 else "branch" if branched_from else "resume"),
         "started_at": datetime.now(UTC).isoformat(),
         "after_stage": None if resume_point is None else resume_point.stage,
         "embedding_origin_digest": origin_digest(embedding_origin(scorer.provider_name))
@@ -158,6 +170,9 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         "settings": _public(settings),
         "adjustments": [],
     }
+    if branched_from:
+        attempt["branched_from"] = str(branched_from)
+    return attempt
 
 
 def enter_attempt(run_id, attempt: dict):

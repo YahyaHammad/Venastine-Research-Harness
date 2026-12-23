@@ -8,7 +8,7 @@ private conversation and this repository is public. Keep it that way in any edit
 §102, §103, §105, §108 and §109, which were accepted and built (batches 277, 284, 281, 280,
 282–283 and 348) and now live in `ROADMAP_v3.md`, §110's AD1 and AD2 (batch 285), §107's OA1 and
 OA3 (batch 288), §104's OC1 (batch 289) and OC2 and OC3 (batch 350), §111's DG1 and DG2
-(batch 300), and §112's LG1, LG3 and part of LG2 (batch 351), nothing here is built
+(batch 300), and §112's LG1, LG2 and LG3 (batches 351, 355 and 357), nothing here is built
 and **no decision below is locked**: every Design Decisions table is a proposal for the
 owner to accept, change or refuse, in the convention the three roadmaps already use. A section the owner
 accepts keeps its number; one refused is recorded as refused rather than renumbered, so `§N` keeps one
@@ -60,13 +60,13 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285: now `ROADMAP_v3.md` §110; AD3 still proposed here, gated on §115)** (the researcher reads the raw draft and finds the report hard to use, because in a synthesis the subtle problems compound. Final synthesis is handed the atomised claims and never the draft's order, so it rebuilds a structure the draft already had. Proposes the Pass 1 draft as a first-class artifact with each claim's tier and flags marked where it was said, in pure code)
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10 and a drawn claim graph: now `ROADMAP_v3.md` §111; DG3 still proposed here, gated on §115)** (the researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be computed from what it depends on. They are a flat list; the thread's "local and global claims" exist in a DEVLOG ruling, not in the code. Proposes `depends_on` edges at Pass 2 and a premise floor computed in code, shown before it is ever scored)
-- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and part of LG2 BUILT in batch 351, with the owner's LG5-LG10: now `ROADMAP_v3.md` §112; LG2's clusters and ring flag, and LG4, still proposed here, LG4 gated on §115)** (an external assessment the researcher passed on found the prior-art survey possibly circular, the seed paper's own reference list re-sorted; the researcher found the run followed citations toward the high-level work and missed the cross-disciplinary work. Proposes a citation graph built by the harness from OpenAlex, and searches written in mechanism vocabulary rather than the seed paper's, to find parallel lines of work that do not cite each other)
+- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and part of LG2 BUILT in batch 351, with the owner's LG5-LG10, and the run's papers grouped into literatures in batch 355, with LG11-LG14, and the one work a group hangs on named in batch 356, with LG15, and the rest of LG2, the lines of work around those papers, in batch 357, with LG16-LG20: now `ROADMAP_v3.md` §112, where the ring flag is refused; LG4 still proposed here, gated on §115)** (an external assessment the researcher passed on found the prior-art survey possibly circular, the seed paper's own reference list re-sorted; the researcher found the run followed citations toward the high-level work and missed the cross-disciplinary work. Proposes a citation graph built by the harness from OpenAlex, and searches written in mechanism vocabulary rather than the seed paper's, to find parallel lines of work that do not cite each other)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3 and WT5 BUILT in batch 286, WT3 and WT5 as the owner reshaped them, with the owner's WT6 (`--unattended`); WT2 (`--scout`) BUILT in batch 287, resumed rather than rerun: now `ROADMAP_v3.md` §113; WT4 still proposed here)** (the researcher would rather a run say which paper it could not get, so they can fetch it, and would prefer a light first run that lists what is needed before a full rerun. Proposes a wanted-sources record, a scouting run, a user-supplied sources folder the harness reads into the corpus, and Zotero through MCP)
 - **§114. A pass that argues against the answer** - **(NOT BUILT: proposed 2026-11-20; picked by the owner on 2026-12-05 and held behind §115 as FP4 says, so ME3 was built first, in batch 326)** (the researcher suggested an adversarial pass: a postulate, the observations that would make it false, and predictions against it. Nothing in the pipeline asks what observation would make a claim false and whether anyone has looked. Proposes a falsification pass that routes, as §90 routes disagreement, and never deducts)
 
 **Measurement — before any of the above changes a number**
 
-- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321 and ME3's runner, agent baseline and blind grading in batch 326, now in `ROADMAP_v3.md`; ME3's knock-out arms and ME4 remain proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
+- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326 and its knock-out arms in batch 353, now in `ROADMAP_v3.md`; ME4 remains proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325, each as the owner shaped it: now `ROADMAP_v3.md` §116; QA3 still proposed here, gated on §115)** (the gap the researcher put first: no guidance on what questions the harness is good at, which models suit it, or what effort to choose. Documentation and two prompt sentences, the prompt half gated on §115)
 
 **Dependencies, read once.** §101–§105 are independent and small. §106 makes §112's graph cheap and
@@ -438,7 +438,7 @@ consultation notes' third point ("what a reviewer wants is the conditions under 
 
 ## §112. Looking where the paper would not have looked: citations, both ways, and out of network
 
-**LG1, LG3 and part of LG2 are built (batch 351), with the owner's LG5-LG10; see `ROADMAP_v3.md` §112, which records what was measured first and how the owner shaped it: the seeds are the papers the run read, not ones the plan names (it names none); the stage runs while `scholar_lookup` is on; the tool ships on; and the lineage goes to a file and a report section. OpenAlex gives no citation context, and ORs 100 values to a filter, not 50. LG2's clusters and ring flag, and LG4, below are still proposals.**
+**LG1, LG3 and part of LG2 are built (batch 351), with the owner's LG5-LG10; see `ROADMAP_v3.md` §112, which records what was measured first and how the owner shaped it: the seeds are the papers the run read, not ones the plan names (it names none); the stage runs while `scholar_lookup` is on; the tool ships on; and the lineage goes to a file and a report section. OpenAlex gives no citation context, and ORs 100 values to a filter, not 50. In batch 355 the ring flag was measured and refused, and the run's own papers are grouped into literatures instead of clustering everything around them (LG11-LG14); batch 356 names the one work a group hangs on (LG15); and batch 357 groups everything around them after all, keeping only the groups that hold still (LG16-LG20). LG4 below is still a proposal.**
 
 **Proposed 2026-11-20, from the researcher's longest technical exchange.** The assessment they
 passed on found the prior-art survey possibly circular -- most of its literatures looked like the seed
@@ -489,7 +489,7 @@ instead of hoping the model does. Retrieval in code, judgement in the model, sco
 | id | decision |
 |---|---|
 | **LG1** | **A `citations` tool over OpenAlex, keyed and paced by §107**, whose edges are harness-held data |
-| **LG2** | **A lineage stage after Pass 0**: one hop each way, capped, clusters and rings found in code (built in part, after Pass 1, in batch 351: the hops; the clusters and rings remain proposed) |
+| **LG2** | **A lineage stage after Pass 0**: one hop each way, capped, clusters and rings found in code (built in part, after Pass 1, in batch 351: the hops; in batch 355 the ring flag was refused and the seeds grouped into literatures; clusters of everything around them in batch 357) |
 | **LG3** | **Citation counts choose what is read and never enter the confidence score** |
 | **LG4** | **Plan and completeness passes see the lineage and are asked for out-of-network searches** (gated on §115) |
 
@@ -603,7 +603,7 @@ falsify the hypothesis", and the consultation notes' second point, on what the l
 
 ## §115. Measuring whether a pass, a weight or a prompt earns its place
 
-**ME1 shipped in batch 311, ME2 in batch 321, and ME3's runner, agent baseline and blind grading in batch 326.** See [the implementation record](ROADMAP_v3.md#115-comparing-research-runs-and-keeping-their-settings) for run settings history, the comparison methods and the study. ME3's knock-out arms and ME4 remain proposals here.
+**ME1 shipped in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, and its knock-out arms in batch 353 (ME5-ME9).** See [the implementation record](ROADMAP_v3.md#115-comparing-research-runs-and-keeping-their-settings) for run settings history, the comparison methods and the study. ME4 remains a proposal here.
 
 **Proposed 2026-11-20, from the researcher, who put it more sharply than anyone has.** The
 confidence formula's constants were set by a little testing and judgement, and the researcher named that

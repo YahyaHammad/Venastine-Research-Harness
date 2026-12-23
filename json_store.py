@@ -377,7 +377,7 @@ def _parent_beneath(root: str, resolved: str, *, create: bool):
                 try:
                     os.mkdir(name, 0o777, dir_fd=handle)
                 except FileExistsError:
-                    pass
+                    pass  # made meanwhile by another writer: open it below
                 child = os.open(name, flags, dir_fd=handle)
             os.close(handle)
             handle = child
