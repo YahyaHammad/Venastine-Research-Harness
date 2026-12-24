@@ -246,6 +246,14 @@ class PipelineRun:
     # later resume point, and read by no pass but 3c, while
     # completeness_lineage is on. `{}` is a run that built none.
     lineage: dict = field(default_factory=dict)
+    # ROADMAP_v3 §111 (DG11, DG12). The conclusions sent through the 6a/6b
+    # loop once more for a weak premise, {claim id: [premise ids]}
+    # (claim_graph.to_recheck); {} when the run looked and found none; None
+    # when it never looked, which is every run with recheck_conclusions off.
+    # On the run and not on Claim, whose every field each later pass is sent
+    # (vars(c)): a run with the setting off sends what it did before there was
+    # one. Saved in every resume point, so a run looks once.
+    rechecked: Optional[dict] = None
     # ROADMAP_v3 §115 (ME5). The study's knock-out arm this run is, by name
     # (core/reasoning/knockout.py), or None for the whole pipeline. Not a
     # column: the settings and every resume point carry it (ME8); the

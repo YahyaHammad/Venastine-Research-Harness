@@ -129,7 +129,7 @@ BASELINE_INSTRUCTION_SOURCE = (
 BASELINE_PUSH_FILE = "agent_baseline_push.md"
 
 
-# ROADMAP_v3 §106 (SO8), §110 (AD4), §112 (LG21), §116 (QA3). What a
+# ROADMAP_v3 §106 (SO8), §110 (AD4), §111 (DG11), §112 (LG21), §116 (QA3). What a
 # config.yaml setting that ships off adds to the prompt of each pass it
 # changes: setting -> pass -> file. Kept apart from passes_prompts, so what a
 # run is told with every one of them off cannot come to include any.
@@ -140,6 +140,7 @@ SETTING_FILES = {
     "read_pages_together": dict.fromkeys(("Pass 1", "Pass 3a", "Pass 6b"),
                                          "reading_pages_together.md"),
     "completeness_lineage": {"Pass 3c": "completeness_lineage.md"},
+    "recheck_conclusions": {"Pass 6a": "revise_weak_premises.md"},
     "synthesis_outline": {"Final synthesis": "final_synthesis_outline.md"},
 }
 
@@ -162,6 +163,7 @@ TRIAL_FILES = {
     "with-whole-sources": SETTING_FILES["read_whole_sources"],
     "with-pages-at-once": SETTING_FILES["read_pages_together"],
     "with-lineage": SETTING_FILES["completeness_lineage"],
+    "with-rechecked-conclusions": SETTING_FILES["recheck_conclusions"],
     "with-outline": SETTING_FILES["synthesis_outline"],
 }
 

@@ -5,7 +5,7 @@ researcher gave in a chat thread on 2026-11-18 and 2026-11-19 after running the 
 OpenAI-compatible provider, plus the replies in the same thread. The researcher, the provider and its
 models are not named, and the researcher's words are paraphrased rather than quoted: the thread was a
 private conversation and this repository is public. Keep it that way in any edit. **Still open here:**
-§111's DG3, §114 (FP1–FP4) and §115's ME4. Everything else was
+§114 (FP1–FP4) and §115's ME4. Everything else was
 accepted and built, except §109's LC2 and LC4 (declined, and superseded by §124), and lives in
 `ROADMAP_v3.md` under the same number, which is the record; the index below says in which batches.
 **No decision below is locked**: every Design Decisions table is a proposal for the
@@ -58,7 +58,7 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 **Research quality — what the researcher actually came for**
 
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285, and AD3 in batch 365 as a setting that ships off, the owner's AD4: now `ROADMAP_v3.md` §110)** (the researcher reads the raw draft and finds the report hard to use, because in a synthesis the subtle problems compound. Final synthesis is handed the atomised claims and never the draft's order, so it rebuilds a structure the draft already had. Proposes the Pass 1 draft as a first-class artifact with each claim's tier and flags marked where it was said, in pure code)
-- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10 and a drawn claim graph: now `ROADMAP_v3.md` §111; DG3 still proposed here, gated on §115)** (the researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be computed from what it depends on. They are a flat list; the thread's "local and global claims" exist in a DEVLOG ruling, not in the code. Proposes `depends_on` edges at Pass 2 and a premise floor computed in code, shown before it is ever scored)
+- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10 and a drawn claim graph: now `ROADMAP_v3.md` §111; DG3 BUILT in batch 374 as `recheck_conclusions`, a setting that ships off, once the links were measured)** (the researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be computed from what it depends on. They are a flat list; the thread's "local and global claims" exist in a DEVLOG ruling, not in the code. Proposes `depends_on` edges at Pass 2 and a premise floor computed in code, shown before it is ever scored)
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and part of LG2 BUILT in batch 351, with the owner's LG5-LG10, and the run's papers grouped into literatures in batch 355, with LG11-LG14, and the one work a group hangs on named in batch 356, with LG15, and the rest of LG2, the lines of work around those papers, in batch 357, with LG16-LG20, and LG4 in batch 368 as two settings that ship off, with LG21-LG23: now `ROADMAP_v3.md` §112, where the ring flag is refused)** (an external assessment the researcher passed on found the prior-art survey possibly circular, the seed paper's own reference list re-sorted; the researcher found the run followed citations toward the high-level work and missed the cross-disciplinary work. Proposes a citation graph built by the harness from OpenAlex, and searches written in mechanism vocabulary rather than the seed paper's, to find parallel lines of work that do not cite each other)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3 and WT5 BUILT in batch 286, WT3 and WT5 as the owner reshaped them, with the owner's WT6 (`--unattended`); WT2 (`--scout`) BUILT in batch 287, resumed rather than rerun; WT4 (Zotero through MCP) BUILT in batch 361: now `ROADMAP_v3.md` §113)** (the researcher would rather a run say which paper it could not get, so they can fetch it, and would prefer a light first run that lists what is needed before a full rerun. Proposes a wanted-sources record, a scouting run, a user-supplied sources folder the harness reads into the corpus, and Zotero through MCP)
 - **§114. A pass that argues against the answer** - **(NOT BUILT: proposed 2026-11-20; picked by the owner on 2026-12-05 and held behind §115 as FP4 says, so ME3 was built first, in batch 326)** (the researcher suggested an adversarial pass: a postulate, the observations that would make it false, and predictions against it. Nothing in the pipeline asks what observation would make a claim false and whether anyone has looked. Proposes a falsification pass that routes, as §90 routes disagreement, and never deducts)
@@ -389,8 +389,9 @@ verified. Zero model calls for the artifact.
 
 **Built as `ROADMAP_v3.md` §111 in batch 300, DG1 and DG2 with the owner's DG4-DG10: a bad link is
 dropped and traced, later passes see the links, the floor is derived from the final tiers along the
-whole chain, and `claim_graph.html` draws it. DG3 below is still a proposal. The text below is the
-proposal as written.**
+whole chain, and `claim_graph.html` draws it. DG3 was measured and built in batch 374: a weak premise
+sends a conclusion to be revised once more and never lowers its tier, as a setting that ships off
+(DG11-DG14 there). The text below is the proposal as written.**
 
 **Proposed 2026-11-20, from the researcher.** They asked whether claims are stored as a dependency
 graph: if they were, a claim's confidence could be computed from what it depends on, and the graph's
@@ -431,7 +432,7 @@ consultation notes' third point ("what a reviewer wants is the conditions under 
 |---|---|
 | **DG1** | **Pass 2 records `depends_on`**, validated at the payload boundary |
 | **DG2** | **`premise_floor` and `rests_on_weaker` are computed in code and displayed only** |
-| **DG3** | **Whether a premise floor routes or caps is decided after §115 measures the edges** |
+| **DG3** | **Whether a premise floor routes or caps is decided after §115 measures the edges** (measured and decided in batch 374: it routes) |
 
 ---
 
@@ -749,8 +750,8 @@ is reasoning from them.
 §110 annotated draft (AD1, AD2) ─ additive, no gate
 §113 wanted sources (WT1–WT4) ─── additive, no gate
 
-§115 measure ──── gates: §106 SO4's default · §110 AD3's default · §111 DG3 · §112 LG4's defaults · §114 · §116 QA3's default
-§111 edges (DG1, DG2 display-only) can ship before §115; DG3 cannot
+§115 measure ──── gates: §106 SO4's default · §110 AD3's default · §111 DG3's default · §112 LG4's defaults · §114 · §116 QA3's default
+§111 edges (DG1, DG2 display-only) can ship before §115; DG3 was held until they were measured
 ```
 
 **If five are done first:** §105 and §101 (each an afternoon, each a wrong answer the user was given),

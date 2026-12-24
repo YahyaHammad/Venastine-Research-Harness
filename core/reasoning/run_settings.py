@@ -163,7 +163,7 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         from core.reasoning import trial_arms
         settings["trial"] = trial_arms.settings(trial)
     for setting, words in (given or {}).items():
-        # §106 (SO8), §110 (AD4), §112 (LG21) and §116 (QA3), by the same rule:
+        # §106 (SO8), §110 (AD4), §111 (DG11), §112 (LG21) and §116 (QA3), by the same rule:
         # only on a run it was on for, with a digest of the words its passes
         # were given.
         from core.reasoning import trial_arms

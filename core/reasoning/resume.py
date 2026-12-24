@@ -262,6 +262,8 @@ def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
         "scout": scout,
         # §112 (LG7). Absent from a point an older build wrote: no lineage.
         "lineage": run.lineage,
+        # §111 (DG12). Absent from a point an older build wrote: never looked.
+        "rechecked": run.rechecked,
         # §104 (OC11). Absent from a version 1 point: no pass part way.
         "in_progress": dict(in_progress) if in_progress else None,
         # §115 (ME8). Absent from a point an older build wrote: the whole
@@ -487,6 +489,8 @@ def _from_point(record: dict, point: dict) -> ResumePoint:
     run.source_asks = list(point.get("source_asks") or [])
     lineage = point.get("lineage")
     run.lineage = lineage if isinstance(lineage, dict) else {}
+    rechecked = point.get("rechecked")
+    run.rechecked = rechecked if isinstance(rechecked, dict) else None
     recorded = int(point.get("threads") or 0)
     after = [e for e in run.pass_threads[recorded:] if isinstance(e, dict)]
     resume = ResumePoint(

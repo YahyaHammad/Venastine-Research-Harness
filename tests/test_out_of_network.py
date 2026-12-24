@@ -193,16 +193,21 @@ class TestOn:
 
     def test_every_setting_at_once(self, harness, with_lineage, turn):  # noqa: F811
         """Three of them change Pass 1, and one of those two other passes with
-        the same text, so each setting is held to its own words in each pass."""
+        the same text, so each setting is held to its own words in each pass.
+        `recheck_conclusions` has none to give a run that sends nothing back
+        (§111, DG14)."""
         harness.model.plan = PLAN
         turn(*WORDS)
         result, calls = _ran(harness)
         assert {named for given in WORDS.values() for named in given} == {
-            "Pass 0", "Pass 1", "Pass 3a", "Pass 3c", "Pass 6b", "Final synthesis"}
+            "Pass 0", "Pass 1", "Pass 3a", "Pass 3c", "Pass 6a", "Pass 6b",
+            "Final synthesis"}
+        assert result.run.rechecked == {}
         for pass_id, _text, prompt in calls:
             for setting, given in WORDS.items():
                 for words in set(given.values()):
-                    assert prompt.count(words) == (given.get(pass_id) == words), (
+                    assert prompt.count(words) == (
+                        given.get(pass_id) == words and setting != "recheck_conclusions"), (
                         setting, pass_id)
         assert set(WORDS) <= set(_settings(result))
 

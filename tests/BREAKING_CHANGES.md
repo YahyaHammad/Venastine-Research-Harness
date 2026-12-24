@@ -15,6 +15,20 @@ other name.
 
 ---
 
+## A conclusion on a weak premise is checked again (batch 374, ROADMAP_v3 §111)
+
+| Change | Test | Fix |
+|---|---|---|
+| **More claims go back: a factual one, or one whose floor is weak only further down** | `test_not_a_factual_claim`, `test_only_the_premises_it_names_itself` | DG13. Each limit was measured: half the links on a factual claim were no premise, and each step down a chain multiplies the wrong ones. Widen one only with a new measurement |
+| **Conclusions are picked at gate D1** | `test_a_premise_the_loop_repaired_sends_nothing_back` | DG12. The loop repairs most weak factual claims |
+| **A weak premise lowers a tier** | `test_its_tier_is_not_lowered_for_the_premise` | DG11: route, never cap |
+| **The run looks again after the round** | `test_the_run_looks_once` | DG12. `run.rechecked` is what remembers, and without it the loop never ends |
+| **The words of `recheck_conclusions` are in Pass 6a from the start** | `test_up_to_that_round_the_run_is_what_it_was` | DG14. They wait for `run.rechecked`, in the orchestrator's `additions()` |
+| **`rechecked` becomes a field of `Claim`** | `test_up_to_that_round_the_run_is_what_it_was`, `test_off_sends_nothing_back_and_records_nothing` | Every claim field rides into every later pass through `vars(c)`, so it would change what a run with the setting off sends |
+| **A stage is added to or taken from `knockout.BRANCH_STAGES`** | `test_the_other_arms_start_where_they_did`, `test_a_run_keeps_a_point_at_every_branch_stage_it_reaches` | Pass 6b's point is kept when the loop ends and is `with-rechecked-conclusions`'s alone |
+| **210 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `recheck_conclusions` |
+| **14802 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_rechecked_conclusions.py`, and the sixth arm in `test_trial_arms.py` |
+
 ## A turn without its reasoning (batch 373, ROADMAP_v3 §152)
 
 | Change | Test | Fix |

@@ -427,15 +427,22 @@ def _arm_lines(st, state, grades, cases, arm, load) -> list:
     return lines
 
 
-def _tokens_after(usage, after_stage) -> tuple:
+#: A round past any a run reaches: where the revision loop is over.
+_LOOP_OVER = 10**6
+
+
+def _tokens_after(usage, after_stage, loop_over: bool = False) -> tuple:
     """(input tokens, output tokens, whether every call reported both) of
     a run's passes that stand after `after_stage`, or of every pass when it
     is None. A label that is no pass of the pipeline's is in neither run's
-    figure: where it stands cannot be said."""
+    figure: where it stands cannot be said. `loop_over` is for the run a
+    branch left when its revision loop had ended (ROADMAP_v3 §111, DG14): a
+    pass's figure holds all its rounds, and every round of that run's Passes 6a
+    and 6b was before the branch."""
     from core import usage_view
     from core.reasoning import resume
 
-    boundary = resume.position(after_stage)
+    boundary = resume.position(after_stage, _LOOP_OVER if loop_over else 0)
     tokens_in = tokens_out = 0
     whole = True
     for label, _runs, _seconds, blocks in usage_view.passes(usage):
@@ -454,7 +461,9 @@ def _same_passes_line(state, done, arm, load) -> list:
     spent on the same passes (ROADMAP_v3 §115, ME13; the owner's choice). A
     branched cell has only its own passes' tokens, so its total cannot be set
     beside the pipeline's; these two can. From the figures each run stored."""
-    pairs = []
+    from core.reasoning import resume
+
+    pairs, added = [], 0
     for case in done:
         found = study.cell(state, case.id, arm)
         parent = study.cell(state, case.id, study.PIPELINE) or {}
@@ -463,8 +472,10 @@ def _same_passes_line(state, done, arm, load) -> list:
         if ran is None or full is None:
             continue
         after = found.get("after_stage")
+        added += after in resume.LOOP_STAGES
         pairs.append((_tokens_after(ran.get("usage"), after),
-                      _tokens_after(full.get("usage"), after)))
+                      _tokens_after(full.get("usage"), after,
+                                    loop_over=after in resume.LOOP_STAGES)))
     if not any(tokens[0] or tokens[1] for pair in pairs for tokens in pair):
         return []
 
@@ -474,6 +485,10 @@ def _same_passes_line(state, done, arm, load) -> list:
     line = (f"    the same passes: {mean(0, 0)} tokens in and {mean(0, 1)} out "
             f"a cell, where the pipeline run spent {mean(1, 0)} and "
             f"{mean(1, 1)} ({len(pairs)} cell(s))")
+    if added:
+        line += (f"; {added} of them started where the revision loop ended, so "
+                 "their 6a and 6b are the round this arm adds, and the pipeline "
+                 "run's are not counted")
     if not all(tokens[2] for pair in pairs for tokens in pair):
         line += "; some calls reported no counts and are not in it"
     return [line]
