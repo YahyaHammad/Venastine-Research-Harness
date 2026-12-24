@@ -59,6 +59,7 @@ recorded as an owner decision in `DEVLOG.md`.
 - **§171. A model can be sent shorter tool descriptions** - **(BUILT on branch `claude/tool-shaping`; only for a model whose profile asks for it; batch number set at merge)** (the report's P9, the owner's TD1-TD5 of 2026-12-17: every tool arrives with its whole description and one per parameter on every call, and a small model spends its window on them)
 - **§172. A fold can keep a digest per stretch, and the model can reopen one** - **(BUILT on branch `claude/fold-digests`; off by default behind `compaction_fold_digests`; batch number set at merge)** (the report's P2, the owner's FD1-FD6 of 2026-12-17: compaction keeps one running summary, so a detail it dropped is gone from the view for good and the model cannot go back for it)
 - **§173. A shell command or a write path that carries outside text asks first** - **(BUILT on branch `claude/outside-text`; on by default behind `outside_text_check`; batch number set at merge)** (the report's P8, the owner's OT1-OT6 of 2026-12-17: §148 asks about an address the model composed, but a command copied from a fetched page, or a write path a search result named, ran with no more care than one the model chose)
+- **§174. An arXiv paper is read from its HTML, with its licence and at arXiv's own pace** - **(PLANNED on branch `claude/arxiv-papers`; not built)** (a paper is read from its PDF, where tables and equations come through as loose text, nothing says under which licence its text may be shared, and arXiv's pages are asked for faster than its robots.txt asks)
 
 ---
 
@@ -965,3 +966,76 @@ the content policy.
   carries no run; the check is about copying, not about intent.
 - **Expect some questions on honest work**: a path in the model's own project that a fetched page of
   that project also names asks first.
+
+---
+
+## §174. An arXiv paper is read from its HTML, with its licence and at arXiv's own pace
+
+**Asked for by the owner on 2026-12-24, researched and planned the same day; not built.** The idea:
+read a full arXiv paper from its HTML page, cleaned for that page's layout, and fetch the paper's
+licence, after checking that arXiv's terms allow it. `fetch_url` already turns a PDF into text, so a
+PDF works with every model today; what HTML adds is structure. Headings, tables and equations come
+through a PDF as loose text.
+
+**It waits for two changes to `main`**: ROADMAP_v3 §106's SO9 (branch `claude/paper-pages`), because
+until a paper's abstract page, PDF and HTML are held apart a run that asks for one can be handed
+another; and §92's PT11 and PT12 (branch `claude/page-equations`), which hold AH6 and AH7.
+
+### What arXiv says
+
+A reading of the terms, not legal advice. Read 2026-12-24; the pages marked * as copies stored
+between 2026-11-27 and 2026-12-23.
+
+| Source | What it says | What it means here |
+|---|---|---|
+| [API terms](https://info.arxiv.org/help/api/tou.html)* | e-prints may be retrieved, stored and used "for your own personal use, or for research purposes" | A run may read a paper and keep the text for its own checks |
+| the same* | not to "Store and serve arXiv e-prints (PDFs, source files, or other content) from your servers" without the copyright holder's permission or a licence that allows it | A run folder that is published, and a hosted deployment, are different from a run on one's own machine (AH3, AH5) |
+| the same* | for "OAI-PMH, RSS, and the arXiv API": one request every three seconds, one connection, over all of a user's machines together | The licence lookup shares `arxiv_search`'s turn (AH2) |
+| [robots.txt](https://arxiv.org/robots.txt) for `arxiv.org` | `/abs`, `/pdf` and `/html` allowed for `*`, with `Crawl-delay: 15`; `/src`, `/e-print`, `/api` and `/oai2` disallowed | HTML and PDF pages may be read at that pace (AH4). The TeX source is not fetched |
+| [OAI-PMH help](https://info.arxiv.org/help/oa/index.html)* | the service is at `https://oaipmh.arxiv.org/oai`, and its `arXiv` format carries the licence | The lookup goes to that host. `arxiv.org/oai2`, the address robots.txt disallows, is not used |
+| `oaipmh.arxiv.org/robots.txt` | answered with a client error on 2026-12-24 | RFC 9309 reads that as nothing disallowed. The API terms above are that service's own rule |
+| [permissions](https://info.arxiv.org/help/license/reuse.html)* | "arXiv is not the copyright holder on any of the e-prints in our corpus" | Whether a paper's text may be shared is each paper's licence, not arXiv's to grant |
+| [the default licence](https://arxiv.org/licenses/nonexclusive-distrib/1.0/license.html) | "I grant arXiv.org a perpetual, non-exclusive license to distribute this article." | It gives arXiv the right to distribute, and a reader none |
+
+**Unclear, and not decided here:** no page read mentions a model reading papers; whether sending a
+paper to a model provider is sharing a copy; whether a deployment holding a paper for the length of a
+visitor's session is storing and serving it; and whether `Crawl-delay` is meant for a tool that opens
+a few chosen papers.
+
+### What the pages look like (four papers, 2026-12-24)
+
+- **Not every paper has HTML.** 2507.00152, 2605.16562 and hep-th/0609169 do; hep-th/9711200 offers a
+  PDF and TeX only. arXiv's own team reports HTML for about 97% of new submissions, about 75%
+  converted without errors, and about 10% of the corpus as PDF only
+  ([2605.16562](https://arxiv.org/abs/2605.16562), May 2026).
+- **The paper is one `<article>`.** The banner, the licence line, the contents list and the footer are
+  outside it, so `_page_text`'s region already leaves them out. Left inside: every author's full
+  affiliations repeated for each author (eight times in 2507.00152), a "Cited by" list under each
+  reference, and footnote numbers that run into the word before them.
+- **Maths is MathML**, which `_page_text` dropped whole until PT11: a sentence lost its symbols, and a
+  table cell whose number is written as maths came out empty and was removed.
+
+### Decisions (AH1-AH8, the owner's picks of 2026-12-24)
+
+| # | Decision |
+|---|---|
+| **AH1** | **`fetch_url` reads the HTML first and the PDF after it, and says which it read.** For an arXiv address that names the paper (`/pdf/` or `/html/`), the HTML of the same version is asked for; the PDF when there is none, when the page says its conversion failed, or when it is cut at `fetch_max_html_mb`. An `/abs/` address stays the abstract page, which holds what the paper's text does not (the comments, the versions, the journal). `pdf: true` asks for the PDF itself. Chosen over a `read_paper` tool, one more in every prompt that a model would pass over for `fetch_url`, and over listing an HTML link in `arxiv_search`, which cannot know which papers have one |
+| **AH2** | **The licence comes from arXiv's OAI-PMH record**, `GetRecord` in the `arXiv` format from `oaipmh.arxiv.org`, once for each paper a run read in full. It takes `arxiv_search`'s turn, `paced("arxiv", 3.0)`, because the terms count the services together, and is parsed with defusedxml as the search feed is. It covers PDF-only papers; the licence line on the HTML page does not. The record is of the latest version, and the result says so |
+| **AH3** | **The licence is shown beside the source, and "If you publish a run" says which papers' texts may be shared.** The run folder stays whole, so a quote can be checked again later. CC0, CC BY and CC BY-SA read as shareable with their conditions, CC BY-NC-SA and CC BY-NC-ND as non-commercial with theirs, the arXiv licence and the one assumed for 1991 to 2003 as not, and a licence that could not be read as not known |
+| **AH4** | **arXiv's pages are asked for once every 15 seconds**, robots.txt's figure, as a constant in `DOCUMENTED_INTERVALS` beside OpenAlex's: `arxiv.org`, `www.arxiv.org` and `export.arxiv.org` as one host, PDFs included, which go at one a second today. Reading `Crawl-delay` for every site stays declined (§136) |
+| **AH5** | **A hosted deployment keeps no paper's text in a visitor's run folder.** `sources/index.json` is still written, with the address, the licence and the length |
+| **AH6** | **An equation is read as the symbols the page displays, on every site**, in one line with their layout written out: `x^{2}`, `(a)/(b)`. Built ahead of the rest as ROADMAP_v3 §92's PT11, because equations vanish from any page today. Chosen over the TeX arXiv's pages carry beside each equation, which reads well and needs two rules and a list of hosts, and which arXiv's team advises against for programs that read the whole corpus, since authors write their own macros (2605.16562, section 2); and over the symbols with no layout, where a squared x and an `x2` read the same |
+| **AH7** | **An empty table cell keeps its place**, so a number stays under its heading. PT12 in the same change |
+| **AH8** | **A request waits up to three minutes for arXiv's turn**, and one minute for any other site's, as now. At 15 seconds a turn, `PACE_WAIT_S`'s 60 s fits about five requests, and `subagent_max_parallel` is 3, `wanted_sources_retry_parallel` 4, two windows share the turn, AH1 can ask twice for one paper and robots.txt is asked once an hour. 180 s fits about twelve. Chosen over leaving it, which would tell passes that overlap the site is busy and leave a paper unread, and over no limit, where one stuck request could hold a run. Ten papers cost about two and a half minutes of waiting, or up to five if none has HTML |
+
+### Cleaning for arXiv's layout
+
+By class name, on `arxiv.org/html/` only, and measured before each rule is added: an affiliation list
+that repeats is given once, "Cited by" lists go, a footnote becomes `[note: ...]` where its mark is.
+
+### To check before building
+
+- How large the HTML of a long, maths-heavy paper is against `fetch_max_html_mb` (2).
+- How a page marks a failed or partial conversion, and what `/html/` answers for a paper with none.
+- Whether a figure's alternative text says more than its caption.
+- That a quote a run took from a PDF is still found when a later pass reads the HTML: SO9 holds both.
