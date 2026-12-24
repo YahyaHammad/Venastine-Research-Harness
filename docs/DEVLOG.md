@@ -38916,3 +38916,50 @@ one on 3.13 does.
 
 **Checked.** With `main`'s batches merged in, the tree collects 15244 tests. Python 3.14 is run by the pull request's
 own check and not on the machine that made this change.
+
+## Batch (number set at merge) -- the cloud install line, Python 3.14 in the npm launcher, and ten findings checked (2026-12-24)
+
+**Asked for:** the owner, three things on one branch: the install line of `.agents/environment.json` that edited the
+person's own `~/.bashrc`, `python3.14` in the npm launcher, and a list of ten findings from another review, each to be
+checked against the code first and fixed only where it held.
+
+**The install line** no longer touches the home folder. Nothing after it reads `~/.bashrc`: every command in the line
+runs in the shell the line is given.
+
+**The launcher** looks for 3.14 before 3.13, on Windows too, and a test holds its versions to `install.sh`'s.
+
+**What held, and what was built for it.** Each has a test that failed on `main`.
+
+- *A branch started with no sources.* A knock-out or trial arm continues another run past the passes that read, and the
+  block that reads their pages back was the resume's alone. It is both's now (ME6).
+- *The trust prompt* printed a project's files as they came and read each whole to show a few lines. It shows every
+  character that a terminal would act on or draw nothing for, and reads a bounded part. Shown and not removed, unlike an
+  approval's text: `for_display` drops a sequence whole, and here what is dropped is what was to be judged.
+- *A `/config` restart* repeated `--preset` and `--trust-project`. The first wrote the old preset over the change the
+  restart was for.
+- *`--preset` was written before some refusals.* CP9 says a refused command line writes nothing; four checks of the
+  mode's arguments and two of the folders sat below the write. The arguments are checked first now, and the write is last.
+- *The SSH targets file* takes the mode the stores beside it have.
+- *Two MCP servers that compose one tool name*: the user's own registers first, where the alphabet decided.
+- *A severity outside 0 to 1* is asked again, and `authority_full_credit` cannot be 0.
+- *A sign-off for a blocking spawn* no longer answers for a background one, whose notice asks for more.
+- *The hosted app's* privacy check takes a 404 only where it can mean private, its pages may be framed only by the
+  platform, and neither is stored.
+- *Smaller ones*: a call without an id, a grant by name with nobody there, a host field that held an address or a port,
+  a locked secrets store on a save or a delete, a cut error detail, a DOI that climbed out of its record, and a merge
+  that only filled preset keys. No shell reaches the first two, the locked store or the merge today.
+
+**What did not need a change**: an address counts as supplied without its scheme (UP1, the owner's choice), and
+`safety/policy_enforcement.py` already records the limit of its own check. Both are put to the owner again rather than
+changed here.
+
+**Considered and not done.** Capping a project file's size outright would have refused a long `AGENTS.md` that loads
+today, so only the prompt's read is bounded. Refusing a `/` or a `:` in an SSH user name as well would have refused
+login gateways that name the machine behind them there.
+
+**A default research run is unchanged**: `test_shipped_run.py` finds no part moved.
+
+**Checked.** The branch collects 15335 tests. On the machine that built it, the same three fail as on `main` there: two
+in `test_installers.py`, whose cut-down PATH finds no `rm`, and `test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff,
+bandit with its count check and pip-audit found nothing. The changed tests were run against `main`'s code: every new
+rule has one that fails there.

@@ -764,7 +764,7 @@ def _merge_into(state: str, live: str, was: str, now: str,
     #     whole or not at all.
     # Batch 86's rule stands inside this one: nothing is recorded until the
     # write it describes has happened.
-    if kept:
+    if kept or preset_filled:
         import config_edit
         config_edit.write(text, newline, expected=base)
 

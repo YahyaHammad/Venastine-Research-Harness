@@ -64,6 +64,12 @@ class TestOnlyARegularFileIsRead:
         path.write_bytes("\ufeff# Notes\r\nline two\n".encode("utf-8"))
         assert read_regular_text(str(path)) == "# Notes\nline two\n"
 
+    def test_a_limit_reads_that_much_and_no_more(self, tmp_path):
+        path = tmp_path / "AGENTS.md"
+        path.write_text("\u00e9" * 50, encoding="utf-8")
+        assert read_regular_text(str(path), limit=7) == "\u00e9" * 7
+        assert read_regular_text(str(path), limit=99) == "\u00e9" * 50
+
     def test_a_directory_is_refused(self, tmp_path):
         """POSIX opens a directory and the fstat refuses it; Windows refuses
         the open. An OSError either way, which is what callers handle."""

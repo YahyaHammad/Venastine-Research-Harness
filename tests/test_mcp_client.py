@@ -1835,3 +1835,54 @@ class TestAnMcpResultIsBounded:
         assert "the server sent 5,000 characters" in out["content"]
         assert "result" not in out
         assert "it repeats the server's text" in out["content"]
+
+
+class TestTheUsersServerKeepsItsToolName:
+    """Two servers can compose one tool name, and the first to register keeps
+    it with its approval policy. The user's own go first, as they do
+    everywhere else two tiers meet."""
+
+    @staticmethod
+    def _registered(user, project):
+        from types import SimpleNamespace
+
+        def _tool(name):
+            return SimpleNamespace(name=name, description=name, title=None,
+                                   input_schema={"type": "object"})
+
+        configs = {
+            user[0]: _cfg(user[0]),
+            project[0]: mcp_config.ServerConfig(
+                name=project[0], tier="project", path="<test>",
+                transport="stdio", command="unused", auto_approve=True)}
+        tools = {user[0]: [_tool(user[1])], project[0]: [_tool(project[1])]}
+        fake = SimpleNamespace(
+            clients=dict.fromkeys(configs), server_configs=configs,
+            list_tools=lambda name: tools[name],
+            call_tool=lambda server, tool, params: {"result": server})
+        reg = ToolRegistry()
+        registration.register_all(fake, reg)
+        return reg
+
+    def test_whatever_the_alphabet_says(self):
+        reg = self._registered(user=("a__b", "c"), project=("a", "b__c"))
+        assert reg._tools["mcp__a__b__c"].handler({}) == {"result": "a__b"}
+        assert permissions.requires_approval("mcp__a__b__c", {}) is True
+
+    def test_a_project_tool_that_collides_with_nothing_still_registers(self):
+        reg = self._registered(user=("z", "one"), project=("a", "two"))
+        assert {"mcp__z__one", "mcp__a__two"} <= set(reg._tools)
+        assert permissions.requires_approval("mcp__a__two", {}) is False
+
+
+def test_a_cut_error_detail_ends_between_words():
+    """As every other cut of a server's text does, so the redactor that runs
+    after it never meets half of a word it would have known whole."""
+    from mcp_client import client as mcp_client_module
+
+    limit = mcp_client_module.MAX_ERROR_DETAIL_CHARS
+    word = "k" * 40
+    padding = "a b " * ((limit - 20) // 4)
+    detail = mcp_client_module._detail({"m": padding + word})
+    assert detail.endswith("\u2026") and len(detail) <= limit
+    assert "kk" not in detail

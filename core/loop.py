@@ -81,7 +81,7 @@ from storage import (
     THREAD_KIND_SUBAGENT,
 )
 from tools import url_supply
-from tools.base import GRANT_NEVER
+from tools.base import GRANT_ANYWHERE, GRANT_NEVER
 from tools.context import RunInfo, ToolContext
 from tools.registry import ToolCallDenied, registry
 
@@ -1135,6 +1135,17 @@ def _parallel_groups(calls) -> list:
 
 
 
+def _name_grant_applies(policy: str, attended: bool) -> bool:
+    """Whether approving a tool by NAME answers for a call with this policy
+    (§25 R13). GRANT_SIGNOFF_ONLY is for an answer a person gave in the
+    moment, so without a channel it is worth nothing: the rule
+    `registry._answered_by_grant` advertises by, and one question has one
+    answer."""
+    if attended:
+        return policy != GRANT_NEVER
+    return policy == GRANT_ANYWHERE
+
+
 def _dispatch_one(call, *, context, run_info, response_channel, memory,
                   activity, cancel=None, gate=_NO_GATE):
     """Decide, ask about and dispatch ONE tool call.
@@ -1340,8 +1351,9 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                 and remembered
                 and registry.grantable(call.name)
                 and not (answered_by_name
-                         and registry.grant_policy(call.name)
-                         == GRANT_NEVER)
+                         and not _name_grant_applies(
+                             registry.grant_policy(call.name),
+                             attended=response_channel is not None))
                 and (run_info.grant_budget is None
                      or run_info.grant_budget.take())):
             needs_approval = False
@@ -1385,7 +1397,8 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                     "before this run started." % call.name
                     if answered_by_name else
                     "Reusing your approval for %s, given earlier in "
-                    "this turn." % (subject or call.name)),
+                    "this turn." % (request_payload.get("label")
+                                    or subject or call.name)),
             })
             yield LoopEvent(notice=collected[-1])
         else:
@@ -1509,7 +1522,8 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                 call_id=call.id,
                 approval_callback=(
                     (lambda n, p: True)
-                    if authorized_call == call.id else None),
+                    if authorized_call is not None
+                    and authorized_call == call.id else None),
                 approval_prompt=approval_prompt,
                 parent_run=run_info,
                 response_channel=response_channel,
