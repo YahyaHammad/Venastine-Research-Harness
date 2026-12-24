@@ -15,6 +15,18 @@ other name.
 
 ---
 
+## A turn without its reasoning (batch 373, ROADMAP_v3 §152)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A request that is accepted carries a blank** | `test_a_request_that_is_accepted_is_not_changed`, `test_it_is_off_unless_it_is_asked_for` | RP3. The owner's rule: only a request the model refused is changed. `echoes_reasoning` being on does not say that a provider needs it |
+| **The blank becomes an empty string** | `test_a_turn_with_nothing_this_model_may_be_sent`, and every test against `Provider`, whose `_no_reasoning` reads the field for truth | RP2 |
+| **Another model's reasoning goes in the gap** | `test_no_other_model_s_reasoning_is_sent` | RP1, and §44's WS4 |
+| **A request made with `client.chat.completions.create` beside the others** | `test_the_effort_as_well`, `test_the_output_ceiling_as_well` | RP3. Make it through `create` in `call_model_stream`, or a model that refuses that and the reasoning is stuck |
+| **The provider's wording changes and no longer names `reasoning_content`** | none | `provider_errors.wants_reasoning`. Widen it with care: a match costs one more request, and `refuses_effort` reads "reasoning" and "thinking" as the effort's |
+| **How `echoes_reasoning` is turned on** | `test_the_error_says_which_flag_and_where`, `test_in_the_store_it_names_the_command`, `test_the_echo_hint_names_the_store_and_the_command` | `credentials.turn_on`, the one wording for both messages |
+| **14744 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_missing_reasoning.py` |
+
 ## Asking for pages together as a setting (batch 372, ROADMAP_v3 §106)
 
 | Change | Test | Fix |

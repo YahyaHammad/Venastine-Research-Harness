@@ -321,6 +321,24 @@ def reasoning_not_echoed(provider_name: str) -> bool:
             and not entry.get("echoes_reasoning", False))
 
 
+# ---------------------------------------------------------------------------
+# ---- A turn sent without its reasoning (ROADMAP_v3 §152) -------------------
+# ---------------------------------------------------------------------------
+
+#: What stands in for the reasoning of a turn that has none this model may be
+#: sent (RP2): another model's turn (§44's pair), or its own that came with
+#: none. One space, which says nothing a model could take for its own thought.
+#: Not the empty string, which a server that tests the field for truth reads
+#: as the field missing. Measured accepted on one such provider.
+_NO_REASONING = " "
+
+#: (provider, model) pairs that refused a request for a turn sent without its
+#: reasoning and took it with those turns filled in, for the life of the
+#: process (RP4). The effort cache's rule: written only when the resend was
+#: ACCEPTED.
+_wants_every_reasoning: set = set()
+
+
 # ============================================================================
 # ---- Normalized response shape ---------------------------------------------
 # ============================================================================
@@ -1312,8 +1330,9 @@ def _echoed_blocks(provider_name: str, model: Optional[str],
     a signature the model verifies against its own state, so handing it to
     a different model is at best ignored and at worst a 400 -- and after a
     /model switch the thread is full of blocks the new model never wrote.
-    Dropping them is always safe: the harness then does exactly what it did
-    before this batch.
+    Dropping them does what the harness did before this batch, which one kind
+    of provider refuses: such a turn then carries a blank, never another
+    model's words (ROADMAP_v3 §152).
 
     Empty for every message written before §44, which is what keeps the
     translation byte-identical for every existing thread.
@@ -1527,7 +1546,8 @@ def _google_image_turn(pending: list, genai_types):
 def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
                            model: Optional[str] = None,
                            echo_reasoning: bool = False,
-                           images: bool = False) -> list:
+                           images: bool = False,
+                           fill_reasoning: bool = False) -> list:
     """The wire shape for one provider.
 
     `model` and `echo_reasoning` are §44's: they decide whether a stored
@@ -1543,6 +1563,12 @@ def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
     to the note, so a caller that does not pass it sends no bytes. GOOGLE
     reads it too since batch 173 (IM9); it ignored it while that wire was
     deferred.
+
+    `fill_reasoning` is ROADMAP_v3 §152's (RP2): on an OpenAI-compatible
+    provider that echoes, an assistant turn with no reasoning to send back
+    carries `_NO_REASONING` in its place. Only a request this model already
+    refused without it asks for that, so it defaults to off and every other
+    request is what it was.
 
     CHATGPT (ROADMAP_v3 §83) gets the Responses API's `input` items, each
     shape measured on the plan route in slice 2a. Its reasoning goes back
@@ -1760,11 +1786,11 @@ def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
             entry: dict = {"role": "assistant", "content": msg.get("text") or None}
             # §44, and OPT-IN PER PROVIDER rather than on by default.
             # There is no standard for sending reasoning back on this wire
-            # the way there is for receiving it: DeepSeek documents that
-            # reasoning_content must not be supplied on input and 400s,
-            # while OpenRouter accepts it for some models and ignores it
-            # for others. Off means today's behaviour exactly, so a
-            # provider that has never been tried cannot be broken by this.
+            # the way there is for receiving it: a server may refuse the
+            # field, ignore it, take it for some models only, or refuse a
+            # tool call that comes back without it (ROADMAP_v3 §152). Off
+            # means today's behaviour exactly, so a provider that has never
+            # been tried cannot be broken by this.
             if echo_reasoning:
                 echoed = "\n\n".join(
                     b.get("text", "") for b in _echoed_blocks(
@@ -1772,6 +1798,8 @@ def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
                     if b.get("text"))
                 if echoed:
                     entry["reasoning_content"] = echoed
+                elif fill_reasoning:
+                    entry["reasoning_content"] = _NO_REASONING
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [
                     {
@@ -2910,9 +2938,79 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
 # ---- Streaming call + helpers -----------------------------------------------
 # ============================================================================
 
+def _create_filling_reasoning(client, provider_name: str, model: str,
+                              echoes: bool, fill, kwargs: dict):
+    """`chat.completions.create(**kwargs)`; and if the model refuses it for a
+    turn sent without its reasoning, once more with those turns filled in
+    (ROADMAP_v3 §152, RP3, the owner's choice).
+
+    The fourth resend this file makes, and `_resend_without_effort`'s kind: a
+    different request, never the same one again. `fill()` is the thread
+    translated again with `_NO_REASONING` in every turn that has no reasoning
+    this model may be sent.
+
+    AFTER A REFUSAL AND NOT BEFORE ONE, because nothing says beforehand which
+    providers need it. `echoes_reasoning` says a provider takes its reasoning
+    back, not that it requires it. Measured, one that requires it checks only
+    the tool calls it is answering now, and its documentation says every
+    turn. So a request that would have been taken is never changed.
+
+    BELIEVED ONLY IF THE RESEND IS ACCEPTED, and then remembered (RP4). One
+    refused for its reasoning again means the blanks were not the answer, so
+    the FIRST refusal is raised. One refused for anything else raises THAT,
+    chained: the reasoning may have been one of two things wrong. This is the
+    innermost of the resends, so `_open_lowering` and `_resend_without_effort`
+    each read a refusal of their own kind here and send again through it.
+
+    With `echoes` off no turn carries reasoning and the flag is the user's
+    (RO7), so the refusal is raised with the way out added (RP5).
+    """
+    create = client.chat.completions.create
+    try:
+        return create(**kwargs)
+    except Exception as refusal:
+        if not provider_errors.wants_reasoning(refusal):
+            raise
+        if not echoes:
+            provider_errors.explain_missing_reasoning(refusal, provider_name)
+            raise
+        filled = kwargs["messages"][:1] + fill()
+        if filled == kwargs["messages"]:
+            # Every turn already carried some, so this is about something else.
+            raise
+        try:
+            stream = create(**{**kwargs, "messages": filled})
+        except Exception as failure:
+            if provider_errors.wants_reasoning(failure):
+                raise refusal from None
+            raise failure from refusal
+        # §126 (NR1), as `_resend_without_effort` has it: not yet a stream
+        # that opened, so nothing is recorded on it.
+        if _says_not_a_stream(getattr(stream, "response", None)):
+            return stream
+        _wants_every_reasoning.add((provider_name, model))
+        _record_filled_reasoning(provider_name, model,
+                                 "provider_accepted_filled_reasoning")
+        logger.warning(
+            "%s/%s refused a request because earlier turns in this thread "
+            "came without reasoning (%s). Another model wrote them, or this "
+            "one gave none. Sent again with a blank in its place, which it "
+            "accepted, so this model is sent that from now on this session.",
+            provider_name, model, provider_errors.describe(refusal))
+        return stream
+
+
+def _record_filled_reasoning(provider_name: str, model: str,
+                             reason: str) -> None:
+    """A research run's record of what it was sent in place of what it had."""
+    _research_adjustment(provider_name, model, "reasoning_content", "absent",
+                         "blank", reason)
+
+
 def _resend_without_effort(client, provider_name: str, model: str,
                            kwargs: dict, thinking: dict, sampling: dict,
-                           temperature, effort: Optional[str], refusal):
+                           temperature, effort: Optional[str], refusal,
+                           create=None):
     """Send an OpenAI-compatible request once more, without the reasoning
     effort a model refused, and return its stream (batch 258).
 
@@ -2944,12 +3042,16 @@ def _resend_without_effort(client, provider_name: str, model: str,
 
     `sampling` is rebuilt for no effort: on OPENAI the effort decides
     whether a temperature may be sent at all (`_sampling_kwargs`).
+
+    `create` makes the request: the caller's, so that a model refusing its
+    effort AND a turn without reasoning is answered on both (§152, RP3).
     """
+    create = create or client.chat.completions.create
     resend = {key: value for key, value in kwargs.items()
               if key not in thinking and key not in sampling}
     resend.update(_sampling_kwargs(provider_name, model, temperature, None))
     try:
-        stream = client.chat.completions.create(**resend)
+        stream = create(**resend)
     except Exception as failure:
         if provider_errors.is_transient(failure):
             raise failure from refusal
@@ -3028,9 +3130,20 @@ def call_model_stream(
         "echoes_reasoning", False
     )
 
-    translated_messages = _messages_for_provider(
-        provider_name, messages, model, echoes_reasoning,
-        images=accepts_images(provider_name))
+    def translate(fill: bool = False) -> list:
+        return _messages_for_provider(
+            provider_name, messages, model, echoes_reasoning,
+            images=accepts_images(provider_name), fill_reasoning=fill)
+
+    translated_messages = translate()
+    # §152 (RP4). A model that took the blanks once this session is sent them
+    # without being asked to refuse again.
+    if (provider_name, model) in _wants_every_reasoning:
+        filled = translate(fill=True)
+        if filled != translated_messages:
+            translated_messages = filled
+            _record_filled_reasoning(provider_name, model,
+                                     "remembered_filled_reasoning")
     sampling = _sampling_kwargs(provider_name, model, temperature, effort)
     thinking = _thinking_for_provider(provider_name, effort)
 
@@ -3374,13 +3487,18 @@ def call_model_stream(
     # unreported count from a zero one once it has been coerced.
     usage = {"input_tokens": None, "output_tokens": None}
 
+    def create(**kwargs):
+        return _create_filling_reasoning(
+            client, provider_name, model, bool(echoes_reasoning),
+            lambda: translate(fill=True), kwargs)
+
     finish_reason = None
     try:
         # §127 (OC8): a model that refuses the ceiling is sent a lower one,
         # before the effort is asked about; the effort resend below sends
         # the ceiling this call began with.
         stream, ceiling = _open_lowering(
-            lambda value: client.chat.completions.create(
+            lambda value: create(
                 **{**openai_kwargs, "max_completion_tokens": value}),
             provider_name, model, ceiling)
     except Exception as refusal:
@@ -3390,7 +3508,7 @@ def call_model_stream(
             raise
         stream = _resend_without_effort(
             client, provider_name, model, openai_kwargs, thinking, sampling,
-            temperature, effort, refusal)
+            temperature, effort, refusal, create=create)
     # ROADMAP_v3 §118 (SC1). CLOSED HERE, however the loop below ends: a
     # stop closes this generator at a yield, an error leaves it, and a
     # stream read to the end is closed already. The SDK's `Stream` keeps a

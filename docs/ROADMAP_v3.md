@@ -68,6 +68,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§152. A turn that comes back without its reasoning** - **(BUILT in batch 373)** (seen while checking batch 372 on a live provider: §44 sends a turn's reasoning only to the model that wrote it, and a provider whose thinking mode wants reasoning back refuses a tool call that comes back with none, so a research pass resumed mid-loop on another model, or a model's own call made without thinking first, could never go on. The request is now sent once more with a blank in the field of each such turn, only after the model refused it, and remembered for the session if it is accepted; no model is sent another's reasoning; and where `echoes_reasoning` is off, the error names the flag; RP1-RP5)
 - **§151. Choosing the native host shell** - **(BUILT in batch 349)** Explicit local opt-in, independent fallback and WSL controls, host approval bound to the command and destination, and no implicit host reads. HS1-HS6.
 - **§150. NUL is not a terminal** - **(BUILT in batch 345)** (found by a live probe on Windows: the C runtime's `isatty()` calls NUL a terminal, so a run with stdin from NUL passed every "is someone there to ask?" check in `main.py`, and each printed its question and read end-of-input as the answer where a pipe is refused up front; IC1-IC3)
 - **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(BUILT in batches 339-344, designed with the owner in batch 338: the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- in batch 343; the words -- ST11 and ST42-ST45 -- in batch 344. Released in 0.3.46, and its wiki page is live)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
@@ -3421,6 +3422,70 @@ a missing runtime have different consequences. Both need explicit host permissio
 
 Interactive host execution is deferred. A long-lived shell needs a separate decision
 about the scope of consent for later input.
+
+---
+
+## §152. A turn that comes back without its reasoning
+
+**Seen while checking batch 372 on a live provider, decided with the owner and built in batch 373** (2026-12-24). §44's
+WS4 sends a turn's reasoning back only to the model that wrote it, and says that dropping the rest is always safe. It is
+not. A provider whose thinking mode wants its reasoning back refuses a tool call that comes back with none: HTTP 400,
+"The `reasoning_content` in the thinking mode must be passed back to the API." A 400 is never retried, and nothing in
+the thread changes, so every later try was refused the same way.
+
+### What reaches it
+
+**Measured** on one OpenAI-compatible provider of this kind, with the owner's key, in 16 made-up requests that offered
+one tool:
+
+| an earlier assistant turn sent with no `reasoning_content` | |
+|---|---|
+| a tool call whose result is being answered now | refused |
+| the same call, after one more step the model took itself | refused |
+| a tool call from before the latest user message | accepted |
+| an answer in text, or a whole thread another model wrote, before the latest user message | accepted |
+| the refused turn again, with an empty string, one space or a sentence in the field | accepted, all three |
+
+**Its documentation is stricter than it is**: every earlier turn, text included, whenever the request offers tools. So
+both rules were driven offline, through the real loop, the real store and the real SDK:
+
+| what the person did | the measured rule | the documented rule |
+|---|---|---|
+| resumed a research run stopped mid-loop, on another provider or model (§98, RS4, RS8) | refused | refused |
+| nothing: the model called a tool without reasoning first | refused | refused |
+| `/model` or `--thread` onto another provider, or another model of the same one, and a message | answered | refused |
+| nothing: an answer came with no reasoning, and then a message | answered | refused |
+
+The report expected `/model` part way through a chat to be refused. On this provider it is not, because the next message
+puts the other model's calls behind it. What it had seen was the first row: stored passes, cut mid-loop. A reply that a
+stop cut short is stored without reasoning too (§61, CN4), so the last row covers it.
+
+### Decisions (RP1-RP5)
+
+| # | Decision |
+|---|---|
+| **RP1** | **WS4's gate stands: no model is sent another's reasoning** (owner, over sending the stored reasoning as the asked model's own, and over refusing the switch with a message). Sending it would hand one provider's reasoning to another and still leave the turns that have none. Refusing would need the harness to know which providers have this rule, and would stop switches that work |
+| **RP2** | **A turn with nothing this model may be sent carries a blank, one space, in `reasoning_content`.** Every such assistant turn in the request, because the documented rule asks for every one: another model's, another provider's, one with signed blocks, one that came with none. A space and not the empty string, which a server that tests the field for truth reads as missing, and not a sentence, which would put words into the model's own thinking. The blank is what one request says. It is never stored, so a switch back sends the first model its own reasoning again |
+| **RP3** | **After a refusal, once, and not before one** (owner, over always while `echoes_reasoning` is on, and over a new per-provider flag). That flag says a provider takes its reasoning back, not that it requires it, and the measurement shows that the rule cannot be told from the documentation. So a request a provider takes is sent the bytes it always was. A 400 or 422 that names `reasoning_content` is answered by one more request with the blanks in it, believed only if it is accepted. Refused for the reasoning again, the first refusal is raised; refused for anything else, that is raised with the first as its cause, because it is what is left to put right. It is the innermost of the resends (batch 258's effort, OC8's ceiling), so a model that refuses two things in one request is answered on both |
+| **RP4** | **A model that took the blanks is sent them for the rest of the session**, per (provider, model), as an effort it refused is (batch 258). It has to be: a resumed pass has the turn in front of it at every later step. One WARNING says so. A research run records it beside a lowered ceiling and a dropped effort (§115, ME1) |
+| **RP5** | **Where `echoes_reasoning` is off, the turn still fails, and the error says which flag to turn on and where** (owner, over sending the reasoning back anyway for the session). RO7 stands: the flag is the user's. It matters because every entry ships with it off, and a provider with this rule then refuses its own first tool loop, on the second request, with no switch at all. The effort resend still goes first there, as it did |
+
+### What it does not change
+
+- **Any request that is accepted.** 1,372 requests were built by the code before this batch and after it: every mix of
+  two turns with seven kinds of reasoning record, on seven provider entries, mid-loop and after a message, with an effort
+  and without. Every one is the same, byte for byte. (For ANTHROPIC, GOOGLE and CHATGPT it was the messages that were
+  compared, not the whole request.)
+- **ANTHROPIC, GOOGLE and CHATGPT.** They carry reasoning in their own shapes. Google's own rule of this kind has had its
+  own stand-in since §82 (GS3).
+
+### Gaps
+
+- **What a blank costs the answer is not measured.** The model is told that it thought nothing at that turn.
+- **One provider was measured, with one inexpensive model at low effort.** Another server of the kind words its refusal
+  another way, and both name the field. One that does not name it is raised as it always was.
+- **A refusal that arrives inside a stream**, after an HTTP 200, is not read.
+- **It is not remembered between launches**, so each model costs one refused request a session.
 
 ---
 

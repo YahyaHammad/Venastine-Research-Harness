@@ -38581,7 +38581,9 @@ in §106.
 
 **Seen on the way, and not touched.** The provider refused the first try: a thread another model wrote carries no
 reasoning the asked model may be sent, by design (§44), and in its thinking mode this provider refuses a tool call
-without any. A person who switches a thread to it part way would meet the same refusal. The check labelled the threads'
+without any. *(Corrected in batch 373, which measured it: a person who switches a thread to it part way and sends a
+message does not meet the refusal. It refuses only a tool call it is answering at that moment, which is where these
+threads were cut, so a research pass resumed part way through on another model does.)* The check labelled the threads'
 reasoning as the asked model's own.
 
 **Checked.** 36 tests in `test_pages_together.py`, through the real pipeline and the real prompts with only the model
@@ -38595,3 +38597,55 @@ Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are 
 model is all that has been given the words. The wiki does not describe the setting.
 
 The version is 0.3.62-b.1 (`pages-at-once`).
+
+## Batch 373 -- a turn that comes back without its reasoning (ROADMAP_v3 §152, RP1-RP5) (2026-12-24)
+
+**Asked for:** a fix for what batch 372, on another branch, saw and left. Stored research threads replayed on a second
+provider were refused with "The `reasoning_content` in the thinking mode must be passed back to the API.", and the same
+requests were accepted with the stored reasoning relabelled as that provider's.
+
+**The cause is WS4's one wrong sentence.** §44 sends reasoning only to the model that wrote it, and says that dropping
+the rest is always safe. A provider of this kind refuses a tool call that comes back with none.
+
+**The forks**, each put to the owner with what was measured. In place of the missing reasoning, **a blank** (RP1), over
+the other model's reasoning and over refusing the switch. **After a refusal, once** (RP3), over always where
+`echoes_reasoning` is on and over a new flag. With that flag off, **the error names it** (RP5), over turning it on
+unasked. And **yes to a short live check** with their key.
+
+**The live check changed what was thought to reach it.** The offline reproduction gave the server the rule as it was
+reported, and then a `/model` switch part way through a chat is refused. The provider refuses only the tool calls it is
+answering at that moment, so after a switch the next message puts them behind it and the request is taken. What does
+reach it is a research pass resumed mid-loop on another model, which is what batch 372's replays were, and a model's own
+call that came with no reasoning, with no switch at all. Its documentation says every turn, so the tests hold both rules.
+It also decided the shape after the fact: blanks sent up front would have changed requests this provider takes.
+
+**Built.** `_create_filling_reasoning` in `core/client.py`, the fourth resend there and the innermost, and
+`fill_reasoning` on `_messages_for_provider`. `provider_errors.wants_reasoning` reads the refusal and
+`explain_missing_reasoning` adds the way out where the flag is off. Three copies of "what does this refusal say" became
+one, `_refusal_words`, and §95's hint shares its wording with the new error through `credentials.turn_on`.
+
+**Before it, the refusal was taken for the effort's.** `refuses_effort` reads "reasoning" and "thinking", and this one
+has both, so with `default_effort` as shipped every such call was sent twice and refused twice. On a provider that thinks
+only when it is asked to, the second would have been accepted, and thinking switched off for the session with a warning
+that blamed the effort. The new resend goes first, so that is over where the flag is on. Where it is off, the effort
+resend goes first as it always has, and its warning now carries the flag as well.
+
+**Checked.** 56 tests in `test_missing_reasoning.py`, 51 of which fail on the code before it. 20 guards were each broken
+in a throwaway copy, against a green control, and all 20 were caught. 1,372 requests built by the code before and after
+are the same, byte for byte (§152 says how). The built code was then run on the live provider: refused, sent again and accepted, and the
+next step accepted at the first try. That made 19 requests in all, none holding anything from a stored thread.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14549 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean. Only this paragraph and one
+docstring's line breaks changed after that run.
+
+**Not done.** What a blank costs the answer was not measured. README's `echoes_reasoning` row had told a reader that the
+field must not be sent, which one provider's documentation no longer says, and is corrected; `ROADMAP_v2.md` keeps its
+wording of the day with a note. The wiki was not looked at.
+
+**Main merged in for the pull request** (0.3.63, batch 372). Seven documents and version files conflicted and no code did.
+Batch 372's entry above is as it was but for its one sentence on switching a thread, which the live check found wrong.
+The merged tree collects 14744 tests: 14585 passed and 159 skipped, on the merge commit, and the other checks are clean
+again.
+
+The version is 0.3.62-b.1 (`missing-reasoning`).
