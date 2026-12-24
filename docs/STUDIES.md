@@ -96,6 +96,7 @@ and each needs `pipeline`, which is the arm to read it against.
 | `with-whole-sources` | the draft is told to read whole sources, asking for a long document's pages together, and to search for a citation rather than recall it; once written, it is asked once for the documents it did not finish, and written again | Pass 1 |
 | `with-pages-at-once` | the passes that read sources are told to ask for a long document's pages in one reply, not one page a reply | Passes 1, 3a and 6b |
 | `with-lineage` | the completeness pass is given the run's citation lineage and asked what is missing from it | Pass 3c |
+| `with-rechecked-conclusions` | once the revisions are over, a conclusion that rests on a claim left `LOW` or `UNVERIFIED` is revised and checked once more, told which | a round of Passes 6a and 6b |
 | `with-outline` | the final synthesis is given the draft's headings, with the claims made under each | Final synthesis |
 
 `with-lineage` needs `scholar_lookup: true` in `config.yaml`, because a run
@@ -110,6 +111,7 @@ tries, each off as shipped:
 | `with-whole-sources` | `read_whole_sources` | `initial_generation_whole_sources.md`, and `initial_generation_unread_pages.md` for what is asked after the draft |
 | `with-pages-at-once` | `read_pages_together` | `reading_pages_together.md` |
 | `with-lineage` | `completeness_lineage` | `completeness_lineage.md` |
+| `with-rechecked-conclusions` | `recheck_conclusions` | `revise_weak_premises.md` |
 | `with-outline` | `synthesis_outline` | `final_synthesis_outline.md` |
 
 Leave an arm's setting off for a study that names it: with it on, the
@@ -202,6 +204,10 @@ same command goes on from where it stopped.
   graded without it. A study that names this arm while `scholar_lookup` is
   off is refused before anything runs, unless every pipeline cell has
   already started.
+- `with-rechecked-conclusions` starts where its pipeline run's revisions
+  ended, so the round it adds and the synthesis after it are all it runs.
+  Where no conclusion of that run rests on a claim it left `LOW` or
+  `UNVERIFIED`, its cell is not applicable too.
 - A knock-out or trial cell is skipped, with the reason, when its pipeline
   run has not finished, is gone from the run store, or ran on more than one
   main model.
@@ -269,7 +275,9 @@ So a trial arm has one more line, which does compare: **the same passes**.
 It gives the input and output tokens the arm's cells spent, beside what
 their pipeline runs spent on those same passes. For `with-pages-at-once`,
 which is meant to cost less, that line is the result as much as the grades
-are.
+are. For `with-rechecked-conclusions` it sets the added round and the
+synthesis beside the pipeline run's synthesis alone, because that run's
+revisions were over before the arm began, and the line says so.
 
 A knock-out or trial run is kept out of what reads every run:
 `--compare-runs` refuses to set it beside a full run, the model table
@@ -290,7 +298,7 @@ Every case runs the whole pipeline, which can take hours, and each agent
 arm can spend as much again. A knock-out arm that branches costs only the
 stages after its pass's boundary: `without-synthesis` makes no model call
 at all, and `without-grounding` runs nearly the whole pipeline again. Of the
-trial arms, `with-outline` makes one model call, `with-lineage` runs from
-Pass 3c on, and the other three run the draft again, which is where most of a
+trial arms, `with-outline` makes one model call, `with-rechecked-conclusions`
+makes about three, `with-lineage` runs from Pass 3c on, and the other three run the draft again, which is where most of a
 run's cost is. Questions whose answers predate the model's training measure
 its memory, not its research.

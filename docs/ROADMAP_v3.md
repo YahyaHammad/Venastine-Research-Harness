@@ -58,7 +58,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§109. A launch you can read before it runs** - **(BUILT in batch 348: LC1, LC3 and LC5-LC7; LC2 declined; LC4 superseded by §124)** (nothing showed a resolved launch before it ran -- provider/model/effort/window provenance, per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and their grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. `/doctor` in both shells and `--doctor` at launch now print the resolved view read-only from the real resolvers, with zero network calls, zero prompts, no database or log files created, launch-preview flags supported, and a redacted session view in shared hosted mode; `read`/`write`/`edit` stay off without a new first-run prompt (LC2 declined), `remember` is unchanged and reported as on, approval-gated and `GRANT_NEVER`, and provider keys already live in §124's encrypted store)
 - **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 BUILT in batch 365 as `synthesis_outline`, with the owner's AD4: it ships off, and §115 gates turning it on for everyone)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report. `synthesis_outline: true` gives final synthesis the draft's headings, with the claims made under each, to follow)
-- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
+- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 BUILT in batch 374 as `recheck_conclusions`, a setting that ships off, once the links had been measured, DG11-DG14; what still waits on a graded study is its default)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled; and with `recheck_conclusions` on, a conclusion naming as a premise a claim the revision loop left LOW or UNVERIFIED goes through 6a and 6b once more, told which, its score never lowered for it)
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 BUILT in batch 368 as two settings, `plan_wider_queries` and `completeness_lineage`, with the owner's LG21 and LG22, and LG23: both ship off, and §115 gates turning either on for everyone)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 361)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
 - **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; its trial arms BUILT in batch 364 with the owner's ME10-ME14; ME4 remains a proposal)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, under the pipeline with one model pass removed, and under the pipeline with one proposed change added, both branched from the case's pipeline run)
@@ -6869,8 +6869,8 @@ same claims and report.
   plan wrote, and Pass 1's thread shows the searches it ran. Pass 3c and Pass 4 read the plan too, so
   they see them.
 - **One change at a time.** No arm tries two together.
-- **Two proposals still have no arm.** §111's DG3 changes scoring and routing, not a prompt, and §114's
-  falsification pass is a pass of its own.
+- ~~**Two proposals still have no arm.**~~ *(Batch 374 gave §111's DG3 one, `with-rechecked-conclusions`: it
+  adds a round and its words, DG14.)* §114's falsification pass is a pass of its own and has none.
 - **A pipeline cell that ran before this kept no point after Pass 0**, so the two arms that change
   Pass 1 are fresh runs there, plan and all. The other two branch from its older points.
 - **ME4 is still not built.**
@@ -6887,9 +6887,9 @@ same claims and report.
 | **ME7** | Every model pass after the removed one is told: its input ends with a bracketed line naming the removed pass. The owner's choice over leaving the removed pass's output empty and telling nothing. The grading packet removes the line where a model copied it word for word; in a model's own words it stays, and the blinding stays partial. Batch 353. |
 | **ME8** | Studies only: no flag or command starts a knock-out run. The arm is recorded in the run's settings, only on a knock-out run, and in every resume point, so a resume -- the study's or `--resume` -- goes on without the same pass; a knock-out run has no §20 review. `--compare-runs` refuses to set one beside a full run, and the model table and the constants sweep's every-run default leave knock-out runs out and say how many. Batch 353, the owner's choice. |
 | **ME9** | A knock-out cell runs on the main model and effort its case's pipeline run recorded, unattended, nothing granted, and is skipped with the reason when that run has not finished, is gone from the store, or ran on more than one main model. A cell stopped part way is resumed; one whose run cannot be resumed, or whose parent cannot be branched from, starts again as a fresh run. Batch 353, following ME3's agent arms. |
-| **ME10** | Five trial arms, each the pipeline with one parked proposal added, each off unless a case file names it and each needing `pipeline`: `with-wider-queries` (Pass 0 also writes searches outside the question's own literature) and `with-lineage` (Pass 3c is given the citation lineage and asked what is missing from it), the two halves of §112's LG4; `with-whole-sources` (Pass 1, §116's QA3); `with-pages-at-once` (Passes 1, 3a and 6b, §106's SO4); and `with-outline` (final synthesis is given the draft's outline, §110's AD3). ME8 holds for them: studies only, the arm in the run's settings with a digest of its words and in every resume point, no §20 review, and left out of what reads every run. Being an arm ships nothing. Batch 364, the owner's choice. (Batch 368: `with-wider-queries` changes Pass 1 too, and both halves of LG4 are settings that ship off: LG21, LG22.) |
+| **ME10** | Five trial arms, each the pipeline with one parked proposal added, each off unless a case file names it and each needing `pipeline`: `with-wider-queries` (Pass 0 also writes searches outside the question's own literature) and `with-lineage` (Pass 3c is given the citation lineage and asked what is missing from it), the two halves of §112's LG4; `with-whole-sources` (Pass 1, §116's QA3); `with-pages-at-once` (Passes 1, 3a and 6b, §106's SO4); and `with-outline` (final synthesis is given the draft's outline, §110's AD3). ME8 holds for them: studies only, the arm in the run's settings with a digest of its words and in every resume point, no §20 review, and left out of what reads every run. Being an arm ships nothing. Batch 364, the owner's choice. (Batch 368: `with-wider-queries` changes Pass 1 too, and both halves of LG4 are settings that ship off: LG21, LG22. Batch 374: a sixth, `with-rechecked-conclusions`, §111's DG3.) |
 | **ME11** | An arm's words go at the end of the system prompt of the passes it changes, before the catalogs, carried on the run's authorization bundle (`pass_additions`), so every attempt, corrective retry, batch, ensemble candidate and resume of such a pass has them. Two arms also add a block to the end of the input. No other pass is told, unlike ME7 (the owner's choice): nothing is missing from the run, and a pass that was told would measure what would not ship. A run that had nothing to add says so in its trace. Batch 364. |
-| **ME12** | A trial run branches as ME6 has a knock-out branch: from its case's pipeline run at the newest kept save point before the first pass it changes. A pipeline cell keeps one after Pass 0 for this, so an arm that changes Pass 1 keeps that run's plan. `with-wider-queries` changes Pass 0 and is always a fresh run. ME9 holds for its cells. Batch 364. |
+| **ME12** | A trial run branches as ME6 has a knock-out branch: from its case's pipeline run at the newest kept save point before the first pass it changes. A pipeline cell keeps one after Pass 0 for this, so an arm that changes Pass 1 keeps that run's plan. `with-wider-queries` changes Pass 0 and is always a fresh run. ME9 holds for its cells. Batch 364. (Batch 374: a pipeline cell also keeps one where its revision loop ended, for the arm that adds a round there: §111, DG14.) |
 | **ME13** | The results give, for a trial arm, the input and output tokens its cells spent beside what their pipeline runs spent on the same passes: those after the branch, or all of them for a fresh run, from the per-pass figures each run stored. The owner's choice. Calls that reported no counts are said. Batch 364. |
 | **ME14** | Where a case's pipeline run has no citation lineage, `with-lineage` has nothing to add: no run is made, the cell is recorded `not_applicable` with the reason, and the case is graded without that arm. It is asked again if the case gets another pipeline run. A study naming the arm while `scholar_lookup` is off is refused before anything runs, unless every pipeline cell has already started. Batch 364. |
 
@@ -7571,7 +7571,8 @@ was then run by itself. The searches were sorted by reading them.
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`. DG1 and DG2 accepted by the owner and
 built in batch 300 (2026-11-30), with the owner's DG4-DG7, which settle what the proposal left open,
 and DG8-DG10, the claim graph page the owner asked for while it was built. DG3 -- whether a premise
-floor routes a claim to 6a or caps its tier -- stays a proposal there, gated on §115.** The
+floor routes a claim to 6a or caps its tier -- was measured and built in batch 374 (2026-12-24): it
+routes, never caps, as a setting that ships off, with the owner's DG11-DG14.** The
 researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be
 computed from what it depends on and the graph's consistency tested mechanically. While it was built
 the owner asked for the graph to be drawn: what claims rest on what, and the sources beneath them,
@@ -7592,7 +7593,7 @@ document now points here.
   older than this section. The page below draws each from its artifacts, in 1 ms and 5 ms, the larger
   as 158 KB.
 
-### Decisions (DG1, DG2, DG4-DG10)
+### Decisions (DG1-DG14)
 
 | # | Decision |
 |---|---|
@@ -7605,16 +7606,23 @@ document now points here.
 | **DG8** | **`claim_graph.html` draws the claims, what each rests on and the sources beneath them** (owner's request; built in this batch, self-contained, written and linked, each the owner's choice). The layout is computed in code and drawn as inline SVG: sources in the first column, once each by normalized URL, and each claim one column right of the deepest claim it rests on, each column ordered by two barycentre sweeps with ties in claim order. A cited source the run did not read in full is drawn dashed with why; one it could not read that no claim cites is listed under the drawing. A table under it carries every claim's tier, text, premises, floor and sources, so the page says everything with its script off. Every run but a scout writes it beside its artifacts; `report.md`'s first line and the annotated draft's introduction link it. A page that cannot be drawn is replaced by one that says so, with a warning (#81). |
 | **DG9** | **The page runs one script of its own, and nothing else** (owner: a small inline script). Clicking a claim lights everything it rests on and its sources, and, fainter, what rests on it, and opens a panel with its text, premises, floor and sources; clicking a source lights the claims citing it. Every string a model or a page wrote is escaped, only an http or https URL becomes a link, the data the script reads is a JSON block with `<`, `>` and `&` escaped, and the script builds its panel with `textContent`. The Content-Security-Policy allows the page's own style and script by SHA-256 and nothing else, so nothing is fetched when the page opens. |
 | **DG10** | **The page is dark by default, and light is one click away** (owner, during the batch). The default ignores the system's preference. A switch in the heading, shown only once the script runs, changes it, and the browser remembers the choice where it lets a page store one; the page works the same where it does not. |
+| **DG3** | **A weak premise sends a conclusion to be revised once more, and never lowers its tier** (the proposal left it open: route or cap, once §115 had measured the links). Measured first, below. DG11-DG14 are how. |
+| **DG11** | **`recheck_conclusions` in `config.yaml`, off as shipped** (owner, over the same check in every run, over a cap, and over declining DG3). With it on, a conclusion resting on a weak claim goes through Passes 6a and 6b again and is scored as any revised claim is. Nothing is subtracted for the premise: about half the links on a conclusion name something it needs, so a cap would be wrong about as often as right, and no rewording can lift a capped claim, which is the defect §90 took the disagreement penalty out for. |
+| **DG12** | **Picked after the revision loop, from the tiers it left, and once a run** (owner, over picking at gate D1). In one stored run 20 factual claims were weak when D1 ran and 3 when the loop was done. A premise the loop repaired sends nothing back, and 6a is given one it did not as it now stands. It costs one more round of 6a and 6b, and only in a run with such a conclusion. The conclusions sent are on the run and in its resume points as `rechecked`, so a resume finishes the round it was in whatever the setting says by then, and never looks twice. One the round lowers stays in the loop to D2's cap; those that rest on IT are not sent. |
+| **DG13** | **Conclusions only, and the premises they name themselves** (owner, for the premises; the claims are what the measurement left). A `synthesis` or `speculative` claim still above LOW, with a premise that is LOW or UNVERIFIED, factual or not. Not a factual claim: half its links were no premise at all, and it has sources of its own. Not the whole chain, which is what the floor in the views follows (DG7): each step multiplies the links that are wrong. Not a link inside a cycle, by DG7's rule. |
+| **DG14** | **6a is told which premise, and only then** (following ME11 and ME12). A conclusion sent back carries `premise_feedback`: each weak premise's id, its text as it now stands, its tier and what limited it. `prompts/revise_weak_premises.md` says what to do with one, and is added to Pass 6a's prompt only once a conclusion has been sent back, so up to that round a run is byte for byte what it is with the setting off. The study arm `with-rechecked-conclusions` sends the same. It branches where its pipeline run's loop ended, a point a pipeline cell now keeps, so all the two differ in is the round; it is not applicable where that run has nothing to send back. |
 
 DG1 and DG2 are the proposal's, accepted with what DG4, DG6 and DG7 settle. DG4-DG7 are the owner's
 answers to this batch's four questions, DG8 and DG9 to four more about the page, and DG10 the owner's
-request after seeing it.
+request after seeing it. DG11-DG13 are the owner's answers in batch 374.
 
 ### What §111 deliberately does not change
 
 - **Any score, tier, route or count.** Pass 5, the gates, 6a, 6b and the review read what they read
-  before; the same claims with and without links end on the same tiers and breakdowns.
-- **The prompts after Pass 2.** They are shown the field and told nothing about it.
+  before; the same claims with and without links end on the same tiers and breakdowns. *(Batch 374:
+  except in a run with `recheck_conclusions` on, where 6b scores the conclusions it was sent again.)*
+- **The prompts after Pass 2.** They are shown the field and told nothing about it. *(Batch 374: except
+  the Pass 6a of that round, DG14.)*
 - **The report.** Final synthesis is handed the links with the claims and asked nothing new; the
   report gains only the link to the page in its first line.
 - **A stored run.** One written before this batch has no links, and every view reads it as before.
@@ -7636,9 +7644,9 @@ request after seeing it.
 
 ### Gap register (§111)
 
-- **The links are unmeasured.** No live run has extracted them: how often Pass 2 links and how often
-  a link is right is §115's to measure, and DG3 waits on it. A link to a claim about the same subject
-  that is not a premise passes every check here, as long as the id exists.
+- ~~**The links are unmeasured.**~~ *(Measured in batch 374, below, on one inexpensive model.)* A link
+  to a claim about the same subject that is not a premise still passes every check here, as long as the
+  id exists.
 - **Pass 2's prompt is longer**, so every run's extraction may differ a little from before; §115's
   run-to-run variance (ME1) would say by how much.
 - **`/graph` is deferred** (owner). The page is reached through its file and the links to it; nothing
@@ -7653,6 +7661,70 @@ request after seeing it.
   it and the data it is handed; what it does in a browser -- the lighting, the panel, the switch and
   its stored choice -- was checked in a browser on synthetic runs of 7 and 40 claims, and no test runs
   it.
+
+### DG3: a conclusion on a weak premise is checked again (batch 374)
+
+**Asked for.** On 2026-12-24 the owner asked for DG3. It was held until §115 measured the links, and
+nothing had: none of the 17 research runs in the owner's store holds one. So the links were measured
+first, with the owner's leave to use their key, and the four choices put to them with the numbers.
+
+**The links, measured.** Pass 2 was run again on three stored drafts, four times each, through the
+harness's own code on one inexpensive model at low effort: 1,385 claims, 1,938 links.
+
+- **Conclusions are linked almost always and factual claims by chance.** 576 of 589 synthesis and
+  speculative claims had a premise. Of the factual claims 317 of 796 had one, and in repeats of a single
+  draft that ran from 18% to 94%.
+- **About four in five links on a conclusion are right, and half of those on a factual claim are not.**
+  168 links were judged blind among as many made-up ones, each the same conclusion with another claim of
+  the same type:
+
+  | | the claim needs it | it lends some support | no premise |
+  |---|---|---|---|
+  | a conclusion's link (128) | 52% | 30% | 18% |
+  | made up (128) | 4% | 19% | 77% |
+  | a factual claim's link (40) | 30% | 20% | 50% |
+  | made up (40) | 0% | 5% | 95% |
+
+  The judge was the model that wrote the links, so 22 of the pairs were read by hand before their labels
+  were seen: all 6 made-up ones were called no premise, and 14 of the 16 extracted ones a premise at least
+  in part.
+- **Two readings of one draft agree on about half of what would be picked.** With the same claims made
+  weak in both, the conclusions picked by their direct premises overlapped by 48% to 62%, and factual
+  claims by 16% to 31%.
+
+**The loop, read from the six stored runs that finished with claims.** It cleared 26 of the 83 factual
+claims it was sent and none of the 80 conclusions. A conclusion skips Passes 3a and 3b, so it scores 0.65 less 0.15 for each assumption Pass 4
+flagged, and no round audits those flags again: one flag makes it LOW for good. So a conclusion still
+MEDIUM after the loop is one nothing has yet questioned, and the round DG11 adds is the first time the
+critic reads it. Applied to the tiers of two of those runs, DG13's rule picks about 69% and 38% of such
+conclusions, 4 and 10 claims; the whole chain would pick 75% and 59%, and factual premises alone 20% and 7%.
+
+**The words, tried.** 20 calls of Pass 6a on the same model, over conclusions from two of those drafts,
+some of them given a made-up weak premise that a good answer leaves alone. With the feedback and no
+words it left 2 of 16 of those alone; with the first wording 9 of 16, and it wrote facts from a premise
+into claims that did not have them. The wording that ships asks first whether the claim uses the premise
+at all and forbids bringing anything else from it: 21 of 32 left alone, while 61 of 72 real ones were
+changed, by stating the condition the claim depends on or by narrowing what it says.
+
+**Built.** `claim_graph.to_recheck` and `recheck_line`; the round in the orchestrator's loop, `rechecked`
+on `PipelineRun` and in every resume point; `prompts/revise_weak_premises.md`; `recheck_conclusions` in
+`config.yaml`, `/config` and `/doctor`; the study arm, its branch point after the loop, its
+not-applicable cell, and its line in the results, which leaves the loop the branch did not run out of the
+pipeline run's figure. The trace names what went back and why, or says that nothing did;
+`02_claims.json` carries `rechecked_for`, and the annotated draft says which claims were checked again.
+
+**Gaps.**
+
+- **Nobody has judged a report made with it.** The words were read claim by claim. Whether a report is
+  better for them is what the arm is for, and why the setting is off.
+- **One model wrote the links, judged them and was given the words.** Another may link better or worse.
+- **About one premise in five is still wrong**, and a third of the made-up ones changed the claim. A claim
+  changed that way says less than it could, or states a condition it does not need.
+- **The round can lower a conclusion**, because 6b's critic scores it, though never for the premise.
+- **`/claims` does not say which claims were checked again.** It reads the claims alone, and the record is
+  the run's.
+- **A conclusion stuck at LOW for one assumption flag is as it was.** The measurement found it and DG3 does
+  not touch it: no round of the loop runs Pass 4 again, which is a known gap (AGENTS.md).
 
 ---
 

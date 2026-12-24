@@ -33,10 +33,11 @@ added to the case file later can still branch.
 
 THE TRIAL ARMS (ME10-ME14), off the same way, are the pipeline with one proposed
 change added (core/reasoning/trial_arms.py), run and branched as a knock-out
-is. One of them can have nothing to change in a case: `with-lineage` where the
-pipeline run has no citation lineage. Its cell is then `not_applicable` (ME14),
-which is an outcome and not a gap: the case is graded without that arm rather
-than waiting for a cell that can never run.
+is. Two of them can have nothing to change in a case: `with-lineage` where the
+pipeline run has no citation lineage, and `with-rechecked-conclusions` where no
+conclusion of the run rests on a weak claim (§111 DG14). The cell is then
+`not_applicable` (ME14), which is an outcome and not a gap: the case is graded
+without that arm rather than waiting for a cell that can never run.
 """
 
 from __future__ import annotations

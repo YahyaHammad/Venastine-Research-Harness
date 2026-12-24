@@ -480,6 +480,28 @@ OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown what it
 is refused while this is on. The study's results set the arm's tokens beside its pipeline run's on the
 same passes, which is the measurement this one is missing.
 
+### `recheck_conclusions`
+
+ROADMAP_v3 §111 (DG3, DG11-DG14). Whether a conclusion that rests on a weak claim is revised once more.
+Pass 2 records which claims each claim uses as premises. With this on, once the 6a/6b loop is over, every
+`synthesis` or `speculative` claim still above LOW that names a LOW or UNVERIFIED claim as a premise goes
+back through Passes 6a and 6b, told which premise, how it reads now and what limited it. 6a is asked to say
+what is left of the claim if the premise is false: to state the condition it depends on, or put that on the
+part that needs it. A claim that does not use the premise is to come back unchanged.
+
+**It never lowers a tier for a premise.** The links are a model's: measured on one inexpensive model, about
+four in five of a conclusion's name something it draws on, and about half something it needs. That is
+enough to have the claim looked at again and not to score it. 6b's critic does score the conclusion, as it
+does any revised claim, so a tier can fall for what the critic finds.
+
+It happens once a run and costs one more round of the two passes, in a run that has such a conclusion. The
+trace says which claims went back and why, or that none did, and `02_claims.json` gives each claim's
+`rechecked_for`.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown a report is better for it (§115).
+Its study arm is `with-rechecked-conclusions`, which sends exactly what this does, starts where its pipeline
+run's loop ended, and is refused while this is on.
+
 ## Spend cap (batch 27, #4)
 
 There is NO default spend ceiling any more. The loop's cumulative

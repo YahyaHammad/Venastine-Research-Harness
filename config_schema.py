@@ -373,6 +373,7 @@ class HarnessConfig(_Model):
     plan_wider_queries: StrictBool
     read_whole_sources: StrictBool
     read_pages_together: StrictBool
+    recheck_conclusions: StrictBool
 
     # -- Ensemble mode -----------------------------------------------------
     ensemble_mode: StrictBool

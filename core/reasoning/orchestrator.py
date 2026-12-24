@@ -1874,9 +1874,15 @@ def _apply_fallback(claim: Claim, weights: dict | None = None) -> None:
     claim.final_text = claim.revision_text or claim.text
 
 
-def _revision_request(claim: Claim) -> dict:
+def _revision_request(claim: Claim, premises=(), weights=None) -> dict:
     """One claim's entry in Pass 6a's batch: the claim and the feedback
     that put it there.
+
+    `premise_feedback` only on a conclusion that was sent back for a weak
+    premise (ROADMAP_v3 §111, DG14): `premises` is the claims it was sent back
+    for, each given as it now stands with the reason it is weak. What to do
+    with one is in revise_weak_premises.md, which a run that sends none back
+    is not given.
 
     `disagreement_feedback` only on a contested claim (ROADMAP_v3 §90),
     because D1 may have flagged it for that alone, and 6a cannot address a
@@ -1893,6 +1899,13 @@ def _revision_request(claim: Claim) -> dict:
             "asserted_by": len(set(claim.asserted_by_candidates)),
             "of": claim.score_breakdown["consistency_denominator"],
         }
+    if premises:
+        entry["premise_feedback"] = [
+            {"claim_id": premise.id,
+             "text": thin_evidence.published_text(premise),
+             "tier": premise.confidence_tier,
+             "limited_by": thin_evidence.reason(premise, weights)}
+            for premise in premises]
     return entry
 
 
@@ -2171,7 +2184,7 @@ def stream_deep_research_pipeline(
     # run-scoped.
     scholar = ScholarLookup(knobs=scoring_knobs)
 
-    # ROADMAP_v3 §106 (SO8), §110 (AD4), §112 (LG21), §116 (QA3). The changes
+    # ROADMAP_v3 §106 (SO8), §110 (AD4), §111 (DG11), §112 (LG21), §116 (QA3). The changes
     # config.yaml makes for any run, each off as shipped. Read ONCE, so a pass's prompt and
     # its input cannot disagree about one, nor a re-synthesis with the first.
     # An arm that tries one brings it itself, and is not given it twice.
@@ -2194,20 +2207,38 @@ def stream_deep_research_pipeline(
     # Likewise a run that has a lineage, or is about to build one. A resumed
     # run can hold one built before the lookup was turned off.
     lineaged = asked_lineage and (scholar.enabled or bool(run.lineage))
+    # §111 (DG11). A round sent back under the setting is finished under it,
+    # whatever the setting says when the run is resumed: the claims in it are
+    # there for no other reason. With the revision loop removed there is no
+    # round to add.
+    rechecks = ((config.RECHECK_CONCLUSIONS or bool(run.rechecked))
+                and trial != trial_arms.WITH_RECHECK
+                and not removed("Pass 6a") and not done("Pass 6c"))
     given = {setting: system_prompts.SETTING_PROMPTS[setting]
              for setting, on in (("plan_wider_queries", widened),
                                  ("read_whole_sources", reading),
                                  ("read_pages_together", together),
                                  ("completeness_lineage", lineaged),
+                                 ("recheck_conclusions", rechecks),
                                  ("synthesis_outline", outlined)) if on}
     # ROADMAP_v3 §115 (ME11). What those and a trial arm add to their passes'
     # prompts, on the bundle for the corpus's reason. Set rather than left, so
     # a bundle used twice carries nothing over, and joined, because an arm can
     # change a pass a setting changes too.
-    words = {}
-    for added in (*given.values(), on_trial.additions if on_trial else {}):
-        words = trial_arms.joined(words, added)
-    authorization.pass_additions = words
+    def additions() -> dict:
+        """The recheck's words wait until the run has sent a conclusion back
+        (§111, DG14): Pass 6a runs in every round of the loop, and up to that
+        round a run is what it would be without them."""
+        words = {}
+        for name, added in (*given.items(),
+                            (trial, on_trial.additions if on_trial else {})):
+            if (name in ("recheck_conclusions", trial_arms.WITH_RECHECK)
+                    and not run.rechecked):
+                continue
+            words = trial_arms.joined(words, added)
+        return words
+
+    authorization.pass_additions = additions()
 
     # §45 (SQ6). Both knob sections resolved ONCE, here, with warn=True so
     # a mistyped weight is said once per run rather than once per claim --
@@ -3026,7 +3057,31 @@ def stream_deep_research_pipeline(
         if point is not None and point.stage in ("Pass 6a", "Pass 6b"):
             round_no = point.round - (1 if point.stage == "Pass 6a" else 0)
 
-        while flagged:
+        def recheck():
+            """ROADMAP_v3 §111 (DG11, DG12). The conclusions that go through
+            the loop once more, because a claim they name as a premise came
+            out of it LOW or UNVERIFIED; [] for a run that does not look.
+
+            ONCE A RUN, when no claim is left in the loop: a premise the loop
+            repaired sends nothing back, and one it did not is given to 6a
+            as it now stands. `run.rechecked` is what remembers it was done,
+            and it is in the point saved here, with the batch, so a resume
+            goes on with the round and does not look twice. A conclusion the
+            round lowers stays in the loop under D2's cap like any other, and
+            sends back none of the conclusions that rest on it."""
+            if (run.rechecked is not None or done("Pass 6c")
+                    or not (rechecks or trial == trial_arms.WITH_RECHECK)):
+                return []
+            run.rechecked = claim_graph.to_recheck(run.claims)
+            authorization.pass_additions = additions()
+            batch = [c for c in run.claims if c.id in run.rechecked]
+            stage, last_round, _ = boundary
+            yield from progress.checkpoint(
+                claim_graph.recheck_line(run.rechecked),
+                done=mark(stage, last_round, batch))
+            return batch
+
+        while flagged := flagged or (yield from recheck()):
             round_no += 1
             if not done("Pass 6a", round_no):
                 # --- Pass 6a: every currently-flagged claim, in batches of
@@ -3035,7 +3090,11 @@ def stream_deep_research_pipeline(
                 dropped_6a = []
 
                 def ask_6a(batch):
-                    return json.dumps([_revision_request(c) for c in batch])
+                    by_id = resolve_by_id(run.claims)
+                    return json.dumps([_revision_request(
+                        c, [by_id[i] for i in (run.rechecked or {}).get(c.id, ())
+                            if i in by_id],
+                        confidence_weights) for c in batch])
 
                 def apply_6a(batch, revisions):
                     reached = 0
@@ -3181,7 +3240,10 @@ def stream_deep_research_pipeline(
             flagged = [c for c in still_flagged if c.retry_count < MAX_RETRIES]
             # §98: the round is over, D2 included. The point names the batch
             # the next round starts with, which may be none.
-            yield from progress.checkpoint(done=mark("Pass 6b", round_no, flagged))
+            yield from progress.checkpoint(done=(kept := mark("Pass 6b", round_no, flagged)))
+            if not flagged:
+                # §111 (DG14): the loop is over, before any round is added.
+                keep(kept)
 
         # --- Pass 6c: annotate (templated, 0 LLM calls) ---
         if not done("Pass 6c"):

@@ -148,7 +148,7 @@ class RunAuthorization:
     corpus: Optional[object] = None
     # ROADMAP_v3 §115 (ME11). pass id -> the text added to that pass's system
     # prompt: a study's trial arm's, or a setting's (§106, SO8; §110, AD4;
-    # §112, LG21; §116, QA3). On the bundle for `corpus`'s reason: every attempt, batch,
+    # §111, DG11; §112, LG21; §116, QA3). On the bundle for `corpus`'s reason: every attempt, batch,
     # retry and resume of a pass carries it, so none of them can run under a
     # different prompt from the others. The orchestrator sets it, and it is empty for every
     # other run. It authorises nothing.

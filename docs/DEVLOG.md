@@ -38649,3 +38649,57 @@ The merged tree collects 14744 tests: 14585 passed and 159 skipped, on the merge
 again.
 
 The version is 0.3.62-b.1 (`missing-reasoning`).
+
+## Batch 374 -- a conclusion on a weak premise is checked again (ROADMAP_v3 §111, DG3 and DG11-DG14) (2026-12-24)
+
+**Asked for:** §111's DG3, whether a claim's premise floor routes it to 6a or caps its tier. It was held until the
+premise links had been measured, and nothing had measured them: none of the 17 research runs in the owner's store holds
+a link.
+
+**Measured first**, with the owner's leave to use their key, by running Pass 2 again on three stored drafts, four times
+each. 1,385 claims, 1,938 links. Almost every conclusion was linked and factual claims were by chance. Of the links on a
+conclusion about four in five were a premise at least in part, and of those on a factual claim half were none, judged
+blind among as many made-up ones. The six stored runs that finished with claims said what the loop does without this: it
+cleared 26 of the 83 factual claims it was sent and none of the 80 conclusions.
+
+**The forks**, each put to the owner with those numbers. **It routes, as a setting that ships off** (DG11), over the
+same check in every run, over a cap, and over declining DG3. **After the revision loop, once** (DG12), over picking at
+gate D1, where most of the weak premises are ones the loop is about to repair. **The premises a conclusion names itself**
+(DG13), over the whole chain. And **yes to about 20 calls** to try the words on. That it takes conclusions and not
+factual claims, and that 6a is told which premise, followed from the numbers and from how the other settings work
+(DG13, DG14).
+
+**Why no cap.** About one link in five on a conclusion is wrong and nearly half name something it does not strictly
+need, so a cap would be wrong about as often as right. Nor could any rewording lift a capped claim, which is what §90
+took the disagreement penalty out for.
+
+**The words changed on trial.** With the premise in the input and no words, 6a left 2 of 16 made-up premises alone. The
+first wording raised that to 9 of 16 and had it write facts from the premise into claims that did not hold them. The one
+that ships asks first whether the claim uses the premise and forbids bringing anything else from it: 21 of 32, with 61
+of 72 real ones changed.
+
+**Built.** `claim_graph.to_recheck` picks, and the loop in the orchestrator asks it once, when nothing else is flagged.
+`rechecked` is on the run and in every resume point, so a resume finishes the round it was in and never looks twice. The
+words are in `prompts/revise_weak_premises.md` and join Pass 6a's prompt only once something has been sent back, so a
+run is what it was up to that round. The setting is in `config.yaml`, `/config` and `/doctor`. The study arm
+`with-rechecked-conclusions` shares its words, branches where its pipeline run's loop ended, and is not applicable where
+that run has nothing to send back. The trace, `02_claims.json` and the annotated draft say which claims were checked
+again and for what.
+
+**Checked.** 56 tests in `test_rechecked_conclusions.py`, and the arm in `test_trial_arms.py`. 26 guards were each broken
+in a throwaway copy, against a green control, and all 26 were caught, one of them by the run never ending.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14636 passed, 159 skipped, 7
+failed, in 39:48 on a machine too slow that day to import sympy in under 11 seconds. One failure was this batch's:
+AGENTS.md's map still ended §111 at DG10. It is corrected and that test passes. The other six are in files this batch
+does not touch: four in `test_tool_budgets.py`, one each in `test_page_text.py` and `test_agent_navigation.py`. Run
+again without the rest, five passed. `test_a_timed_out_call_is_STOPPED_not_merely_abandoned` still fails, and fails the
+same way on main at dda43cd on that machine. **The suite has not been run whole since**, so a clean run is owed before
+this is merged. Ruff, both bandit checks, gitleaks and pip-audit on all three requirements files are clean.
+
+**Not done.** Nobody has judged a report made with it, which is what the arm is for and why the setting is off. One
+inexpensive model wrote the links, judged them and was given the words. The measurement also found that one assumption
+flag leaves a conclusion LOW for good, because no round of the loop runs Pass 4 again. That is a known gap (AGENTS.md)
+and DG3 does not touch it. The wiki does not describe the setting.
+
+The version is 0.3.64-b.1 (`premise-floor`).

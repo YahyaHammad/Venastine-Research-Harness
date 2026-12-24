@@ -6,17 +6,17 @@ with ONE PROPOSED CHANGE ADDED, run on a case beside its full pipeline run,
 so a blind grader can say whether the change earns its place. The knock-out
 arms (knockout.py) are the other half: the pipeline with one pass removed.
 
-WHAT THEY ARE FOR. Four proposals change what a pass is told, and each waits
+WHAT THEY ARE FOR. Five proposals change what a pass is told, and each waits
 on a measurement no arm could make, because a knock-out can only take away.
 A trial arm is that change built and switched on for one run of a study.
 Nothing else switches one on, so every other run is what it was, but for the
 settings the owner made of them, each off as shipped (SETTING_OF; §106, SO8;
-§110, AD4; §112, LG21; §116, QA3). A setting gives any run what its arm tries.
+§110, AD4; §111, DG11; §112, LG21; §116, QA3). A setting gives any run what its arm tries.
 With it on the pipeline run beside that arm would be the same run, so
 study_run.py refuses the pair.
 
-FIVE ARMS (ME10): §106's SO4, §116's QA3 and §110's AD3 are one each, and
-§112's LG4 is two, because its halves run at different points. The plan is
+SIX ARMS (ME10): §106's SO4, §116's QA3, §110's AD3 and §111's DG3 are one
+each, and §112's LG4 is two, because its halves run at different points. The plan is
 written before Pass 1 reads anything, and the lineage is built from what Pass
 1 read, so no plan can see it: `with-wider-queries` has the plan write
 searches outside the question's own literature and Pass 1 try them (LG22),
@@ -33,6 +33,8 @@ something that would not ship.
 
 A TRIAL RUN BRANCHES as a knock-out does (ME12, by ME6's rule): from its case's
 pipeline run at the newest save point before the first pass it changes.
+`with-rechecked-conclusions` changes the Pass 6a that follows the revision
+loop and none within it, so it starts where the loop ended (§111, DG14).
 
 STUDIES ONLY (ME8's rule). The arm is in the run's settings, with a digest of
 its text, and in every resume point.
@@ -55,6 +57,9 @@ class Trial:
     arm: str
     what: str
     proposal: str
+    #: The stage a run of this arm must branch before, for an arm whose first
+    #: change comes later than the first run of the pass it changes.
+    before: str | None = None
 
     @property
     def additions(self) -> dict:
@@ -74,13 +79,14 @@ class Trial:
     def branch_point(self, kept: dict):
         """(stage, point) a run of this arm starts from, or None: a fresh
         run. ME6's rule, on the first pass the arm changes."""
-        return knockout.newest_point_before(self.first, kept)
+        return knockout.newest_point_before(self.before or self.first, kept)
 
 
 WITH_WIDER_QUERIES = "with-wider-queries"
 WITH_WHOLE_SOURCES = "with-whole-sources"
 WITH_PAGES_AT_ONCE = "with-pages-at-once"
 WITH_LINEAGE = "with-lineage"
+WITH_RECHECK = "with-rechecked-conclusions"
 WITH_OUTLINE = "with-outline"
 
 #: Every arm, in the order the pipeline runs the first pass each changes.
@@ -98,6 +104,10 @@ TRIALS = (
     Trial(WITH_LINEAGE,
           "Pass 3c is given the run's citation lineage and asked what is "
           "missing from it", "§112 LG4"),
+    Trial(WITH_RECHECK,
+          "a conclusion that rests on a claim the revision loop left LOW or "
+          "UNVERIFIED goes through Passes 6a and 6b once more, told which",
+          "§111 DG3", before="Pass 6c"),
     Trial(WITH_OUTLINE,
           "the final synthesis is given the draft's outline", "§110 AD3"),
 )
@@ -110,6 +120,7 @@ SETTING_OF = {WITH_WIDER_QUERIES: "plan_wider_queries",
               WITH_WHOLE_SOURCES: "read_whole_sources",
               WITH_PAGES_AT_ONCE: "read_pages_together",
               WITH_LINEAGE: "completeness_lineage",
+              WITH_RECHECK: "recheck_conclusions",
               WITH_OUTLINE: "synthesis_outline"}
 
 #: The key the plan's searches are asked for under (`with-wider-queries`).
@@ -202,8 +213,8 @@ def study_arm(settings_history) -> str | None:
 
 __all__ = [
     "ARMS", "BY_ARM", "QUERIES_KEY", "SETTING_OF", "TRIALS", "Trial",
-    "WITH_LINEAGE", "WITH_OUTLINE", "WITH_PAGES_AT_ONCE", "WITH_WHOLE_SOURCES",
-    "WITH_WIDER_QUERIES", "added_input", "branch_line", "digest", "fresh_line",
+    "WITH_LINEAGE", "WITH_OUTLINE", "WITH_PAGES_AT_ONCE", "WITH_RECHECK",
+    "WITH_WHOLE_SOURCES", "WITH_WIDER_QUERIES", "added_input", "branch_line", "digest", "fresh_line",
     "joined", "plan_said", "recorded_arm", "settings", "study_arm",
     "wider_queries",
 ]
