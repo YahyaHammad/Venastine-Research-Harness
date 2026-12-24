@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## An equation is read, and an empty cell keeps its place (batch number set at merge, ROADMAP_v3 §92)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`math` goes back in `_DROP_TAGS`** | `test_the_sentence_it_was_found_in`, `test_a_number_written_as_maths_is_in_its_column` | PT11. A page's numbers can be written as maths |
+| **An equation read from its annotation or an attribute** | `test_the_tex_beside_it_is_not_read`, `test_no_attribute_is_read` | PT11. What is displayed is what is read, on every site |
+| **Runs of empty cells joined** | `test_an_empty_cell_between_two`, `test_an_empty_corner_in_a_table_with_headings` | PT12. A test that expects a row with an empty cell sees `a \|  \| b` |
+| **The separator written as a `|` before the prose is tidied** | `test_a_page_s_own_bars_are_text`, `test_the_marks_are_never_left_in_a_page` | PT12. An absolute value's bars are text |
+| **14908 tests** | `test_the_documented_count_is_the_real_one` | The 96 of `test_page_equations.py` |
+
 ## A paper's pages held apart (batch number set at merge, ROADMAP_v3 §106)
 
 | Change | Test | Fix |
