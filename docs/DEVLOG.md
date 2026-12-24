@@ -38916,3 +38916,35 @@ one on 3.13 does.
 
 **Checked.** With `main`'s batches merged in, the tree collects 15244 tests. Python 3.14 is run by the pull request's
 own check and not on the machine that made this change.
+
+## Batch (number set at merge) -- the demo's Gradio moves to 6.33.1, off orjson (2026-12-24)
+
+**Asked for:** the owner, after hearing that the demo had refused every deploy since 0.3.53 on 2026-12-22: move Gradio,
+and check first whether the other package the audit names can matter to the demo.
+
+**The cause.** The deploy audits what the bridge installs and stops on any finding. It names two packages, orjson 3.13.0
+and pillow 13.0.0, and neither has a fixed release. Gradio requires orjson up to 6.33.0.
+
+**Built.** `GRADIO_VERSION` is 6.33.1, the first release that requires meteorjson in its place: Trail of Bits' fork of
+orjson, under the same license, which they keep until 2027-05-31. The notices, `drop_spaces_flag`'s docstring and §79's
+record say so.
+
+**Considered and not done.** 6.34.0 is two days newer and changes only how Gradio's workflow pages download media, which
+the bridge has none of. 6.33.1 is nine days old, short of the owner's usual two weeks, and is taken early because the
+deploys wait on it. meteorjson 3.13.0 is fifteen.
+
+**Left to the owner:** pillow. `ACCEPTED` is still empty, so the audit still stops on it and nothing deploys from this
+change alone.
+
+**Measured**, on Python 3.12 Linux:
+
+- **What installs.** The bridge's set (72 packages) and the Space's own line (112) resolve with 6.33.1 in them. Beside
+  Gradio, only orjson changes, for meteorjson. pip-audit 2.10.1 finds one thing in each, pillow's.
+- **Gradio's own diff.** `gr.Server` gains one optional argument, `trusted_origins`, and Gradio now drops the cookies of a
+  request another site's page makes. The bridge sets and reads no cookie. The `SYSTEM=spaces` read is unchanged.
+- **The bridge, run on 6.32.0 and on 6.33.1**, launched by `app.build` as a deployment does: 29 paths answered with the same
+  status on both, the `status` endpoint answered, a real session drew the shared demo's screen over `/ws/<ticket>`, and a
+  spent ticket and another site's origin were refused.
+
+**Not done here.** No Space or Studio was touched, and the ModelScope image was not built on the machine that made this;
+the pull request's `integration` job builds it.
