@@ -21,10 +21,10 @@
 # test_sdk_conformance.py re-checks the shapes. What to re-measure when
 # these move: that the stream, the effort query and the error types still
 # match, since the suite fakes both packages everywhere else.
-anthropic==2.5.0
+anthropic==2.23.0
 ddgs==9.16.1
-httpx==0.28.1
-openai==3.45.0
+httpx==0.29.0
+openai==3.74.1
 # ROADMAP_v3 §82 (GS1), batch 172: 1.0.0 -> 2.29.0, the owner's choice.
 # Gemini 3 refuses a request whose current turn holds a function call
 # without the thought signature it came with; 1.0.0's Part had no field
@@ -37,7 +37,7 @@ openai==3.45.0
 # transport is httpx now, not requests. 2.32.0 since batch 234, the newest
 # release at least two weeks old; test_sdk_conformance.py is the evidence,
 # with no live Gemini call (no key on this machine).
-google-genai==2.34.0
+google-genai==3.12.0
 # Batch 208, from Dependabot's group, the owner's choice of which: the
 # packages below are ones the suite runs for real rather than faking, so
 # a green suite is evidence about them, and each release was at least two
@@ -52,10 +52,10 @@ google-genai==2.34.0
 # core/reasoning/output_writer.py draws the chart as SVG with the standard
 # library now. pillow's floor (batch 201) went with it: nothing else here
 # reaches pillow.
-pydantic==2.14.2
+pydantic==2.14.4
 sympy==1.14.0
 # 0.0.48 since batch 234: test_storage_e2e.py runs it for real.
-sqlmodel==0.0.48
+sqlmodel==0.0.51
 python-dotenv==1.2.4
 # 6.0.5, with google-re2 below, for Python 3.15: the pins before them had no
 # wheel for it, so an install there built from source. Not 6.0.4, which has
@@ -182,7 +182,7 @@ rich>=15.0.0,<16
 # CONFIG_ARCHITECTURE.md has the measurement and what it does not cover.
 # The registration fact in mcp_client/registration.py was re-measured on
 # it.
-mcp==2.3.0
+mcp==2.4.0
 
 # ROADMAP_v3 §49 (SS8). The engine for a monitor session's pattern -- a
 # regex the MODEL wrote, matched against program output nobody controls,
@@ -243,7 +243,7 @@ google-re2==1.1.20261208
 # message (the store relies on the three failure causes being
 # indistinguishable), and the wheel list still covers this project's
 # platforms.
-cryptography>=50.0.2,<52
+cryptography>=51.0.1,<52
 
 # ROADMAP_v3 §83 (CG6, CG16). Checks the ID token a ChatGPT-plan sign-in
 # returns against OpenAI's published keys: RS256, issuer, audience, expiry
@@ -252,7 +252,7 @@ cryptography>=50.0.2,<52
 # and this library is the one everybody else gets it right with.
 #
 # DECLARING IT ADDS NOTHING TO AN INSTALL, measured the way `cryptography`'s
-# entry was: mcp==2.3.0 -> pyjwt[crypto]>=2.10.1, with no marker, so it is
+# entry was: mcp==2.4.0 -> pyjwt[crypto]>=2.10.1, with no marker, so it is
 # already in the hard closure of the mcp line above. What the declaration
 # buys is that a check this project's sign-in rests on no longer depends on
 # mcp happening to pull it in. MIT, so THIRD_PARTY_NOTICES.md's no-copyleft
