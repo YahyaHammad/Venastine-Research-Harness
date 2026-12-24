@@ -51,12 +51,12 @@ fails the suite until this file says so.
 | sympy | `==1.14.0` | BSD-3-Clause | Yes | https://pypi.org/project/sympy/ |
 | sqlmodel | `==0.0.48` | MIT | Yes | https://pypi.org/project/sqlmodel/ |
 | python-dotenv | `==1.2.4` | BSD-3-Clause | Yes | https://pypi.org/project/python-dotenv/ |
-| pyyaml | `==6.0.3` | MIT | Yes | https://pypi.org/project/PyYAML/ |
+| pyyaml | `==6.0.5` | MIT | Yes | https://pypi.org/project/PyYAML/ |
 | ruamel.yaml | `==0.19.1` | MIT | Yes | https://pypi.org/project/ruamel.yaml/ |
 | textual | `==8.2.8` | MIT | Yes | https://pypi.org/project/textual/ |
 | rich | `>=15.0.0,<16` | MIT | Yes | https://pypi.org/project/rich/ |
 | mcp | `==2.3.0` | MIT | Yes | https://pypi.org/project/mcp/ |
-| google-re2 | `==1.1.20251105` | BSD-3-Clause | Yes | https://pypi.org/project/google-re2/ |
+| google-re2 | `==1.1.20261208` | BSD-3-Clause | Yes | https://pypi.org/project/google-re2/ |
 | cryptography | `>=50.0.2,<52` | Apache-2.0 OR BSD-3-Clause | Yes | https://pypi.org/project/cryptography/ |
 | PyJWT | `>=2.15.1,<3` | MIT | Yes | https://pypi.org/project/PyJWT/ |
 | defusedxml | `==0.7.1` | PSF-2.0 | Yes | https://pypi.org/project/defusedxml/ |

@@ -115,7 +115,7 @@ jobs:
 
       # requirements.txt's pin; the gate reads the workflow files with it.
       - name: Install the gate's one dependency
-        run: python -m pip install "pyyaml==6.0.3"
+        run: python -m pip install "pyyaml==6.0.5"
 
       - name: Ask GitHub whether every check passed
         id: gate
@@ -174,7 +174,7 @@ jobs:
       - name: Install the deploy's tools
         run: >-
           python -m pip install "huggingface_hub==2.2.0" "uv==0.13.4"
-          "pip-audit==2.10.1" "pyyaml==6.0.3"
+          "pip-audit==2.10.1" "pyyaml==6.0.5"
 
       # gitleaks.yml's pin and digest, outside the checkout.
       - name: Install Gitleaks
@@ -221,7 +221,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install the deploy's tools
-        run: python -m pip install "uv==0.13.4" "pip-audit==2.10.1" "pyyaml==6.0.3"
+        run: python -m pip install "uv==0.13.4" "pip-audit==2.10.1" "pyyaml==6.0.5"
 
       - name: Install Gitleaks
         run: |
