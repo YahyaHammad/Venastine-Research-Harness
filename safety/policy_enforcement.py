@@ -150,25 +150,40 @@ def is_url_permitted(url: str, resolve: bool = True) -> str | None:
     model is shown a URL that fetch_url will refuse anyway". The caller
     that actually opens a socket always resolves.
 
-    KNOWN LIMITATION -- DNS rebinding. When we resolve, httpx then
-    resolves again independently, so a host whose records change between
-    this check and the connect can still be reached. Closing it means
-    connecting to the pinned IP and passing the original host in a
-    `Host:` header, which on HTTPS fights SNI and certificate
-    verification -- a subtly wrong implementation there is a worse hole
-    than this one. Recorded rather than silently accepted; the attacker
-    needs control of DNS for a host the model was already induced to
-    fetch.
+    A caller that sends the request itself asks `permitted_addresses`,
+    which also says which addresses were checked.
     """
+    return _check(url, resolve)[0]
+
+
+def permitted_addresses(url: str) -> tuple[str | None, tuple[str, ...]]:
+    """`is_url_permitted`'s refusal, and the addresses it looked the host
+    up as, in the resolver's order: `(None, ("93.184.216.34",))`.
+
+    For a caller about to connect (ROADMAP_v3 §148, UP8). Given to
+    `_net_common.stream`, they are what the request connects to, so the
+    address checked is the address used. The HTTP library would otherwise
+    look the name up again, and a record that changed in between would take
+    the request to an address nothing had checked.
+
+    Empty beside a refusal. An address written as one is its own answer, so
+    that two parsers that read the URL's host differently cannot send the
+    request somewhere else either. LIMIT: behind a proxy the proxy does the
+    lookup, and this check then says only what this machine was told.
+    """
+    return _check(url, True)
+
+
+def _check(url: str, resolve: bool) -> tuple[str | None, tuple[str, ...]]:
     if not (url.startswith("http://") or url.startswith("https://")):
-        return "URL must start with http:// or https://"
+        return "URL must start with http:// or https://", ()
 
     if is_domain_blocked(url):
-        return f"Domain is blocked by policy: {url}"
+        return f"Domain is blocked by policy: {url}", ()
 
     host = _hostname(url)
     if not host:
-        return f"URL has no host: {url}"
+        return f"URL has no host: {url}", ()
 
     try:
         literal = ipaddress.ip_address(host)
@@ -191,7 +206,8 @@ def is_url_permitted(url: str, resolve: bool = True) -> str | None:
             # clear, and httpx would only fail on it a moment later --
             # refusing here costs nothing and keeps "unchecked" from
             # ever meaning "allowed".
-            return f"Could not resolve host for policy check: {host} ({e})"
+            return (f"Could not resolve host for policy check: {host} ({e})",
+                    ())
     else:
         addresses = []
 
@@ -201,9 +217,10 @@ def is_url_permitted(url: str, resolve: bool = True) -> str | None:
     for address in addresses:
         if not address.is_global:
             return (f"URL resolves to a non-public address, which this "
-                    f"harness will not fetch: {host} -> {address}")
+                    f"harness will not fetch: {host} -> {address}"), ()
 
-    return None
+    # The resolver repeats an address once per socket type.
+    return None, tuple(dict.fromkeys(str(a) for a in addresses))
 
 
 def _numeric_address(host: str):
