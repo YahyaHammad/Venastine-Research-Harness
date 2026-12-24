@@ -51,6 +51,43 @@ No CLA to sign, and **no CI check** — CI runs the test suite and nothing else,
 6. **Commit with sign-off:** `git commit -s -m "area: what changed"`
 7. **Open a PR** against `main` — describe *what* and *why*, not just *how*. Link any issue.
 
+## Changing what a research run sends, or how it scores
+
+A change to a score, a pass, a prompt or the wording a model sees needs more than a green suite: it needs a
+comparison, a sweep or a study behind it, or the maintainer's exception (ROADMAP_v3 §115, ME4). The suite tells you
+when you have made one. `test_a_default_run_is_what_was_recorded` works out what a default run sends and how it
+scores, and names each part that is not what the record has. If you did not mean to move it, that is a bug it found.
+
+If you did mean to:
+
+1. **Write what you expect**, in `docs/changes/<slug>.jsonl`. One line, one JSON object:
+
+   ```json
+   {"event": "predicted", "date": "2026-12-24", "change": "Pass 1 is told to ...", "refs": ["ROADMAP_v3 §116"], "alters": ["prompt"], "prediction": "Fewer sources left half read", "measure": "The with-whole-sources arm of a study"}
+   ```
+
+   `alters` lists every kind the change moves: `score`, `pass`, `prompt`, `wording`.
+2. **Add what was measured**, a line each time. `kind` is `comparison` (`--compare-runs`), `sweep`
+   (`--sweep-constants`), `study` (`--study`, see [STUDIES.md](./STUDIES.md)) or `other`. `models` is how many it ran
+   on: do not name a provider or a model.
+
+   ```json
+   {"event": "measured", "date": "2026-12-28", "kind": "study", "what": "12 questions, the arm beside the pipeline", "models": 1, "result": "Graded no worse on any question, and correct on two more"}
+   ```
+3. **Record what moved:**
+
+   ```
+   python scripts/change_ledger.py ship <slug> --behind study --reason "what it showed"
+   ```
+
+   `--behind exception` is for a change nothing measured, such as a misspelt word. The maintainer gives an exception,
+   so ask in the pull request. Do not edit a recorded value by hand.
+
+`python scripts/change_ledger.py list` shows where each change stands and what rests on an exception. If a change is
+taken out again, `revert <slug> --reason "why"` closes its file. Lines are added and never edited.
+
+A setting that ships off changes no default run, so it needs none of this until it is turned on for everyone.
+
 ## Reporting a vulnerability
 
 **Do not open a public issue for a security vulnerability.** Public issues notify watchers, get indexed, and can be exploited before a fix ships. This line is intentionally redundant with `SECURITY.md` — redundancy here is the point.

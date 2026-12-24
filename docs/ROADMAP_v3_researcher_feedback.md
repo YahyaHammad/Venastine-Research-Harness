@@ -5,7 +5,7 @@ researcher gave in a chat thread on 2026-11-18 and 2026-11-19 after running the 
 OpenAI-compatible provider, plus the replies in the same thread. The researcher, the provider and its
 models are not named, and the researcher's words are paraphrased rather than quoted: the thread was a
 private conversation and this repository is public. Keep it that way in any edit. **Still open here:**
-§114 (FP1–FP4) and §115's ME4. Everything else was
+§114 (FP1–FP4). Everything else was
 accepted and built, except §109's LC2 and LC4 (declined, and superseded by §124), and lives in
 `ROADMAP_v3.md` under the same number, which is the record; the index below says in which batches.
 **No decision below is locked**: every Design Decisions table is a proposal for the
@@ -65,7 +65,7 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 
 **Measurement — before any of the above changes a number**
 
-- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, its knock-out arms in batch 353 and its trial arms in batch 364, now in `ROADMAP_v3.md`; ME4 remains proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
+- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, its knock-out arms in batch 353 and its trial arms in batch 364, and ME4 in batch 375: now `ROADMAP_v3.md` §115)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325, each as the owner shaped it, and QA3 in batch 370 as a setting that ships off: now `ROADMAP_v3.md` §116)** (the gap the researcher put first: no guidance on what questions the harness is good at, which models suit it, or what effort to choose. Documentation and two prompt sentences, the prompt half gated on §115)
 
 **Dependencies, read once.** §101–§105 are independent and small. §106 makes §112's graph cheap and
@@ -603,7 +603,7 @@ falsify the hypothesis", and the consultation notes' second point, on what the l
 
 ## §115. Measuring whether a pass, a weight or a prompt earns its place
 
-**ME1 shipped in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, its knock-out arms in batch 353 (ME5-ME9), and its trial arms, which run one parked proposal in a study, in batch 364 (ME10-ME14).** See [the implementation record](ROADMAP_v3.md#115-comparing-research-runs-and-keeping-their-settings) for run settings history, the comparison methods and the study. ME4 remains a proposal here.
+**ME1 shipped in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, its knock-out arms in batch 353 (ME5-ME9), and its trial arms, which run one parked proposal in a study, in batch 364 (ME10-ME14), and ME4 in batch 375 (ME15-ME17).** See [the implementation record](ROADMAP_v3.md#115-comparing-research-runs-and-keeping-their-settings) for run settings history, the comparison methods, the study and the rule.
 
 **Proposed 2026-11-20, from the researcher, who put it more sharply than anyone has.** The
 confidence formula's constants were set by a little testing and judgement, and the researcher named that
@@ -653,7 +653,7 @@ output instead of the machinery. It is the gate this document puts in front of �
 | **ME1** | **Run-to-run variance is reported first**, with no grader |
 | **ME2** | **The confidence constants get a sensitivity sweep over stored runs**, in code |
 | **ME3** | **A matched-budget ablation with blind expert grading on a small case set**, half held out |
-| **ME4** | **No change that alters a score, a pass or a prompt ships without one of ME1–ME3 behind it** |
+| **ME4** | **No change that alters a score, a pass or a prompt ships without one of ME1–ME3 behind it** (built in batch 375, with the owner's exceptions) |
 
 ---
 

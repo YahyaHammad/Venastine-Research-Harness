@@ -37876,7 +37876,7 @@ four tests, the one written for it among them. Results of the other checks:
 - gitleaks 8.30.1: no leaks, on an export of the tracked files with CI's config.
 
 The version is 0.3.52-b.2 (`knockout-arms`, r328b5722bc29). Not pushed. Not run against a real
-provider or the stand-in server, and ME4, a model grader, is not built. The two alerts that came
+provider or the stand-in server, and a model grader is not built. *(This entry said "ME4, a model grader". ME4 is the rule batch 375 built.)* The two alerts that came
 back in batch 352 (#253, #197) are still the owner's to rule on.
 
 ## Batch 354 -- the alerts left open after batch 352, dismissed on the owner's word (2026-12-22)
@@ -38703,3 +38703,51 @@ flag leaves a conclusion LOW for good, because no round of the loop runs Pass 4 
 and DG3 does not touch it. The wiki does not describe the setting.
 
 The version is 0.3.64-b.1 (`premise-floor`).
+
+## Batch 375 -- nothing ships unmeasured without saying so (ROADMAP_v3 §115, ME4 and ME15-ME17) (2026-12-24)
+
+**Asked for:** §115's ME4.
+
+**Which ME4.** The id is defined once, as a rule: no change to a score, a pass or a prompt ships without ME1, ME2 or ME3
+behind it. Batch 353's notes used it for a model that grades answers, and a gap in §116 followed them. The owner was
+shown both readings and chose both, the rule first. The model grader is the next batch and has ids of its own.
+
+**The forks**, each put to the owner with what was found. **Held by #334's ledger and a check** (ME16), over the ledger
+alone and over a check with no ledger. **Evidence or the owner's exception** (ME17), over evidence only, which would have
+stopped every change because no study has run, and over covering only a setting's default.
+
+**#334 was read first.** That open draft holds a change ledger decided with the owner on 2026-12-13, and leaves a missing
+entry to a reviewer, because no list of paths can tell a reworded prompt from a refactor. This batch brings its script and
+tests to main with the owner's word. What was missing is a comparison that does not read paths: the check runs the pipeline
+with a scripted model and compares what each call was sent. The draft is untouched, and will conflict where the two meet.
+
+**Built.** `scripts/change_ledger.py`, `tests/test_shipped_run.py`, `tests/shipped_run.json` and the first entry,
+`before-the-rule`: what a default run sent on the day the rule began, 93 parts, on an exception, because none of it had
+been measured.
+
+**Found while building.**
+
+- **The first version borrowed test_knockout_arms.py's scripted answers**, so an edit made there for that file's sake would
+  have read as a change to every run. The check has a script of its own, which also gives each later pass a fallacy, a
+  gap, a hidden premise, a claim that never finds support and a conclusion resting on it.
+- **The order tools are offered in is the order modules were imported in**, and in a full suite that is whatever ran
+  first. Seen because the recording command, in a process of its own, disagreed with the same check run after another
+  test. The set is compared.
+- **`revert` would have accepted a part it did not ship** that had moved at the same time. It names it and stops.
+
+**Two departures from #334:** a measurement counts its models, because #334's field asked for their names and no tracked
+file here names one, and it says which instrument it was.
+
+**Checked.** 112 tests: 77 of the ledger and 35 of the run. The 93 values are the same on Python 3.11, 3.13 and 3.14 on
+Windows and 3.11 on Linux. 28 guards were each broken in a throwaway copy, against a green control. 24 were caught at
+once. Two gaps in the tests of `revert` were closed, a rule that repeated another was removed, and the refusal to follow a
+link, which Windows skips, was broken and caught on Linux.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14752 passed, 162 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on all three requirements files are clean. Only this paragraph changed
+after that run.
+
+**Not done.** No measurement stands behind any of the 93 parts, which is what `list` now ends by saying. The check does not
+see chat's prompt, what a tool returns, or anything that ships off.
+
+The version is 0.3.65-b.1 (`evidence-rule`).

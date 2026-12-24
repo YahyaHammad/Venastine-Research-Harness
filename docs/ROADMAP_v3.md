@@ -61,7 +61,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 BUILT in batch 374 as `recheck_conclusions`, a setting that ships off, once the links had been measured, DG11-DG14; what still waits on a graded study is its default)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled; and with `recheck_conclusions` on, a conclusion naming as a premise a claim the revision loop left LOW or UNVERIFIED goes through 6a and 6b once more, told which, its score never lowered for it)
 - **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 BUILT in batch 368 as two settings, `plan_wider_queries` and `completeness_lineage`, with the owner's LG21 and LG22, and LG23: both ship off, and §115 gates turning either on for everyone)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
 - **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 361)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
-- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; its trial arms BUILT in batch 364 with the owner's ME10-ME14; ME4 remains a proposal)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, under the pipeline with one model pass removed, and under the pipeline with one proposed change added, both branched from the case's pipeline run)
+- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; its trial arms BUILT in batch 364 with the owner's ME10-ME14; ME4 BUILT in batch 375 with the owner's ME15-ME17)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, under the pipeline with one model pass removed, and under the pipeline with one proposed change added, both branched from the case's pipeline run; and hold every change to what a run sends or how it scores to a record of what stands behind it)
 - **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 BUILT in batch 370 as `read_whole_sources`, with the owner's QA5, and its ask after the draft, QA6, in batch 371: it ships off, and §115 gates turning it on for everyone)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
@@ -6446,7 +6446,7 @@ and it ranks no model; it reports what the runs recorded.
 - **The effort is the level a run asked for.** A level the provider refused or changed is counted per
   row, and `--research-settings` shows it per run; the table does not show which passes ran at what.
 - **The guide's account of what the harness is good at comes from one researcher's runs**, not a
-  graded case set; §115's ME4 would measure it. "The draft tends to follow the question's
+  graded case set; a study (§115, ME3) would measure it. "The draft tends to follow the question's
   structure" is observed, not enforced: Pass 1's prompt says nothing about structure.
 - **The table has no grade column**: §115's grades do not exist yet.
 - **The bare word `help` is still a question.** Only the flag spellings are help.
@@ -6553,8 +6553,8 @@ and 33% of a pass's input. The four runs used 5.4 million input tokens, 92% of t
 ## §115. Comparing research runs and keeping their settings
 
 **ME1 BUILT in batch 311, ME2 in batch 321, ME3's first part in batch 326, its knock-out arms
-in batch 353 (ME5-ME9), and its trial arms in batch 364 (ME10-ME14).** The owner chose configured embeddings and asked the harness to retain
-every attempt's settings. ME4 remains a proposal in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
+in batch 353 (ME5-ME9), its trial arms in batch 364 (ME10-ME14), and ME4 in batch 375 (ME15-ME17).** The owner chose
+configured embeddings and asked the harness to retain every attempt's settings.
 
 Before this work, completed run records held the exact question, final claims
 and tiers, and partial model information. They could not establish that two runs
@@ -6792,7 +6792,7 @@ hands over a JSON copy taken at the boundary.
 
 **What the knock-out arms do not do.**
 
-- **ME4 is not built**, and nothing grades with a model.
+- ~~**ME4 is not built**~~ *(built in batch 375)*, and nothing grades with a model.
 - **A told model can say so.** The packet removes the told line copied word for word; in a
   model's own words it stays, and gives the arm away.
 - **A pipeline cell that ran before this kept no points**, so its knock-out arms are fresh runs.
@@ -6873,9 +6873,63 @@ same claims and report.
   adds a round and its words, DG14.)* §114's falsification pass is a pass of its own and has none.
 - **A pipeline cell that ran before this kept no point after Pass 0**, so the two arms that change
   Pass 1 are fresh runs there, plan and all. The other two branch from its older points.
-- **ME4 is still not built.**
+- ~~**ME4 is still not built.**~~ *(Batch 375.)*
 
-### Design Decisions Record — §115 (ME1, ME2, ME3, ME5-ME14)
+### ME4: what stands behind a change (batch 375)
+
+**Asked for.** On 2026-12-24 the owner asked for ME4. It is defined once, in the feedback document, as a rule: no
+change that alters a score, a pass or a prompt ships without one of ME1-ME3 behind it. Batch 353's notes, and one of
+§116's gaps, had used the id for a model that grades answers, which is another thing. The owner chose both, the rule
+first. The grader has ids of its own.
+
+**What the code did (main `af0ee1f`, 0.3.65).** Nothing held the rule. The six proposals gated on §115 each ship as a
+setting that is off, because someone remembered to ask. Meanwhile batches 300, 318, 350 and 369 each changed what every
+run is given, and no comparison, sweep or study had been run on a real provider. An open pull request, #334, records
+a change's prediction and result in a ledger, and leaves noticing a missing entry to a reviewer: no list of paths can
+tell a reworded prompt from a refactor.
+
+**The owner's answers.** Each was the option recommended.
+
+- **How it is held:** #334's ledger, and a check that a change has an entry.
+- **What may stand behind a change:** a comparison, a sweep or a study, or the owner's exception with its reason.
+  Exceptions are listed, so what shipped unmeasured stays in view.
+
+**Built.**
+
+- **`scripts/change_ledger.py`** is #334's, with a `shipped` line and two commands that write it, `ship` and
+  `revert`. A change is one file, `docs/changes/<slug>.jsonl`, and `docs/CONTRIBUTING.md` says how to write one.
+- **`tests/test_shipped_run.py` compares what a run sends, not the source.** It drives the real pipeline on the real
+  loop with a scripted model, three times: a run that goes well, one whose every pass is corrected, and one that asks
+  about its claims one at a time. What each call was sent, what each tool says of itself, the settings the run
+  recorded and Pass 5's verdict on a grid of claims and sources become 93 named parts. A refactor sends the same text
+  and moves none of them. That is the answer to what no list of paths could tell.
+- **`tests/shipped_run.json` says which change each part rests on.** The value is in that change's own entry, so
+  agreeing with the check by editing a value means writing a line that says what is behind it.
+- **A change ships only the kinds its prediction named.** A prompt edit that also moves a score is refused until the
+  prediction says so.
+- **Taking a change out needs nothing new behind it.** `revert` rests each part on the change it rested on before. An
+  earlier value that comes back without that, as when a merge takes the wrong side, is a change like any other.
+
+**Two things differ from #334.** A measurement says how many models it ran on, never which, because a provider or a
+model is not named in a tracked file here. And a measurement says which instrument it was, because only three of them
+count.
+
+**Checked.** The same 93 values came out of Python 3.11, 3.13 and 3.14 on Windows and 3.11 on Linux. 28 guards were
+each broken in a throwaway copy against a green control. Three breaks got through at first: two showed gaps in the
+tests of `revert`, now closed, and one a rule that repeated another, now gone. In a full suite the order tools are
+offered in is whatever order modules were imported in, so the check compares the set.
+
+**What it does not see.**
+
+- **Chat.** A chat turn's prompt is not a part. Its tools' descriptions are, because a pass is offered most of them.
+- **What ships off:** a setting's words, the study's arms and prompts, an ensemble, a scout, the review, the lineage.
+  Turning one on for everyone is seen.
+- **What a tool returns,** but for the length of a page.
+- **A route no scripted run takes,** and what a real model does with any of it. A change can leave all 93 parts alone
+  and still change a run.
+- **Whether an exception was the owner's.** A file cannot tell who wrote it.
+
+### Design Decisions Record — §115 (ME1-ME17)
 
 | id | decision |
 |---|---|
@@ -6892,6 +6946,10 @@ same claims and report.
 | **ME12** | A trial run branches as ME6 has a knock-out branch: from its case's pipeline run at the newest kept save point before the first pass it changes. A pipeline cell keeps one after Pass 0 for this, so an arm that changes Pass 1 keeps that run's plan. `with-wider-queries` changes Pass 0 and is always a fresh run. ME9 holds for its cells. Batch 364. (Batch 374: a pipeline cell also keeps one where its revision loop ended, for the arm that adds a round there: §111, DG14.) |
 | **ME13** | The results give, for a trial arm, the input and output tokens its cells spent beside what their pipeline runs spent on the same passes: those after the branch, or all of them for a fresh run, from the per-pass figures each run stored. The owner's choice. Calls that reported no counts are said. Batch 364. |
 | **ME14** | Where a case's pipeline run has no citation lineage, `with-lineage` has nothing to add: no run is made, the cell is recorded `not_applicable` with the reason, and the case is graded without that arm. It is asked again if the case gets another pipeline run. A study naming the arm while `scholar_lookup` is off is refused before anything runs, unless every pipeline cell has already started. Batch 364. |
+| **ME4** | No change to what a default research run sends or how it scores ships without a comparison (ME1), a sweep (ME2) or a study (ME3) behind it, or the owner's exception. Every shipped change is recorded with what stands behind it, and a change with no record fails the suite. A setting that ships off changes no default run and needs none until it is turned on for everyone. Batch 375, the owner's choice. |
+| **ME15** | The record is one file a change, `docs/changes/<slug>.jsonl`, one JSON object a line, appended and never edited: `predicted` first and once (`change`, `refs`, `alters`, `prediction`, `measure`); any number of `measured` (`kind`: comparison, sweep, study or other; `what`; `models`, a count and never a name; `result`; `metrics` if there are any) and of `shipped` (`behind`, `reason`, `parts`); at most one `decided`, last (kept, reverted or abandoned, and why). An unknown key, a missing field or a date that goes back is refused by file and line, and a kept change needs a measurement. From the owner's choices for #334, with `kind`, the count and `shipped` added. No change before batch 375 has an entry of its own. |
+| **ME16** | The check works out what a default run is by driving the real pipeline with a scripted model, as named parts of the four kinds `alters` names (`score`, `pass`, `prompt`, `wording`), and compares each with the value the change it rests on shipped (`tests/shipped_run.json`). It reads no source, so a refactor passes. A setting a run records that is neither a part nor listed as not one fails the check, so a new setting is placed by whoever adds it. `ship` records what moved, under one change; `revert` rests its parts where they rested before. Batch 375, the owner's choice of a ledger and a check over #334's ledger alone and over a check alone. |
+| **ME17** | An exception names no instrument and must give its reason; only the owner gives one, and nothing in the code can tell. `list` ends with how many parts of a default run rest on one, and why. What shipped before the rule is one entry, `before-the-rule`, itself an exception: all 93 parts on the day it began. Batch 375, the owner's choice over evidence only, which would have stopped every change until the first study, and over covering only a setting's default. |
 
 ---
 
@@ -8725,7 +8783,7 @@ id-and-text form, Pass 4 and OC10-OC12 are the owner's choices (batch 350).
 - **A run of 20 claims or fewer.** Every input, save point and pass-thread entry is what it was:
   `tests/test_claim_batches.py` compares them, at 6 and 20, with batching off.
 - **The pass prompts.** Each batch is told what it is answering for in its input, as batch 220
-  scoped 3a and 3b, so no prompt file changed and nothing here waits on §115 (ME4 is a proposal).
+  scoped 3a and 3b, so no prompt file changed and nothing here waits on §115 (ME4 was a proposal then).
 - **§113's re-grounding** after the sources question, which asks once about the claims the
   answer named, and **Final synthesis**, a prose pass whose cut is traced and used.
 - **OC1's rule for a cut that cannot be halved**, and `max_tokens`.
