@@ -53,7 +53,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§103. A reader who scrolls up stays where they scrolled, and the transcript can be selected** - **(BUILT in batch 281)** (every write scrolled the transcript to the bottom, because `RichLog.auto_scroll` follows every write: a reader at row 5 was at the bottom again after five streamed rows, and the run and session viewers, which repaint whole, did the same on every new entry. A drag selected nothing, because `RichLog` implements none of the selection the pinned textual's screen supports. A transcript now follows only while its reader is at the bottom, follows again there or on any submit, and counts in its border what arrived below them; all four panes keep a scrolled-up reader's place through a repaint; and a drag selects the rows as drawn, copied with ctrl+c; SV1-SV4)
 - **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3, with the owner's OC10, OC11 and OC12, BUILT in batch 350)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
 - **§105. A claim that ran out of rounds keeps the tier it earned** - **(BUILT in batch 280)** (D2 overwrote the tier of every claim that ran out of revision rounds with UNVERIFIED, so a partly grounded claim scoring 0.45 (LOW) was published as one nothing supports beside a breakdown still saying 0.45. D2 keeps the tier 6b scored and records `loop_exhausted`; a flagged claim names its largest deduction; an exhausted claim publishes the revision 6b scored with what it was first stated as beside it; and every shell's report ends with a code-rendered "Where the evidence is thin" section, built after the review; XR1-XR4)
-- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 and SO5-SO7 BUILT in batch 324; SO4 BUILT in batch 372 as `read_pages_together`, with the owner's SO8: it ships off, and §115 gates turning it on for everyone)** (the corpus held the first 20,000 characters of a document `fetch_url` holds 200,000 of, so a genuine quote from character 40,000 of a paper read to its end was `quote_verified: false`, the fabricated-citation signal; the 24 similarity windows reached character 9,000; a page read out of order was dropped; and every pass downloaded the paper again. A research run's corpus now takes each fetch's whole text, by position; a later pass reads the run's copy through `fetch_url`, which says how old it is, and `fresh: true` fetches the live page, a changed page kept beside the earlier one; `false` means the whole source was held; and the windows are chosen from the whole text)
+- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 and SO5-SO7 BUILT in batch 324; SO4 BUILT in batch 372 as `read_pages_together`, with the owner's SO8: it ships off, and §115 gates turning it on for everyone; SO9, a paper's pages held apart, BUILT, batch number set at merge)** (the corpus held the first 20,000 characters of a document `fetch_url` holds 200,000 of, so a genuine quote from character 40,000 of a paper read to its end was `quote_verified: false`, the fabricated-citation signal; the 24 similarity windows reached character 9,000; a page read out of order was dropped; and every pass downloaded the paper again. A research run's corpus now takes each fetch's whole text, by position; a later pass reads the run's copy through `fetch_url`, which says how old it is, and `fresh: true` fetches the live page, a changed page kept beside the earlier one; `false` means the whole source was held; and the windows are chosen from the whole text)
 - **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 in batch 323)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
 - **§109. A launch you can read before it runs** - **(BUILT in batch 348: LC1, LC3 and LC5-LC7; LC2 declined; LC4 superseded by §124)** (nothing showed a resolved launch before it ran -- provider/model/effort/window provenance, per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and their grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. `/doctor` in both shells and `--doctor` at launch now print the resolved view read-only from the real resolvers, with zero network calls, zero prompts, no database or log files created, launch-preview flags supported, and a redacted session view in shared hosted mode; `read`/`write`/`edit` stay off without a new first-run prompt (LC2 declined), `remember` is unchanged and reported as on, approval-gated and `GRANT_NEVER`, and provider keys already live in §124's encrypted store)
@@ -8427,7 +8427,7 @@ from an 80,000-character document:
   snippet, an abstract, or a partly held document is None, the existing "nothing to check against".
 - **Windows chosen from the whole text** by a lexical prefilter, the budget of 24 unchanged.
 
-### Decisions (SO1-SO8)
+### Decisions (SO1-SO9)
 
 | # | Decision |
 |---|---|
@@ -8439,6 +8439,7 @@ from an 80,000-character document:
 | **SO6** | **A page that changed during the run is kept beside the version read before it**, at most three versions -- the first, which the earliest passes grounded on, and the newest two -- and every version is written to `sources/` under its own hash, the index naming the earlier ones |
 | **SO7** | **A version's parts are held by position in the document**, so a page read out of order is held where it sits, and two parts that do not meet are joined by a marked gap (`[...]`), never spliced. Two parts that disagree where they overlap -- or two fetches whose whole-document digests differ -- are two versions |
 | **SO8** | **`read_pages_together` in `config.yaml`, off as shipped** (owner, over having `fetch_url`'s own message name every offset that is left, in every run and chat; over a setting that does both; and over declining SO4 on the counts below). AD4's rule: §115 now gates the DEFAULT, and the setting and the study's `with-pages-at-once` arm read one file, so what a study of the arm measures is what the setting sends. A run it was on for records it, with a digest of its words. Batch 372 |
+| **SO9** | **An arXiv paper is one source with several pages, and the run's copy is the page asked for** (owner, 2026-12-24). A citation of any page is still a citation of the paper, so `normalize_url` keeps one key, and `/html/` joins `/abs/` and `/pdf/` in it. What is held under the key says which page it is the text of, version included (`arxiv_page`), and `copy_at` serves that page or nothing. The abstract page alone is an abstract: the paper is not read in full, and a quote not found in it is None |
 
 ### What §106 deliberately does not change
 
@@ -8565,6 +8566,43 @@ every offset that was left in place of the next one.
   too, and it would change every run and chat, so it is the owner's to ask for.
 - **`read_source` is not named in the words.** A file the person supplied is paged the same way, and a pass told this may
   or may not carry it over.
+
+### A paper's pages held apart (batch number set at merge: SO9)
+
+**Found on 2026-12-24** while looking at reading papers from arXiv's HTML, and reproduced on `SourceCorpus`. The abstract
+page and the PDF of a paper had one key, which is right for a citation, and `copy_at` served what the key held. Once any
+pass had opened the abstract page:
+
+| | before | now |
+|---|---|---|
+| asking for the PDF | the abstract page again, "nothing was sent" | the PDF is fetched |
+| a later page of the PDF | an empty page, past the end of the abstract page | fetched, then served from the run's copy |
+| `fresh: true` on the PDF | the PDF, "the page changed since this run's copy" | the PDF, with nothing said of a change |
+| `reading` of the paper | `full` | `abstract` until the PDF or the HTML is read |
+| a quote from the paper, not in the abstract page | `quote_verified: false` | None |
+| `/pdf/Xv2` after `/pdf/Xv1` | v1 | v2 |
+| an `/html/` address | no arXiv paper: no DOI, so no citation lookup | the paper |
+
+`arxiv_search` offers the abstract page when it cuts an abstract or an author list, so a run met this in normal use.
+
+**What stays one source.** The key, and with it: a claim's source and its DOI, the claim graph's node, the lists of what
+was not read, the paper as a lineage seed, and the entry in `sources/index.json`, whose text is the paper's when it is held
+and whose `earlier_versions` holds the other pages. A quote and the similarity windows are looked for in every page held.
+
+**What follows from the abstract page not being the paper.**
+- A claim that cites a paper known only by its abstract page is listed as "abstract only", as one known only from
+  `arxiv_search` always was. The question a run can stop to ask may name more papers than it did.
+- "I've connected access" fetches the PDF of a paper listed by its abstract page (`paper_url`).
+- A file the person supplies for it is held under the address, over the abstract page.
+- It is not a lineage seed until it is read.
+
+**A run stored before this**, when it is resumed, is read by the new rule: its corpus is rebuilt from the stored results,
+and each names the address that answered. A PDF that had been answered with the abstract page counts as the abstract page,
+and a pass that asks for it gets the PDF. Scores the run had already finished are not computed again.
+
+**Gaps.** `/pdf/X` and `/pdf/Xv2` are two pages until a fetch shows they are the same text, so a run that asks for both
+downloads both, once. After a resume a DOI link that had led to the abstract page reads as `full`, as it did, because the
+stored results do not say where it led.
 
 ---
 
@@ -9996,7 +10034,7 @@ Both tools, called as they are, on live pages and searches:
 - **A search row carried `published: null` on every result** (ddgs returns no date) and two flags
   that were almost always false: 361 of a result's 2,651 characters. Snippets were cut mid-word.
 
-### Decisions (PT1-PT10)
+### Decisions (PT1-PT12)
 
 | # | Decision |
 |---|---|
@@ -10010,6 +10048,8 @@ Both tools, called as they are, on live pages and searches:
 | **PT8** | **`fetch_url` and the scholar lookup send a descriptive User-Agent** naming the project and its public repository -- nothing about the user. Wikimedia's policy asks for one, and refused the default |
 | **PT9** | **A body that is not text, HTML or a PDF is refused with a reason**, as soon as its type or first bytes show it, and the reason says a shell command is the way to keep the file. A PDF is recognised by its magic bytes whatever its header claims |
 | **PT10** | **`web_search`: an empty search is an answer, a rate limit is reported at once, and a row carries only what it says.** `published` is gone, a truncation flag is present only when true (`arxiv_search`'s shape), and a cut snippet ends at a word with an ellipsis. Measured after: the same search's dead-field characters fell from 361 to 81 |
+| **PT11** | **An equation is read as the symbols the page displays, in one line, with their layout written out** (owner, 2026-12-24): `x^{2}`, `a_{i}`, `(a)/(b)`, `sqrt(x)`, on every site, from MathML's layout elements, up to 2,000 characters an equation. No attribute, no annotation and no part the page hides is read. Chosen over the TeX a page may carry beside an equation, which would need a rule for the sites whose TeX to use and another for the rest, and over the symbols with no layout, where a squared x and an `x2` read the same |
+| **PT12** | **An empty cell keeps its place** (owner, 2026-12-24), so a value stays under its heading: `Base \|  \| 65.3`. A row's first empty cells are kept in a table that has headings (`\| Accuracy \| Recall`, over a column of names) and dropped in one that has none, where they are a layout's spacers; the ones a row ends with are dropped |
 
 ### Built and measured (batch 240, 2026-11-07)
 
@@ -10050,7 +10090,39 @@ The three papers read the same on 7.3.1 and 7.4.2, and slightly better than on 6
 Llama 2 the letters are the same and only the spaces differ: 292 pairs of words are now apart that were run
 together, and 26 are joined that were apart. Encrypted, cut and broken files give the answers they gave.
 
+### Equations and empty cells (batch number set at merge: PT11, PT12)
+
+**Found on 2026-12-24** on arXiv's HTML pages. `<math>` was in the list of elements dropped whole, and a run of empty
+cells was joined into one separator:
+
+| on the page | before | now |
+|---|---|---|
+| a Dp-brane (with p = 3 for a 4-dim universe) | `a D-brane (with  for a -dim universe)` | `a Dp-brane (with p=3 for a 4-dim universe)` |
+| Ours, 91.2 written as maths, 70.1 | `Ours \| 70.1` | `Ours \| 91.2 \| 70.1` |
+| Base, an empty cell, 65.3 | `Base \| 65.3` | `Base \|  \| 65.3` |
+| an empty corner, Accuracy | `Accuracy`, over the names | `\| Accuracy` |
+
+The second is the one that matters: under the headings Model, Accuracy and Recall, the recall read as the accuracy.
+
+- **`tools/builtin/_math_text.py`** (new): one element's text from its children's, pure and total.
+- **`tools/builtin/_page_text.py`**: walks an equation with the stack it already keeps, so the rules for what is dropped
+  hold inside one. A dropped part leaves its place, so a fraction keeps two parts. An element that cannot be in an
+  equation ends one that was never closed, as a browser does.
+- **`strip_markup` in `core/reasoning/source_scoring.py`** takes a `<` for a tag only when a tag could follow it, and an
+  equation's `<` stands apart (`x < y`). The quote check and the similarity windows read held text through it, and it took
+  everything from a `<` to the next `>`: "p<0.05 and q>0.1" read "p 0.1", in a PDF's text too.
+- **A page's own `|` is text now.** The separator is a mark of the module's own until the prose is tidied; it was a `|`,
+  and a page's `range1 || range2` lost one.
+
+**Compared on 285 HTML files** found on the machine that built it, for the most part documentation of installed packages.
+261 read the same, character for character. In the other 24 a page's own `||` is kept, a separator has one space on each
+side, or an empty cell's separator at the end of a row is gone, and no word differs. None of them holds an equation, and
+arXiv could not be reached from there, so the equations are tested on markup written as arXiv's converter writes it.
+
 ### Gap register
+- **A cell that spans columns or rows still moves the ones after it** (`colspan`, `rowspan`): its text is given once.
+- **An equation set as a picture, or by a script after the page loads, is not read.** Wikipedia's is a picture, with
+  MathML beside it that its page hides.
 
 - **The furniture list is heuristic.** A class word like `menu` drops a menu, and would drop a
   page whose prose sat in a `menu` class. Each entry is measured against a real site, and the list

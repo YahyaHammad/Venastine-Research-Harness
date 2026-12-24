@@ -60,7 +60,10 @@ logger = logging.getLogger(__name__)
 # score any `example.ac` as a university.
 _RESTRICTED_SECOND_LEVEL = frozenset({"gov", "mil", "edu", "ac"})
 
-_TAG_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>|<[^>]+>",
+# A tag opens with a letter, `/`, `!` or `?` straight after the `<`, as HTML
+# has it: `p < 0.05 ... q > 0.1` is text, and lost what lay between the two
+# (ROADMAP_v3 §92, PT11).
+_TAG_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>|<[a-z/!?][^>]*>",
                      re.IGNORECASE | re.DOTALL)
 _WHITESPACE_RE = re.compile(r"\s+")
 

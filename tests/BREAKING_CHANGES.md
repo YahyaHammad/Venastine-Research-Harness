@@ -15,6 +15,26 @@ other name.
 
 ---
 
+## An equation is read, and an empty cell keeps its place (batch number set at merge, ROADMAP_v3 §92)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`math` goes back in `_DROP_TAGS`** | `test_the_sentence_it_was_found_in`, `test_a_number_written_as_maths_is_in_its_column` | PT11. A page's numbers can be written as maths |
+| **An equation read from its annotation or an attribute** | `test_the_tex_beside_it_is_not_read`, `test_no_attribute_is_read` | PT11. What is displayed is what is read, on every site |
+| **Runs of empty cells joined** | `test_an_empty_cell_between_two`, `test_an_empty_corner_in_a_table_with_headings` | PT12. A test that expects a row with an empty cell sees `a \|  \| b` |
+| **The separator written as a `|` before the prose is tidied** | `test_a_page_s_own_bars_are_text`, `test_the_marks_are_never_left_in_a_page` | PT12. An absolute value's bars are text |
+| **15256 tests** | `test_the_documented_count_is_the_real_one` | The 102 of `test_page_equations.py` |
+
+## A paper's pages held apart (batch number set at merge, ROADMAP_v3 §106)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`copy_at` serves an arXiv paper by its key alone** | `test_another_page_is_not_held`, `test_the_pdf_is_fetched_after_the_abstract_page` | SO9. The key says which paper; `arxiv_page` says which text. A PDF asked for after the abstract page is fetched |
+| **A key for each page** | `test_every_page_is_one_entry_with_every_text`, `test_a_claim_citing_two_pages_waits_on_one_paper` | SO9. A paper is one source, whichever of its pages a claim cites |
+| **A fetched abstract page counts as the paper** | `test_the_abstract_page_alone_is_an_abstract`, `test_a_paper_is_a_seed_once_it_is_read_and_not_before` | SO9. A test that wants a paper read in full fetches its `/pdf/` or `/html/` address, not `/abs/` |
+| **`SourceCorpus.aliases` holds a key** | `test_a_redirect_to_the_abstract_page_is_found_by_what_was_asked` | SO9. It holds the address that answered, which names the page |
+| **15154 tests** | `test_the_documented_count_is_the_real_one` | The 74 of `test_paper_pages.py` |
+
 ## A conclusion on a weak premise is checked again (batch 374, ROADMAP_v3 §111)
 
 | Change | Test | Fix |

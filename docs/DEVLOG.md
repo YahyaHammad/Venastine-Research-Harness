@@ -38845,3 +38845,74 @@ those runs. gitleaks runs in CI.
 not in the classifiers, the README's badge or CI, which is the owner's choice and was not asked for.
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
+
+## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
+
+**Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
+found that asking for the PDF after the abstract page gave the abstract page again, and the owner asked for that first.
+
+**The cause.** §45 gave every spelling of a paper one key, so that a claim citing `/abs/X` finds the text of `/pdf/X`.
+§106 then served a run's copy by the same key. One question is which paper an address names and the other is which text
+it names, and the one key answered both.
+
+**Built.** `arxiv_page` in `core/reasoning/source_corpus.py` says which page an address names, with its version. A
+`_Version` keeps the address it answered at and the pages it is the text of; `copy_at`, `hold` and the version bound look
+at one page's versions, and `main` picks the version the document's own figures describe, never the abstract page while
+the paper is held. `reading`, `whole`, `note_obtained` and `add_supplied` know an abstract page from a paper, and
+`_retry_fetches` asks for the PDF (`paper_url`). `/html/` is an arXiv paper everywhere, since every module asks this one.
+
+**Considered and not done.** A key for each page would have split a paper into two sources in the claim graph, the lists
+and lineage. Serving the abstract page's copy only for `/abs/` and fetching everything else each time would have undone
+SO3 for papers, which are what it was for.
+
+**A resumed run** is covered in §106: stored results name the address that answered, so an older run is read right.
+
+**Checked.** The branch collects 14812 tests: 14741 passed, 68 skipped and 3 failed on the machine that built it. The
+same 3 fail there on `main` without this change: two in `test_installers.py`, whose cut-down PATH finds no `rm` there,
+and `test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff, bandit with its count check and pip-audit found nothing. Of the
+new file's tests, 37 fail against the code before it given only its two new helpers, one of them through `fetch_url`
+itself. Each of the 22 rules in the change was then broken by hand: 20 failed a test, and the other two have one now.
+arXiv could not be reached from that machine, so its pages are stood in for.
+
+## Batch (number set at merge) -- equations are read, and an empty cell keeps its place (ROADMAP_v3 §92, PT11 and PT12) (2026-12-24)
+
+**Asked for:** found while looking at arXiv's HTML pages for the owner, who took both picks: the symbols a page shows, on
+every site, and cells that keep their place, as a change of its own before any reading of arXiv papers from HTML.
+
+**The cause.** Batch 240 dropped `<math>` with `<svg>`, as markup with no prose in it, and measured on pages with none. A
+run of empty cells was joined because layout tables are full of them.
+
+**Built.** `_math_text.py` is a table of what each MathML element means in one line. `_page_text` keeps the open parts of
+an equation on a stack beside the one it had, so what hides or drops an element does so inside an equation too. A part's
+text is cut as it closes, so nesting without end costs what one equation may hold.
+
+**Found on the way.** The separator between two cells was a `|` like any other until the text was tidied, so tidying
+rewrote a page's own: npm's documentation says `range1 || range2` and read `range1 | range2`. An absolute value at the
+start of a line would have lost its first bar, which is how it was seen.
+
+**And in the quote check**, which cleans held text of markup first and took `x<y ... z>w` for one long tag, so a genuine
+quote between the two was not found. Equations would have made that common. It was true of PDFs already.
+
+**One thing added to PT12 as it was put to the owner.** A row's first empty cells were to be dropped as before. A
+results table's corner is empty more often than not, and dropping it put every heading one column to the left of its
+numbers, so they are kept where a table has headings.
+
+**Checked.** The branch collects 14908 tests: 14837 passed, 68 skipped, and the same 3 failed as on `main` on that
+machine (named in the entry above). ruff, bandit with its count check and pip-audit found nothing. Each of 23 rules in
+the change was broken by hand: 19 failed a test, and the other four have one now.
+
+## Batch (number set at merge) -- Python 3.14 joins the checks and the badge (2026-12-24)
+
+**Asked for:** the owner, once the pins had moved for Python 3.15 and the suite had passed on 3.14: add 3.14 to the
+checks and the badge, in this pull request.
+
+**Built.** `compat.yml`'s `py313-info` job is `newer-python` now, one job with a matrix of two versions, and each run is
+a check named for its version: `py313-info`, as before, and `py314-info`. The README badge and `pyproject.toml`'s
+classifiers name 3.14. The floor stays 3.11, and `tests.yml` still runs there.
+
+**Informational, as 3.13 is.** Neither run fails the workflow, by the ruling that kept 3.13's flag: promoting them waits
+for sustained green. The demo's gate counts every check on `main`, so a failure on 3.14 there holds the next deploy, as
+one on 3.13 does.
+
+**Checked.** With `main`'s batches merged in, the tree collects 15244 tests. Python 3.14 is run by the pull request's
+own check and not on the machine that made this change.

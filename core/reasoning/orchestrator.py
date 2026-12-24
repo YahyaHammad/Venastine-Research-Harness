@@ -121,7 +121,7 @@ from core.reasoning.pipeline_storage import (
 )
 from core.reasoning.pipeline_storage import save_resume_point as _save_resume_point
 from core.reasoning.scholar import ScholarLookup
-from core.reasoning.source_corpus import SourceCorpus
+from core.reasoning.source_corpus import SourceCorpus, arxiv_page
 from core.reasoning.source_scoring import make_scorer, score_grounding_sources
 from prompts import system_prompts
 from safety.policy_enforcement import redact_diagnostic_text
@@ -1592,7 +1592,10 @@ def _retry_fetches(sources, corpus, point: str) -> list:
 
     ROADMAP_v3 §106 (SO1): each fetch hands its whole text to the corpus
     from inside fetch_url, under the corpus's lock, as a pass's fetch does;
-    what is recorded here, in order, is the page and the outcome."""
+    what is recorded here, in order, is the page and the outcome.
+
+    An arXiv paper cited by its abstract page is fetched as its PDF (SO9):
+    the abstract page answering again would obtain nothing."""
     from tools.context import RunInfo
     from tools.registry import ToolCallDenied, registry
 
@@ -1602,9 +1605,11 @@ def _retry_fetches(sources, corpus, point: str) -> list:
     if not urls:
         return []
 
-    def fetch(url):
+    targets = [(url, corpus.retry_url(url)) for url in urls]
+
+    def fetch(target):
         try:
-            return registry.dispatch("fetch_url", {"url": url},
+            return registry.dispatch("fetch_url", {"url": target},
                                      parent_run=holder), None
         except ToolCallDenied as denied:
             return None, denied
@@ -1615,23 +1620,27 @@ def _retry_fetches(sources, corpus, point: str) -> list:
     # with no model to inherit. These are sources the run could NOT read, so
     # it holds no copy of them to serve instead.
     holder = RunInfo(model="", provider_name="", corpus=corpus)
-    width = min(len(urls), config.WANTED_SOURCES_RETRY_PARALLEL)
+    width = min(len(targets), config.WANTED_SOURCES_RETRY_PARALLEL)
     with ThreadPoolExecutor(max_workers=width,
                             thread_name_prefix="venastine-retry") as pool:
-        futures = [pool.submit(copy_context().run, fetch, url)
-                   for url in urls]
+        futures = [pool.submit(copy_context().run, fetch, target)
+                   for _, target in targets]
         outcomes = [future.result() for future in futures]
 
     obtained = []
-    for url, (result, denied) in zip(urls, outcomes):
+    for (url, target), (result, denied) in zip(targets, outcomes):
         if denied is not None:
             logger.info("Not retrying %s: %s", url, denied)
             break
-        params = {"url": url}
+        params = {"url": target}
         if isinstance(result, dict) and "error" not in result:
             corpus.add("fetch_url", result)
-            corpus.note_obtained("fetch_url", params)
-            obtained.append(url)
+            answered = result.get("url")
+            if not (isinstance(answered, str)
+                    and arxiv_page(answered).startswith("abs")):
+                corpus.note_obtained("fetch_url", params)
+            if corpus.reading(url) == "full":
+                obtained.append(url)
         else:
             corpus.note_failure("fetch_url", params, result,
                                 f"{point} retry")

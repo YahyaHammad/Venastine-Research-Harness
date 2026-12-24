@@ -9,8 +9,8 @@
 # no secret and asks scripts/deploy_gate.py for a verdict: most runs find a
 # workflow still going and WAIT; the run woken by the last one to finish
 # finds everything done and says DEPLOY. "Every check" is literal -- every
-# job of every workflow, including compat's py313-info, which its own
-# workflow lets fail, and any scheduled run on the same commit -- except
+# job of every workflow, including compat's py313-info and py314-info,
+# which their own workflow lets fail, and any scheduled run on the same commit -- except
 # this workflow's own and GitHub's `dynamic` runs (Dependabot's version
 # updates). And since batch 170 no code scanning alert of high or critical
 # severity may be open on main: CodeQL on a push uploads its alerts and
