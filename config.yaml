@@ -150,6 +150,16 @@ read_whole_sources: false
 # run one.
 read_pages_together: false
 
+# Whether a conclusion that rests on a weak claim is revised once more. The
+# claims a report's conclusions are reasoned from are checked against sources
+# and can come out LOW or UNVERIFIED; with this on, a synthesis or speculative
+# claim that names one of those as a premise goes back through Passes 6a and
+# 6b, told which premise and why it is weak, to say what is left of it. Its
+# score is not lowered for the premise. Costs up to a few more calls, in a run
+# that has such a conclusion. Off, because no study has yet shown the report is
+# better for it; docs/STUDIES.md says how to run one.
+recheck_conclusions: false
+
 # ======================================================================
 # Ensemble mode
 # ======================================================================

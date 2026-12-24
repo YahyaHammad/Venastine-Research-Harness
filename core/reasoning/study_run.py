@@ -36,11 +36,13 @@ and both its line and the record say which. Stopped part way, it is
 resumed as a pipeline cell is, still without its pass.
 
 A TRIAL CELL (ME10-ME14) is a research run with one proposed change added, and
-runs by every rule a knock-out cell does. `with-lineage` alone can have
-nothing to change: a study that names it is refused before anything is
-spent while `scholar_lookup` is off and a pipeline run is still to come, and a
-case whose pipeline run has no citation lineage gets a `not_applicable`
-cell instead of a run that would be the pipeline over again.
+runs by every rule a knock-out cell does. Two of them can have nothing to
+change, and their cell is then `not_applicable` instead of a run that would be
+the pipeline over again: `with-lineage` where the case's pipeline run has no
+citation lineage, and `with-rechecked-conclusions` where no conclusion of that
+run rests on a weak claim (§111 DG14). A study that names `with-lineage` is
+also refused before anything is spent while `scholar_lookup` is off and a
+pipeline run is still to come.
 """
 
 from __future__ import annotations
@@ -53,7 +55,7 @@ from uuid import UUID
 import config
 from core import usage_view
 from core.loop import RunAgentLoop
-from core.reasoning import knockout, model_table, study, trial_arms
+from core.reasoning import claim_graph, knockout, model_table, study, trial_arms
 from core.reasoning.events import PipelineEvent
 from prompts import system_prompts
 
@@ -229,7 +231,7 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
         replaced = list(found.get("replaced", [])) + [found["run_id"]]
         state["cells"][key] = {"status": "started", "replaced": replaced,
                                "question_sha256": study.question_digest(case.question)}
-        study.save_state(st, state)
+        study.save_part(st, state, "cells")
         run = yield from _pipeline_events(
             st, state, key, case, pipeline(
                 user_query=case.question, model=model,
@@ -260,7 +262,7 @@ def _pipeline_events(st, state, key, case, events):
             entry.update(status="started", run_id=str(event.text),
                          question_sha256=study.question_digest(case.question))
             state["cells"][key] = entry
-            study.save_state(st, state)
+            study.save_part(st, state, "cells")
         elif event.kind == "run_complete":
             run = event.run
         yield event
@@ -285,7 +287,7 @@ def _complete_pipeline(st, state, key, case, run_id: str) -> None:
     entry.update(status="complete", run_id=run_id, finished_at=study.now(),
                  question_sha256=study.question_digest(case.question))
     state["cells"][key] = entry
-    study.save_state(st, state)
+    study.save_part(st, state, "cells")
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +298,8 @@ def _complete_pipeline(st, state, key, case, run_id: str) -> None:
 #: or a round at a time, with a resume keeping the parts done (§104, OC11). For
 #: each: the last stage done before its first part, and the first stage whose
 #: end says there are no more parts to come.
-_IN_PARTS = {"Pass 3a": ("D0", "Pass 3a"), "Pass 6b": ("Pass 6a", "Pass 6c")}
+_IN_PARTS = {"Pass 3a": ("D0", "Pass 3a"), "Pass 6a": ("D1", "Pass 6c"),
+             "Pass 6b": ("Pass 6a", "Pass 6c")}
 
 
 def _settings_for(history, pass_id: str) -> list:
@@ -322,13 +325,17 @@ def _settings_for(history, pass_id: str) -> list:
 def _nothing_to_change(arm: str, record: dict) -> str | None:
     """Why `arm` would change nothing in a case whose pipeline run is
     `record`, or None: that run was given the change already, by the arm's
-    setting (§106, SO8; §110, AD4; §112, LG21; §116, QA3), or it has no
-    lineage to hand over (ME14).
+    setting (§106, SO8; §110, AD4; §111, DG11; §112, LG21; §116, QA3), or it
+    has no lineage to hand over (ME14), or no conclusion to send back (§111,
+    DG14).
     A run's last save point holds the lineage it built."""
     key = trial_arms.SETTING_OF.get(arm)
     if key and any(key in given for pass_id in trial_arms.BY_ARM[arm].passes
                    for given in _settings_for(record.get("settings_history"), pass_id)):
         return f"its pipeline run was given that change already: {key} was on"
+    if arm == trial_arms.WITH_RECHECK and not claim_graph.to_recheck(record.get("claims")):
+        return ("no conclusion of its pipeline run names as a premise a claim "
+                "that run left LOW or UNVERIFIED")
     if arm != trial_arms.WITH_LINEAGE:
         return None
     lineage = (record.get("resume") or {}).get("lineage")
@@ -379,7 +386,7 @@ def _arm_cell(st, state, case, arm, *, pipeline, write_artifacts,
             "status": study.NOT_APPLICABLE, "reason": why,
             "pipeline_run": parent, "finished_at": study.now(),
             "question_sha256": study.question_digest(case.question)}
-        study.save_state(st, state)
+        study.save_part(st, state, "cells")
         yield _line(f"Study {st.name}: case {case.id}, arm {arm} does not apply: "
                     f"{why}. The case is graded without it.")
         return True
@@ -414,7 +421,7 @@ def _arm_cell(st, state, case, arm, *, pipeline, write_artifacts,
                         + ([found["run_id"]] if found and found.get("run_id")
                            and resume is None else []),
         }
-        study.save_state(st, state)
+        study.save_part(st, state, "cells")
 
     def call(resume_id, branch):
         return pipeline(
@@ -432,7 +439,7 @@ def _arm_cell(st, state, case, arm, *, pipeline, write_artifacts,
             branch = (parent, point)
             yield _line(f"Study {st.name}: case {case.id}, arm {arm} branches "
                         f"from pipeline run {parent[:8]} "
-                        f"{describe_stage(stage)}.")
+                        f"{describe_stage(stage, int(point.get('round') or 0))}.")
         else:
             yield _line(f"Study {st.name}: case {case.id}, arm {arm} is a fresh "
                         "run: " + ("the plan is the first pass"
@@ -550,7 +557,7 @@ def _agent_cell(st, state, case, arm, *, activity):
                         if arm == study.AGENT_PUSHED else None),
         "finished_at": study.now(),
     }
-    study.save_state(st, state)
+    study.save_part(st, state, "cells")
     yield _line(f"Study {st.name}: case {case.id}, arm {arm}: {stop}, "
                 f"{tokens:,} of {budget:,} tokens"
                 + (f", {rounds} round(s) ({push_stop})" if push_stop else "")

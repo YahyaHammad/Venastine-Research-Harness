@@ -129,9 +129,12 @@ ARMS = tuple(BY_ARM)
 #: The boundaries a pipeline cell keeps a save point at, for a study's arm
 #: to branch from (ME6): the last one before each removable pass but the
 #: plan, and Pass 0's, which no knock-out starts at and the trial arms that
-#: change Pass 1 do (trial_arms.py, ME12), so they keep the run's plan. Each is
-#: a stage the resume points already name.
-BRANCH_STAGES = ("Pass 0", "D0", "Pass 3a", "Pass 3b", "Pass 3c", "Pass 5", "Merge")
+#: change Pass 1 do (trial_arms.py, ME12), so they keep the run's plan, and
+#: Pass 6b's, kept once the revision loop is over, which only the arm that adds a
+#: round after it starts at (§111, DG14). Each is a stage the resume points
+#: already name.
+BRANCH_STAGES = ("Pass 0", "D0", "Pass 3a", "Pass 3b", "Pass 3c", "Pass 5",
+                 "Pass 6b", "Merge")
 
 
 def told(knock: KnockOut | None, pass_id: str, text: str) -> str:

@@ -49,6 +49,7 @@ Only explicit external calls you configured or the model chose:
   * the **critic** (`/critic`, or `critic_model`): Passes 3a, 3b and 6b of every research run, which is each claim, the sources it cites and what those passes fetch while checking it;
   * the **subagent model** (`/submodel`): the task a spawned subagent is given and everything its tools return;
   * an **ensemble** (`ensemble_mode` with `ensemble_models`): Pass 1's prompt, once for each provider in the roster;
+  * a study's **judge** (`judge` in your own case file, and only when you run `--study judge`): each answer it grades, with that case's question, your criteria and the rubric (ROADMAP_v3 §115, ME19);
   * the **decision model** of the `classified` shell mode (`shell_classifier_*`): the command and the project path, never the agent's stated reason;
   * the **embedder**, below.
 * **A router passes a request on.** A provider entry can be a router rather than the company that serves the model: OpenRouter, Hugging Face's Inference Providers, or an OpenAI-compatible gateway at `API_URL`. A router forwards what it receives to whichever company serves the model, chosen by you or by its own routing, and that company keeps and uses it under its own terms, which this harness neither sets nor sees. OpenRouter's privacy policy says so.

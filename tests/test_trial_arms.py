@@ -73,10 +73,16 @@ WHOLE = trial_arms.WITH_WHOLE_SOURCES
 PAGES = trial_arms.WITH_PAGES_AT_ONCE
 LINEAGE = trial_arms.WITH_LINEAGE
 OUTLINE = trial_arms.WITH_OUTLINE
+RECHECK = trial_arms.WITH_RECHECK
+
+#: The arms whose words are in every call of the passes they name. RECHECK's are
+#: in a round it adds once the revision loop is over, and only in a run with a
+#: conclusion to send back, so test_rechecked_conclusions.py drives it.
+THROUGHOUT = [arm for arm in trial_arms.ARMS if arm != RECHECK]
 
 #: The boundary each arm branches at, from a run that kept every point.
 BRANCHES_AFTER = {WIDER: None, WHOLE: "Pass 0", PAGES: "Pass 0",
-                  LINEAGE: "Pass 3b", OUTLINE: "Merge"}
+                  LINEAGE: "Pass 3b", RECHECK: "Pass 6b", OUTLINE: "Merge"}
 
 _NAMED = re.compile(r"\[\[(.+?)\]\]\n")
 
@@ -211,11 +217,12 @@ def with_lineage(mocker, monkeypatch):
 
 class TestTheArms:
 
-    def test_five_arms_and_the_passes_each_changes(self):
+    def test_six_arms_and_the_passes_each_changes(self):
         assert {t.arm: t.passes for t in trial_arms.TRIALS} == {
             WIDER: ("Pass 0", "Pass 1"), WHOLE: ("Pass 1",),
             PAGES: ("Pass 1", "Pass 3a", "Pass 6b"),
-            LINEAGE: ("Pass 3c",), OUTLINE: ("Final synthesis",)}
+            LINEAGE: ("Pass 3c",), RECHECK: ("Pass 6a",),
+            OUTLINE: ("Final synthesis",)}
 
     def test_every_pass_named_is_a_model_pass_in_pipeline_order(self):
         for trial in trial_arms.TRIALS:
@@ -225,7 +232,7 @@ class TestTheArms:
         assert firsts == sorted(firsts)
 
     def test_no_arm_shares_a_name_with_another_kind(self):
-        assert len(set(study.ARMS)) == len(study.ARMS) == 3 + 7 + 5
+        assert len(set(study.ARMS)) == len(study.ARMS) == 3 + 7 + 6
 
     def test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm(self):
         assert set(system_prompts.TRIAL_FILES) == set(trial_arms.ARMS)
@@ -329,7 +336,7 @@ class TestTheArms:
 
 class TestAChangeOnTrial:
 
-    @pytest.mark.parametrize("arm", trial_arms.ARMS)
+    @pytest.mark.parametrize("arm", THROUGHOUT)
     def test_its_text_reaches_its_passes_and_nothing_else_changes(
             self, harness, with_lineage, arm):
         trial = trial_arms.BY_ARM[arm]
@@ -571,7 +578,7 @@ class TestTheRecord:
 
 class TestABranch:
 
-    @pytest.mark.parametrize("arm", [a for a, after in BRANCHES_AFTER.items() if after])
+    @pytest.mark.parametrize("arm", [a for a in THROUGHOUT if BRANCHES_AFTER[a]])
     def test_it_ends_as_a_fresh_run_of_the_arm_running_only_what_follows(
             self, harness, with_lineage, arm):
         fresh, all_calls = _ran(harness, trial=arm)

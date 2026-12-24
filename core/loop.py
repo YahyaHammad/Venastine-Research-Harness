@@ -477,7 +477,7 @@ def clear_refs(memory: ConversationMemory) -> int:
 def _pass_addition(authorization, pass_id: str) -> dict:
     """What a run adds to `pass_id`'s prompt, as `pass_prompt` takes it: a
     study's trial arm (ROADMAP_v3 §115, ME11), or a setting that ships off
-    (§106, SO8; §110, AD4; §112, LG21; §116, QA3). {} for every other pass and run,
+    (§106, SO8; §110, AD4; §111, DG11; §112, LG21; §116, QA3). {} for every other pass and run,
     which then calls it exactly as it did before there were additions. Only
     text is an addition: a stand-in bundle answers every attribute."""
     additions = getattr(authorization, "pass_additions", None)
@@ -2831,6 +2831,9 @@ class RunAgentLoop:
             _callable_only, _granted = advertisement_facts(authorization)
             system_prompt = system_prompts.pass_prompt(
                 pass_id, callable_only=_callable_only, granted=_granted,
+                # §115 (ME19): only where a pass runs restricted, so every
+                # pass of the pipeline is built by the call it always was.
+                **({} if context is None else {"context": context}),
                 **_pass_addition(authorization, pass_id))
             response = None
             for event in RunAgentLoop._run(

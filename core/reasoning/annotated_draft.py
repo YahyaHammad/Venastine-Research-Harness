@@ -318,7 +318,7 @@ def _source_line(source: dict, titles: dict, unread=None) -> str:
 
 
 def _entry(claim, weights, titles: dict, candidates: bool,
-           placed: bool, unread=None, node=None) -> list[str]:
+           placed: bool, unread=None, node=None, rechecked=()) -> list[str]:
     """One claim's entry in the list after the draft."""
     tier = claim.confidence_tier or "untiered"
     breakdown = claim.score_breakdown or {}
@@ -361,6 +361,11 @@ def _entry(claim, weights, titles: dict, candidates: bool,
     # it, in the words the claims view uses (claim_graph.describe).
     for label, value in claim_graph.describe(node):
         item(label, value)
+    if rechecked:
+        # (DG11) Why its text can differ from the draft's though nothing was
+        # found wrong with the claim itself.
+        item("checked again for a weak premise",
+             ", ".join(_one_line(i) for i in rechecked))
     if candidates and claim.asserted_by_candidates:
         item("asserted by candidates",
              ", ".join(str(n) for n in claim.asserted_by_candidates))
@@ -544,11 +549,13 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
     if claims:
         # ROADMAP_v3 §111 (DG6): derived from the tiers the run ended with.
         graph = claim_graph.derive(claims)
+        rechecked = run.rechecked or {}
         out += ["---", "", "## The claims, in the order they were made", ""]
         ordered = sorted(first_seen, key=lambda order: first_seen[order])
         for order in ordered:
             out += _entry(claims[order], weights, titles, ensemble, True,
-                          unread, graph.get(claims[order].id))
+                          unread, graph.get(claims[order].id),
+                          rechecked.get(claims[order].id, ()))
         if unplaced:
             out += ["", f"## Claims not found in the draft ({len(unplaced)})",
                     "", ("Pass 2 recorded where each of these came from, "
@@ -556,7 +563,8 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
                          "recorded."), ""]
             for claim in unplaced:
                 out += _entry(claim, weights, titles, ensemble, False,
-                              unread, graph.get(claim.id))
+                              unread, graph.get(claim.id),
+                              rechecked.get(claim.id, ()))
     return "\n".join(out).rstrip("\n") + "\n"
 
 

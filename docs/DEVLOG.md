@@ -37876,7 +37876,7 @@ four tests, the one written for it among them. Results of the other checks:
 - gitleaks 8.30.1: no leaks, on an export of the tracked files with CI's config.
 
 The version is 0.3.52-b.2 (`knockout-arms`, r328b5722bc29). Not pushed. Not run against a real
-provider or the stand-in server, and ME4, a model grader, is not built. The two alerts that came
+provider or the stand-in server, and a model grader is not built. *(This entry said "ME4, a model grader". ME4 is the rule batch 375 built.)* The two alerts that came
 back in batch 352 (#253, #197) are still the owner's to rule on.
 
 ## Batch 354 -- the alerts left open after batch 352, dismissed on the owner's word (2026-12-22)
@@ -38649,6 +38649,202 @@ The merged tree collects 14744 tests: 14585 passed and 159 skipped, on the merge
 again.
 
 The version is 0.3.62-b.1 (`missing-reasoning`).
+
+## Batch 374 -- a conclusion on a weak premise is checked again (ROADMAP_v3 §111, DG3 and DG11-DG14) (2026-12-24)
+
+**Asked for:** §111's DG3, whether a claim's premise floor routes it to 6a or caps its tier. It was held until the
+premise links had been measured, and nothing had measured them: none of the 17 research runs in the owner's store holds
+a link.
+
+**Measured first**, with the owner's leave to use their key, by running Pass 2 again on three stored drafts, four times
+each. 1,385 claims, 1,938 links. Almost every conclusion was linked and factual claims were by chance. Of the links on a
+conclusion about four in five were a premise at least in part, and of those on a factual claim half were none, judged
+blind among as many made-up ones. The six stored runs that finished with claims said what the loop does without this: it
+cleared 26 of the 83 factual claims it was sent and none of the 80 conclusions.
+
+**The forks**, each put to the owner with those numbers. **It routes, as a setting that ships off** (DG11), over the
+same check in every run, over a cap, and over declining DG3. **After the revision loop, once** (DG12), over picking at
+gate D1, where most of the weak premises are ones the loop is about to repair. **The premises a conclusion names itself**
+(DG13), over the whole chain. And **yes to about 20 calls** to try the words on. That it takes conclusions and not
+factual claims, and that 6a is told which premise, followed from the numbers and from how the other settings work
+(DG13, DG14).
+
+**Why no cap.** About one link in five on a conclusion is wrong and nearly half name something it does not strictly
+need, so a cap would be wrong about as often as right. Nor could any rewording lift a capped claim, which is what §90
+took the disagreement penalty out for.
+
+**The words changed on trial.** With the premise in the input and no words, 6a left 2 of 16 made-up premises alone. The
+first wording raised that to 9 of 16 and had it write facts from the premise into claims that did not hold them. The one
+that ships asks first whether the claim uses the premise and forbids bringing anything else from it: 21 of 32, with 61
+of 72 real ones changed.
+
+**Built.** `claim_graph.to_recheck` picks, and the loop in the orchestrator asks it once, when nothing else is flagged.
+`rechecked` is on the run and in every resume point, so a resume finishes the round it was in and never looks twice. The
+words are in `prompts/revise_weak_premises.md` and join Pass 6a's prompt only once something has been sent back, so a
+run is what it was up to that round. The setting is in `config.yaml`, `/config` and `/doctor`. The study arm
+`with-rechecked-conclusions` shares its words, branches where its pipeline run's loop ended, and is not applicable where
+that run has nothing to send back. The trace, `02_claims.json` and the annotated draft say which claims were checked
+again and for what.
+
+**Checked.** 56 tests in `test_rechecked_conclusions.py`, and the arm in `test_trial_arms.py`. 26 guards were each broken
+in a throwaway copy, against a green control, and all 26 were caught, one of them by the run never ending.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14636 passed, 159 skipped, 7
+failed, in 39:48 on a machine too slow that day to import sympy in under 11 seconds. One failure was this batch's:
+AGENTS.md's map still ended §111 at DG10. It is corrected and that test passes. The other six are in files this batch
+does not touch: four in `test_tool_budgets.py`, one each in `test_page_text.py` and `test_agent_navigation.py`. Run
+again without the rest, five passed. `test_a_timed_out_call_is_STOPPED_not_merely_abandoned` still fails, and fails the
+same way on main at dda43cd on that machine. **The suite has not been run whole since**, so a clean run is owed before
+this is merged. Ruff, both bandit checks, gitleaks and pip-audit on all three requirements files are clean.
+
+**Not done.** Nobody has judged a report made with it, which is what the arm is for and why the setting is off. One
+inexpensive model wrote the links, judged them and was given the words. The measurement also found that one assumption
+flag leaves a conclusion LOW for good, because no round of the loop runs Pass 4 again. That is a known gap (AGENTS.md)
+and DG3 does not touch it. The wiki does not describe the setting.
+
+The version is 0.3.64-b.1 (`premise-floor`).
+
+## Batch 375 -- nothing ships unmeasured without saying so (ROADMAP_v3 §115, ME4 and ME15-ME17) (2026-12-24)
+
+**Asked for:** §115's ME4.
+
+**Which ME4.** The id is defined once, as a rule: no change to a score, a pass or a prompt ships without ME1, ME2 or ME3
+behind it. Batch 353's notes used it for a model that grades answers, and a gap in §116 followed them. The owner was
+shown both readings and chose both, the rule first. The model grader is the next batch and has ids of its own.
+
+**The forks**, each put to the owner with what was found. **Held by #334's ledger and a check** (ME16), over the ledger
+alone and over a check with no ledger. **Evidence or the owner's exception** (ME17), over evidence only, which would have
+stopped every change because no study has run, and over covering only a setting's default.
+
+**#334 was read first.** That open draft holds a change ledger decided with the owner on 2026-12-13, and leaves a missing
+entry to a reviewer, because no list of paths can tell a reworded prompt from a refactor. This batch brings its script and
+tests to main with the owner's word. What was missing is a comparison that does not read paths: the check runs the pipeline
+with a scripted model and compares what each call was sent. The draft is untouched, and will conflict where the two meet.
+
+**Built.** `scripts/change_ledger.py`, `tests/test_shipped_run.py`, `tests/shipped_run.json` and the first entry,
+`before-the-rule`: what a default run sent on the day the rule began, 93 parts, on an exception, because none of it had
+been measured.
+
+**Found while building.**
+
+- **The first version borrowed test_knockout_arms.py's scripted answers**, so an edit made there for that file's sake would
+  have read as a change to every run. The check has a script of its own, which also gives each later pass a fallacy, a
+  gap, a hidden premise, a claim that never finds support and a conclusion resting on it.
+- **The order tools are offered in is the order modules were imported in**, and in a full suite that is whatever ran
+  first. Seen because the recording command, in a process of its own, disagreed with the same check run after another
+  test. The set is compared.
+- **`revert` would have accepted a part it did not ship** that had moved at the same time. It names it and stops.
+
+**Two departures from #334:** a measurement counts its models, because #334's field asked for their names and no tracked
+file here names one, and it says which instrument it was.
+
+**Checked.** 112 tests: 77 of the ledger and 35 of the run. The 93 values are the same on Python 3.11, 3.13 and 3.14 on
+Windows and 3.11 on Linux. 28 guards were each broken in a throwaway copy, against a green control. 24 were caught at
+once. Two gaps in the tests of `revert` were closed, a rule that repeated another was removed, and the refusal to follow a
+link, which Windows skips, was broken and caught on Linux.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14752 passed, 162 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on all three requirements files are clean. Only this paragraph changed
+after that run.
+
+**Not done.** No measurement stands behind any of the 93 parts, which is what `list` now ends by saying. The check does not
+see chat's prompt, what a tool returns, or anything that ships off.
+
+The version is 0.3.65-b.1 (`evidence-rule`).
+
+## Batch 376 -- a model grades beside a person (ROADMAP_v3 §115, ME18-ME22) (2026-12-24)
+
+**Asked for:** the second half of what the owner chose with ME4: a model that grades a study's answers, under ids of its
+own.
+
+**The forks**, each put to the owner. **The case file names the judge** (ME18), over the critic model by default, which
+shaped every pipeline answer, and over whatever the session is on. **One answer a call and no tools** (ME19), over all of a
+question's answers together, which a judge would rank and whose order would count, and over the research tools. **The
+harness draws a person's sample** (ME21), over a person picking and over none. **Nothing ships on a model's grades alone**
+(ME22), over counting such a study like any other and over not recording it.
+
+**Built.** `core/reasoning/study_judge.py` and `prompts/study_judge.md`; `--study judge` and `--sample N` in both shells;
+the `judge` key of a case file; the judge's lines in `status` and `results`; `graded_by` in the change ledger. ROADMAP_v3
+§115 has the design.
+
+**Found while building.**
+
+- **A pass run without tools was still told to use one.** `pass_prompt` never saw the ToolContext, so a pass whose context
+  left out `load_skill` had the skill catalog telling it to call `load_skill`. Every pass of the pipeline runs with no
+  context, so nothing showed it. The context reaches the prompt now, only when there is one, and none of the 93 parts of a
+  default run moved.
+- **A branched run has two sets of authors.** Its record names the models of its own stages, and the draft it grades from
+  may have been another run's, under another critic. Reading one record would have let that critic grade its own work.
+- **A packet made while a study ran was lost, and its key with it.** `--study run` saved, after every cell, the whole
+  record it had read at the start, so a packet made or grades read in the meantime went. The folder stayed, and nothing was
+  left to say which arm wrote which answer. As old as batch 326, and found by asking it of the judge, which did the same.
+  Reproduced for both. Each saves its own part of the record over what is there now (`study.save_part`).
+- **The command a stopped study prints could not be pasted back** when the case file's path had a space in it. That is as old
+  as `--study run`, was seen by running the real command line, and is quoted now for both.
+- **`tools: null` was read again and left alone.** It is what the two SDKs send for a call with no tools, the compactor has
+  always sent it, and batch 163 recorded why it stays.
+
+**Checked.** 166 new tests, 116 of them the judge's own, on the real loop with a model scripted where the provider would
+be. Through the real command line against a local stand-in endpoint, with a home and a store of its own: a prose reply
+corrected in its thread, five calls for four answers, no tool offered, no harness tag sent, no arm named, and nothing sent
+the second time. The same command in the mounted TUI. 71 guards were each broken in a
+throwaway copy against a green control. One break got through, a failed corrective call read as a reply that was no grades,
+and has a test now.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14918 passed, 162 skipped. The
+study and ledger tests also ran on Python 3.11 and 3.14 there and on 3.11 on Linux. Ruff, both bandit checks, gitleaks and
+pip-audit on all three requirements files are clean. An earlier full run found `--sample` missing from the table of what each
+flag does under `--tui`. Only this paragraph changed after the last one.
+
+**Not done.** No real provider has been asked, so nobody knows how well any model grades, and no study has been run at all.
+One model under two unrelated names is not caught. Agreement is counted and not tested for chance. The wiki does not
+describe studies' judges.
+
+The version is 0.3.65-b.2 (`evidence-rule`).
+
+## Batch (number set at merge) -- pyyaml and google-re2 move, so Python 3.15 installs from wheels (2026-12-24)
+
+**Asked for:** the owner asked whether Venastine runs on Python newer than 3.13. Of the 74 packages requirements.txt
+resolves to, two had no 3.15 wheel at their pins, so an install there built them from source, and google-re2's build needs
+a C++ toolchain, RE2 and Abseil. The owner asked for the two pins to move.
+
+**Built.** `pyyaml` 6.0.3 -> 6.0.5, in `requirements.txt` and the three installs of `deploy-demo.yml`. `google-re2`
+1.1.20251105 -> 1.1.20261208. Their rows in THIRD_PARTY_NOTICES.md, and the wheel list beside the google-re2 pin.
+Nothing else in the resolved set changes.
+
+**6.0.5 and not 6.0.4.** Both have 3.15 wheels. 6.0.4 rewrote how a merge key (`<<`) is resolved and 6.0.5 fixes what that
+broke. 6.0.5 was uploaded on 2026-12-15 UTC, so it is two weeks old, the owner's rule, on 2026-12-29. google-re2's release
+is from 2026-12-08.
+
+**What it costs.** google-re2 has no wheel for macOS 13 or 14 any more, on any Python, and none for Python 3.10, which is
+below this project's floor. An Apple silicon Mac on macOS 14 installed from wheels before and does not now. An Intel Mac
+already did not, because `cryptography>=50.0.2` has no wheel for one.
+
+**Measured again on the new google-re2**, on Python 3.11, 3.13 and 3.15 beside the old pin on 3.11, as the note at its pin
+asks:
+
+- `Options` still has `log_errors` and `max_mem`, 8 MiB by default. A compile error is `re2.error` with its reason as bytes,
+  and leaves 0 bytes on stderr with `log_errors` off against 171 with it on.
+- A backreference, a lookahead and a lookbehind are refused, and so is `"(" + "a|" * 5000 + "b){1000}"` as too large.
+- `(a+)+$` over 200,000 characters answers in about 0.1 ms, and a sibling thread keeps running through a search of 30
+  million characters as it did before: its longest stall was 18 to 20 ms on both.
+- `re2/__init__.py` is the same file in both releases, so `_assert_provenance` finds the module where it did.
+
+**pyyaml** gives the same result on every YAML file and every piece of frontmatter in the repository, on both versions,
+with both of its loaders.
+
+**Checked.** The full suite on Linux with `AGENT_WORKSPACE` unset and the new pins: 15006 passed, 71 skipped and 3 failed on
+Python 3.11.18 and on 3.14.6. The same 3 fail there on `main` with the old pins: two in `test_installers.py` and
+`test_a_memory_bomb_is_stopped_by_the_rlimit`. On 3.15.3 it was 14996 passed, 71 skipped and 13 failed: those 3, and 10 in
+`test_confine.py` because that Python had been installed in root's home, which the confined child, running as `nobody`,
+cannot read. With the same Python in a folder it can read, all 120 tests of that file pass. Each install took wheels only.
+ruff, bandit with its count check and pip-audit on all three requirements files are clean. Only this entry changed after
+those runs. gitleaks runs in CI.
+
+**Not done.** No Mac and no Windows was used: the wheels for both were resolved and not installed. Python 3.14 and 3.15 are
+not in the classifiers, the README's badge or CI, which is the owner's choice and was not asked for.
+
+The version is 0.3.66-b.1 (`claude-py315-pins`).
 
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 

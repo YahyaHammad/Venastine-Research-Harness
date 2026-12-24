@@ -23,7 +23,7 @@ other name.
 | **An equation read from its annotation or an attribute** | `test_the_tex_beside_it_is_not_read`, `test_no_attribute_is_read` | PT11. What is displayed is what is read, on every site |
 | **Runs of empty cells joined** | `test_an_empty_cell_between_two`, `test_an_empty_corner_in_a_table_with_headings` | PT12. A test that expects a row with an empty cell sees `a \|  \| b` |
 | **The separator written as a `|` before the prose is tidied** | `test_a_page_s_own_bars_are_text`, `test_the_marks_are_never_left_in_a_page` | PT12. An absolute value's bars are text |
-| **14908 tests** | `test_the_documented_count_is_the_real_one` | The 96 of `test_page_equations.py` |
+| **15244 tests** | `test_the_documented_count_is_the_real_one` | The 96 of `test_page_equations.py` |
 
 ## A paper's pages held apart (batch number set at merge, ROADMAP_v3 §106)
 
@@ -33,7 +33,21 @@ other name.
 | **A key for each page** | `test_every_page_is_one_entry_with_every_text`, `test_a_claim_citing_two_pages_waits_on_one_paper` | SO9. A paper is one source, whichever of its pages a claim cites |
 | **A fetched abstract page counts as the paper** | `test_the_abstract_page_alone_is_an_abstract`, `test_a_paper_is_a_seed_once_it_is_read_and_not_before` | SO9. A test that wants a paper read in full fetches its `/pdf/` or `/html/` address, not `/abs/` |
 | **`SourceCorpus.aliases` holds a key** | `test_a_redirect_to_the_abstract_page_is_found_by_what_was_asked` | SO9. It holds the address that answered, which names the page |
-| **14812 tests** | `test_the_documented_count_is_the_real_one` | The 68 of `test_paper_pages.py` |
+| **15148 tests** | `test_the_documented_count_is_the_real_one` | The 68 of `test_paper_pages.py` |
+
+## A conclusion on a weak premise is checked again (batch 374, ROADMAP_v3 §111)
+
+| Change | Test | Fix |
+|---|---|---|
+| **More claims go back: a factual one, or one whose floor is weak only further down** | `test_not_a_factual_claim`, `test_only_the_premises_it_names_itself` | DG13. Each limit was measured: half the links on a factual claim were no premise, and each step down a chain multiplies the wrong ones. Widen one only with a new measurement |
+| **Conclusions are picked at gate D1** | `test_a_premise_the_loop_repaired_sends_nothing_back` | DG12. The loop repairs most weak factual claims |
+| **A weak premise lowers a tier** | `test_its_tier_is_not_lowered_for_the_premise` | DG11: route, never cap |
+| **The run looks again after the round** | `test_the_run_looks_once` | DG12. `run.rechecked` is what remembers, and without it the loop never ends |
+| **The words of `recheck_conclusions` are in Pass 6a from the start** | `test_up_to_that_round_the_run_is_what_it_was` | DG14. They wait for `run.rechecked`, in the orchestrator's `additions()` |
+| **`rechecked` becomes a field of `Claim`** | `test_up_to_that_round_the_run_is_what_it_was`, `test_off_sends_nothing_back_and_records_nothing` | Every claim field rides into every later pass through `vars(c)`, so it would change what a run with the setting off sends |
+| **A stage is added to or taken from `knockout.BRANCH_STAGES`** | `test_the_other_arms_start_where_they_did`, `test_a_run_keeps_a_point_at_every_branch_stage_it_reaches` | Pass 6b's point is kept when the loop ends and is `with-rechecked-conclusions`'s alone |
+| **210 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `recheck_conclusions` |
+| **14802 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_rechecked_conclusions.py`, and the sixth arm in `test_trial_arms.py` |
 
 ## A turn without its reasoning (batch 373, ROADMAP_v3 §152)
 
@@ -6981,3 +6995,14 @@ the only reason it lands now is that the review happened now.
 | **`lineage.section` is three sections, and `lineage.HEADINGS` names them** | `TestTheLinesInTheReport`, `test_it_sits_between_the_other_two`, `test_no_lineage_section_can_be_missed` | Batch 357 (LG18). `Lines of work around these sources` comes between the other two. `study_grading.APPENDED_HEADINGS` includes all three, so `blind()` cuts a report at the first of them |
 | **A small PDF that unpacks to a large one is refused, or read in proportion** | `TestAPdfTakesMemoryInProportion` | Batch 360 (ROADMAP_v3 §92, PT4): pypdf 7.4.2. Both tests fail on 6.21.4 and one on 7.3.1, so a pin moved back shows there. They bound the peak `tracemalloc` sees at 8 times the unpacked size; 7.4.2 takes 3.4 and 6.21.4 took 24 |
 | **14287 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 2 batch 360 adds to `test_page_text.py` |
+| **What a default research run sends, or how it scores** | `test_a_default_run_is_what_was_recorded` | Batch 375 (ROADMAP_v3 §115, ME4). The failure names the parts that moved. Meant: a `docs/changes/` entry and `scripts/change_ledger.py ship`, with evidence or the owner's exception. Not meant: a side effect to undo. Never edit the recorded value |
+| **A new key in `run_settings.capture`'s limits or source policy** | `test_a_default_run_is_what_was_recorded`, `test_every_setting_a_run_records_is_a_part_or_is_said_not_to_be` | Batch 375 (ME16). It is a part unless `NOT_A_PART` in `test_shipped_run.py` names it, with why at the top of that set |
+| **A file in `docs/changes/` that is not a `<slug>.jsonl` entry** | `test_the_repository_ledger_is_valid` | Batch 375 (ME15). Every file there is read as one, so a note about the folder goes in `docs/CONTRIBUTING.md` |
+| **14914 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 112 batch 375 adds, in `test_change_ledger.py` and `test_shipped_run.py` |
+| **A `measured` line of kind `study` says `graded_by`, and no other kind may** | `test_a_study_says_who_graded_it`, `test_nothing_but_a_study_says_who_graded_it`, `test_the_repository_ledger_is_valid` | Batch 376 (ROADMAP_v3 §115, ME22). `person`, `model` or `both`. A `shipped` line behind a study needs one above it that a person graded some of |
+| **`study.ACTIONS` has `judge`, and `study.SENDS` names the two that make model calls** | `test_what_it_cannot_be_given_with`, `test_what_makes_model_calls_is_not_done_as_the_records_reading` | Batch 376 (ME18). A shell that asks `== "run"` sends `judge` to `study.act`, which refuses it |
+| **`_study_arguments` returns three things, and `_start_study` takes an action and `held_out`** | `TestTheTui` in `test_study.py` | Batch 376 (ME21). The third is `--sample`: `None` when it is not given, and 0, which is refused, when it is not a whole number |
+| **A study's record has `judged`** | `test_a_record_from_before_there_was_a_judge_is_read` | Batch 376 (ME20). A record without it is read as having none, and `STATE_VERSION` is still 1, because an older harness keeps a key it does not know |
+| **`study.save_part` for an action that takes long, `save_state` for one that does not** | `test_a_packet_made_meanwhile_is_kept`, `test_a_packet_made_while_it_grades_is_kept` | Batch 376 (ME20). `run` saves its `cells` and `judge` its `judged` over the record as it is then. Saving all of the record they began with drops a packet made in the meantime, and its key is nowhere else |
+| **`pass_prompt` takes `context`** | `test_it_has_no_tools_and_is_told_of_none` | Batch 376 (ME19). `stream_deep_research_mode` passes one on only when it was given one, so a stand-in for `pass_prompt` sees the arguments it always did |
+| **15080 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 166 batch 376 adds, in `test_study_judge.py`, `test_study.py`, `test_change_ledger.py` and `test_cli.py` |
