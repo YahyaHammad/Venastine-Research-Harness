@@ -24,6 +24,15 @@ arms: [pipeline, agent]
 #     question: Does it claim more than its evidence supports?
 #     scale: ["no", "yes"]
 
+# A model to grade the answers too, beside a person: --study judge. It may
+# not have written any answer it grades, so name one that is none of your
+# runs' models.
+#
+# judge:
+#   provider: PROVIDER
+#   model: MODEL
+#   effort: high
+
 cases:
   - id: roofs-vs-trees
     question: >

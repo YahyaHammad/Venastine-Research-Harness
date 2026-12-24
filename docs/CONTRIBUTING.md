@@ -69,16 +69,20 @@ If you did mean to:
    `alters` lists every kind the change moves: `score`, `pass`, `prompt`, `wording`.
 2. **Add what was measured**, a line each time. `kind` is `comparison` (`--compare-runs`), `sweep`
    (`--sweep-constants`), `study` (`--study`, see [STUDIES.md](./STUDIES.md)) or `other`. `models` is how many it ran
-   on: do not name a provider or a model.
+   on: do not name a provider or a model. A study also says who graded it, `graded_by`: `person`, `model`, or `both`
+   when a person graded a sample of what a model did.
 
    ```json
-   {"event": "measured", "date": "2026-12-28", "kind": "study", "what": "12 questions, the arm beside the pipeline", "models": 1, "result": "Graded no worse on any question, and correct on two more"}
+   {"event": "measured", "date": "2026-12-28", "kind": "study", "what": "12 questions, the arm beside the pipeline", "models": 1, "graded_by": "both", "result": "Graded no worse on any question, and correct on two more"}
    ```
 3. **Record what moved:**
 
    ```
    python scripts/change_ledger.py ship <slug> --behind study --reason "what it showed"
    ```
+
+   **A study only a model graded is not enough** to ship behind: a person must have graded at least a sample
+   (`--study packet <case-file> --sample N`; ROADMAP_v3 §115, ME22).
 
    `--behind exception` is for a change nothing measured, such as a misspelt word. The maintainer gives an exception,
    so ask in the pull request. Do not edit a recorded value by hand.

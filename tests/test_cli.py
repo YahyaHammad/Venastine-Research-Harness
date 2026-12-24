@@ -2819,9 +2819,10 @@ _REFUSED = {
     # ROADMAP_v3 §116 (QA2). It takes no run id: the table is every run.
     "--model-table": ["--model-table"],
     # ROADMAP_v3 §115 (ME3): refused naming /research --study, and
-    # --held-out because it goes with --study packet or results alone.
+    # --held-out and --sample because each goes with --study alone.
     "--study": ["--study", "status", "cases.yaml"],
     "--held-out": ["--held-out"],
+    "--sample": ["--sample", "2"],
     "--same-config": ["--same-config"],
     "--allow-embedding": ["--allow-embedding"],
     "--min-similarity": ["--min-similarity", "0.9"],

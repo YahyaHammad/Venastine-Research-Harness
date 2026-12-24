@@ -3644,14 +3644,15 @@ def run_research(
         print(f"Full artifacts written to: {output_dir}")
 
 
-def run_study_data(arguments, held_out: bool = False) -> int:
+def run_study_data(arguments, held_out: bool = False,
+                   sample: int | None = None) -> int:
     """`--study status|packet|grades|results` (ROADMAP_v3 §115, ME3): the
     study's record, and for a pipeline cell the run store. 0, or 1 with the
     reason on stderr."""
     from core.reasoning import study
 
     try:
-        report = study.act(arguments, held_out=held_out)
+        report = study.act(arguments, held_out=held_out, sample=sample)
     except study.StudyError as e:
         print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
         return 1
@@ -3676,13 +3677,52 @@ def run_study(case_file: str, provider_name: str, model: str, *,
     print(f"Provider: {provider_name} | Model: {model} | "
           f"Effort: {effort or 'auto'} (agent cells use their pipeline "
           "run's)\n")
+    return _print_study(
+        study_run.run(st, provider_name=provider_name, model=model,
+                      effort=effort, ensemble_mode=ensemble_mode,
+                      ensemble_n=ensemble_n),
+        "Its record keeps every finished cell, and a stopped pipeline "
+        "cell resumes where it stopped. Go on with: venastine --study "
+        f"run {_as_typed(case_file)}")
+
+
+def run_study_judge(case_file: str, *, held_out: bool = False) -> int:
+    """`--study judge <case-file>` (ROADMAP_v3 §115, ME18-ME20): the model
+    the case file names grades the study's answers, one call each. Not the
+    session's provider or model, which this neither uses nor shows."""
+    from core.reasoning import study, study_judge
+
+    try:
+        st = study.load(case_file)
+    except study.StudyError as e:
+        print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
+        return 1
+    print(f"Grading study {ansi.for_display(st.name)} from "
+          f"{ansi.for_display(str(st.path))}\n")
+    return _print_study(
+        study_judge.run(st, held_out=held_out),
+        "Its record keeps every answer graded. Go on with: venastine "
+        f"--study judge {_as_typed(case_file)}"
+        + (" --held-out" if held_out else ""))
+
+
+def _as_typed(path: str) -> str:
+    """A path as a shell takes it back in a command: one with a space in it
+    is one argument only inside double quotes."""
+    text = ansi.for_display(path)
+    return f'"{text}"' if any(c.isspace() for c in text) else text
+
+
+def _print_study(events, go_on: str) -> int:
+    """A study's events printed as a research run's are, and the exit code.
+    `go_on` is what to say when one failed: what was kept, and the command
+    that goes on from it."""
+    from core.reasoning import study
+
     waiting = _ModelWait()
     waiting.start()
     try:
-        for event in study_run.run(st, provider_name=provider_name,
-                                   model=model, effort=effort,
-                                   ensemble_mode=ensemble_mode,
-                                   ensemble_n=ensemble_n):
+        for event in events:
             _print_research_event(event)
     except study.StudyError as e:
         print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
@@ -3690,9 +3730,7 @@ def run_study(case_file: str, provider_name: str, model: str, *,
     except Exception as e:
         logger.exception("Study failed")
         print(f"\nThe study stopped: {ansi.for_display(e)}")
-        print("Its record keeps every finished cell, and a stopped pipeline "
-              "cell resumes where it stopped. Go on with: venastine --study "
-              f"run {ansi.for_display(case_file)}")
+        print(go_on)
         return 1
     finally:
         waiting.stop()
@@ -3944,18 +3982,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # ROADMAP_v3 §115 (ME3). A study: the user's case file, each case run
     # under the pipeline and the agent baseline(s), graded blind. One flag
-    # with an action, as --secrets takes one: `run` makes model calls, the
-    # other four read and write the study's record only.
+    # with an action, as --secrets takes one: `run` and `judge` make model
+    # calls, the other four read and write the study's record only.
     parser.add_argument(
         "--study", nargs="+", metavar="ARG",
         help="Run or grade a study (docs/STUDIES.md) and exit: "
-             "run <case-file> | status <case-file> | packet <case-file> | "
-             "grades <case-file> <grades.csv> | results <case-file>.",
+             "run <case-file> | status <case-file> | judge <case-file> | "
+             "packet <case-file> | grades <case-file> <grades.csv> | "
+             "results <case-file>.",
     )
     parser.add_argument(
         "--held-out", action="store_true",
-        help="With --study packet or results, include the cases the case "
-             "file holds out; each such showing is recorded.",
+        help="With --study judge, packet or results, include the cases the "
+             "case file holds out; each such showing is recorded.",
+    )
+    parser.add_argument(
+        "--sample", type=int, metavar="N",
+        help="With --study packet, put N of the questions that are ready in "
+             "it, chosen at random, for a person to grade beside a model.",
     )
     parser.add_argument(
         "--same-config", action="store_true",
@@ -4493,9 +4537,9 @@ def _check_study_args(parser, args) -> None:
     argparse's own do, before anything is set up."""
     from core.reasoning import study
 
-    if args.held_out and not (args.study and args.study[0] in ("packet", "results")):
-        parser.error("--held-out goes with --study packet or --study results.")
     if not args.study:
+        if args.held_out or args.sample is not None:
+            parser.error("--held-out and --sample go with --study.")
         return
     action, rest = args.study[0], args.study[1:]
     wanted = study.ACTIONS.get(action)
@@ -4503,6 +4547,9 @@ def _check_study_args(parser, args) -> None:
         parser.error(f"--study takes one of: {', '.join(study.ACTIONS)}.")
     if len(rest) != len(wanted):
         parser.error(f"Usage: --study {action} {' '.join(wanted)}")
+    problem = study.wrong_options(action, args.held_out, args.sample)
+    if problem:
+        parser.error(problem)
     if (args.query or args.resume is not None or args.mode == "research"
             or args.scout or args.compare_runs or args.research_settings
             or args.sweep_constants is not None or args.model_table
@@ -4636,6 +4683,7 @@ def _check_doctor_args(parser, args) -> None:
         (bool(args.model_table), "--model-table"),
         (bool(args.study), "--study"),
         (bool(args.held_out), "--held-out"),
+        (args.sample is not None, "--sample"),
     )
     for present, label in incompatible:
         if present:
@@ -5107,10 +5155,11 @@ def main(argv=None) -> int:
             return 1
         print("\n".join(ansi.for_display(line) for line in report.splitlines()))
         return 0
-    if args.study and args.study[0] != "run":
+    if args.study and args.study[0] not in ("run", "judge"):
         # ROADMAP_v3 §115 (ME3). The study's record and the run store only:
         # nothing is sent, so the provider store stays shut.
-        return run_study_data(args.study, held_out=args.held_out)
+        return run_study_data(args.study, held_out=args.held_out,
+                              sample=args.sample)
     provider, model = resolve_runtime_defaults(args, settings)
     effort = resolve_effort(args, settings)
 
@@ -5399,7 +5448,10 @@ def main(argv=None) -> int:
             )
         elif args.study:
             # ROADMAP_v3 §115 (ME3). After setup_mcp for the reason below,
-            # though a study cell grants nothing and so reaches no gated tool.
+            # though a study cell grants nothing and so reaches no gated tool,
+            # and a judge has no tools at all (ME19).
+            if args.study[0] == "judge":
+                return run_study_judge(args.study[1], held_out=args.held_out)
             return run_study(args.study[1], provider, model,
                              ensemble_mode=settings.get("ensemble_mode"),
                              ensemble_n=settings.get("ensemble_n"),

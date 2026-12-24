@@ -1,4 +1,4 @@
-"""ROADMAP_v3 §115 (ME4, ME15-ME17): the change ledger's schema, what may
+"""ROADMAP_v3 §115 (ME4, ME15-ME17, ME22): the change ledger's schema, what may
 stand behind a change, and recording one.
 
 `test_the_repository_ledger_is_valid` holds the entries that are there to the
@@ -25,7 +25,7 @@ PREDICTED = {
 MEASURED = {
     "event": "measured", "date": "2026-12-20",
     "kind": "study", "what": "20 questions, the arm beside the pipeline", "models": 1,
-    "result": "Repeats fell from 9 to 2 across 20 runs",
+    "graded_by": "person", "result": "Repeats fell from 9 to 2 across 20 runs",
     "metrics": {"repeats_before": 9, "repeats_after": 2},
 }
 SHIPPED = {"event": "shipped", "date": "2026-12-21", "behind": "study",
@@ -76,6 +76,70 @@ def test_an_open_change_is_valid(tmp_path):
 def test_a_change_dropped_unmeasured_is_valid(tmp_path, outcome):
     """An abandoned route is recorded too, and needs no study to be dropped."""
     assert problems(tmp_path, PREDICTED, {**KEPT, "outcome": outcome}) == []
+
+
+def without(line, key):
+    return {name: value for name, value in line.items() if name != key}
+
+
+def of_kind(kind):
+    """MEASURED as another kind of measurement has it: who graded it is a
+    study's to say."""
+    return MEASURED if kind == "study" else {**without(MEASURED, "graded_by"), "kind": kind}
+
+
+@pytest.mark.parametrize("graded_by", change_ledger.GRADERS)
+def test_a_study_says_who_graded_it(tmp_path, graded_by):
+    assert problems(tmp_path, PREDICTED, {**MEASURED, "graded_by": graded_by}) == []
+
+
+def test_a_study_that_does_not_say_who_graded_it_is_refused(tmp_path):
+    assert problems(tmp_path, PREDICTED, without(MEASURED, "graded_by")) == [
+        "repeat-detector.jsonl:2: lacks 'graded_by': a study says who graded it, "
+        "person, model, both"]
+
+
+def test_a_grader_the_ledger_does_not_know_is_refused(tmp_path):
+    (found,) = problems(tmp_path, PREDICTED, {**MEASURED, "graded_by": "nobody"})
+    assert "has graded_by 'nobody'; expected one of person, model, both" in found
+
+
+@pytest.mark.parametrize("kind", [k for k in change_ledger.KINDS if k != "study"])
+def test_nothing_but_a_study_says_who_graded_it(tmp_path, kind):
+    assert problems(tmp_path, PREDICTED, of_kind(kind)) == []
+    assert problems(tmp_path, PREDICTED, {**MEASURED, "kind": kind}) == [
+        "repeat-detector.jsonl:2: has 'graded_by', which only a study has"]
+
+
+def test_a_change_does_not_ship_behind_a_study_only_a_model_graded(tmp_path):
+    """ME22: such a study is recorded like any other, and nothing rests on it
+    until a person has graded a sample."""
+    by_model = {**MEASURED, "graded_by": "model"}
+    assert problems(tmp_path, PREDICTED, by_model) == []
+    assert problems(tmp_path, PREDICTED, by_model, SHIPPED) == [
+        "repeat-detector.jsonl:3: shipped behind a study only a model graded; a "
+        "person must have graded at least a sample of it"]
+
+
+@pytest.mark.parametrize("first, second", [
+    ("model", "both"), ("model", "person"), ("both", "model"), ("person", "model")])
+def test_one_study_a_person_graded_is_enough(tmp_path, first, second):
+    assert problems(tmp_path, PREDICTED, {**MEASURED, "graded_by": first},
+                    {**MEASURED, "graded_by": second}, SHIPPED) == []
+
+
+def test_a_model_s_study_does_not_stop_a_change_shipping_on_something_else(tmp_path):
+    by_model = {**MEASURED, "graded_by": "model"}
+    assert problems(tmp_path, PREDICTED, by_model, of_kind("comparison"),
+                    {**SHIPPED, "behind": "comparison"}) == []
+    assert problems(tmp_path, PREDICTED, by_model,
+                    {**SHIPPED, "behind": "exception"}) == []
+
+
+def test_a_person_s_grades_shipped_after_the_change_are_too_late(tmp_path):
+    found = problems(tmp_path, PREDICTED, {**MEASURED, "graded_by": "model"}, SHIPPED,
+                     {**MEASURED, "date": SHIPPED["date"]})
+    assert len(found) == 1 and "only a model graded" in found[0]
 
 
 def test_kept_needs_a_measurement(tmp_path):
@@ -221,16 +285,16 @@ def test_an_instrument_stands_behind_a_change_only_once_it_was_used(tmp_path, be
     assert problems(tmp_path, PREDICTED, shipped) == [
         f"repeat-detector.jsonl:2: shipped behind a {behind} with no measured "
         "line of that kind above it"]
-    assert problems(tmp_path, PREDICTED, {**MEASURED, "kind": behind}, shipped) == []
+    assert problems(tmp_path, PREDICTED, of_kind(behind), shipped) == []
     # Used afterwards is not behind it, and nor is another instrument.
-    after = {**MEASURED, "kind": behind, "date": SHIPPED["date"]}
+    after = {**of_kind(behind), "date": SHIPPED["date"]}
     assert len(problems(tmp_path, PREDICTED, shipped, after)) == 1
     another = next(k for k in change_ledger.KINDS if k != behind)
-    assert len(problems(tmp_path, PREDICTED, {**MEASURED, "kind": another}, shipped)) == 1
+    assert len(problems(tmp_path, PREDICTED, of_kind(another), shipped)) == 1
 
 
 def test_a_measurement_that_is_none_of_the_three_stands_behind_nothing(tmp_path):
-    other = {**MEASURED, "kind": "other"}
+    other = of_kind("other")
     assert problems(tmp_path, PREDICTED, other) == []
     assert problems(tmp_path, PREDICTED, other, {**SHIPPED, "behind": "other"}) == [
         "repeat-detector.jsonl:3: has behind 'other'; expected one of comparison, "

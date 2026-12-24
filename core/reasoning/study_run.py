@@ -231,7 +231,7 @@ def _pipeline_cell(st, state, case, *, pipeline, write_artifacts,
         replaced = list(found.get("replaced", [])) + [found["run_id"]]
         state["cells"][key] = {"status": "started", "replaced": replaced,
                                "question_sha256": study.question_digest(case.question)}
-        study.save_state(st, state)
+        study.save_part(st, state, "cells")
         run = yield from _pipeline_events(
             st, state, key, case, pipeline(
                 user_query=case.question, model=model,
@@ -262,7 +262,7 @@ def _pipeline_events(st, state, key, case, events):
             entry.update(status="started", run_id=str(event.text),
                          question_sha256=study.question_digest(case.question))
             state["cells"][key] = entry
-            study.save_state(st, state)
+            study.save_part(st, state, "cells")
         elif event.kind == "run_complete":
             run = event.run
         yield event
@@ -287,7 +287,7 @@ def _complete_pipeline(st, state, key, case, run_id: str) -> None:
     entry.update(status="complete", run_id=run_id, finished_at=study.now(),
                  question_sha256=study.question_digest(case.question))
     state["cells"][key] = entry
-    study.save_state(st, state)
+    study.save_part(st, state, "cells")
 
 
 # ---------------------------------------------------------------------------
@@ -386,7 +386,7 @@ def _arm_cell(st, state, case, arm, *, pipeline, write_artifacts,
             "status": study.NOT_APPLICABLE, "reason": why,
             "pipeline_run": parent, "finished_at": study.now(),
             "question_sha256": study.question_digest(case.question)}
-        study.save_state(st, state)
+        study.save_part(st, state, "cells")
         yield _line(f"Study {st.name}: case {case.id}, arm {arm} does not apply: "
                     f"{why}. The case is graded without it.")
         return True
@@ -421,7 +421,7 @@ def _arm_cell(st, state, case, arm, *, pipeline, write_artifacts,
                         + ([found["run_id"]] if found and found.get("run_id")
                            and resume is None else []),
         }
-        study.save_state(st, state)
+        study.save_part(st, state, "cells")
 
     def call(resume_id, branch):
         return pipeline(
@@ -557,7 +557,7 @@ def _agent_cell(st, state, case, arm, *, activity):
                         if arm == study.AGENT_PUSHED else None),
         "finished_at": study.now(),
     }
-    study.save_state(st, state)
+    study.save_part(st, state, "cells")
     yield _line(f"Study {st.name}: case {case.id}, arm {arm}: {stop}, "
                 f"{tokens:,} of {budget:,} tokens"
                 + (f", {rounds} round(s) ({push_stop})" if push_stop else "")

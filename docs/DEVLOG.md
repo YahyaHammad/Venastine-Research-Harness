@@ -38751,3 +38751,53 @@ after that run.
 see chat's prompt, what a tool returns, or anything that ships off.
 
 The version is 0.3.65-b.1 (`evidence-rule`).
+
+## Batch 376 -- a model grades beside a person (ROADMAP_v3 §115, ME18-ME22) (2026-12-24)
+
+**Asked for:** the second half of what the owner chose with ME4: a model that grades a study's answers, under ids of its
+own.
+
+**The forks**, each put to the owner. **The case file names the judge** (ME18), over the critic model by default, which
+shaped every pipeline answer, and over whatever the session is on. **One answer a call and no tools** (ME19), over all of a
+question's answers together, which a judge would rank and whose order would count, and over the research tools. **The
+harness draws a person's sample** (ME21), over a person picking and over none. **Nothing ships on a model's grades alone**
+(ME22), over counting such a study like any other and over not recording it.
+
+**Built.** `core/reasoning/study_judge.py` and `prompts/study_judge.md`; `--study judge` and `--sample N` in both shells;
+the `judge` key of a case file; the judge's lines in `status` and `results`; `graded_by` in the change ledger. ROADMAP_v3
+§115 has the design.
+
+**Found while building.**
+
+- **A pass run without tools was still told to use one.** `pass_prompt` never saw the ToolContext, so a pass whose context
+  left out `load_skill` had the skill catalog telling it to call `load_skill`. Every pass of the pipeline runs with no
+  context, so nothing showed it. The context reaches the prompt now, only when there is one, and none of the 93 parts of a
+  default run moved.
+- **A branched run has two sets of authors.** Its record names the models of its own stages, and the draft it grades from
+  may have been another run's, under another critic. Reading one record would have let that critic grade its own work.
+- **A packet made while a study ran was lost, and its key with it.** `--study run` saved, after every cell, the whole
+  record it had read at the start, so a packet made or grades read in the meantime went. The folder stayed, and nothing was
+  left to say which arm wrote which answer. As old as batch 326, and found by asking it of the judge, which did the same.
+  Reproduced for both. Each saves its own part of the record over what is there now (`study.save_part`).
+- **The command a stopped study prints could not be pasted back** when the case file's path had a space in it. That is as old
+  as `--study run`, was seen by running the real command line, and is quoted now for both.
+- **`tools: null` was read again and left alone.** It is what the two SDKs send for a call with no tools, the compactor has
+  always sent it, and batch 163 recorded why it stays.
+
+**Checked.** 166 new tests, 116 of them the judge's own, on the real loop with a model scripted where the provider would
+be. Through the real command line against a local stand-in endpoint, with a home and a store of its own: a prose reply
+corrected in its thread, five calls for four answers, no tool offered, no harness tag sent, no arm named, and nothing sent
+the second time. The same command in the mounted TUI. 71 guards were each broken in a
+throwaway copy against a green control. One break got through, a failed corrective call read as a reply that was no grades,
+and has a test now.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14918 passed, 162 skipped. The
+study and ledger tests also ran on Python 3.11 and 3.14 there and on 3.11 on Linux. Ruff, both bandit checks, gitleaks and
+pip-audit on all three requirements files are clean. An earlier full run found `--sample` missing from the table of what each
+flag does under `--tui`. Only this paragraph changed after the last one.
+
+**Not done.** No real provider has been asked, so nobody knows how well any model grades, and no study has been run at all.
+One model under two unrelated names is not caught. Agreement is counted and not tested for chance. The wiki does not
+describe studies' judges.
+
+The version is 0.3.65-b.2 (`evidence-rule`).

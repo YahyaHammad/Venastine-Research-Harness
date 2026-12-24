@@ -3,9 +3,10 @@ core/reasoning/study.py
 
 A study (ROADMAP_v3 §115, ME3): a case set the user writes, each case run
 under named arms and graded blind by an expert. This module is the case
-file and the study's own record. `study_run` runs the cells and
+file and the study's own record. `study_run` runs the cells,
 `study_grading` makes the grading packet, reads the grades back and
-reports.
+reports, and `study_judge` has a model the case file names grade the
+answers too (ME18-ME21).
 
 THE CASE FILE IS THE USER'S, kept outside the repository (the owner's
 choice): the researcher's questions and a referee's criteria are theirs.
@@ -82,7 +83,8 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 #: The grades file's own columns, which a rubric question cannot be named.
 RESERVED_COLUMNS = ("code", "case", "note")
 
-_TOP_KEYS = ("name", "arms", "rubric", "cases")
+_TOP_KEYS = ("name", "arms", "rubric", "judge", "cases")
+_JUDGE_KEYS = ("provider", "model", "effort")
 _CASE_KEYS = ("id", "question", "criteria", "held_out")
 _RUBRIC_KEYS = ("id", "question", "scale")
 
@@ -135,12 +137,27 @@ class Case:
 
 
 @dataclass(frozen=True)
+class Judge:
+    """The model a case file names to grade its answers (ME18). `effort`
+    None sends none, and the model's own default applies."""
+
+    provider: str
+    model: str
+    effort: str | None = None
+
+    def __str__(self) -> str:
+        return (f"{self.provider} {self.model}"
+                + (f", effort {self.effort}" if self.effort else ""))
+
+
+@dataclass(frozen=True)
 class Study:
     path: Path
     name: str
     arms: tuple
     rubric: tuple
     cases: tuple
+    judge: Judge | None = None
 
     @property
     def folder(self) -> Path:
@@ -186,7 +203,8 @@ def load(path) -> Study:
     return Study(path=path.resolve(), name=name.strip(),
                  arms=_arms(data.get("arms")),
                  rubric=_rubric(data.get("rubric")),
-                 cases=_cases(data.get("cases")))
+                 cases=_cases(data.get("cases")),
+                 judge=_judge(data.get("judge")))
 
 
 def _known_keys(data: dict, allowed, where: str) -> None:
@@ -241,6 +259,26 @@ def _rubric(value) -> tuple:
         items.append(RubricItem(item_id, question.strip(),
                                 _scale(entry.get("scale"), f"{where} ({item_id})")))
     return tuple(items)
+
+
+def _judge(value) -> Judge | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise StudyError("`judge` must be a mapping with provider and model.")
+    _known_keys(value, _JUDGE_KEYS, "`judge`")
+    given = {}
+    for key in _JUDGE_KEYS:
+        text = value.get(key)
+        if text is None and key == "effort":
+            continue
+        if not isinstance(text, str) or not text.strip():
+            raise StudyError(f"`judge` needs a `{key}`, as some text.")
+        given[key] = text.strip()
+    if given.get("effort") == "auto":
+        # What --effort calls it too: send none.
+        del given["effort"]
+    return Judge(**given)
 
 
 def _scale(value, where: str) -> tuple:
@@ -339,7 +377,7 @@ def state_path(study: Study) -> Path:
 
 def empty_state() -> dict:
     return {"version": STATE_VERSION, "cells": {}, "packets": [],
-            "held_out_shown": []}
+            "judged": {}, "held_out_shown": []}
 
 
 def cell_key(case_id: str, arm: str) -> str:
@@ -372,6 +410,9 @@ def load_state(study: Study) -> dict:
         raise StudyError(
             f"The study record {path} was written by another version of the "
             "harness, and is left as it is.")
+    # A record from before there was a judge has no grades by one (ME20). An
+    # older harness keeps the key as it finds it, so the number stands.
+    data.setdefault("judged", {})
     for key, empty in empty_state().items():
         if not isinstance(data.get(key), type(empty)):
             raise StudyError(f"The study record {path} has no readable {key!r}.")
@@ -404,6 +445,19 @@ def save_state(study: Study, state: dict) -> None:
     except BaseException:
         Path(handle.name).unlink(missing_ok=True)
         raise
+
+
+def save_part(study: Study, state: dict, part: str) -> None:
+    """Save `state`'s `part` over the record as it is now, for the actions
+    that take hours: `run` changes the cells and `judge` its grades, and a
+    packet made or grades read in the meantime are in the record and not in
+    `state`. Saving all of it would drop them, and with a packet the only key
+    from its codes to the arms. `state` takes the rest from the record, so it
+    is as current as what was saved."""
+    now = load_state(study)
+    now[part] = state[part]
+    save_state(study, now)
+    state.update(now)
 
 
 def points_path(study: Study, case_id: str) -> Path:
@@ -537,6 +591,9 @@ def status(study: Study) -> str:
                  for arm in study.arms]
         mark = " (held out)" if case.held_out else ""
         lines.append(f"  {case.id}{mark}: {'; '.join(parts)}")
+    if study.judge is not None or state["judged"]:
+        from core.reasoning import study_judge
+        lines.append(study_judge.status_line(study, state))
     packets = state["packets"]
     if packets:
         graded = sum(1 for packet in packets if packet.get("grades"))
@@ -547,35 +604,55 @@ def status(study: Study) -> str:
 
 
 #: What `--study` and `/research --study` take, and the arguments each
-#: action needs after it. `run` makes model calls (`study_run`); the other
-#: four read and write the study's record only.
+#: action needs after it.
 ACTIONS = {
     "run": ("<case-file>",),
     "status": ("<case-file>",),
+    "judge": ("<case-file>",),
     "packet": ("<case-file>",),
     "grades": ("<case-file>", "<grades.csv>"),
     "results": ("<case-file>",),
 }
+#: The actions that make model calls (`study_run`, `study_judge`), which a
+#: shell runs as it runs research; the others read and write the study's
+#: record only, and `act` is theirs.
+SENDS = ("run", "judge")
 
 
-def act(arguments, held_out: bool = False, load_run=None) -> str:
-    """One of the four actions that send nothing, from `[action, case-file,
+def wrong_options(action: str, held_out: bool = False,
+                  sample: int | None = None) -> str | None:
+    """What is wrong with the options given with `action`, or None. One copy
+    of the rule and its words for both shells and `act`."""
+    if held_out and action not in ("judge", "packet", "results"):
+        return "--held-out goes with judge, packet or results."
+    if sample is not None and action != "packet":
+        return "--sample goes with packet."
+    if sample is not None and sample < 1:
+        return "--sample takes how many questions to choose, 1 or more."
+    return None
+
+
+def act(arguments, held_out: bool = False, load_run=None,
+        sample: int | None = None) -> str:
+    """One of the actions that send nothing, from `[action, case-file,
     ...]` as both shells hold them. `load_run` reads a stored run, for a
     test's stand-in. Raises StudyError."""
     from core.reasoning import study_grading
 
     action, rest = arguments[0], list(arguments[1:])
-    if action not in ACTIONS or action == "run" or len(rest) != len(ACTIONS[action]):
+    if action not in ACTIONS or action in SENDS or len(rest) != len(ACTIONS[action]):
         raise StudyError("takes " + " | ".join(
             f"{name} {' '.join(args)}" for name, args in ACTIONS.items()
-            if name != "run"))
-    if held_out and action not in ("packet", "results"):
-        raise StudyError("--held-out goes with packet or results.")
+            if name not in SENDS))
+    problem = wrong_options(action, held_out, sample)
+    if problem:
+        raise StudyError(problem)
     st = load(rest[0])
     if action == "status":
         return status(st)
     if action == "packet":
-        return study_grading.make_packet(st, held_out=held_out, load=load_run)
+        return study_grading.make_packet(st, held_out=held_out, load=load_run,
+                                         sample=sample)
     if action == "grades":
         return study_grading.read_grades(st, rest[1])
     return study_grading.results(st, held_out=held_out, load=load_run)
@@ -607,10 +684,11 @@ def _cell_status(found: dict | None, arm: str) -> str:
 
 __all__ = [
     "ACTIONS", "AGENT", "AGENT_PUSHED", "ARMS", "Case", "DEFAULT_ARMS", "DEFAULT_RUBRIC",
-    "NOT_APPLICABLE", "PIPELINE", "RESERVED_COLUMNS", "RUN_ARMS", "RubricItem", "STATE_VERSION",
+    "Judge", "NOT_APPLICABLE", "PIPELINE", "RESERVED_COLUMNS", "RUN_ARMS", "RubricItem",
+    "SENDS", "STATE_VERSION",
     "Study", "StudyError", "act", "cell", "cell_key", "empty_state", "is_complete",
     "is_settled", "keep_point", "kept_points", "load", "load_state",
     "missing_cells", "not_applicable", "now",
-    "points_path", "question_digest", "save_state", "spent", "state_path",
-    "status",
+    "points_path", "question_digest", "save_part", "save_state", "spent", "state_path",
+    "status", "wrong_options",
 ]

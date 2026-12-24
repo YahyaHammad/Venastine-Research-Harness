@@ -2,9 +2,10 @@
 """The change ledger: what a change to a research run was expected to do,
 what stood behind shipping it, and what it did.
 
-ROADMAP_v3 §115 (ME4, ME15-ME17). No change to a score, a pass, a prompt or
-the wording a model sees ships in a default research run without a
-comparison, a sweep or a study behind it, or the owner's exception.
+ROADMAP_v3 §115 (ME4, ME15-ME17, ME22). No change to a score, a pass, a
+prompt or the wording a model sees ships in a default research run without a
+comparison, a sweep or a study behind it, or the owner's exception. A study
+only a model graded is worth recording and is not enough (ME22).
 
 Each such change has one file, docs/changes/<slug>.jsonl, one JSON object
 per line and append-only:
@@ -14,7 +15,8 @@ per line and append-only:
              and how that will be measured
   measured   any number: a comparison (ME1), a sweep (ME2), a study (ME3)
              or something else, on how many models, and what it showed.
-             Providers and models are counted, never named
+             Providers and models are counted, never named. A study also
+             says who graded it: a person, a model, or both
   shipped    any number: the parts of a default run that moved, each with
              its new value, and what stands behind it
   decided    last and at most once: kept, reverted or abandoned, and why
@@ -59,6 +61,9 @@ ALTERS = ("score", "pass", "prompt", "wording")
 #: ME4's three instruments. "other" is worth recording and is not one.
 INSTRUMENTS = ("comparison", "sweep", "study")
 KINDS = INSTRUMENTS + ("other",)
+#: Who graded a study's answers (ME22). "both" is a model that graded them and
+#: a person who graded a sample of the same ones.
+GRADERS = ("person", "model", "both")
 EXCEPTION = "exception"
 BEHIND = INSTRUMENTS + (EXCEPTION,)
 OUTCOMES = ("kept", "reverted", "abandoned")
@@ -67,13 +72,13 @@ OUTCOMES = ("kept", "reverted", "abandoned")
 # "date"; an unknown key is refused so a misspelt field is not silently lost.
 FIELDS = {
     "predicted": ({"change", "refs", "alters", "prediction", "measure"}, set()),
-    "measured": ({"kind", "what", "models", "result"}, {"metrics"}),
+    "measured": ({"kind", "what", "models", "result"}, {"metrics", "graded_by"}),
     "shipped": ({"behind", "reason", "parts"}, set()),
     "decided": ({"outcome", "reason"}, set()),
 }
 LIST_FIELDS = {"refs", "alters"}
 CHOICES = {("measured", "kind"): KINDS, ("shipped", "behind"): BEHIND,
-           ("decided", "outcome"): OUTCOMES}
+           ("decided", "outcome"): OUTCOMES, ("measured", "graded_by"): GRADERS}
 
 
 class LedgerError(Exception):
@@ -98,6 +103,11 @@ def _line_problems(entry):
         problems.append(f"lacks {key!r}")
     for key in sorted(keys - required - optional):
         problems.append(f"has unknown key {key!r}")
+    if event == "measured" and entry.get("kind") == "study" and "graded_by" not in keys:
+        problems.append("lacks 'graded_by': a study says who graded it, "
+                        f"{', '.join(GRADERS)}")
+    if event == "measured" and entry.get("kind") != "study" and "graded_by" in keys:
+        problems.append("has 'graded_by', which only a study has")
     if not _is_a_day(entry.get("date")):
         problems.append(f"has date {entry.get('date')!r}; expected YYYY-MM-DD")
     for key in sorted(keys & (required | optional)):
@@ -189,14 +199,15 @@ def read(path):
 def _order_problems(name, entries):
     """The rules between lines: one prediction first, one decision last,
     dates never going back, nothing shipped on an instrument that was not
-    used, nothing shipped that the prediction did not say it would alter,
-    and nothing kept that was never measured."""
+    used or on a study no person graded any of, nothing shipped that the
+    prediction did not say it would alter, and nothing kept that was never
+    measured."""
     problems = []
     first_number, first = entries[0]
     if first["event"] != "predicted":
         problems.append(f"{name}:{first_number}: the first line must be the prediction")
     alters = first.get("alters", ())
-    measured, previous, decided = set(), None, None
+    measured, by_a_person, previous, decided = set(), False, None, None
     for number, entry in entries:
         event, where = entry["event"], f"{name}:{number}"
         if decided is not None:
@@ -209,10 +220,14 @@ def _order_problems(name, entries):
             problems.append(f"{where}: a second prediction; record a new change in a new file")
         elif event == "measured":
             measured.add(entry["kind"])
+            by_a_person = by_a_person or entry.get("graded_by") in ("person", "both")
         elif event == "shipped":
             if entry["behind"] != EXCEPTION and entry["behind"] not in measured:
                 problems.append(f"{where}: shipped behind a {entry['behind']} with no "
                                 f"measured line of that kind above it")
+            elif entry["behind"] == "study" and not by_a_person:
+                problems.append(f"{where}: shipped behind a study only a model graded; "
+                                "a person must have graded at least a sample of it")
             unsaid = sorted({part.partition("/")[0] for part in entry["parts"]} - set(alters))
             if unsaid:
                 problems.append(f"{where}: ships a change to {', '.join(unsaid)}, which "

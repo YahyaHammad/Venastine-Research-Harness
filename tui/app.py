@@ -335,14 +335,18 @@ class PipelineEventMessage(Message):
 
 
 class StudyFinished(Message):
-    """`/research --study run` ended (ROADMAP_v3 §115, ME3): every cell
-    ran, or one failed (`error`), or the user quit (`abandoned`). No run
+    """`/research --study run` or `judge` ended (ROADMAP_v3 §115, ME3,
+    ME18): every cell ran or was graded, or one failed (`error`), or the
+    user quit (`abandoned`). `command` is what goes on from there. No run
     rides on it: a study's cells are many runs, each stored, and their
     reports are graded from a packet rather than read here."""
 
     def __init__(self, case_file: str, error: BaseException | None = None,
-                 abandoned: bool = False) -> None:
+                 abandoned: bool = False, action: str = "run",
+                 held_out: bool = False) -> None:
         self.case_file = case_file
+        self.action = action
+        self.command = _study_command(action, case_file, held_out)
         self.error = error
         self.abandoned = abandoned
         super().__init__()
@@ -5901,18 +5905,27 @@ class VenastineApp(App):
         self._raven.state = ravens.IDLE
         self._research_progress.run_ended()
         self._sync_sidebar_timer()
-        again = f"/research --study run {_quoted(message.case_file)}"
+        again = message.command
+        judged = message.action == "judge"
         if message.abandoned:
+            kept = "Answers graded" if judged else "Finished cells"
             self._transcript.write_system(
-                f"[study stopped -- quit requested. Finished cells are kept; "
+                f"[study stopped -- quit requested. {kept} are kept; "
                 f"{again} goes on.]")
         elif isinstance(message.error, study.StudyError):
             self._transcript.write_error(f"[study: {message.error}]")
         elif message.error is not None:
             self._write_failure(message.error, "study stopped")
             self._transcript.write_system(
+                f"Answers graded are kept, and the rest go on with: {again}"
+                if judged else
                 "Finished cells are kept, and a stopped pipeline cell resumes "
                 f"where it stopped: {again}")
+        elif judged:
+            self._transcript.write_system(
+                "[study: the judge has graded what it could -- /research "
+                f"--study results {_quoted(message.case_file)} shows its "
+                "grades beside a person's.]")
         else:
             self._transcript.write_system(
                 "[study: its cells have run as far as they can -- /research "
@@ -6917,14 +6930,25 @@ def _forwarding(app: "VenastineApp", events, outcome: dict):
 
 
 def _study_arguments(text: str) -> tuple:
-    """([action, case-file, ...], held_out) from what follows `/research
-    --study` (ROADMAP_v3 §115, ME3). A path in double quotes is one
-    argument, so a folder with a space in its name can be named; no
-    backslash is special, so a Windows path is typed as it is."""
-    words = [quoted or bare for quoted, bare in
-             re.findall(r'"([^"]*)"|(\S+)', text)]
-    held_out = "--held-out" in words
-    return [word for word in words if word != "--held-out"], held_out
+    """([action, case-file, ...], held_out, sample) from what follows
+    `/research --study` (ROADMAP_v3 §115, ME3). A path in double quotes is
+    one argument, so a folder with a space in its name can be named; no
+    backslash is special, so a Windows path is typed as it is. `sample` is
+    None without `--sample`, and 0, which is refused, when what follows it
+    is not a whole number."""
+    words, held_out, sample = [], False, None
+    given = iter([quoted or bare for quoted, bare in
+                  re.findall(r'"([^"]*)"|(\S+)', text)])
+    for word in given:
+        name, _equals, value = word.partition("=")
+        if word == "--held-out":
+            held_out = True
+        elif name == "--sample":
+            value = value or next(given, "")
+            sample = int(value) if value.isdecimal() else 0
+        else:
+            words.append(word)
+    return words, held_out, sample
 
 
 def _quoted(path) -> str:
@@ -6933,44 +6957,54 @@ def _quoted(path) -> str:
     return f'"{text}"' if any(c.isspace() for c in text) else text
 
 
+def _study_command(action: str, case_file, held_out: bool = False) -> str:
+    """The command that runs a study's `action`, as it is typed."""
+    return (f"/research --study {action} {_quoted(case_file)}"
+            + (" --held-out" if held_out else ""))
+
+
 def _research_study(app: VenastineApp, text: str) -> None:
     """`/research --study <action> <case-file> ...` (ROADMAP_v3 §115, ME3).
-    `run` runs the study's cells as research runs; the other four read and
-    write its record off the UI thread and send nothing."""
+    `run` runs the study's cells as research runs and `judge` has a model
+    grade their answers; the other four read and write its record off the UI
+    thread and send nothing."""
     from core.reasoning import study
 
     usage = ("Usage: /research --study "
              + " | ".join(f"{name} {' '.join(args)}"
                           for name, args in study.ACTIONS.items())
-             + " [--held-out with packet or results]")
+             + " [--held-out with judge, packet or results]"
+               " [--sample N with packet]")
     if hosted.is_shared():
         app._transcript.write_error(
             "Studies are off in this shared demo: a study reads a case file "
             "and writes its record on this machine. They work in a local "
             "install and in a private single-user deployment.")
         return
-    words, held_out = _study_arguments(text)
+    words, held_out, sample = _study_arguments(text)
     if not words or words[0] not in study.ACTIONS \
             or len(words) - 1 != len(study.ACTIONS[words[0]]):
         app._transcript.write_error(usage)
         return
-    if held_out and words[0] not in ("packet", "results"):
-        app._transcript.write_error("--held-out goes with packet or results.")
+    problem = study.wrong_options(words[0], held_out, sample)
+    if problem:
+        app._transcript.write_error(problem)
         return
-    if words[0] == "run":
-        if app.refuse_if_occupied("run a study"):
+    if words[0] in study.SENDS:
+        if app.refuse_if_occupied("run a study" if words[0] == "run"
+                                  else "grade a study"):
             return
         try:
             st = study.load(words[1])
         except study.StudyError as e:
             app._transcript.write_error(f"[study: {e}]")
             return
-        _start_study(app, st, words[1])
+        _start_study(app, st, words[1], words[0], held_out)
         return
 
     def work() -> None:
         try:
-            report = study.act(words, held_out=held_out)
+            report = study.act(words, held_out=held_out, sample=sample)
         except study.StudyError as e:
             app.call_from_thread(app._transcript.write_error, f"[study: {e}]")
         else:
@@ -6979,42 +7013,52 @@ def _research_study(app: VenastineApp, text: str) -> None:
     app.run_worker(work, thread=True, exit_on_error=False, name="study-record")
 
 
-def _start_study(app: VenastineApp, st, case_file: str) -> None:
-    """Run every cell of `st` not yet complete, drawn as research runs are:
-    each cell's events reach the panel and the transcript through
-    `_forwarding`, and quitting stops at the next event, leaving a pipeline
-    cell's run resumable as §22 leaves any run."""
+def _start_study(app: VenastineApp, st, case_file: str, action: str = "run",
+                 held_out: bool = False) -> None:
+    """Run every cell of `st` not yet complete, or have its judge grade the
+    answers (ROADMAP_v3 §115, ME18), drawn as research runs are: each cell's
+    events reach the panel and the transcript through `_forwarding`, and
+    quitting stops at the next event, leaving a pipeline cell's run resumable
+    as §22 leaves any run."""
     app._busy = True
     app._research_run_id = None
-    app._transcript.write_user(f"/research --study run {_quoted(case_file)}")
+    app._transcript.write_user(_study_command(action, case_file, held_out))
     app._transcript.write_system(
         f"Running study {st.name}: every cell not yet complete, each case's "
-        "pipeline first. This takes a long while.")
+        "pipeline first. This takes a long while." if action == "run" else
+        f"Grading study {st.name}: every answer its judge has not graded, one "
+        "call each.")
     app._raven.state = ravens.THINKING
     app._research_progress.start_run()
 
     def work() -> None:
-        from core.reasoning import study, study_run
+        from core.reasoning import study, study_judge, study_run
+
+        def finished(**how) -> StudyFinished:
+            return StudyFinished(case_file, action=action, held_out=held_out, **how)
+
+        activity = getattr(app, "_activity", None)
         try:
-            events = study_run.run(
-                st, provider_name=app.provider_name, model=app.model,
-                effort=app.effort,
-                ensemble_mode=app._settings.get("ensemble_mode"),
-                ensemble_n=app._settings.get("ensemble_n"),
-                activity=getattr(app, "_activity", None))
+            events = (
+                study_judge.run(st, held_out=held_out, activity=activity)
+                if action == "judge" else study_run.run(
+                    st, provider_name=app.provider_name, model=app.model,
+                    effort=app.effort,
+                    ensemble_mode=app._settings.get("ensemble_mode"),
+                    ensemble_n=app._settings.get("ensemble_n"),
+                    activity=activity))
             outcome = {}
             for _event in _forwarding(app, events, outcome):
                 pass
-            app.post_message(StudyFinished(
-                case_file, abandoned=bool(outcome.get("abandoned"))))
+            app.post_message(finished(abandoned=bool(outcome.get("abandoned"))))
         except study.StudyError as refused:
             # An answer about the study's record (a question changed since
             # its cells ran), not a worker failure: reported once, as
             # §98's refused resume is, and not re-raised to be logged and
             # toasted again.
-            app.post_message(StudyFinished(case_file, error=refused))
+            app.post_message(finished(error=refused))
         except BaseException as e:  # noqa: BLE001 -- reported, then re-raised
-            app.post_message(StudyFinished(case_file, error=e))
+            app.post_message(finished(error=e))
             raise
 
     app.run_worker(work, thread=True, exit_on_error=False, name="study")
