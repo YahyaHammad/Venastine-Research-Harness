@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## A paper's pages held apart (batch number set at merge, ROADMAP_v3 §106)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`copy_at` serves an arXiv paper by its key alone** | `test_another_page_is_not_held`, `test_the_pdf_is_fetched_after_the_abstract_page` | SO9. The key says which paper; `arxiv_page` says which text. A PDF asked for after the abstract page is fetched |
+| **A key for each page** | `test_every_page_is_one_entry_with_every_text`, `test_a_claim_citing_two_pages_waits_on_one_paper` | SO9. A paper is one source, whichever of its pages a claim cites |
+| **A fetched abstract page counts as the paper** | `test_the_abstract_page_alone_is_an_abstract`, `test_a_paper_is_a_seed_once_it_is_read_and_not_before` | SO9. A test that wants a paper read in full fetches its `/pdf/` or `/html/` address, not `/abs/` |
+| **`SourceCorpus.aliases` holds a key** | `test_a_redirect_to_the_abstract_page_is_found_by_what_was_asked` | SO9. It holds the address that answered, which names the page |
+| **14812 tests** | `test_the_documented_count_is_the_real_one` | The 68 of `test_paper_pages.py` |
+
 ## A turn without its reasoning (batch 373, ROADMAP_v3 §152)
 
 | Change | Test | Fix |

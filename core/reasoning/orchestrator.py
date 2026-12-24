@@ -121,7 +121,7 @@ from core.reasoning.pipeline_storage import (
 )
 from core.reasoning.pipeline_storage import save_resume_point as _save_resume_point
 from core.reasoning.scholar import ScholarLookup
-from core.reasoning.source_corpus import SourceCorpus
+from core.reasoning.source_corpus import SourceCorpus, paper_url
 from core.reasoning.source_scoring import make_scorer, score_grounding_sources
 from prompts import system_prompts
 from safety.policy_enforcement import redact_diagnostic_text
@@ -1592,7 +1592,10 @@ def _retry_fetches(sources, corpus, point: str) -> list:
 
     ROADMAP_v3 §106 (SO1): each fetch hands its whole text to the corpus
     from inside fetch_url, under the corpus's lock, as a pass's fetch does;
-    what is recorded here, in order, is the page and the outcome."""
+    what is recorded here, in order, is the page and the outcome.
+
+    An arXiv paper cited by its abstract page is fetched as its PDF (SO9):
+    the abstract page answering again would obtain nothing."""
     from tools.context import RunInfo
     from tools.registry import ToolCallDenied, registry
 
@@ -1604,7 +1607,7 @@ def _retry_fetches(sources, corpus, point: str) -> list:
 
     def fetch(url):
         try:
-            return registry.dispatch("fetch_url", {"url": url},
+            return registry.dispatch("fetch_url", {"url": paper_url(url)},
                                      parent_run=holder), None
         except ToolCallDenied as denied:
             return None, denied
@@ -1627,7 +1630,7 @@ def _retry_fetches(sources, corpus, point: str) -> list:
         if denied is not None:
             logger.info("Not retrying %s: %s", url, denied)
             break
-        params = {"url": url}
+        params = {"url": paper_url(url)}
         if isinstance(result, dict) and "error" not in result:
             corpus.add("fetch_url", result)
             corpus.note_obtained("fetch_url", params)

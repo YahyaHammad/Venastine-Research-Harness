@@ -38649,3 +38649,31 @@ The merged tree collects 14744 tests: 14585 passed and 159 skipped, on the merge
 again.
 
 The version is 0.3.62-b.1 (`missing-reasoning`).
+
+## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
+
+**Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
+found that asking for the PDF after the abstract page gave the abstract page again, and the owner asked for that first.
+
+**The cause.** §45 gave every spelling of a paper one key, so that a claim citing `/abs/X` finds the text of `/pdf/X`.
+§106 then served a run's copy by the same key. One question is which paper an address names and the other is which text
+it names, and the one key answered both.
+
+**Built.** `arxiv_page` in `core/reasoning/source_corpus.py` says which page an address names, with its version. A
+`_Version` keeps the address it answered at and the pages it is the text of; `copy_at`, `hold` and the version bound look
+at one page's versions, and `main` picks the version the document's own figures describe, never the abstract page while
+the paper is held. `reading`, `whole`, `note_obtained` and `add_supplied` know an abstract page from a paper, and
+`_retry_fetches` asks for the PDF (`paper_url`). `/html/` is an arXiv paper everywhere, since every module asks this one.
+
+**Considered and not done.** A key for each page would have split a paper into two sources in the claim graph, the lists
+and lineage. Serving the abstract page's copy only for `/abs/` and fetching everything else each time would have undone
+SO3 for papers, which are what it was for.
+
+**A resumed run** is covered in §106: stored results name the address that answered, so an older run is read right.
+
+**Checked.** The branch collects 14812 tests: 14741 passed, 68 skipped and 3 failed on the machine that built it. The
+same 3 fail there on `main` without this change: two in `test_installers.py` that need a Python only uv knows, and
+`test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff, bandit with its count check and pip-audit found nothing. Of the new
+file's tests, 37 fail against the code before it given only its two new helpers, one of them through `fetch_url` itself.
+Each of the 22 rules in the change was then broken by hand: 20 failed a test, and the other two have one now. arXiv
+could not be reached from that machine, so its pages are stood in for.
