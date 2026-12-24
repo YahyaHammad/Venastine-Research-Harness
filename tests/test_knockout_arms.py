@@ -30,7 +30,8 @@ import pytest
 
 import config
 import prompts.system_prompts as system_prompts
-from core.client import ModelResponse, StreamToken
+from core.client import ModelResponse, StreamToken, ToolCallRequest
+from core.memory import ConversationMemory
 from core.reasoning import (
     annotated_draft,
     constant_sweep,
@@ -192,6 +193,16 @@ def _full_with_points(harness):
     assert full.error is None, full.error
     harness.model.calls.clear()
     return full, kept
+
+
+def _reads(full, pass_id, url, text):
+    """Store a page read in the thread `pass_id` ran in, as the loop stores
+    one: the scripted model calls no tool of its own."""
+    entry = next(e for e in full.run.pass_threads if e["pass"] == pass_id)
+    memory = ConversationMemory(thread_id=UUID(entry["thread_id"]))
+    memory.add_assistant_message(ModelResponse(text="", tool_calls=[
+        ToolCallRequest(id="read-1", name="fetch_url", input={"url": url})]))
+    memory.add_tool_result("read-1", {"url": url, "content": text})
 
 
 # ===========================================================================
@@ -521,6 +532,37 @@ class TestABranch:
         assert attempt["kind"] == "branch"
         assert attempt["branched_from"] == str(full.run_id)
         assert attempt["after_stage"] == "Pass 3c"
+
+    @pytest.mark.parametrize("arm", [a for a in knockout.ARMS
+                                     if a != knockout.WITHOUT_PLAN])
+    def test_it_holds_the_pages_its_parent_read_before_the_boundary(
+            self, harness, arm):
+        """A branch starts past the passes that read, as a resume does, so
+        it reads their pages back from the threads it carries. Without them
+        a revision round had nothing to check a quote against, and the
+        run's own record named no source at all."""
+        full, kept = _full_with_points(harness)
+        read_in = "Pass 1" if arm == knockout.WITHOUT_GROUNDING else "Pass 3a"
+        _reads(full, read_in, STRONG, f"Before it. {QUOTE} After it.")
+        _stage, point = knockout.BY_ARM[arm].branch_point(kept)
+
+        branched = harness.drive(knock_out=arm, branch=(full.run_id, point))
+
+        assert branched.error is None, branched.error
+        assert [d["url"] for d in branched.run.source_documents] == [STRONG]
+        assert "Branch: rebuilt the source corpus from 1 stored tool " \
+            "result(s)." in branched.run.trace
+        if arm not in (knockout.WITHOUT_REVISION, knockout.WITHOUT_SYNTHESIS):
+            checked = [s["quote_verified"] for c in branched.run.claims
+                       if c.retry_count for s in c.grounding_sources]
+            assert checked and set(checked) == {True}, checked
+
+    def test_a_page_read_after_the_boundary_is_not_carried(self, harness):
+        full, kept = _full_with_points(harness)
+        _reads(full, "Pass 3a", STRONG, QUOTE)
+        branched = harness.drive(knock_out=knockout.WITHOUT_GROUNDING,
+                                 branch=(full.run_id, kept["D0"]))
+        assert branched.run.source_documents == []
 
     def test_the_parent_is_read_and_never_written(self, harness):
         full, kept = _full_with_points(harness)
