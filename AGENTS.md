@@ -414,7 +414,7 @@ published outside the workflow, and the next version has to be past 0.3.1.
 (`scripts/build_demo_bundle.py`), never the tree. `.github/workflows/deploy-demo.yml` wakes each time
 a CI workflow finishes on a push to `main`; its first job holds no secret and runs
 `scripts/deploy_gate.py`, which reads GitHub's record of the commit: every check run must be success
-or skipped -- a job its workflow lets fail (compat's `py313-info`) and a scheduled run on the same
+or skipped -- a job its workflow lets fail (compat's `py313-info` and `py314-info`) and a scheduled run on the same
 commit included -- every workflow a push to main runs must have passed, the commit must still be
 the tip, and since batch 170 no code scanning alert of high or critical security severity may be
 open on `main` (CodeQL on a push fails nothing, so the gate reads the alerts itself). Only then does `deploy-hf`, the one job in environment `demo`, run `scripts/deploy_demo.py`:

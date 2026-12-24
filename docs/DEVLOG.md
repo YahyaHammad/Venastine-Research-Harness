@@ -38868,11 +38868,11 @@ SO3 for papers, which are what it was for.
 **A resumed run** is covered in §106: stored results name the address that answered, so an older run is read right.
 
 **Checked.** The branch collects 14812 tests: 14741 passed, 68 skipped and 3 failed on the machine that built it. The
-same 3 fail there on `main` without this change: two in `test_installers.py` that need a Python only uv knows, and
-`test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff, bandit with its count check and pip-audit found nothing. Of the new
-file's tests, 37 fail against the code before it given only its two new helpers, one of them through `fetch_url` itself.
-Each of the 22 rules in the change was then broken by hand: 20 failed a test, and the other two have one now. arXiv
-could not be reached from that machine, so its pages are stood in for.
+same 3 fail there on `main` without this change: two in `test_installers.py`, whose cut-down PATH finds no `rm` there,
+and `test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff, bandit with its count check and pip-audit found nothing. Of the
+new file's tests, 37 fail against the code before it given only its two new helpers, one of them through `fetch_url`
+itself. Each of the 22 rules in the change was then broken by hand: 20 failed a test, and the other two have one now.
+arXiv could not be reached from that machine, so its pages are stood in for.
 
 ## Batch (number set at merge) -- equations are read, and an empty cell keeps its place (ROADMAP_v3 §92, PT11 and PT12) (2026-12-24)
 
@@ -38900,3 +38900,19 @@ numbers, so they are kept where a table has headings.
 **Checked.** The branch collects 14908 tests: 14837 passed, 68 skipped, and the same 3 failed as on `main` on that
 machine (named in the entry above). ruff, bandit with its count check and pip-audit found nothing. Each of 23 rules in
 the change was broken by hand: 19 failed a test, and the other four have one now.
+
+## Batch (number set at merge) -- Python 3.14 joins the checks and the badge (2026-12-24)
+
+**Asked for:** the owner, once the pins had moved for Python 3.15 and the suite had passed on 3.14: add 3.14 to the
+checks and the badge, in this pull request.
+
+**Built.** `compat.yml`'s `py313-info` job is `newer-python` now, one job with a matrix of two versions, and each run is
+a check named for its version: `py313-info`, as before, and `py314-info`. The README badge and `pyproject.toml`'s
+classifiers name 3.14. The floor stays 3.11, and `tests.yml` still runs there.
+
+**Informational, as 3.13 is.** Neither run fails the workflow, by the ruling that kept 3.13's flag: promoting them waits
+for sustained green. The demo's gate counts every check on `main`, so a failure on 3.14 there holds the next deploy, as
+one on 3.13 does.
+
+**Checked.** With `main`'s batches merged in, the tree collects 15244 tests. Python 3.14 is run by the pull request's
+own check and not on the machine that made this change.
