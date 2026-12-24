@@ -38677,3 +38677,30 @@ same 3 fail there on `main` without this change: two in `test_installers.py` tha
 file's tests, 37 fail against the code before it given only its two new helpers, one of them through `fetch_url` itself.
 Each of the 22 rules in the change was then broken by hand: 20 failed a test, and the other two have one now. arXiv
 could not be reached from that machine, so its pages are stood in for.
+
+## Batch (number set at merge) -- equations are read, and an empty cell keeps its place (ROADMAP_v3 §92, PT11 and PT12) (2026-12-24)
+
+**Asked for:** found while looking at arXiv's HTML pages for the owner, who took both picks: the symbols a page shows, on
+every site, and cells that keep their place, as a change of its own before any reading of arXiv papers from HTML.
+
+**The cause.** Batch 240 dropped `<math>` with `<svg>`, as markup with no prose in it, and measured on pages with none. A
+run of empty cells was joined because layout tables are full of them.
+
+**Built.** `_math_text.py` is a table of what each MathML element means in one line. `_page_text` keeps the open parts of
+an equation on a stack beside the one it had, so what hides or drops an element does so inside an equation too. A part's
+text is cut as it closes, so nesting without end costs what one equation may hold.
+
+**Found on the way.** The separator between two cells was a `|` like any other until the text was tidied, so tidying
+rewrote a page's own: npm's documentation says `range1 || range2` and read `range1 | range2`. An absolute value at the
+start of a line would have lost its first bar, which is how it was seen.
+
+**And in the quote check**, which cleans held text of markup first and took `x<y ... z>w` for one long tag, so a genuine
+quote between the two was not found. Equations would have made that common. It was true of PDFs already.
+
+**One thing added to PT12 as it was put to the owner.** A row's first empty cells were to be dropped as before. A
+results table's corner is empty more often than not, and dropping it put every heading one column to the left of its
+numbers, so they are kept where a table has headings.
+
+**Checked.** The branch collects 14908 tests: 14837 passed, 68 skipped, and the same 3 failed as on `main` on that
+machine (named in the entry above). ruff, bandit with its count check and pip-audit found nothing. Each of 23 rules in
+the change was broken by hand: 19 failed a test, and the other four have one now.

@@ -9838,7 +9838,7 @@ Both tools, called as they are, on live pages and searches:
 - **A search row carried `published: null` on every result** (ddgs returns no date) and two flags
   that were almost always false: 361 of a result's 2,651 characters. Snippets were cut mid-word.
 
-### Decisions (PT1-PT10)
+### Decisions (PT1-PT12)
 
 | # | Decision |
 |---|---|
@@ -9852,6 +9852,8 @@ Both tools, called as they are, on live pages and searches:
 | **PT8** | **`fetch_url` and the scholar lookup send a descriptive User-Agent** naming the project and its public repository -- nothing about the user. Wikimedia's policy asks for one, and refused the default |
 | **PT9** | **A body that is not text, HTML or a PDF is refused with a reason**, as soon as its type or first bytes show it, and the reason says a shell command is the way to keep the file. A PDF is recognised by its magic bytes whatever its header claims |
 | **PT10** | **`web_search`: an empty search is an answer, a rate limit is reported at once, and a row carries only what it says.** `published` is gone, a truncation flag is present only when true (`arxiv_search`'s shape), and a cut snippet ends at a word with an ellipsis. Measured after: the same search's dead-field characters fell from 361 to 81 |
+| **PT11** | **An equation is read as the symbols the page displays, in one line, with their layout written out** (owner, 2026-12-24): `x^{2}`, `a_{i}`, `(a)/(b)`, `sqrt(x)`, on every site, from MathML's layout elements, up to 2,000 characters an equation. No attribute, no annotation and no part the page hides is read. Chosen over the TeX a page may carry beside an equation, which would need a rule for the sites whose TeX to use and another for the rest, and over the symbols with no layout, where a squared x and an `x2` read the same |
+| **PT12** | **An empty cell keeps its place** (owner, 2026-12-24), so a value stays under its heading: `Base \|  \| 65.3`. A row's first empty cells are kept in a table that has headings (`\| Accuracy \| Recall`, over a column of names) and dropped in one that has none, where they are a layout's spacers; the ones a row ends with are dropped |
 
 ### Built and measured (batch 240, 2026-11-07)
 
@@ -9892,7 +9894,39 @@ The three papers read the same on 7.3.1 and 7.4.2, and slightly better than on 6
 Llama 2 the letters are the same and only the spaces differ: 292 pairs of words are now apart that were run
 together, and 26 are joined that were apart. Encrypted, cut and broken files give the answers they gave.
 
+### Equations and empty cells (batch number set at merge: PT11, PT12)
+
+**Found on 2026-12-24** on arXiv's HTML pages. `<math>` was in the list of elements dropped whole, and a run of empty
+cells was joined into one separator:
+
+| on the page | before | now |
+|---|---|---|
+| a Dp-brane (with p = 3 for a 4-dim universe) | `a D-brane (with  for a -dim universe)` | `a Dp-brane (with p=3 for a 4-dim universe)` |
+| Ours, 91.2 written as maths, 70.1 | `Ours \| 70.1` | `Ours \| 91.2 \| 70.1` |
+| Base, an empty cell, 65.3 | `Base \| 65.3` | `Base \|  \| 65.3` |
+| an empty corner, Accuracy | `Accuracy`, over the names | `\| Accuracy` |
+
+The second is the one that matters: under the headings Model, Accuracy and Recall, the recall read as the accuracy.
+
+- **`tools/builtin/_math_text.py`** (new): one element's text from its children's, pure and total.
+- **`tools/builtin/_page_text.py`**: walks an equation with the stack it already keeps, so the rules for what is dropped
+  hold inside one. A dropped part leaves its place, so a fraction keeps two parts. An element that cannot be in an
+  equation ends one that was never closed, as a browser does.
+- **`strip_markup` in `core/reasoning/source_scoring.py`** takes a `<` for a tag only when a tag could follow it, and an
+  equation's `<` stands apart (`x < y`). The quote check and the similarity windows read held text through it, and it took
+  everything from a `<` to the next `>`: "p<0.05 and q>0.1" read "p 0.1", in a PDF's text too.
+- **A page's own `|` is text now.** The separator is a mark of the module's own until the prose is tidied; it was a `|`,
+  and a page's `range1 || range2` lost one.
+
+**Compared on 285 HTML files** found on the machine that built it, for the most part documentation of installed packages.
+261 read the same, character for character. In the other 24 a page's own `||` is kept, a separator has one space on each
+side, or an empty cell's separator at the end of a row is gone, and no word differs. None of them holds an equation, and
+arXiv could not be reached from there, so the equations are tested on markup written as arXiv's converter writes it.
+
 ### Gap register
+- **A cell that spans columns or rows still moves the ones after it** (`colspan`, `rowspan`): its text is given once.
+- **An equation set as a picture, or by a script after the page loads, is not read.** Wikipedia's is a picture, with
+  MathML beside it that its page hides.
 
 - **The furniture list is heuristic.** A class word like `menu` drops a menu, and would drop a
   page whose prose sat in a `menu` class. Each entry is measured against a real site, and the list
