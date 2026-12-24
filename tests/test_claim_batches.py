@@ -313,7 +313,7 @@ def harness(mocker, fake_storage, tmp_path, monkeypatch):
     mocker.patch("core.loop.registry.dispatch",
                  side_effect=lambda name, params, *a, **k: {
                      "url": params.get("url"), "content": PAGE})
-    mocker.patch("core.loop.registry.composed_url", return_value=None)
+    mocker.patch("core.loop.registry.url_question", return_value=None)
     saved = []
     real_save = orchestrator._save_resume_point
 
