@@ -38801,3 +38801,47 @@ One model under two unrelated names is not caught. Agreement is counted and not 
 describe studies' judges.
 
 The version is 0.3.65-b.2 (`evidence-rule`).
+
+## Batch (number set at merge) -- pyyaml and google-re2 move, so Python 3.15 installs from wheels (2026-12-24)
+
+**Asked for:** the owner asked whether Venastine runs on Python newer than 3.13. Of the 74 packages requirements.txt
+resolves to, two had no 3.15 wheel at their pins, so an install there built them from source, and google-re2's build needs
+a C++ toolchain, RE2 and Abseil. The owner asked for the two pins to move.
+
+**Built.** `pyyaml` 6.0.3 -> 6.0.5, in `requirements.txt` and the three installs of `deploy-demo.yml`. `google-re2`
+1.1.20251105 -> 1.1.20261208. Their rows in THIRD_PARTY_NOTICES.md, and the wheel list beside the google-re2 pin.
+Nothing else in the resolved set changes.
+
+**6.0.5 and not 6.0.4.** Both have 3.15 wheels. 6.0.4 rewrote how a merge key (`<<`) is resolved and 6.0.5 fixes what that
+broke. 6.0.5 was uploaded on 2026-12-15 UTC, so it is two weeks old, the owner's rule, on 2026-12-29. google-re2's release
+is from 2026-12-08.
+
+**What it costs.** google-re2 has no wheel for macOS 13 or 14 any more, on any Python, and none for Python 3.10, which is
+below this project's floor. An Apple silicon Mac on macOS 14 installed from wheels before and does not now. An Intel Mac
+already did not, because `cryptography>=50.0.2` has no wheel for one.
+
+**Measured again on the new google-re2**, on Python 3.11, 3.13 and 3.15 beside the old pin on 3.11, as the note at its pin
+asks:
+
+- `Options` still has `log_errors` and `max_mem`, 8 MiB by default. A compile error is `re2.error` with its reason as bytes,
+  and leaves 0 bytes on stderr with `log_errors` off against 171 with it on.
+- A backreference, a lookahead and a lookbehind are refused, and so is `"(" + "a|" * 5000 + "b){1000}"` as too large.
+- `(a+)+$` over 200,000 characters answers in about 0.1 ms, and a sibling thread keeps running through a search of 30
+  million characters as it did before: its longest stall was 18 to 20 ms on both.
+- `re2/__init__.py` is the same file in both releases, so `_assert_provenance` finds the module where it did.
+
+**pyyaml** gives the same result on every YAML file and every piece of frontmatter in the repository, on both versions,
+with both of its loaders.
+
+**Checked.** The full suite on Linux with `AGENT_WORKSPACE` unset and the new pins: 15006 passed, 71 skipped and 3 failed on
+Python 3.11.18 and on 3.14.6. The same 3 fail there on `main` with the old pins: two in `test_installers.py` and
+`test_a_memory_bomb_is_stopped_by_the_rlimit`. On 3.15.3 it was 14996 passed, 71 skipped and 13 failed: those 3, and 10 in
+`test_confine.py` because that Python had been installed in root's home, which the confined child, running as `nobody`,
+cannot read. With the same Python in a folder it can read, all 120 tests of that file pass. Each install took wheels only.
+ruff, bandit with its count check and pip-audit on all three requirements files are clean. Only this entry changed after
+those runs. gitleaks runs in CI.
+
+**Not done.** No Mac and no Windows was used: the wheels for both were resolved and not installed. Python 3.14 and 3.15 are
+not in the classifiers, the README's badge or CI, which is the owner's choice and was not asked for.
+
+The version is 0.3.66-b.1 (`claude-py315-pins`).

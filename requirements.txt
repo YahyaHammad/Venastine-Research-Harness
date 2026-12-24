@@ -57,7 +57,10 @@ sympy==1.14.0
 # 0.0.48 since batch 234: test_storage_e2e.py runs it for real.
 sqlmodel==0.0.48
 python-dotenv==1.2.4
-pyyaml==6.0.3
+# 6.0.5, with google-re2 below, for Python 3.15: the pins before them had no
+# wheel for it, so an install there built from source. Not 6.0.4, which has
+# one too: 6.0.5 fixes the merge-key (`<<`) regressions 6.0.4 brought.
+pyyaml==6.0.5
 # config.yaml, via config_schema.py. TWO YAML PARSERS IN ONE TREE IS
 # DELIBERATE -- do not "unify" them. pyyaml above parses agent/skill
 # frontmatter, where nothing is ever written back and ~70 tests pin the
@@ -194,9 +197,10 @@ mcp==2.3.0
 # harness hanging.
 #
 # EXACT, for the reason textual and mcp are exact. BSD-3-Clause; wheels
-# for cp310-cp314 on Windows (x64, x86, arm64), macOS 13-15 (arm64,
+# for cp311-cp315 on Windows (x64, x86, arm64), macOS 15 and newer (arm64,
 # x86_64) and manylinux_2_28 (x86_64, aarch64). There is NO wheel for musl
-# (Alpine) or glibc older than 2.28, where pip builds the sdist and needs a
+# (Alpine), glibc older than 2.28, or macOS 13 and 14 (1.1.20251105 had
+# those two, and nothing for 3.15), where pip builds the sdist and needs a
 # C++ toolchain and Abseil. Another package ships a module named `re2`
 # that falls back to `re`, which is why core/line_pattern.py refuses a
 # `re2` from any other distribution. What to re-measure when this moves:
@@ -204,7 +208,7 @@ mcp==2.3.0
 # still `re2.error` and still silent with `log_errors = False` (it writes
 # to stderr through Abseil otherwise, which paints over Textual); and the
 # wheel list above.
-google-re2==1.1.20251105
+google-re2==1.1.20261208
 
 # ROADMAP_v3 §49 slice 5a (SS57). AES-256-GCM for the harness-held secret
 # store, and scrypt is the stdlib's -- `hashlib` has the KDF and no cipher,
