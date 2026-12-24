@@ -104,6 +104,12 @@ class TestWhatAnAddressNames:
     def test_where_the_paper_itself_is(self, url, paper):
         assert paper_url(url) == paper
 
+    def test_surrounding_whitespace_does_not_corrupt_id_page_or_paper_url(self):
+        padded = f" {ABS}v2 "
+        assert arxiv_id_from_url(padded) == "2005.14165"
+        assert arxiv_page(padded) == "absv2"
+        assert paper_url(padded) == PDF + "v2"
+
 
 # ===========================================================================
 # ---- The run's copy is the page asked for ----------------------------------
@@ -308,6 +314,15 @@ class TestWhatTheRunRead:
         _hold(corpus, PDF, PAPER)
         assert corpus.reading(doi) == "full"
 
+    def test_reading_follows_an_alias_to_the_paper_without_resolved(self):
+        doi = "https://doi.org/10.48550/arXiv.2005.14165"
+        corpus = SourceCorpus()
+        _hold(corpus, ABS, ABSTRACT, requested=doi)
+        assert corpus.reading(doi) == "abstract"
+
+        _hold(corpus, PDF, PAPER)
+        assert corpus.reading(doi) == "full"
+
     def test_a_quote_the_abstract_page_lacks_is_unchecked(self):
         corpus = SourceCorpus()
         _hold(corpus, ABS, ABSTRACT)
@@ -386,6 +401,50 @@ class TestGettingThePaper:
         assert sorted(asked) == [PDF + "v2", "https://pub.example/1"]
         assert obtained == [ABS + "v2", "https://pub.example/1"]
         assert corpus.reading(ABS) == "full"
+
+    @pytest.mark.parametrize("cited", [
+        HTML,
+        "https://doi.org/10.48550/arXiv.2005.14165",
+    ])
+    def test_a_retry_of_a_redirect_to_the_abstract_fetches_the_pdf(
+            self, cited, http, mocker, monkeypatch):
+        import safety.policy_enforcement as policy
+        monkeypatch.setattr(
+            policy.socket, "getaddrinfo",
+            lambda host, port, *a, **kw: [(None, None, None, "",
+                                           ("93.184.216.34", 0))])
+        corpus = SourceCorpus()
+        _hold(corpus, ABS, ABSTRACT, requested=cited)
+        corpus.note_obtained("fetch_url", {"url": cited})
+        assert corpus.reading(cited) == "abstract"
+
+        http.respond(text=PAPER, url=PDF)
+        mocker.patch.object(
+            registry, "dispatch",
+            side_effect=lambda name, params, parent_run=None, **k: (
+                fetch_url.run(params, parent_run=parent_run)))
+
+        obtained = orchestrator._retry_fetches(
+            [{"url": cited}], corpus, "Pass 1")
+
+        assert len(http.requests) == 1
+        assert http.requests[0][0] == PDF
+        assert obtained == [cited]
+        assert corpus.reading(cited) == "full"
+
+    def test_a_retry_that_still_answers_with_the_abstract_is_not_obtained(
+            self, mocker):
+        mocker.patch.object(
+            registry, "dispatch",
+            return_value={"url": ABS, "content": ABSTRACT})
+        corpus = SourceCorpus()
+        _hold(corpus, ABS, ABSTRACT)
+
+        obtained = orchestrator._retry_fetches(
+            [{"url": ABS}], corpus, "Pass 1")
+
+        assert obtained == []
+        assert corpus.reading(ABS) == "abstract"
 
     def test_a_supplied_paper_replaces_the_abstract_page(self):
         corpus = SourceCorpus()

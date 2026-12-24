@@ -230,6 +230,12 @@ class TestAnyMarkup:
         assert _text("<div>One <math><mi>x</mi><p>Two</p><ul><li>Three</li>"
                      "</ul></div>") == "One x\n\nTwo\n\n- Three"
 
+    def test_an_unclosed_equation_ends_before_the_next_table_cell(self):
+        assert _text(
+            "<table><tr><th>A</th><th>B</th></tr>"
+            "<tr><td><math><mi>x</mi><td>99.2</tr></table>"
+        ) == "A | B\nx | 99.2"
+
     def test_a_line_break_inside_one_does_not_break_the_line(self):
         assert _text("<p>One <math><mtext>a<br>b</mtext></math> two</p>"
                      ) == "One ab two"
@@ -266,6 +272,30 @@ class TestACellKeepsItsPlace:
             "<td>Base</td><td></td><td>65.3</td>").split("\n")[1] == (
                 "Base |  | 65.3")
 
+    def test_pretty_printed_and_spaced_empty_cells_leave_no_marks(self):
+        pretty = _text(
+            "<table>\n  <tr>\n    <th>Model</th>\n    <th>Accuracy</th>\n"
+            "    <th>Recall</th>\n  </tr>\n  <tr>\n    <td>Base</td>\n"
+            "    <td></td>\n    <td>65.3</td>\n  </tr>\n</table>")
+        assert pretty == "Model | Accuracy | Recall\nBase |  | 65.3"
+        spaced = self._table("<th>A</th><th>B</th><th>C</th>",
+                             "<td>1</td><td> </td><td>3</td>")
+        assert spaced == "A | B | C\n1 |  | 3"
+        corners = _text("<table>\n<tr>\n<th></th>\n<th></th>\n<th>A</th>\n"
+                        "</tr>\n</table>")
+        assert corners == "|  | A"
+        eqn = _text(
+            "<table class='ltx_equation'>\n<tbody>\n<tr>\n"
+            "<td class='ltx_eqn_cell'></td>\n"
+            "<td>" + _math("<mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi>"
+                           "<mn>2</mn></msup>", "E=mc^2", "display='block'")
+            + "</td>\n<td class='ltx_eqn_cell'></td>\n<td>(1)</td>\n"
+            "</tr>\n</tbody>\n</table>")
+        assert eqn == "E=mc^{2} |  | (1)"
+        for out in (pretty, spaced, corners, eqn):
+            for mark in (_page_text._CELL, _page_text._FIRST_CELL):
+                assert mark not in out
+
     def test_a_cell_that_holds_only_a_picture(self):
         assert self._table("<td>a</td><td><img src='x'></td><td>b</td>"
                            ) == "a |  | b"
@@ -285,6 +315,13 @@ class TestACellKeepsItsPlace:
     def test_empty_cells_at_the_end_are_dropped(self):
         assert self._table("<th>A</th><th>B</th>",
                            "<td>1</td><td></td><td> </td>") == "A | B\n1"
+
+    def test_unclosed_rows_still_drop_trailing_empty_cells(self):
+        assert _text(
+            "<table><tr><th>A</th><th>B</th>"
+            "<tr><td>1</td><td></td>"
+            "<tr><td>2</td><td>3</td></table>"
+        ) == "A | B\n1\n2 | 3"
 
     def test_a_row_of_empty_cells_is_nothing(self):
         assert self._table("<th>A</th><th>B</th>", "<td></td><td></td>",
@@ -313,3 +350,11 @@ def test_the_marks_are_never_left_in_a_page():
                  "</tr></table>")
     for mark in (_page_text._CELL, _page_text._FIRST_CELL):
         assert mark not in text
+
+
+def test_long_space_runs_in_prose_stay_linear():
+    import time
+    raw = "a" + (" " * 50_000) + "b"
+    started = time.monotonic()
+    assert _page_text._prose(raw) == raw
+    assert time.monotonic() - started < 2

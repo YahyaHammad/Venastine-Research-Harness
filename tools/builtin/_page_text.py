@@ -134,7 +134,7 @@ _HEADING = {f"h{n}": n for n in range(1, 7)}
 #: Elements that cannot be part of an equation: one opening inside a `<math>`
 #: that was never closed ends it, as it does in a browser, so a page's prose
 #: is not read as symbols.
-_ENDS_MATH = _PARAGRAPH | _LINE | _HEADING.keys() | {"pre"}
+_ENDS_MATH = _PARAGRAPH | _LINE | _HEADING.keys() | {"pre", "td", "th"}
 _WORD_SPLIT = re.compile(r"[^a-z0-9]+")
 _SPACES = re.compile(r"[ \t\f\v\r\n]+")
 _MARKER = re.compile(r"\[L(\d+)\]")
@@ -425,6 +425,7 @@ class _Render(HTMLParser):
             self.lists.append(0 if tag == "ol" else None)
         elif tag == "tr":
             if self.tables:
+                self._trim_row()
                 self.tables[-1].cells = 0
                 self.tables[-1].filled = False
             self.out.append("\n")
@@ -456,6 +457,11 @@ class _Render(HTMLParser):
             elif table.headings:
                 self.out.append(_FIRST_CELL)
         table.cells += 1
+
+    def _trim_row(self):
+        """The empty cells a row ends with say nothing."""
+        while self.out and not self.out[-1].strip(" " + _CELL + _FIRST_CELL):
+            self.out.pop()
 
     def _equation_part(self):
         """The innermost open part of an equation closes: its text goes to
@@ -492,9 +498,7 @@ class _Render(HTMLParser):
                 self.out.append(f"[L{self.links[self.link]}]")
             self.link = None
         elif tag == "tr":
-            # The empty cells a row ends with say nothing.
-            while self.out and not self.out[-1].strip(" " + _CELL + _FIRST_CELL):
-                self.out.pop()
+            self._trim_row()
         elif tag in _PARAGRAPH:
             if tag == "table" and self.tables:
                 # What a table in a cell held, the cell holds.
@@ -541,7 +545,10 @@ def _prose(piece: str) -> str:
     text = re.sub(r"(?m)^(#+) {2,}", r"\1 ", text)
     # A cell whose text began a line of its own leaves its separator there.
     text = re.sub(f"(?m)^(?:{_CELL} *)+", "", text)
-    text = re.sub(f"(?<! ) *[{_CELL}{_FIRST_CELL}] *", " | ", text)
+    # Atomic-grouped spaces keep this linear on long space runs without
+    # letting a consumed space block the next consecutive cell mark.
+    text = re.sub(f"(?:(?<! )(?> +))?[{_CELL}{_FIRST_CELL}](?> *)", " | ",
+                  text)
     text = re.sub(r"(?m)^ (?=\| )|(?<= \|) $", "", text)
     text = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", text)
     return text.strip()

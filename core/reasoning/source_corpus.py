@@ -399,8 +399,10 @@ def arxiv_id_from_url(url: str) -> str | None:
     purpose this pipeline has: the corpus keys on it, and OpenAlex's DOI
     for `2005.14165v3` is `10.48550/arXiv.2005.14165`.
     """
+    if not isinstance(url, str):
+        return None
     try:
-        parts = urlsplit(url)
+        parts = urlsplit(url.strip())
     except ValueError:
         return None
     if parts.hostname is None or parts.hostname.lower() not in _ARXIV_HOSTS:
@@ -420,7 +422,7 @@ def arxiv_page(url: str) -> str:
     here knows the number of, so it is a page of its own."""
     if not isinstance(url, str) or not arxiv_id_from_url(url):
         return ""
-    match = _ARXIV_PATH_RE.match(urlsplit(url).path)
+    match = _ARXIV_PATH_RE.match(urlsplit(url.strip()).path)
     return (match.group("page") + (match.group("version") or "")).lower()
 
 
@@ -952,15 +954,36 @@ class SourceCorpus:
         document = self.documents.get(key)
         if document is None:
             # Asked for here and answered at another address.
-            answered = self.documents.get(
+            document = self.documents.get(
                 normalize_url(self.aliases.get(key, "")))
-            if answered is not None and answered.abstract_only():
-                return "abstract"
+        if document is None:
             return "full" if key in self.resolved else "none"
         if document.abstract_only():
             return "abstract"
         return {"web_search": "snippet",
                 "arxiv_search": "abstract"}.get(document.tool, "full")
+
+    def retry_url(self, url: str) -> str:
+        """The address to fetch on a retry of `url` (SO9): its PDF when
+        `url` is an arXiv abstract page, or when an earlier fetch of `url`
+        (e.g. a DOI or `/html/` link) answered with an arXiv abstract page."""
+        target = paper_url(url)
+        if target != url:
+            return target
+        key = normalize_url(url) if isinstance(url, str) else ""
+        with self._lock:
+            alias = self.aliases.get(key)
+            if alias:
+                resolved = paper_url(alias)
+                if resolved != alias:
+                    return resolved
+            document = self.documents.get(key)
+            if document is not None and document.abstract_only():
+                answered = document.main().url
+                resolved = paper_url(answered)
+                if resolved != answered:
+                    return resolved
+        return url
 
     # -- read ------------------------------------------------------------
 
