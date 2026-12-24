@@ -79,7 +79,7 @@ def blind(text: str | None) -> str:
     return _TIER_TAG.sub("", "\n".join(lines)).strip()
 
 
-def _load_run(run_id):
+def load_run(run_id):
     from core.reasoning.pipeline_storage import load_pipeline_run
     try:
         return load_pipeline_run(UUID(str(run_id)))
@@ -93,7 +93,7 @@ def answer_of(found: dict, arm: str, load=None) -> str | None:
     its run is gone from the store."""
     if arm not in study.RUN_ARMS:
         return found.get("answer") or ""
-    record = (load or _load_run)(found.get("run_id"))
+    record = (load or load_run)(found.get("run_id"))
     if record is None:
         return None
     return record.get("final_report") or ""
@@ -136,10 +136,19 @@ def _new_code(taken: set) -> str:
             return code
 
 
-def make_packet(st: study.Study, held_out: bool = False, load=None) -> str:
-    """Write the next grading packet and return what was written."""
+def make_packet(st: study.Study, held_out: bool = False, load=None,
+                sample: int | None = None) -> str:
+    """Write the next grading packet and return what was written.
+
+    `sample` is how many of the questions ready for one to put in it, chosen
+    at random here (ROADMAP_v3 §115, ME21), so that a person who grades a
+    part of what a model graded is not the one who picked the part."""
     state = study.load_state(st)
     cases, waiting, done = _cases_to_grade(st, state, held_out)
+    ready = len(cases)
+    if sample is not None and sample < ready:
+        chosen = set(secrets.SystemRandom().sample(range(ready), sample))
+        cases = [case for index, case in enumerate(cases) if index in chosen]
     if not cases:
         return (f"Study {st.name}: no case is ready for a packet"
                 + ("" if held_out else " outside the held-out half")
@@ -189,12 +198,18 @@ def make_packet(st: study.Study, held_out: bool = False, load=None) -> str:
             writer.writerow([code, case_id, *([""] * len(st.rubric)), ""])
     state["packets"].append({"number": number, "made_at": study.now(),
                              "held_out": held_out, "folder": folder.name,
-                             "key": key, "grades": {}, "graded_at": None})
+                             "key": key, "grades": {}, "graded_at": None,
+                             **({} if sample is None else
+                                {"sample": len(cases), "sampled_from": ready})})
     if any(case.held_out for case in cases):
         state["held_out_shown"].append({"at": study.now(), "what": "packet"})
     study.save_state(st, state)
     lines = [f"Study {st.name}: packet {number} written to {folder}, "
              f"{len(key)} answer(s) to {len(cases)} question(s)."]
+    if sample is not None:
+        lines.append(f"{len(cases)} of the {ready} question(s) ready for a packet, "
+                     "chosen at random." if len(cases) < ready else
+                     f"All {ready} question(s) ready for a packet are in it.")
     if done:
         lines.append(f"{done} case(s) graded already are not in it.")
     if waiting:
@@ -290,7 +305,7 @@ def read_grades(st: study.Study, path) -> str:
         for item_id, item in items.items():
             raw = values.get(item_id, "")
             if raw:
-                grades[item_id] = _on_scale(item, raw, f"{path}, row {line_no}, {item_id}")
+                grades[item_id] = on_scale(item, raw, f"{path}, row {line_no}, {item_id}")
         if values.get("note"):
             grades["note"] = values["note"]
         if not any(item_id in grades for item_id in items):
@@ -313,7 +328,7 @@ def read_grades(st: study.Study, path) -> str:
     return "\n".join(lines)
 
 
-def _on_scale(item: study.RubricItem, raw: str, where: str) -> str:
+def on_scale(item: study.RubricItem, raw: str, where: str) -> str:
     """`raw` as its scale spells it: the same text, ignoring case, or the
     same number however it is written ("2.0" is "2")."""
     for value in item.values:
@@ -345,8 +360,11 @@ def _latest_grades(state: dict) -> dict:
 
 
 def results(st: study.Study, held_out: bool = False, load=None) -> str:
-    """The grades and the spend, by arm. The held-out half only when
-    `held_out`, which is recorded."""
+    """The grades and the spend, by arm, and what a model that graded the
+    same answers said, on lines of its own (ROADMAP_v3 §115, ME21). The
+    held-out half only when `held_out`, which is recorded."""
+    from core.reasoning import study_judge
+
     state = study.load_state(st)
     shown_before = list(state["held_out_shown"])
     if held_out:
@@ -364,6 +382,7 @@ def results(st: study.Study, held_out: bool = False, load=None) -> str:
         lines += ["", f"{title} ({len(cases)}):"]
         for arm in st.arms:
             lines += _arm_lines(st, state, grades, cases, arm, load)
+        lines += study_judge.result_lines(st, state, grades, cases, load)
     hidden = sum(1 for case in st.cases if case.held_out)
     if hidden and not held_out:
         times = len(shown_before)
@@ -377,6 +396,16 @@ def results(st: study.Study, held_out: bool = False, load=None) -> str:
     return "\n".join(lines)
 
 
+def counted(item: study.RubricItem, given: list) -> str:
+    """How often each answer of a question's scale was given, and the mean of
+    a numeric one."""
+    text = (", ".join(f"{value} {given.count(value)}" for value in item.values)
+            + f" (of {len(given)})")
+    if item.numeric:
+        text += f"; mean {sum(float(value) for value in given) / len(given):.2f}"
+    return text
+
+
 def _arm_lines(st, state, grades, cases, arm, load) -> list:
     done = [case for case in cases if study.is_complete(state, case.id, arm)]
     graded = [grades[study.cell_key(case.id, arm)] for case in done
@@ -386,18 +415,13 @@ def _arm_lines(st, state, grades, cases, arm, load) -> list:
              + (f", {apart} not applicable." if apart else ".")]
     for item in st.rubric:
         given = [g[item.id] for g in graded if item.id in g]
-        if not given:
-            continue
-        counts = ", ".join(f"{value} {given.count(value)}" for value in item.values)
-        mean = ""
-        if item.numeric:
-            mean = f"; mean {sum(float(v) for v in given) / len(given):.2f}"
-        lines.append(f"    {item.id}: {counts} (of {len(given)}){mean}")
+        if given:
+            lines.append(f"    {item.id}: {counted(item, given)}")
     spends = []
     for case in done:
         found = study.cell(state, case.id, arm)
         if arm in study.RUN_ARMS:
-            record = (load or _load_run)(found.get("run_id"))
+            record = (load or load_run)(found.get("run_id"))
             if record is not None:
                 spends.append(study.spent(record.get("usage"))[0])
         else:
@@ -467,8 +491,8 @@ def _same_passes_line(state, done, arm, load) -> list:
     for case in done:
         found = study.cell(state, case.id, arm)
         parent = study.cell(state, case.id, study.PIPELINE) or {}
-        ran = (load or _load_run)(found.get("run_id"))
-        full = (load or _load_run)(parent.get("run_id"))
+        ran = (load or load_run)(found.get("run_id"))
+        full = (load or load_run)(parent.get("run_id"))
         if ran is None or full is None:
             continue
         after = found.get("after_stage")
@@ -502,4 +526,5 @@ def _day(stamp) -> str:
 
 
 __all__ = ["APPENDED_HEADINGS", "GRADES_FILE", "NO_ANSWER", "PACKET_README",
-           "answer_of", "blind", "make_packet", "read_grades", "results"]
+           "answer_of", "blind", "counted", "load_run", "make_packet", "on_scale",
+           "read_grades", "results"]

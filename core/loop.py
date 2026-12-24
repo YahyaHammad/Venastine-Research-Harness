@@ -2831,6 +2831,9 @@ class RunAgentLoop:
             _callable_only, _granted = advertisement_facts(authorization)
             system_prompt = system_prompts.pass_prompt(
                 pass_id, callable_only=_callable_only, granted=_granted,
+                # §115 (ME19): only where a pass runs restricted, so every
+                # pass of the pipeline is built by the call it always was.
+                **({} if context is None else {"context": context}),
                 **_pass_addition(authorization, pass_id))
             response = None
             for event in RunAgentLoop._run(
