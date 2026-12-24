@@ -193,6 +193,17 @@ class TestAQuoteAroundOne:
     def test_a_tag_is_still_a_tag(self, text, left):
         assert source_scoring.strip_markup(text) == left
 
+    def test_less_equal_and_double_less_stay_unsplit(self):
+        assert _eq("<mi>x</mi><mo>&lt;=</mo><mi>y</mi>") == "x<=y"
+        assert _eq("<mi>x</mi><mo>&lt;&lt;</mo><mi>y</mi>") == "x << y"
+        page = ("<p>For " + _math("<mi>x</mi><mo>&lt;&lt;</mo><mi>y</mi>")
+                + " and " + _math("<mi>a</mi><mo>&lt;=</mo><mi>b</mi>")
+                + " with " + _math("<mi>z</mi><mo>></mo><mn>0</mn>")
+                + ".</p>")
+        text = _text(page)
+        assert text == "For x << y and a<=b with z>0."
+        assert source_scoring.strip_markup(text) == text
+
 
 class TestAnyMarkup:
 
@@ -295,6 +306,17 @@ class TestACellKeepsItsPlace:
         for out in (pretty, spaced, corners, eqn):
             for mark in (_page_text._CELL, _page_text._FIRST_CELL):
                 assert mark not in out
+
+    def test_nbsp_empty_cells_and_trailing_spacers(self):
+        assert self._table("<th>A</th><th>B</th><th>C</th>",
+                           "<td>1</td><td>&nbsp;</td><td>3</td>"
+                           ) == "A | B | C\n1 |  | 3"
+        assert self._table("<th>A</th><th>B</th>",
+                           "<td>1</td><td>&nbsp;</td>") == "A | B\n1"
+        assert self._table("<th>&nbsp;</th><th>&nbsp;</th><th>A</th>"
+                           ) == "|  | A"
+        assert self._table("<td>&nbsp;</td><td>Story</td><td>42</td>"
+                           ) == "Story | 42"
 
     def test_a_cell_that_holds_only_a_picture(self):
         assert self._table("<td>a</td><td><img src='x'></td><td>b</td>"

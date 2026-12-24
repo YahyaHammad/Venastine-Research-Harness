@@ -110,6 +110,19 @@ class TestWhatAnAddressNames:
         assert arxiv_page(padded) == "absv2"
         assert paper_url(padded) == PDF + "v2"
 
+    def test_a_trailing_slash_on_a_paper_url_is_still_the_paper(self):
+        assert (arxiv_id_from_url(HTML + "v1/"), arxiv_page(HTML + "v1/"),
+                normalize_url(HTML + "v1/")) == ("2005.14165", "htmlv1", ABS)
+        assert (arxiv_id_from_url(ABS + "/"), arxiv_page(ABS + "/"),
+                normalize_url(ABS + "/")) == ("2005.14165", "abs", ABS)
+        old_html = "https://arxiv.org/html/hep-th/0609169/"
+        assert (arxiv_id_from_url(old_html), arxiv_page(old_html)
+                ) == ("hep-th/0609169", "html")
+        for bad in (PDF + ".pdf/", "https://arxiv.org/abs/",
+                    HTML + "v1//"):
+            assert arxiv_id_from_url(bad) is None
+            assert arxiv_page(bad) == ""
+
 
 # ===========================================================================
 # ---- The run's copy is the page asked for ----------------------------------

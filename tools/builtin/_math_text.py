@@ -37,7 +37,7 @@ TOKENS = frozenset({"mi", "mn", "mo", "ms", "mtext"})
 _APPLY = "\u2061"
 _INVISIBLE = dict.fromkeys(map(ord, "\u2062\u2063\u2064"))
 _SPACES = re.compile(r"[ \t\f\v\r\n\u00a0]+")
-_LESS = re.compile(r" ?< ?")
+_LESS = re.compile(r" ?(?<!<)((?><+))(?=[a-zA-Z/!?])")
 _LAST_WORD = re.compile(r"[^\W\d_]+$")
 _FIRST_WORD = re.compile(r"[^\W\d_]+")
 _PRIMES = re.compile("['\u2032\u2033\u2034\u2057]+")
@@ -172,8 +172,9 @@ def element(tag: str, children: list, tags: list | None = None) -> str:
 def finished(text: str) -> str:
     """A whole equation's text, tidied and cut at MAX_CHARS.
 
-    A `<` stands apart from what follows it: `x<y` reads as the start of a
-    tag to a reader of text that may hold markup, as the quote check is."""
+    A `<` stands apart from a tag-opening character after it: `x<y` reads as
+    the start of a tag to a reader of text that may hold markup, as the quote
+    check is, while `<=` and `<<` stay unsplit."""
     text = _SPACES.sub(" ", text.replace(_APPLY, " "))
-    text = _LESS.sub(" < ", text).strip()
+    text = _LESS.sub(r" \1 ", text).strip()
     return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + CUT

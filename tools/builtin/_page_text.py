@@ -136,7 +136,7 @@ _HEADING = {f"h{n}": n for n in range(1, 7)}
 #: is not read as symbols.
 _ENDS_MATH = _PARAGRAPH | _LINE | _HEADING.keys() | {"pre", "td", "th"}
 _WORD_SPLIT = re.compile(r"[^a-z0-9]+")
-_SPACES = re.compile(r"[ \t\f\v\r\n]+")
+_SPACES = re.compile(r"[ \t\f\v\r\n\u00a0]+")
 _MARKER = re.compile(r"\[L(\d+)\]")
 _LIST_ITEM = re.compile(r"^( *)(- |\d+\. )")
 

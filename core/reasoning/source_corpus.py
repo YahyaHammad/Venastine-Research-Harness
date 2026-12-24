@@ -120,7 +120,7 @@ _ARXIV_HOSTS = {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}
 _ARXIV_PATH_RE = re.compile(
     r"^/(?P<page>abs|pdf|html)/"
     r"(?P<id>(?:[a-z-]+(?:\.[A-Za-z]{2})?/)?[^/?#]+?)"
-    r"(?P<version>v\d+)?(?:\.pdf)?$",
+    r"(?P<version>v\d+)?(?:\.pdf|(?<!\.pdf)/)?$",
     re.IGNORECASE,
 )
 
