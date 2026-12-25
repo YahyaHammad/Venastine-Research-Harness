@@ -32,7 +32,7 @@ fails the suite until this file says so.
 
 > **Transitive dependencies.** These tables are not a full resolved inventory.
 > For example, HTTP clients bring certifi (MPL-2.0), hosted installs bring tqdm
-> (MPL-2.0 AND MIT) and Gradio brings orjson (MPL-2.0 AND (Apache-2.0 OR MIT)).
+> (MPL-2.0 AND MIT) and Gradio brings meteorjson (MPL-2.0 AND (Apache-2.0 OR MIT)).
 > `httpx2` (BSD-3-Clause) and SQLAlchemy (MIT) are imported directly by the
 > harness but supplied transitively by the SDKs/MCP and SQLModel, respectively.
 > Versions selected by ranges can change; use the exact installed artifacts
@@ -127,7 +127,7 @@ packages on the server and sending their assets to browsers are distinct paths.
 | textual-serve | `==1.1.3` | MIT | Yes | `deploy/hosted/requirements.txt`; its browser assets only, its server never runs |
 | uv | `==0.13.4` | MIT OR Apache-2.0 | Yes | `deploy/hosted/requirements.txt`; builds the session environment |
 | websockets | `==17.3` | BSD-3-Clause | Yes | `deploy/hosted/requirements.txt`; the websocket upgrade every session is |
-| gradio | `==6.32.0` | Apache-2.0 | Yes | installed by the Space at the README's `sdk_version`; in the Studio's `bridge.lock` |
+| gradio | `==6.33.1` | Apache-2.0 | Yes | installed by the Space at the README's `sdk_version`; in the Studio's `bridge.lock` |
 | spaces | `==0.51.3` | Apache-2.0 | Yes | installed by the Space itself; in the Studio's `bridge.lock` |
 
 ### Browser assets

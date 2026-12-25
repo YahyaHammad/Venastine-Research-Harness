@@ -435,8 +435,9 @@ timeout must outlive the linger, and a test holds the two together. **ModelScope
 (`--platform modelscope`): it has no fine-grained tokens and no trusted CI. `--unverified` skips the
 gate for a private test deploy and the workflow never passes it. Audit findings are accepted only BY
 ID in `deploy_demo.ACCEPTED`, each entry applying only while its version is pinned -- pillow 12.3.0
-is the first, held there by Gradio's `pillow<13`, with one entry per triage (35 IDs in
+was the first, held there by Gradio's `pillow<13`, with one entry per triage (35 IDs in
 batch 169, two in batch 175, one each in batches 192 and 210), so a new advisory refuses until someone reads it.
+Batch 262 emptied the list, and since 2026-12-25 it holds one ID for pillow 13.0.0, until the fixed release.
 **An accepted version stays the bridge's** (batch 201): `test_no_accepted_version_is_one_the_harness_can_install`
 walks what `requirements.txt` installs and fails on any accepted version nothing on the way refuses.
 The harness reached pillow through matplotlib, floored at 13.0.0 for that reason, until batch 212
