@@ -118,7 +118,8 @@ def _at(children: list, index: int) -> str:
 def _multiscripts(children: list, tags: list) -> str:
     """A base with scripts after it, and before it past `mprescripts`."""
     before, after = "", ""
-    parts = list(zip(children[1:], tags[1:]))
+    parts = [(child, tags[n] if n < len(tags) else "")
+             for n, child in enumerate(children[1:], start=1)]
     split = next((n for n, (_, tag) in enumerate(parts)
                   if tag == "mprescripts"), len(parts))
     for side, group in (("after", parts[:split]),
