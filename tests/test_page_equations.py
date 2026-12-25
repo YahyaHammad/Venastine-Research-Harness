@@ -97,6 +97,15 @@ class TestWhatAnEquationReadsAs:
     def test_its_layout_is_written_out(self, inner, text):
         assert _eq(inner) == text
 
+    @pytest.mark.parametrize("tags", [None, ["mi", "mi"]])
+    def test_multiscripts_keep_scripts_without_full_tags(self, tags):
+        assert _math_text.element("mmultiscripts", ["C", "i", "j"], tags) == "C_{i}^{j}"
+
+    def test_multiscripts_keep_prescripts_with_short_tags(self):
+        children = ["C", "i", "j", "", "6", "14"]
+        tags = ["mi", "mi", "mi", "mprescripts"]
+        assert _math_text.element("mmultiscripts", children, tags) == "_{6}^{14}C_{i}^{j}"
+
     def test_a_display_equation_in_its_table(self):
         """arXiv sets a numbered equation in a table of its own."""
         text = _text(

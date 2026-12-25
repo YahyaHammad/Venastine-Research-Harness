@@ -23,7 +23,7 @@ other name.
 | **`_denial_reason(composed=)`** | `test_headless_it_is_refused_and_told_to_use_https` | `asked=`, the `Question` |
 | **`fetch_url` and `_robots` ask `permitted_addresses`** | `test_the_address_checked_is_the_address_used`, `test_robots_txt_goes_to_the_address_it_checked` | UP8. It returns `(refusal, addresses)`. A test that stubs the check stubs that name; `fetch_url.is_url_permitted` still guards a held page and the link filter |
 | **Real httpx stubbed at `httpx.stream`** | `test_real_httpx_reports_the_url_that_answered`, `test_real_httpx_a_503_robots_txt_refuses_and_a_404_allows` | A pinned request opens a client of its own. Replace `HTTPTransport.handle_request`, and read the site from the Host header: the URL there names the address |
-| **15379 tests** | `test_the_documented_count_is_the_real_one` | 44 more: `test_pinned_address.py`'s 27 and 17 in `test_url_supply.py` |
+| **15382 tests** | `test_the_documented_count_is_the_real_one` | 44 more: `test_pinned_address.py`'s 27 and 17 in `test_url_supply.py` |
 
 ## Ten findings from a review, checked and fixed (batch number set at merge)
 
@@ -45,7 +45,7 @@ other name.
 | **A name-level grant of a sign-off-only tool with nobody there** | `test_a_SIGNOFF_ONLY_tool_in_a_HEADLESS_grant_is_not_covered` | R13. Enforcement agrees with what is advertised |
 | **404 counts as private anywhere** | `test_not_found_is_private_only_at_the_platforms_own_address`, `test_the_answer_from_before_the_app_listens_is_not_kept` | HD7. A gate built in a test takes `not_found_is_private=True` for a Space's 404 |
 | **The hosted pages framed by any site** | `test_only_the_platforms_own_site_may_frame_it` | The landing page, the terminal's and the notices say `frame-ancestors` and `no-store`, as the sign-in page does |
-| **15335 tests** | `test_the_documented_count_is_the_real_one` | 79 more, in the files above and in `test_installers.py`, `test_scholar.py`, `test_config_update.py` and `test_mcp_client.py` |
+| **15338 tests** | `test_the_documented_count_is_the_real_one` | 79 more, in the files above and in `test_installers.py`, `test_scholar.py`, `test_config_update.py` and `test_mcp_client.py` |
 
 ## An equation is read, and an empty cell keeps its place (batch number set at merge, ROADMAP_v3 §92)
 
