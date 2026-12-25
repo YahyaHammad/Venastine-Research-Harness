@@ -8,6 +8,7 @@ keys it signs in with, and the containers its tools are split over.
 
 import json
 import os
+import types
 
 import pytest
 
@@ -596,6 +597,50 @@ class TestKeys:
     def test_the_panel_offers_each_key(self, keyed):
         assert plugin_commands.completions("key words ") == [
             ("plugin key words api_key", "Your key for the test.")]
+
+
+class TestBothShellsAsk:
+    """`/plugin key` through each shell's own handler, so neither lends it a
+    prompt that shows what is typed or that never answers."""
+
+    def test_the_cli_reads_it_masked(self, keyed, capsys):
+        import cli_commands
+
+        typed = [MASTER, KEY]
+        session = types.SimpleNamespace(
+            ask=pytest.fail, ask_masked=lambda prompt: typed.pop(0))
+        cli_commands._cmd_plugin(session, "key words api_key")
+        out = capsys.readouterr().out
+        assert "Your key for the test." in out and "Kept api_key" in out
+        assert KEY not in out and MASTER not in out
+        assert call({})["keys"] == {"api_key": KEY}
+
+    def test_an_interrupted_cli_prompt_keeps_nothing(self, keyed, capsys):
+        import cli_commands
+
+        def interrupted(prompt):
+            raise KeyboardInterrupt
+
+        cli_commands._cmd_plugin(types.SimpleNamespace(
+            ask=pytest.fail, ask_masked=interrupted), "key words api_key")
+        assert "nothing was kept" in capsys.readouterr().out
+
+    def test_the_tui_asks_from_a_worker_with_the_masked_screen(self, keyed):
+        from tui import app
+
+        typed, said, workers = [MASTER, KEY], [], []
+        fake = types.SimpleNamespace(
+            _transcript=types.SimpleNamespace(write_system=said.append,
+                                              write_error=said.append),
+            call_from_thread=lambda write, line: write(line),
+            ask_secret_blocking=lambda title, body, label: typed.pop(0),
+            run_worker=lambda work, **kwargs: workers.append((work, kwargs)))
+        app._cmd_plugin(fake, "key words api_key")
+        ((work, kwargs),) = workers
+        assert kwargs["thread"] is True and said == []
+        work()
+        assert "Kept api_key" in said[-1] and KEY not in " ".join(said)
+        assert call({})["keys"] == {"api_key": KEY}
 
 
 class TestAServersKey:

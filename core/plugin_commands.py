@@ -1013,8 +1013,8 @@ def _uninstall(rest: str, shell: Shell) -> None:
     if purge:
         for entry in plugin_credentials.purge(record, keys):
             shell.out(f"Its key {entry} is still in the secrets store, which "
-                      f"is locked. /secrets delete {entry} removes it, or "
-                      f"--secrets delete {entry} from a terminal.")
+                      f"is locked. /secrets delete {entry} removes it, or in "
+                      f"a terminal, --secrets delete {entry}.")
         shell.out(f"Uninstalled {record.id}, with its settings, whether its "
                   f"tools asked first, and what each project granted them "
                   f"or turned off.")
