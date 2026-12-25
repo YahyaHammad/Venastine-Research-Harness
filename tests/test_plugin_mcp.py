@@ -378,6 +378,16 @@ class TestTheMcpJson:
     def test_the_reader_is_strict(self, text, why):
         assert why in self._problems(text)
 
+    def test_the_depth_is_counted_and_not_the_interpreters(self):
+        """Python 3.14's json reads 100,000 levels, so its RecursionError
+        was no bound there. Brackets in a string are text."""
+        most = plugin_format.MAX_JSON_DEPTH
+        assert "must be an object" in self._problems("[" * most + "]" * most)
+        assert "too deeply" in self._problems(
+            "[" * (most + 1) + "]" * (most + 1))
+        assert "must be an object" in self._problems(
+            json.dumps(['\\"' + "[" * 200]))
+
     @pytest.mark.parametrize("key, value", [
         ("url", "https://example.com/mcp"), ("headers", {"A": "b"})])
     def test_a_remote_server_is_deferred_not_refused_for_good(self, key, value):

@@ -884,6 +884,22 @@ class McpServer:
         return shlex.join(["python", "-m", self.module, *self.args])
 
 
+#: How deep mcp.json may nest. Counted here because how deep `json` can read
+#: is the interpreter's business: 3.13 gives up at some thousands of levels
+#: and 3.14 reads 100,000, which nothing after it can walk.
+MAX_JSON_DEPTH = 100
+_JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
+def _nests_too_deeply(text: str) -> bool:
+    depth = 0
+    for match in re.finditer(r"[\[\]{}]", _JSON_STRING.sub("", text)):
+        depth += 1 if match.group() in "[{" else -1
+        if depth > MAX_JSON_DEPTH:
+            return True
+    return False
+
+
 def _strict_json(text: str):
     """`json.loads`, refusing what the user tier's reader lets through: a
     repeated key (a reviewer sees the first, a loader keeps the last, as
@@ -918,11 +934,12 @@ def parse_mcp_json(text: str, plugin: str) -> tuple:
     read before its trust modal, by the rule the manifest has: every key
     known, every field typed, every problem reported.
     """
+    if _nests_too_deeply(text):
+        raise PluginFormatError(
+            [f"{MCP_JSON} nests too deeply to read: over {MAX_JSON_DEPTH} "
+             f"levels"])
     try:
         data = _strict_json(text)
-    except RecursionError:
-        raise PluginFormatError(
-            [f"{MCP_JSON} nests too deeply to read"]) from None
     except ValueError as exc:
         if isinstance(exc, json.JSONDecodeError):
             why = f"{exc.msg} (line {exc.lineno}, column {exc.colno})"
