@@ -1,5 +1,9 @@
 # DEVLOG — Implementation Notes for Built Roadmap Sections
 
+> **Closed at pull request #394, and kept whole.** Every pull request opened after it records its decisions in a file of
+> its own, `docs/devlog/<GitHub username>/<short-name>.md` (`docs/CONTRIBUTING.md`, *The devlog entry*). One opened
+> before it still adds its entry here. "DEVLOG batch N" anywhere in the repository means an entry below.
+
 **Purpose of this document:** a complete account of what was implemented for each built ROADMAP section, what was followed verbatim, what was deviated from and why, and what was discovered during testing that the original spec did not anticipate. Companion to **ARCHITECTURE.md** (which describes the production code shape) and **ROADMAP.md** (which still holds the original specifications) — read both alongside this file.
 
 Section numbers below match ROADMAP.md's section numbers exactly. When a section is implemented, its corresponding ROADMAP.md entry gets a short "Built" subsection pointing here for full detail, and ARCHITECTURE.md gets a §4.N file-contract entry for any new file(s) created.
