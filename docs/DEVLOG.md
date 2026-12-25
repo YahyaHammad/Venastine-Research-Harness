@@ -38959,7 +38959,7 @@ login gateways that name the machine behind them there.
 
 **A default research run is unchanged**: `test_shipped_run.py` finds no part moved.
 
-**Checked.** The branch collects 15335 tests. On the machine that built it, the same three fail as on `main` there: two
+**Checked.** The branch collects 15338 tests. On the machine that built it, the same three fail as on `main` there: two
 in `test_installers.py`, whose cut-down PATH finds no `rm`, and `test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff,
 bandit with its count check and pip-audit found nothing. The changed tests were run against `main`'s code: every new
 rule has one that fails there.

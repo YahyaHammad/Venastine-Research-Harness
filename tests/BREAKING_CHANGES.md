@@ -35,7 +35,7 @@ other name.
 | **A name-level grant of a sign-off-only tool with nobody there** | `test_a_SIGNOFF_ONLY_tool_in_a_HEADLESS_grant_is_not_covered` | R13. Enforcement agrees with what is advertised |
 | **404 counts as private anywhere** | `test_not_found_is_private_only_at_the_platforms_own_address`, `test_the_answer_from_before_the_app_listens_is_not_kept` | HD7. A gate built in a test takes `not_found_is_private=True` for a Space's 404 |
 | **The hosted pages framed by any site** | `test_only_the_platforms_own_site_may_frame_it` | The landing page, the terminal's and the notices say `frame-ancestors` and `no-store`, as the sign-in page does |
-| **15335 tests** | `test_the_documented_count_is_the_real_one` | 79 more, in the files above and in `test_installers.py`, `test_scholar.py`, `test_config_update.py` and `test_mcp_client.py` |
+| **15338 tests** | `test_the_documented_count_is_the_real_one` | 79 more, in the files above and in `test_installers.py`, `test_scholar.py`, `test_config_update.py` and `test_mcp_client.py` |
 
 ## An equation is read, and an empty cell keeps its place (batch number set at merge, ROADMAP_v3 §92)
 
