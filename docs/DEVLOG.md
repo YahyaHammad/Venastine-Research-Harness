@@ -38917,6 +38917,84 @@ one on 3.13 does.
 **Checked.** With `main`'s batches merged in, the tree collects 15244 tests. Python 3.14 is run by the pull request's
 own check and not on the machine that made this change.
 
+## Batch (number set at merge) -- the cloud install line, Python 3.14 in the npm launcher, and ten findings checked (2026-12-24)
+
+**Asked for:** the owner, three things on one branch: the install line of `.agents/environment.json` that edited the
+person's own `~/.bashrc`, `python3.14` in the npm launcher, and a list of ten findings from another review, each to be
+checked against the code first and fixed only where it held.
+
+**The install line** no longer touches the home folder. Nothing after it reads `~/.bashrc`: every command in the line
+runs in the shell the line is given.
+
+**The launcher** looks for 3.14 before 3.13, on Windows too, and a test holds its versions to `install.sh`'s.
+
+**What held, and what was built for it.** Each has a test that failed on `main`.
+
+- *A branch started with no sources.* A knock-out or trial arm continues another run past the passes that read, and the
+  block that reads their pages back was the resume's alone. It is both's now (ME6).
+- *The trust prompt* printed a project's files as they came and read each whole to show a few lines. It shows every
+  character that a terminal would act on or draw nothing for, and reads a bounded part. Shown and not removed, unlike an
+  approval's text: `for_display` drops a sequence whole, and here what is dropped is what was to be judged.
+- *A `/config` restart* repeated `--preset` and `--trust-project`. The first wrote the old preset over the change the
+  restart was for.
+- *`--preset` was written before some refusals.* CP9 says a refused command line writes nothing; four checks of the
+  mode's arguments and two of the folders sat below the write. The arguments are checked first now, and the write is last.
+- *The SSH targets file* takes the mode the stores beside it have.
+- *Two MCP servers that compose one tool name*: the user's own registers first, where the alphabet decided.
+- *A severity outside 0 to 1* is asked again, and `authority_full_credit` cannot be 0.
+- *A sign-off for a blocking spawn* no longer answers for a background one, whose notice asks for more.
+- *The hosted app's* privacy check takes a 404 only where it can mean private, its pages may be framed only by the
+  platform, and neither is stored.
+- *Smaller ones*: a call without an id, a grant by name with nobody there, a host field that held an address or a port,
+  a locked secrets store on a save or a delete, a cut error detail, a DOI that climbed out of its record, and a merge
+  that only filled preset keys. No shell reaches the first two, the locked store or the merge today.
+
+**What did not need a change**: an address counts as supplied without its scheme (UP1, the owner's choice), and
+`safety/policy_enforcement.py` already records the limit of its own check. Both are put to the owner again rather than
+changed here.
+
+**Considered and not done.** Capping a project file's size outright would have refused a long `AGENTS.md` that loads
+today, so only the prompt's read is bounded. Refusing a `/` or a `:` in an SSH user name as well would have refused
+login gateways that name the machine behind them there.
+
+**A default research run is unchanged**: `test_shipped_run.py` finds no part moved.
+
+**Checked.** The branch collects 15338 tests. On the machine that built it, the same three fail as on `main` there: two
+in `test_installers.py`, whose cut-down PATH finds no `rm`, and `test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff,
+bandit with its count check and pip-audit found nothing. The changed tests were run against `main`'s code: every new
+rule has one that fails there.
+
+## Batch (number set at merge) -- http for an https address asks, and a request goes to the address checked (ROADMAP_v3 §148, UP7 and UP8) (2026-12-24)
+
+**Asked for:** the owner, after the batch above put both to them with their alternatives. They took the recommended
+answer to each: ask when the model wants http for an address that was given with https, and connect only to the address
+the URL policy checked, in a pull request of its own.
+
+**UP7.** `needle` drops the scheme before it looks an address up, so http and https matched alike. `question` now reads
+back from each place that holds the address to the scheme it was written with. One place that gave it with http, or with
+no scheme, is enough to run unasked, so a person who types `example.org/a` is not asked about either.
+
+**UP8.** The check looked a name up, and httpx then looked it up again. DEVLOG's table for the URL policy rejected
+connecting to the checked address, because it "fights SNI and certificate verification". That was right for a `Host`
+header alone. httpx documents an extension that names the host for TLS, and httpcore checks the certificate against
+that name, so nothing about the check is the harness's own code. The tests hold it to that with a server on this
+machine: the site's certificate is accepted, another site's is refused, and so is one for the address.
+
+*The rewrite is in the transport.* Put in the URL given to the client, the address would have become the base of a
+relative redirect, the URL in an error and the source a claim is credited to.
+
+*Several addresses* are tried in the resolver's order, and only when a connection fails, as a connection by name does.
+A request that was sent is never sent again.
+
+*Behind a proxy* nothing is pinned. httpx reads the environment's proxies only when it is given no transport, so a
+pinned request would have gone round the person's proxy, and a proxy that decides by name would have been handed an
+address.
+
+**Considered and not done.** Fetching the https address instead of asking would have fetched something the model did
+not ask for. Asking about a site's redirect from https to http would need a question in the middle of a fetch.
+
+**A default research run is unchanged**: `test_shipped_run.py` finds no part moved.
+
 ## Batch (number set at merge) -- the demo's Gradio moves to 6.33.1, off orjson (2026-12-24)
 
 **Asked for:** the owner, after hearing that the demo had refused every deploy since 0.3.53 on 2026-12-22: move Gradio,
@@ -38933,13 +39011,20 @@ record say so.
 the bridge has none of. 6.33.1 is nine days old, short of the owner's usual two weeks, and is taken early because the
 deploys wait on it. meteorjson 3.13.0 is fifteen.
 
-**Left to the owner:** pillow. `ACCEPTED` is still empty, so the audit still stops on it and nothing deploys from this
-change alone.
+**pillow, the owner's call (2026-12-25).** The fixed release is planned for January 2, and until something deploys the
+demo keeps the orjson this change removes. So one finding is accepted by its ID, for pillow 13.0.0 alone: `ACCEPTED`'s
+reason says what was read. Nothing the bridge installs calls the part of pillow it is about, and a crafted image sent to a
+running bridge was never opened. The bridge's set is resolved again at each deploy, so the fixed release arrives without a
+change, and the run then calls the entry stale.
+
+**Considered and not done for it.** Waiting kept the older package up for at least nine more days. Pinning pillow back is
+no way out: 12.3.0 has the advisories 13.0.0 fixed.
 
 **Measured**, on Python 3.12 Linux:
 
 - **What installs.** The bridge's set (72 packages) and the Space's own line (112) resolve with 6.33.1 in them. Beside
-  Gradio, only orjson changes, for meteorjson. pip-audit 2.10.1 finds one thing in each, pillow's.
+  Gradio, only orjson changes, for meteorjson. pip-audit 2.10.1 finds one thing in each, pillow's, and with
+  that accepted both platforms' bundles pass the deploy's own audit.
 - **Gradio's own diff.** `gr.Server` gains one optional argument, `trusted_origins`, and Gradio now drops the cookies of a
   request another site's page makes. The bridge sets and reads no cookie. The `SYSTEM=spaces` read is unchanged.
 - **The bridge, run on 6.32.0 and on 6.33.1**, launched by `app.build` as a deployment does: 29 paths answered with the same

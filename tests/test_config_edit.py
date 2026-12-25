@@ -1114,6 +1114,29 @@ class TestTheRelaunch:
             ["main.py", "--tui", "--ref", "a", "--ref=b", "--effort", "low"])[2:]
         assert rest == ["--tui", "--effort", "low", "--thread", "t"]
 
+    @pytest.mark.parametrize("typed", [
+        ["--preset", "permissive"], ["--preset=permissive"],
+        ["--pres", "permissive"], ["--trust-project"], ["--trust"],
+        ["--preset", "permissive", "--trust-project"]],
+        ids=" ".join)
+    def test_what_the_first_launch_settled_is_not_asked_again(self, typed):
+        """The preset is in config.yaml, which the restart is there to read
+        again, and the grant is in the trust store. Both spellings argparse
+        takes: `--flag=value`, and a flag cut short."""
+        rest = main.relaunch_argv(
+            self._request(thread_id="t"),
+            ["main.py", "--tui", *typed, "--effort", "low"])[2:]
+        assert rest == ["--tui", "--effort", "low", "--thread", "t"]
+
+    def test_a_value_or_a_longer_flag_is_not_taken_for_one(self):
+        """`--project-config` shares a beginning with nothing dropped, and
+        `--p` is no flag argparse would take."""
+        rest = main.relaunch_argv(
+            self._request(), ["main.py", "--tui", "--effort", "high"])[2:]
+        assert rest == ["--tui", "--effort", "high"]
+        assert main._drop_flag(["--p", "x", "--project-config"],
+                               "--preset") == ["--p", "x", "--project-config"]
+
     def test_windows_waits_rather_than_orphaning_the_terminal(self,
                                                               mocker):
         """Windows has no exec: the C runtime emulates it by starting a

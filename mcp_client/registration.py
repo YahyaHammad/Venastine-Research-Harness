@@ -223,9 +223,19 @@ def _make_handler(client, server_name: str, tool_name: str):
 
 def register_all(client, registry) -> list:
     """Register every tool from every connected server. Returns the tool
-    names registered, so a caller can report what became available."""
+    names registered, so a caller can report what became available.
+
+    THE USER'S OWN SERVERS FIRST, then by name. Two servers can compose one
+    tool name (see `_registered`), and the first to register keeps it with
+    its approval policy, so the order decides whose it is. Everywhere else
+    the user tier wins over a project's, and here the alphabet decided."""
     registered = []
-    for server_name in sorted(client.clients):
+
+    def user_first(server_name: str) -> tuple:
+        cfg = client.server_configs.get(server_name)
+        return (getattr(cfg, "tier", None) != "user", server_name)
+
+    for server_name in sorted(client.clients, key=user_first):
         cfg = client.server_configs.get(server_name)
         auto_approve = bool(getattr(cfg, "auto_approve", False))
         # ONE WARNING FOR THE SERVER, not one per tool: a character the

@@ -174,6 +174,16 @@ class TestDoiResolution:
     def test_trailing_punctuation_is_not_part_of_the_doi(self):
         assert doi_for("https://doi.org/10.1234/abc.") == "10.1234/abc"
 
+    @pytest.mark.parametrize("url", [
+        "https://example.org/10.1234/../../authors/A1",
+        "https://example.org/10.1234/x/%2e%2e/%2E./authors/A1"])
+    def test_an_address_that_climbs_out_of_its_record_is_not_looked_up(self, url):
+        lookup, api = _lookup(work=GPT3)
+        assert lookup.work(url) is None
+        assert lookup.record("10.1234/../A1", "id") is None
+        assert api.requests == []
+        assert lookup.usable
+
     def test_a_non_paper_url_resolves_to_nothing(self):
         assert doi_for("https://www.nature.com/articles/index") is None
         assert doi_for("https://reddit.com/r/science") is None

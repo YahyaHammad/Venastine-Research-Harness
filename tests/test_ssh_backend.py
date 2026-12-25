@@ -1360,6 +1360,37 @@ class TestAFixInSshLiftsTheQuarantine:
         sandbox._note_ssh_auth_failure("Permission denied", True)
         assert sandbox._ssh_auth_rejected
 
+    @pytest.mark.parametrize("answer, old", [
+        (dict(login="a-new-login-password"), HOST),
+        (dict(login=""), HOST), (dict(name="renamed"), HOST)],
+        ids=["typed", "cleared", "renamed"])
+    def test_a_locked_store_refuses_a_save_it_would_be_part_of(
+            self, ssh_on, ssh_secrets, answer, old):
+        """Both shells open it first. A caller that did not would have had
+        the record saved and the secret dropped, or left under a name the
+        next target could take."""
+        import ssh_targets
+
+        before = ssh_targets.load()
+        ssh_secrets.lock()
+        with pytest.raises(ssh_targets.FormRefused, match="is locked"):
+            self._save(self._answer(**answer), old)
+        assert ssh_targets.load().targets == before.targets
+
+    def test_a_locked_store_refuses_a_delete_it_would_be_part_of(
+            self, ssh_on, ssh_secrets):
+        import ssh_targets
+
+        ssh_secrets.lock()
+        with pytest.raises(ssh_targets.TargetsError, match="is locked"):
+            ssh_targets.delete_with_secrets(HOST)
+        assert ssh_targets.load().get(HOST) is not None
+
+    def test_a_save_that_changes_no_secret_needs_no_open_store(
+            self, ssh_on, ssh_secrets):
+        ssh_secrets.lock()
+        assert self._save(self._answer()).name == HOST
+
     def test_replacing_the_login_password_lifts_it(self, ssh_on, ssh_secrets):
         self._refuse_the_login()
         self._save(self._answer(login="a-new-login-password"))

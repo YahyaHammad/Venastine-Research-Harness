@@ -364,8 +364,8 @@ class TestTheLaunchFlag:
         import main
 
         written = []
-        monkeypatch.setattr(main, "_apply_preset",
-                            lambda name: written.append(name) or {})
+        monkeypatch.setattr(main, "_stage_preset",
+                            lambda name: written.append(name) or (None, {}))
         set_posture(monkeypatch, allow_ssh_backend=True)
         _activate()
         with pytest.raises(SystemExit) as exit_info:

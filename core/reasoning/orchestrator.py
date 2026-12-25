@@ -1647,10 +1647,12 @@ def _retry_fetches(sources, corpus, point: str) -> list:
     return obtained
 
 
-def _restore_supplied(run: PipelineRun, corpus, authorization):
-    """A resumed run's supplied files, read again from its folder: the ones
-    its answers recorded, unchanged since (by sha256). Returns the
-    authorization, made if the run had none."""
+def _restore_supplied(run: PipelineRun, corpus, authorization,
+                      folder_of=None):
+    """A resumed run's supplied files, read again from the folder of run
+    `folder_of`: its own when not given, and for a branch the parent's, which
+    is where they were put. The ones its answers recorded, unchanged since
+    (by sha256). Returns the authorization, made if the run had none."""
     wanted, stands_for = {}, {}
     for entry in run.source_asks:
         records = entry.get("supplied") if isinstance(entry, dict) else None
@@ -1661,7 +1663,7 @@ def _restore_supplied(run: PipelineRun, corpus, authorization):
     if not wanted:
         return authorization
     found, _skipped = wanted_sources.load_supplied(
-        wanted_sources.folder(run.run_id), {})
+        wanted_sources.folder(folder_of or run.run_id), {})
     kept = [d for d in found if wanted.get(d.name) == d.sha256]
     if kept:
         if authorization is None:
@@ -2529,22 +2531,30 @@ def stream_deep_research_pipeline(
                 on_trial, "the plan is the pipeline's first pass"
                 if on_trial.first == "Pass 0"
                 else "it was given no save point to branch from"))
-        if branch is not None:
-            arm, arms = ((knock, knockout) if knock is not None
-                         else (on_trial, trial_arms))
-            run.log(arms.branch_line(
-                arm, point.branched_from,
-                resume_module.describe_stage(point.stage, point.round)))
-        elif point is not None:
-            run.log(resume_module.describe(point, provider_name, model))
+        if point is not None:
+            if branch is not None:
+                arm, arms = ((knock, knockout) if knock is not None
+                             else (on_trial, trial_arms))
+                run.log(arms.branch_line(
+                    arm, point.branched_from,
+                    resume_module.describe_stage(point.stage, point.round)))
+            else:
+                run.log(resume_module.describe(point, provider_name, model))
+            # A BRANCH AS MUCH AS A RESUME, from here. Both start past passes
+            # that read sources, with a corpus that holds none of them: the
+            # pages are in the stored tool results of the threads the run
+            # carries, and a branch carries its parent's up to its boundary.
+            how = "Resume" if branch is None else "Branch"
             for note in point.notes:
                 run.log(note)
             added, skipped = resume_module.rebuild_corpus(corpus, run.pass_threads)
-            run.log(f"Resume: rebuilt the source corpus from {added} stored "
+            run.log(f"{how}: rebuilt the source corpus from {added} stored "
                     f"tool result(s)"
                     + (f"; {skipped} could not be read back and were skipped"
                        if skipped else "") + ".")
-            authorization = _restore_supplied(run, corpus, authorization)
+            authorization = _restore_supplied(
+                run, corpus, authorization,
+                folder_of=None if branch is None else point.branched_from)
             if done("Pass 3a"):
                 _collect_sources(run, corpus)
             # The claims the run already has, so a panel and /claims show

@@ -445,18 +445,24 @@ def _again_within() -> str:
 
 
 
-def _apply_preset(name: str) -> dict:
-    """`--preset NAME` (ROADMAP_v3 §141, CP3, CP9). Write the preset into
-    config.yaml, make this launch run on it, and return the posture fields
-    for `posture.apply_cli`.
+def _stage_preset(name: str) -> tuple:
+    """`--preset NAME` (ROADMAP_v3 §141, CP3, CP9), up to the write. Work out
+    the file the preset makes, make this process run on it, and return
+    `(proposal, fields)`: what `config_edit.commit` writes once nothing can
+    refuse the launch any more, and the posture fields for
+    `posture.apply_cli`.
 
-    WRITTEN FIRST, AND THROUGH `/config`'s OWN ROUTE. `config_edit.propose`
-    places the preset's value in every key it covers beside the `preset:`
-    line and validates the whole document as bytes; `commit` writes it only
-    if the file still holds what it was built from. So the file says what
-    the launch runs, and later launches keep it.
+    THROUGH `/config`'s OWN ROUTE. `config_edit.propose` places the
+    preset's value in every key it covers beside the `preset:` line and
+    validates the whole document as bytes; `commit` writes it only if the
+    file still holds what it was built from. So the file says what the
+    launch runs, and later launches keep it.
 
-    THEN THIS PROCESS, WHICH BOUND config.yaml AT IMPORT. Every key a preset
+    IN TWO STEPS, because the refusals in between read the posture the
+    preset sets -- which backend is on, whether the workspace is allowed --
+    and a launch that one of them refuses writes nothing.
+
+    THIS PROCESS BOUND config.yaml AT IMPORT. Every key a preset
     covers is read through one of two late routes: the posture, frozen only
     when `apply_cli` runs below, and `config.ToolPermissions()` /
     `config.ToolApprovals()`, built per check. So rebinding those keys on
@@ -464,18 +470,26 @@ def _apply_preset(name: str) -> dict:
     reaches every reader -- and nothing has read any of them yet, which the
     posture's own ordering guard checks rather than this comment asserting.
 
-    Raises what the write raises -- `OSError`, `ValueError`,
-    `config_edit.ConfigChanged` -- having changed nothing.
+    Raises `ValueError` and `OSError`, having changed nothing.
     """
     proposal = config_edit.propose(config_schema.PRESET_KEY, name)
-    if proposal.lines:
-        config_edit.commit(proposal)
-    fresh = config_schema.load(force=True)
+    fresh = config_schema.stage(proposal.text)
     for key in (config_schema.PRESET_KEY, *config_schema.PRESET_SCALARS):
         setattr(config, key.upper(), getattr(fresh, key))
     config.ToolPermissions, config.ToolApprovals = \
         config_schema.rebuild_tool_tables()
-    return posture.config_fields()
+    return proposal, posture.config_fields()
+
+
+def _preset_not_written(name: str, exc: Exception) -> int:
+    """Refuse the launch rather than run under a preset the file does not
+    hold: the owner's write-through means the file says what runs, and
+    nothing has started yet."""
+    logger.error("--preset %s could not be written: %s", name, exc)
+    print(f"[error] --preset {name} could not be written to config.yaml "
+          f"({exc}). Nothing was changed, and nothing was started.",
+          file=sys.stderr)
+    return 2
 
 
 def _announce_posture() -> None:
@@ -4310,6 +4324,23 @@ def _ask(prompt: str) -> str:
         return ""
 
 
+def _print_project_content(summary: str) -> None:
+    """The trust prompt's listing, with every control, invisible and
+    reordering character in it shown as `<U+...>`, and a line saying so.
+
+    The listing is a project's own files, shown to someone deciding whether
+    to trust them, so what is printed has to be what they hold: a character
+    is shown rather than removed, which is `_Visible`'s answer for text that
+    is not itself the thing being judged."""
+    text, controls = ansi.reveal_controls_counted(summary)
+    text, invisible = ansi.reveal_invisible_counted(text)
+    print(text)
+    for line in (ansi.controls_revealed_line(controls),
+                 ansi.characters_revealed_line(invisible)):
+        if line:
+            print(f"  [!] {line}")
+
+
 def _ensure_workspace_trust(project_path: str, trust_flag: bool) -> None:
     """D17 one-time confirmation. Shows what would load (file list plus
     settings.json verbatim -- a project's settings can pick the provider
@@ -4321,12 +4352,12 @@ def _ensure_workspace_trust(project_path: str, trust_flag: bool) -> None:
         return
     summary = config_loader.describe_project_content(project_path)
     if trust_flag:
-        print(summary)
+        _print_project_content(summary)
         workspace_trust.grant_trust(project_path)
         print("Trust granted for this project.\n")
         return
     if _stdin_is_terminal():
-        print(summary)
+        _print_project_content(summary)
         answer = _ask("Trust this project's .venastine/ content? [y/N]: ")
         if answer.strip().lower() in ("y", "yes"):
             workspace_trust.grant_trust(project_path)
@@ -4796,7 +4827,20 @@ def run_doctor_command(args, project_path: str) -> int:
     return 0
 
 
-def _drop_flag(args: list, flag: str) -> list:
+def _spells(item: str, flag: str) -> bool:
+    """Whether *item* is `flag` as argparse reads it: whole, or cut to a
+    beginning no other flag shares."""
+    if item == flag:
+        return True
+    if not item.startswith("--") or not flag.startswith(item):
+        return False
+    known = [option for action in build_parser()._actions
+             for option in action.option_strings]
+    return item not in known and [
+        option for option in known if option.startswith(item)] == [flag]
+
+
+def _drop_flag(args: list, flag: str, takes_value: bool = True) -> list:
     """`args` without `flag` and its value, in either spelling.
 
     argparse accepts `--thread X` and `--thread=X` alike, so a relaunch
@@ -4809,10 +4853,9 @@ def _drop_flag(args: list, flag: str) -> list:
         if skip:
             skip = False
             continue
-        if item == flag:
-            skip = True
-            continue
-        if item.startswith(f"{flag}="):
+        name, equals, _ = str(item).partition("=")
+        if _spells(name, flag):
+            skip = takes_value and not equals
             continue
         out.append(item)
     return out
@@ -4839,7 +4882,13 @@ def relaunch_argv(request, argv=None) -> list:
         rename, and not at all once `/ssh use` replaced it -- the newer
         choice, remembered -- or it was deleted.
 
-    And one DROPPED (ROADMAP_v3 §101): `--ref`. A reference is thread
+    And three DROPPED, each because the first launch already did what it
+    asks. `--preset` was written into config.yaml, and the file is what
+    this restart is for: carried, it would write the preset again over the
+    change the person just made. `--trust-project` granted what the project
+    held then, and an unchanged project is still trusted: carried, it would
+    grant whatever the project holds by now without showing it. And
+    (ROADMAP_v3 §101) `--ref`. A reference is thread
     state, attached at the first launch to the thread that launch opened,
     so the thread the restart reopens already holds it; carried, it would
     summarise every source again -- a model call apiece the user did not
@@ -4855,8 +4904,9 @@ def relaunch_argv(request, argv=None) -> list:
     argv = list(sys.argv if argv is None else argv)
     rest = argv[1:]
     for flag in ("--thread", "--provider", "--model", "--ref",
-                 "--ssh-target"):
+                 "--ssh-target", "--preset"):
         rest = _drop_flag(rest, flag)
+    rest = _drop_flag(rest, "--trust-project", takes_value=False)
     picked = ssh_targets.launch_pick()
     if picked is not None:
         rest += ["--ssh-target", picked]
@@ -4899,6 +4949,85 @@ def replace_process(command: list) -> int:
         return subprocess.call(command)
     os.execv(command[0], command)
     raise AssertionError("execv returned")  # pragma: no cover
+
+
+def _check_mode_args(parser, args) -> None:
+    """Refuse the argument combinations that name no launch, for a launch
+    that starts a chat or a research run.
+
+    ABOVE EVERYTHING THAT WRITES. These sat below the trust prompt, the
+    database and `--preset`'s write, so a refused command line had already
+    changed something. They read the arguments and nothing else, so nothing
+    is lost by asking first.
+
+    A command that runs and exits -- the memory, secrets, SSH, summary, init
+    and run-store ones -- returns before a mode is read and was never
+    checked here, and is not now: this refuses what it always refused.
+    """
+    if (args.compare_runs or args.research_settings
+            or args.sweep_constants is not None or args.model_table
+            or (args.study and args.study[0] not in ("run", "judge"))
+            or args.memories or args.forget or args.secrets or args.ssh
+            or args.summary is not None):
+        return
+    # ROADMAP_v3 §98. --resume names a research run, so it implies the mode
+    # rather than requiring it to be typed too. Ahead of the check below
+    # that wants a query for --mode research, because a resumed run keeps
+    # its own query and must not be given another.
+    if args.resume is not None:
+        if args.tui:
+            parser.error("--tui does not take --resume; use /research "
+                         "--resume inside the TUI.")
+        if args.query:
+            parser.error("--resume takes no query: a resumed run keeps the "
+                         "query it was started with.")
+        args.mode = "research"
+        if args.resume is RESUME_LIST:
+            return
+    if args.init or args.project_config:
+        return
+    if args.tui and args.mode == "research":
+        # §16 ships the chat shell; research mode's coarse progress view
+        # is driven from inside the TUI, not from a launch flag.
+        parser.error("--tui does not take --mode research; use /research inside the TUI.")
+    if (args.mode == "research" and not args.tui and not args.query
+            and args.resume is None):
+        parser.error("--mode research requires a positional query argument "
+                     "(or --resume, to pick up a run that stopped).")
+    if args.tui and args.query:
+        # The parser help says a positional query is "sent as the first
+        # message", and tui.app.run() has no first-message parameter --
+        # so this combination silently dropped it. Refusing is honest;
+        # adding a first-message path to the TUI is §16 scope.
+        parser.error(
+            "--tui does not take a positional query; start the TUI and "
+            "type your message, or drop --tui to send it directly.")
+    if args.attended and args.unattended:
+        parser.error("--attended asks about every gated call and "
+                     "--unattended asks nothing; choose one.")
+    if args.scout and args.resume is not None:
+        parser.error("--scout starts a new run; a resumed run goes on in "
+                     "the mode it was started in.")
+    if (args.grant_tools is not None or args.attended is not None
+            or args.review is not None or args.unattended is not None
+            or args.scout) and args.mode != "research":
+        # Chat is interactive by definition, so a pre-flight grant there
+        # would be authorising up front what is about to be asked anyway --
+        # and silently widening chat is not what a flag documented for
+        # research should do. --tui lands here too (its mode is chat),
+        # which is why the message names the in-TUI spelling.
+        #
+        # §29 (N8), audit #141: --review and --no-review are documented
+        # the same way -- --help renders both as "Research mode: ..." --
+        # and were not in this condition, so resolve_review() computed a
+        # value that run_chat has no parameter for and nothing was said.
+        # `is not None` covers both spellings: --no-review in chat is
+        # equally meaningless, and refusing one while tolerating the
+        # other makes the guard a special case instead of a rule.
+        parser.error(
+            "--grant/--grant-tools/--attended/--review apply to "
+            "--mode research. Inside the TUI, use "
+            "/research --grant --attended --review <query>.")
 
 
 def main(argv=None) -> int:
@@ -4949,6 +5078,8 @@ def main(argv=None) -> int:
         or args.init or args.project_config or args.scout
     ):
         parser.error("Research run inspection takes stored run IDs and runs by itself.")
+    if not args.doctor:
+        _check_mode_args(parser, args)
 
     # Below parse_args for #101's other half: this creates the log
     # DIRECTORY, so --help left one behind too. Nothing above logs
@@ -4976,29 +5107,21 @@ def main(argv=None) -> int:
     # somewhere to go.
     #
     # ROADMAP_v3 §141 (CP9). `--preset` is the first flag that feeds the
-    # posture: it is written into config.yaml HERE, below every
-    # parser.error above (a refused command line writes nothing) and above
-    # every posture reader, and its fields fold in through `apply_cli`. So
+    # posture: it is worked out HERE, above every posture reader, and its
+    # fields fold in through `apply_cli`. It is written into config.yaml
+    # further down, below the last refusal that reads the posture. So
     # on a --preset launch that changes anything, the guard is LIVE: a
     # reader that ran above this call raises rather than acting on the
     # values from before the preset. Without the flag this passes nothing,
     # the guard has no change to detect, and the source scan in
     # `test_posture.py` (IMPORT time) is the only pin. Keep this call here,
     # and keep it FIRST among posture readers.
-    preset_fields = {}
+    preset, preset_fields = None, {}
     if args.preset:
         try:
-            preset_fields = _apply_preset(args.preset)
-        except (OSError, ValueError, config_edit.ConfigChanged) as exc:
-            # Refused rather than run under a preset the file does not
-            # hold: the owner's write-through means the file says what
-            # runs, and nothing has started yet.
-            logger.error("--preset %s could not be written: %s",
-                         args.preset, exc)
-            print(f"[error] --preset {args.preset} could not be written to "
-                  f"config.yaml ({exc}). Nothing was changed, and nothing "
-                  f"was started.", file=sys.stderr)
-            return 2
+            preset, preset_fields = _stage_preset(args.preset)
+        except (OSError, ValueError) as exc:
+            return _preset_not_written(args.preset, exc)
     posture.apply_cli(**preset_fields)
     if not args.doctor:
         _announce_posture()
@@ -5083,6 +5206,14 @@ def main(argv=None) -> int:
         logger.error("%s", project_refusal)
         print(f"[error] {project_refusal}", file=sys.stderr)
         return 2
+
+    # The preset's write (CP3, CP9), once nothing above can refuse the
+    # launch, and before anything below is started or created.
+    if preset is not None and preset.lines:
+        try:
+            config_edit.commit(preset)
+        except (OSError, ValueError, config_edit.ConfigChanged) as exc:
+            return _preset_not_written(args.preset, exc)
 
     # ROADMAP_v3 §109 (LC1, LC5): read-only launch preview. Runs below
     # check_workspace/check_project (batch 107's no-exceptions rule) and above
@@ -5218,20 +5349,10 @@ def main(argv=None) -> int:
     if args.summary is not None:
         return run_summary_command(args, provider, model)
 
-    # ROADMAP_v3 §98. --resume names a research run, so it implies the mode
-    # rather than requiring it to be typed too. Checked here, ahead of the
-    # validation below that wants a query for --mode research, because a
-    # resumed run keeps its own query and must not be given another.
-    if args.resume is not None:
-        if args.tui:
-            parser.error("--tui does not take --resume; use /research "
-                         "--resume inside the TUI.")
-        if args.query:
-            parser.error("--resume takes no query: a resumed run keeps the "
-                         "query it was started with.")
-        args.mode = "research"
-        if args.resume is RESUME_LIST:
-            return run_resume_list()
+    # ROADMAP_v3 §98. The two arguments --resume refuses are refused with
+    # the rest, in `_check_mode_args`.
+    if args.resume is RESUME_LIST:
+        return run_resume_list()
 
     # §24. Beside the others, and AFTER load_project_config for a reason the
     # rest do not share: the generator resolves its destination through
@@ -5248,52 +5369,6 @@ def main(argv=None) -> int:
         print("--project-config is part of --init. "
               "Re-run as: --init --project-config")
         return 1
-
-    # Argument validation before connecting anything: parser.error() exits,
-    # and doing it after setup_mcp() would spawn stdio server subprocesses
-    # only to abandon them on the way out.
-    if args.tui and args.mode == "research":
-        # §16 ships the chat shell; research mode's coarse progress view
-        # is driven from inside the TUI, not from a launch flag.
-        parser.error("--tui does not take --mode research; use /research inside the TUI.")
-    if (args.mode == "research" and not args.tui and not args.query
-            and args.resume is None):
-        parser.error("--mode research requires a positional query argument "
-                     "(or --resume, to pick up a run that stopped).")
-    if args.tui and args.query:
-        # The parser help says a positional query is "sent as the first
-        # message", and tui.app.run() has no first-message parameter --
-        # so this combination silently dropped it. Refusing is honest;
-        # adding a first-message path to the TUI is §16 scope.
-        parser.error(
-            "--tui does not take a positional query; start the TUI and "
-            "type your message, or drop --tui to send it directly.")
-    if args.attended and args.unattended:
-        parser.error("--attended asks about every gated call and "
-                     "--unattended asks nothing; choose one.")
-    if args.scout and args.resume is not None:
-        parser.error("--scout starts a new run; a resumed run goes on in "
-                     "the mode it was started in.")
-    if (args.grant_tools is not None or args.attended is not None
-            or args.review is not None or args.unattended is not None
-            or args.scout) and args.mode != "research":
-        # Chat is interactive by definition, so a pre-flight grant there
-        # would be authorising up front what is about to be asked anyway --
-        # and silently widening chat is not what a flag documented for
-        # research should do. --tui lands here too (its mode is chat),
-        # which is why the message names the in-TUI spelling.
-        #
-        # §29 (N8), audit #141: --review and --no-review are documented
-        # the same way -- --help renders both as "Research mode: ..." --
-        # and were not in this condition, so resolve_review() computed a
-        # value that run_chat has no parameter for and nothing was said.
-        # `is not None` covers both spellings: --no-review in chat is
-        # equally meaningless, and refusing one while tolerating the
-        # other makes the guard a special case instead of a rule.
-        parser.error(
-            "--grant/--grant-tools/--attended/--review apply to "
-            "--mode research. Inside the TUI, use "
-            "/research --grant --attended --review <query>.")
 
     # §29 (N6). BELOW the early-exit commands, because this exists to keep
     # the THREAD PICKER uncluttered and none of them shows one -- while

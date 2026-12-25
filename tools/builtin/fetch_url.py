@@ -10,7 +10,11 @@ import httpx
 from pydantic import BaseModel, Field
 
 import config
-from safety.policy_enforcement import is_url_permitted, redact_output_text
+from safety.policy_enforcement import (
+    is_url_permitted,
+    permitted_addresses,
+    redact_output_text,
+)
 from tools.builtin import _net_common, _pace, _page_text, _robots
 from tools.builtin._net_common import MAX_URL_CHARS, ThirdPartyText, TTLCache
 
@@ -698,7 +702,7 @@ def run(params: dict, parent_run=None) -> dict:
 
     url = parsed.url
     for _ in range(MAX_REDIRECTS):
-        refusal = is_url_permitted(url)
+        refusal, addresses = permitted_addresses(url)
         if refusal:
             return {"error": refusal}
 
@@ -721,7 +725,10 @@ def run(params: dict, parent_run=None) -> dict:
             # admitted and counted against the tool meter, once per hop.
             # Batch 240: a descriptive User-Agent, because Wikimedia
             # answers httpx's default with 403 (measured).
-            with _net_common.stream("GET", url, timeout=REQUEST_TIMEOUT_S,
+            # ROADMAP_v3 §148 (UP8): connected to the addresses the check
+            # above was given, so the host is not looked up twice.
+            with _net_common.stream("GET", url, addresses,
+                                    timeout=REQUEST_TIMEOUT_S,
                                     follow_redirects=False,
                                     headers={"User-Agent":
                                              _net_common.USER_AGENT,

@@ -689,3 +689,23 @@ class TestWhatEachOfTheseChecksIsFor:
 
         claim = Claim(id="c1", text="t", type="factual", entities=None)
         assert claim.entities is None
+
+
+class TestASeverityIsAShare:
+    """Pass 5 takes it from 1, so a value outside 0 to 1 pays a claim for
+    being criticised or costs it more than the whole component. Refused like
+    any other shape failure, which asks the pass again."""
+
+    @pytest.mark.parametrize("severity", [-0.1, -5, 1.01, 8])
+    def test_outside_0_to_1_is_refused(self, severity):
+        entry = {"claim_id": "c1", "severity": severity}
+        with pytest.raises(PayloadShapeError, match="from 0.0 to 1.0"):
+            validate("Pass 3b", [entry], claim_ids=["c1"])
+        with pytest.raises(PayloadShapeError, match="from 0.0 to 1.0"):
+            validate("Pass 6b", {"grounding": [], "critic": [entry]},
+                     claim_ids=["c1"])
+
+    @pytest.mark.parametrize("severity", [0, 0.0, 0.35, 1, 1.0])
+    def test_both_ends_are_in_it(self, severity):
+        validate("Pass 3b", [{"claim_id": "c1", "severity": severity}],
+                 claim_ids=["c1"])

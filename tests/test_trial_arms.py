@@ -161,7 +161,7 @@ def harness(mocker, fake_storage, tmp_path):
                         f"[[{pass_id}]]\n{real(pass_id, *a, **k)}")
     model = Model()
     mocker.patch("core.loop.call_model_stream", side_effect=model)
-    mocker.patch("core.loop.registry.composed_url", return_value=None)
+    mocker.patch("core.loop.registry.url_question", return_value=None)
 
     def drive(**kwargs):
         events, error = [], None

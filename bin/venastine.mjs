@@ -126,6 +126,7 @@ function pythonCandidates() {
       { cmd: 'py', args: ['-3'] },
       { cmd: 'python', args: [] },
       { cmd: 'python3', args: [] },
+      { cmd: 'py', args: ['-3.14'] },
       { cmd: 'py', args: ['-3.13'] },
       { cmd: 'py', args: ['-3.12'] },
       { cmd: 'py', args: ['-3.11'] },
@@ -133,6 +134,7 @@ function pythonCandidates() {
   }
   return [
     { cmd: 'python3', args: [] },
+    { cmd: 'python3.14', args: [] },
     { cmd: 'python3.13', args: [] },
     { cmd: 'python3.12', args: [] },
     { cmd: 'python3.11', args: [] },

@@ -1104,7 +1104,7 @@ class TestDoctorCli:
         # Guard against a regression ever touching the real config.yaml or trust store.
         monkeypatch.setattr(
             main,
-            "_apply_preset",
+            "_stage_preset",
             lambda *_a, **_kw: (_ for _ in ()).throw(
                 AssertionError("--doctor must never write a preset")
             ),

@@ -754,6 +754,29 @@ def _build_fake_httpx_module():
 
     _Response.iter_bytes = _iter_bytes
 
+    class _HTTPTransport:
+        """What `_pinned`'s transport is a subclass of. Nothing is sent
+        through it here: tests/test_pinned_address.py drives the real one."""
+
+    class _Client:
+        """The client `_pinned.stream` opens, answering as `stream` does.
+        `mod.stream` is read at the call, so a test that replaces it stands
+        in for a pinned request too."""
+
+        def __init__(self, *, transport=None, **kwargs):
+            self._kwargs = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def stream(self, method, url, **kwargs):
+            return mod.stream(method, url, **{**self._kwargs, **kwargs})
+
+    mod.HTTPTransport = _HTTPTransport
+    mod.Client = _Client
     mod.HTTPError = _HTTPError
     mod.get = _get
     mod.stream = _stream

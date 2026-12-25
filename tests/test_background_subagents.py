@@ -942,3 +942,25 @@ class TestTheShippedDefaults:
                 and isinstance(node.func, ast.Attribute)}
             assert not called & {"start", "start_subagent", "send"}, (
                 handler.__name__)
+
+
+def test_a_yes_to_one_kind_of_spawn_is_not_a_yes_to_the_other(agent):
+    """The two notices ask about different things: the rest of this turn, and
+    the whole of a run that outlives it. So the memo keeps them apart."""
+    from tools.context import RunInfo
+    from tools.registry import registry
+
+    def _subject(**extra):
+        return registry.request_payload(
+            "spawn_subagent", {"agent_name": "worker", "task": "t", **extra},
+            ToolContext())
+
+    blocking, background = _subject(), _subject(background=True)
+    run_info = RunInfo(model="m", provider_name="p")
+    run_info.remember_signoff("spawn_subagent", blocking["subject"], {"x"})
+    assert run_info.recall_signoff(
+        "spawn_subagent", background["subject"]) == (False, None)
+    assert run_info.recall_signoff(
+        "spawn_subagent", _subject(background=False)["subject"]) == (True, {"x"})
+    assert (blocking["label"], background["label"]) == (
+        "worker", "worker in the background")

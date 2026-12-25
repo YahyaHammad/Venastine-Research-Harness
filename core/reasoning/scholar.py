@@ -82,7 +82,7 @@ import math
 import re
 from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import config
 from core import provider_errors
@@ -450,6 +450,10 @@ class ScholarLookup:
         """Cached, and answered by status (§107). None when there is no
         answer; `failed_reason` is set only when the lookups are over."""
         if not self.usable:
+            return None
+        if {".", ".."} & set(unquote(path).split("/")):
+            # A DOI from a page's address is part of `path`, and the client
+            # would resolve these to another record's address.
             return None
         key = f"{path}|{sorted(params.items())}"
         hit = _cache.get(key)
