@@ -90,13 +90,6 @@ class GrantBudget:
             self.used += 1
             return True
 
-    @property
-    def exhausted(self) -> bool:
-        # One read of one int, so no lock: the answer is a snapshot either
-        # way, and every CALLER that acts on it goes through take(), which
-        # re-decides under the lock. This property is for reporting.
-        return self.used >= self.limit
-
 
 @dataclass
 class RunAuthorization:

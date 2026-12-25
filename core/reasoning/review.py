@@ -41,6 +41,7 @@ cut deliberately and a later reader should not "fix" it.
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import config
 from core import agent_activity, interaction, usage_view
@@ -51,6 +52,7 @@ from core import agent_activity, interaction, usage_view
 # its caller come to disagree about what "refine" is.
 from core.interaction import ACCEPT, REFINE, REJECT, REJECT_ALL
 from core.reasoning import thin_evidence, workspace_evidence
+from core.reasoning.base import CLAIM_TIERS
 from core.reasoning.confidence_scoring import FLAGGED_TIERS
 from core.reasoning.json_retry import parse_json_response, retry_until_json
 from storage import THREAD_KIND_SUBAGENT
@@ -60,7 +62,7 @@ logger = logging.getLogger(__name__)
 REVIEWER_AGENT = "pipeline-reviewer"
 
 VALID_KINDS = {"text", "tier", "synthesis"}
-VALID_TIERS = {"HIGH", "MEDIUM", "LOW", "UNVERIFIED"}
+VALID_TIERS = set(CLAIM_TIERS)
 
 
 # ===========================================================================
@@ -194,7 +196,7 @@ def run_review(run, model: str, provider_name: str, authorization=None,
                 # not a conversation.
                 thread_agent=agent.name,
             )
-            _record_granted_calls(run, response, authorization)
+            _record_granted_calls(response, authorization)
 
             text = retry_until_json(
                 response,
@@ -204,8 +206,7 @@ def run_review(run, model: str, provider_name: str, authorization=None,
                 provider_name=provider_name,
                 trace=run.trace,
                 authorization=authorization,
-                on_response=lambda r: _record_granted_calls(
-                    run, r, authorization),
+                on_response=lambda r: _record_granted_calls(r, authorization),
                 context=context,
                 effort=effort,
                 # A corrective attempt reaches the model through
@@ -237,17 +238,16 @@ def run_review(run, model: str, provider_name: str, authorization=None,
     return findings, response.thread_id
 
 
-def _record_granted_calls(run, response, authorization) -> None:
+def _record_granted_calls(response, authorization) -> None:
     """The reviewer's granted calls join the run's audit trail.
 
     Same list, by reference, as every pass writes to -- §25 keeps ONE
     list precisely so a call cannot be authorised in one place and
     recorded in another.
     """
-    if authorization is None:
-        return
-    for call in getattr(response, "granted_calls", ()) or ():
-        authorization.granted_calls.append({"pass": "Review", **call})
+    from core.reasoning.orchestrator import _record_granted_calls as record
+
+    record("Review", response, authorization)
 
 
 def _needs_independent_evidence(claim, tier: str) -> bool:
@@ -523,7 +523,7 @@ def _refine(finding, notes, run, *, model, provider_name, thread_id,
             # continue_conversation drains its own loop.
             activity=activity,
         )
-        _record_granted_calls(run, response, authorization)
+        _record_granted_calls(response, authorization)
         # Same recovery as the first reviewer call: a prose-wrapped
         # revision gets the corrective follow-up instead of permanently
         # rejecting the engaged finding (review f5).
@@ -535,7 +535,7 @@ def _refine(finding, notes, run, *, model, provider_name, thread_id,
             provider_name=provider_name,
             trace=run.trace,
             authorization=authorization,
-            on_response=lambda r: _record_granted_calls(run, r, authorization),
+            on_response=lambda r: _record_granted_calls(r, authorization),
             context=context,
             effort=effort,
             activity=activity,
@@ -599,18 +599,14 @@ def apply_deferred(run, decisions):
 
     corrected = [copy.deepcopy(c) for c in run.claims]
     by_id = {c.id: c for c in corrected}
-
-    class _View:
-        @staticmethod
-        def claim_by_id(claim_id):
-            return by_id.get(claim_id)
+    view = SimpleNamespace(claim_by_id=by_id.get)
 
     changed = False
     applied = []
     for decision in decisions:
         if decision.get("decision") != ACCEPT:
             continue
-        if _apply_one(_View, decision):
+        if _apply_one(view, decision):
             changed = True
             applied.append(decision)
     return changed, corrected, applied

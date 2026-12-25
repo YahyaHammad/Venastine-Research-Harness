@@ -166,7 +166,7 @@ def ssh_on(monkeypatch):
     monkeypatch.setattr(
         sandbox, "_ssh_probe",
         sandbox.SshProbe(f"{USER}@{HOST}", binary="/usr/bin/ssh",
-                         version="OpenSSH_9.5", remote="Linux bash timeout",
+                         remote="Linux bash timeout",
                          known_hosts="/run/venastine-kh"))
 
 
@@ -1014,9 +1014,9 @@ class TestTheFlagReachesTheBackendFromTheTool:
 class TestTheNoticeSaysAsRoot:
 
     def test_a_declared_root_call_says_so(self, monkeypatch, wsl_on):
-        notice = shell._shell_approval_notice(
+        notice = shell.shell_approval_prompt(
             {"command": "apt-get install x", "backend": "wsl",
-             "needs_root": True})
+             "needs_root": True}).text
         assert "AS ROOT" in notice
         assert "password this harness holds" in notice
 
@@ -1025,22 +1025,22 @@ class TestTheNoticeSaysAsRoot:
         """The two cases are genuinely different: one is the harness
         handing over a password it holds, the other is the command asking
         for root on its own with nothing behind it."""
-        notice = shell._shell_approval_notice(
-            {"command": "sudo apt-get install x", "backend": "wsl"})
+        notice = shell.shell_approval_prompt(
+            {"command": "sudo apt-get install x", "backend": "wsl"}).text
         assert "AS ROOT" not in notice
         assert "names sudo" in notice
         assert "may simply fail" in notice
 
     def test_an_ordinary_call_says_neither(self, monkeypatch, wsl_on):
-        notice = shell._shell_approval_notice(
-            {"command": "ls -la", "backend": "wsl"})
+        notice = shell.shell_approval_prompt(
+            {"command": "ls -la", "backend": "wsl"}).text
         assert "AS ROOT" not in notice
         assert "names sudo" not in notice
 
     def test_the_notice_still_says_where(self, monkeypatch, wsl_on):
-        notice = shell._shell_approval_notice(
+        notice = shell.shell_approval_prompt(
             {"command": "apt-get install x", "backend": "wsl",
-             "needs_root": True})
+             "needs_root": True}).text
         assert "WSL" in notice and "YOUR machine" in notice
 
 

@@ -1213,7 +1213,7 @@ def _reduce_for_google(node, accepted: set):
         if key == "properties" and isinstance(value, dict):
             out[key] = {name: _reduce_for_google(sub, accepted)
                         for name, sub in value.items()}
-        elif key in ("items", "anyOf"):
+        elif key == "items":
             out[key] = _reduce_for_google(value, accepted)
         else:
             out[key] = value
@@ -1547,7 +1547,8 @@ def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
                            model: Optional[str] = None,
                            echo_reasoning: bool = False,
                            images: bool = False,
-                           fill_reasoning: bool = False) -> list:
+                           fill_reasoning: bool = False,
+                           filled_out: Optional[list] = None) -> list:
     """The wire shape for one provider.
 
     `model` and `echo_reasoning` are §44's: they decide whether a stored
@@ -1800,6 +1801,8 @@ def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
                     entry["reasoning_content"] = echoed
                 elif fill_reasoning:
                     entry["reasoning_content"] = _NO_REASONING
+                    if filled_out is not None:
+                        filled_out.append(True)
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [
                     {
@@ -2496,11 +2499,9 @@ def context_window_for(client, provider_name: str, model: str) -> tuple:
         if info is _NOT_LISTED:
             # Asked and answered by a listing that did not name it.
             return _record_window(provider_name, model, None), True
-        window = _window_from_model_object(info)
-        if window is not None:
-            return _record_window(provider_name, model, window), True
-        # Asked and answered: this provider reports no window.
-        return _record_window(provider_name, model, None), True
+        # Asked and answered: None when this provider reports no window.
+        return _record_window(
+            provider_name, model, _window_from_model_object(info)), True
     except Exception as e:
         # Network failure, a provider with no models endpoint at all, or a
         # model the endpoint does not know. Not cached as an ANSWER -- see
@@ -2767,6 +2768,21 @@ def _chatgpt_open(client, request: dict):
     raise AssertionError("unreachable: the second attempt returns or raises")
 
 
+def _record_cache_usage(usage: dict, details) -> None:
+    """Record reported OpenAI-style cache token counts from `details`."""
+    for key, attribute in (("cache_read_tokens", "cached_tokens"),
+                           ("cache_write_tokens", "cache_write_tokens")):
+        reported = _token_count(details, attribute)
+        if reported is not None:
+            usage[key] = reported
+
+
+def _close_quietly(stream) -> None:
+    close = getattr(stream, "close", None)
+    if callable(close):
+        close()
+
+
 def _chatgpt_stream_failure(source) -> Exception:
     """An `error` event or a `response.failed` as an exception. Neither has
     been seen: nothing failed in slice 2a.
@@ -2777,8 +2793,6 @@ def _chatgpt_stream_failure(source) -> Exception:
     `core/provider_errors.py` applies to a stream that failed after it
     opened, on every provider.
     """
-    from core import provider_errors
-
     body = _wire_dict(source)
     refusal = _chatgpt_refusal(body)
     if refusal is not None:
@@ -2873,13 +2887,8 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
                         usage[key] = reported
                 # §97 (UF4). Part of `input_tokens` already on this API,
                 # so UF5 adds nothing here; only what was sent is kept.
-                cached = getattr(usage_obj, "input_tokens_details", None)
-                for key, attribute in (("cache_read_tokens", "cached_tokens"),
-                                       ("cache_write_tokens",
-                                        "cache_write_tokens")):
-                    reported = _token_count(cached, attribute)
-                    if reported is not None:
-                        usage[key] = reported
+                _record_cache_usage(
+                    usage, getattr(usage_obj, "input_tokens_details", None))
                 details = getattr(response, "incomplete_details", None)
                 if getattr(details, "reason", None) == "max_output_tokens":
                     finish_reason = OUTPUT_CEILING
@@ -2898,9 +2907,7 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
             raise
         raise refusal from exc
     finally:
-        close = getattr(stream, "close", None)
-        if callable(close):
-            close()
+        _close_quietly(stream)
 
     # §126, above D21 for the OpenAI-compatible branch's reason.
     if not events:
@@ -3117,33 +3124,32 @@ def call_model_stream(
     # the Google and OpenAI-compatible branches"), which left the one
     # provider whose example config ships the flag `true` as the one provider
     # where setting it did nothing.
-    provider_data = load_provider_data()
-    supports_stream_usage = provider_data.get(provider_name, {}).get(
-        "supports_stream_usage", False
-    )
+    entry = load_provider_data().get(provider_name, {})
+    supports_stream_usage = entry.get("supports_stream_usage", False)
     # §44. Whether this OpenAI-compatible provider accepts its own
     # reasoning back on the next request. supports_stream_usage's
     # precedent: a per-provider fact that cannot be discovered and must not
     # be guessed, so it lives beside the endpoint it describes and defaults
     # to the conservative answer.
-    echoes_reasoning = provider_data.get(provider_name, {}).get(
-        "echoes_reasoning", False
-    )
+    echoes_reasoning = entry.get("echoes_reasoning", False)
+    images = entry_accepts_images(entry)
 
-    def translate(fill: bool = False) -> list:
+    def translate(fill: bool = False,
+                  filled_out: Optional[list] = None) -> list:
         return _messages_for_provider(
             provider_name, messages, model, echoes_reasoning,
-            images=accepts_images(provider_name), fill_reasoning=fill)
+            images=images, fill_reasoning=fill, filled_out=filled_out)
 
-    translated_messages = translate()
     # §152 (RP4). A model that took the blanks once this session is sent them
     # without being asked to refuse again.
-    if (provider_name, model) in _wants_every_reasoning:
-        filled = translate(fill=True)
-        if filled != translated_messages:
-            translated_messages = filled
-            _record_filled_reasoning(provider_name, model,
-                                     "remembered_filled_reasoning")
+    remembered_fill = (provider_name, model) in _wants_every_reasoning
+    filled_any: list = []
+    translated_messages = translate(
+        fill=remembered_fill,
+        filled_out=filled_any if remembered_fill else None)
+    if filled_any:
+        _record_filled_reasoning(provider_name, model,
+                                 "remembered_filled_reasoning")
     sampling = _sampling_kwargs(provider_name, model, temperature, effort)
     thinking = _thinking_for_provider(provider_name, effort)
 
@@ -3415,9 +3421,7 @@ def call_model_stream(
                         if reported is not None:
                             google_counts[attribute] = reported
         finally:
-            close = getattr(chunks, "close", None)
-            if callable(close):
-                close()
+            _close_quietly(chunks)
 
         # §126, above D21 for the OpenAI-compatible branch's reason. A
         # blocked prompt comes back with no candidate, so it is read first:
@@ -3592,17 +3596,10 @@ def call_model_stream(
                 # §97 (UF4). Part of `prompt_tokens` already on this API, so
                 # UF5 adds nothing here. A provider that spells its cache
                 # counts some other way reports none, and /usage says so.
-                cached = getattr(usage_obj, "prompt_tokens_details", None)
-                for key, attribute in (("cache_read_tokens", "cached_tokens"),
-                                       ("cache_write_tokens",
-                                        "cache_write_tokens")):
-                    reported = _token_count(cached, attribute)
-                    if reported is not None:
-                        usage[key] = reported
+                _record_cache_usage(
+                    usage, getattr(usage_obj, "prompt_tokens_details", None))
     finally:
-        close = getattr(stream, "close", None)
-        if callable(close):
-            close()
+        _close_quietly(stream)
 
     # ROADMAP_v3 §126. ABOVE D21, so a stream that brought back nothing is
     # named as that rather than as missing usage, which is the error D21

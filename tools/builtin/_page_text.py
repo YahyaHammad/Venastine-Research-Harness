@@ -166,18 +166,11 @@ class _Table:
 
 @dataclass
 class Document:
-    """One fetched document as the model will read it."""
+    """One fetched HTML document as the model will read it."""
 
     text: str
-    kind: str                         # "html", "pdf" or "text"
     title: Optional[str] = None
     links: dict = field(default_factory=dict)   # marker number -> url
-    pages: Optional[int] = None       # a PDF's page count
-    digest: str = ""                  # of the whole text, to tell versions apart
-
-    def __post_init__(self) -> None:
-        if not self.digest:
-            self.digest = text_digest(self.text)
 
 
 def text_digest(text: str) -> str:
@@ -209,11 +202,6 @@ def split_marker_end(text: str, end: int) -> int:
     if close != -1 and close >= end and _MARKER.fullmatch(text[start:close + 1]):
         return close + 1
     return end
-
-
-def text_document(text: str) -> Document:
-    """A body that is already text: JSON, plain text, XML, source code."""
-    return Document(text=text, kind="text")
 
 
 # ---- HTML -----------------------------------------------------------------
@@ -599,5 +587,4 @@ def html_document(html: str, base_url: str,
     if title is not None:
         title = title[:MAX_TITLE_CHARS]
     links = {number: url for url, number in render.links.items()}
-    return Document(text=_tidy("".join(render.out)), kind="html",
-                    title=title, links=links)
+    return Document(text=_tidy("".join(render.out)), title=title, links=links)

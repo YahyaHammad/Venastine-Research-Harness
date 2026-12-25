@@ -1233,7 +1233,7 @@ class TestTheArmingSurvivesWhatTheEntriesDo:
             await pilot.pause()
             await pilot.pause()
             armed_index = len(transcript._entries) - 1
-            assert transcript.opens_at(armed_index) == ("thread", "call_7")
+            assert transcript._opens.get(armed_index, ()) == ("thread", "call_7")
 
             transcript.reset()
             for _ in range(armed_index + 1):

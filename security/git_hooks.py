@@ -60,6 +60,7 @@ from collections import OrderedDict
 from typing import Optional
 
 from security.protected_paths import (
+    bounded_readonly_mounts,
     folded_segments,
     nested_git_dirs,
     normalize_segment,
@@ -429,16 +430,6 @@ def hook_readonly_mounts(workspace_real: str,
     read-only at its place under /workspace, at most MAX_HOOK_MOUNTS of
     them (HK4). A path with a `:` in it is left out and logged, for
     `nested_git_readonly_mounts`' reason."""
-    args: list[str] = []
-    for real in hook_paths_in(workspace_real, nested):
-        if len(args) // 2 >= MAX_HOOK_MOUNTS:
-            logger.warning("More than %d git hook files and folders; the "
-                           "rest are not mounted read-only", MAX_HOOK_MOUNTS)
-            break
-        relative = os.path.relpath(real, workspace_real).replace(os.sep, "/")
-        if ":" in relative or ":" in os.path.splitdrive(real)[1]:
-            logger.warning("Not mounting %s read-only: its path has a colon",
-                           relative)
-            continue
-        args += ["-v", f"{real}:/workspace/{relative}:ro"]
-    return args
+    return bounded_readonly_mounts(
+        workspace_real, hook_paths_in(workspace_real, nested),
+        MAX_HOOK_MOUNTS, "git hook files and folders")

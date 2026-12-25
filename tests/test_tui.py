@@ -9679,9 +9679,6 @@ class _StubSessions:
         self._give_up_after = give_up_after
         self.waits = 0
 
-    def live_for(self, owner):
-        return self._live
-
     def waited_on(self, owner):
         # Batch 265: what the wait loop counts since it stopped counting
         # interactive shells. The one session here is a background one.

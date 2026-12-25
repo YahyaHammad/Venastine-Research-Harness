@@ -212,18 +212,18 @@ class TestApproval:
             self, monkeypatch, workspace, runtime_up):
         set_posture(monkeypatch, shell_approval_mode="tiered")
 
-        notice = registry.approval_notice("shell_background",
-                                          _params(timeout_s=60))
+        notice = registry.approval_prompt("shell_background",
+                                          _params(timeout_s=60)).text
 
-        assert shell._shell_approval_notice(_params(timeout_s=60)) in notice
+        assert shell.shell_approval_prompt(_params(timeout_s=60)).text in notice
         assert "up to 60s" in notice
 
     def test_a_clamped_timeout_is_on_the_prompt_not_only_in_the_result(
             self, monkeypatch, workspace, runtime_up):
         set_posture(monkeypatch, shell_approval_mode="tiered")
 
-        notice = registry.approval_notice("shell_background",
-                                          _params(timeout_s=7200))
+        notice = registry.approval_prompt("shell_background",
+                                          _params(timeout_s=7200)).text
 
         assert "up to 3600s" in notice and "asked for 7200s" in notice
 
@@ -231,8 +231,8 @@ class TestApproval:
             self, monkeypatch, workspace, runtime_up):
         set_posture(monkeypatch, shell_approval_mode="tiered")
 
-        notice = registry.approval_notice(
-            "shell_monitor", _params(pattern="FAILED"))
+        notice = registry.approval_prompt(
+            "shell_monitor", _params(pattern="FAILED")).text
 
         assert "FAILED" in notice and "wakes the agent" in notice.lower()
 

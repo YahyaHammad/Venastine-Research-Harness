@@ -46,6 +46,7 @@ import re
 from dataclasses import dataclass, replace
 from urllib.parse import unquote, urlsplit
 
+from core.reasoning.base import one_line
 from safety.policy_enforcement import redact_output_text
 from tools.builtin import file_ops
 
@@ -301,7 +302,7 @@ def rests_on_context(sources) -> bool:
 
 def display_path(url) -> str:
     """A workspace citation's path as a reader is shown it."""
-    text = " ".join(str(url or "").split())
+    text = one_line(url)
     return text[len(PREFIX):] if text.startswith(PREFIX) else text
 
 

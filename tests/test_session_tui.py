@@ -1091,7 +1091,7 @@ class TestTheWaitHandsOver:
         app._wait_for_sessions(
             THREAD, lambda t, r: woken.append(t) or iter(()))
         assert woken == [], "a wake turn ran ahead of the user's message"
-        batch = manager.take_wake(THREAD)
+        batch = real(THREAD, timeout=0)
         assert batch, "the result was dropped instead of put back"
         assert batch[0].shape == ss.EXITED
 

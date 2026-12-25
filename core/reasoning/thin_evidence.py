@@ -19,6 +19,7 @@ with the same claims.
 
 from __future__ import annotations
 
+from core.reasoning.base import append_section, one_line
 from core.reasoning.confidence_scoring import (
     FLAGGED_TIERS,
     LIMIT_ASSUMPTION,
@@ -56,11 +57,6 @@ REASONS = {
 DETAIL_LABELS = {LIMIT_CRITIC: "problem", LIMIT_ASSUMPTION: "assumption"}
 
 
-def _one_line(text) -> str:
-    """`text` on one line, so a claim cannot break the list it sits in."""
-    return " ".join(str(text or "").split())
-
-
 def _rounds(count: int) -> str:
     return f"{count} round" + ("" if count == 1 else "s")
 
@@ -80,7 +76,7 @@ def reason(claim, weights: dict | None = None) -> str:
         return WORKSPACE_CONTEXT_ONLY
     key, detail = limiting_factor(claim, weights)
     phrase = REASONS[key][1]
-    return f'{phrase} ("{_one_line(detail)}")' if detail else phrase
+    return f'{phrase} ("{one_line(detail)}")' if detail else phrase
 
 
 def annotation(claim, weights: dict | None = None) -> str:
@@ -124,16 +120,16 @@ def section(claims, weights: dict | None = None) -> str:
             continue
         lines += ["", f"### {REASONS[key][0]} ({len(entries)})", ""]
         for claim, detail in entries:
-            shown = _one_line(published_text(claim))
+            shown = one_line(published_text(claim))
             head = str(claim.confidence_tier)
             if claim.loop_exhausted:
                 head += f", {_rounds(claim.retry_count)}"
             lines.append(f'- {head}: "{shown}"')
-            first = _one_line(claim.text)
+            first = one_line(claim.text)
             if first and first != shown:
                 lines.append(f'    - first stated as: "{first}"')
             if detail:
-                lines.append(f'    - {DETAIL_LABELS[key]}: "{_one_line(detail)}"')
+                lines.append(f'    - {DETAIL_LABELS[key]}: "{one_line(detail)}"')
             if (claim.score_breakdown or {}).get("workspace_context_only"):
                 lines.append(f"    - {WORKSPACE_CONTEXT_ONLY}")
     return "\n".join(lines) + "\n"
@@ -145,10 +141,4 @@ def with_section(report: str, claims, weights: dict | None = None) -> str:
     Unchanged when no claim is flagged, and when the report already ends
     with this exact section: a run that failed after the section was added
     is stored with it, and resuming that run reaches this call again."""
-    text = section(claims, weights)
-    if not text:
-        return report
-    body = (report or "").rstrip()
-    if body.endswith(text.rstrip()):
-        return report
-    return f"{body}\n\n{text}" if body else text
+    return append_section(report, section(claims, weights))

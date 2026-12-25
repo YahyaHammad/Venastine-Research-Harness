@@ -339,6 +339,27 @@ def build_diff(old: Optional[str], new: str, path: str) -> str:
         tofile=f"{label} (proposed)"))
 
 
+def channel_callbacks(channel) -> tuple[Callable, Callable]:
+    """`(confirm, choose_kind)` callbacks wired to one `interaction` channel,
+    shared by CLI `--init` and TUI `/init`."""
+    from core import interaction
+
+    def _confirm(summary: str) -> bool:
+        return interaction.ask(channel, interaction.Request(
+            kind=interaction.CONFIRM,
+            payload={"title": "Write these files?", "body": summary,
+                     "confirm_label": "Write"}))
+
+    def _choose_kind(proposal, reason, blank):
+        return interaction.ask(channel, interaction.Request(
+            kind=interaction.CHOICE,
+            payload={"options": list(doc_sets.PROJECT_KINDS),
+                     "proposal": proposal, "reason": reason,
+                     "blank": blank}))
+
+    return _confirm, _choose_kind
+
+
 def generate(
     project_path: Optional[str] = None,
     model: Optional[str] = None,

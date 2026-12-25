@@ -33,6 +33,7 @@ that was never made.
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import logging
 import re
@@ -44,6 +45,8 @@ from core.reasoning import (
     thin_evidence,
     workspace_evidence,
 )
+from core.reasoning.base import CLAIM_TIERS
+from core.reasoning.base import one_line as _one_line
 from core.reasoning.confidence_scoring import FLAGGED_TIERS
 from core.reasoning.source_corpus import normalize_url
 
@@ -57,7 +60,7 @@ DRAFT_FIRST = "draft-first"
 #: synthesis was written.
 NO_SYNTHESIS = "no-synthesis"
 
-TIERS = ("HIGH", "MEDIUM", "LOW", "UNVERIFIED")
+TIERS = CLAIM_TIERS
 
 #: The line `report.md` opens with when the synthesis is the report (AD2),
 #: and the claim graph beside it (ROADMAP_v3 §111, DG8).
@@ -80,11 +83,6 @@ _MIN_RUN_SHARE = 0.6
 _MIN_RUN = 20
 _FENCE = re.compile(r"^ {0,3}(```|~~~)")
 _CLOSERS = "\"')]*_”’"
-
-
-def _one_line(text) -> str:
-    """`text` on one line, so it cannot break the list it sits in."""
-    return " ".join(str(text or "").split())
 
 
 def _normalise(text: str) -> tuple[str, list[int]]:
@@ -131,14 +129,7 @@ class _Draft:
 
     def _normalised_hint(self, hint: int) -> int:
         """The normalised position of draft position `hint`."""
-        low, high = 0, len(self.where)
-        while low < high:
-            mid = (low + high) // 2
-            if self.where[mid] < hint:
-                low = mid + 1
-            else:
-                high = mid
-        return low
+        return bisect.bisect_left(self.where, hint)
 
     def place(self, span: str, hint: int = 0):
         """(start, end) of `span` in the draft, or None.

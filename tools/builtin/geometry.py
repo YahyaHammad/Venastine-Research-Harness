@@ -62,11 +62,6 @@ TOOL_SCHEMA = {
 }
 
 
-def _to_point(coords: list[str], symbols=None, rewritten=None) -> Point:
-    return Point(*[safe_parse(c, symbols=symbols, rewritten=rewritten)
-                   for c in coords])
-
-
 def run(params: dict) -> dict:
     try:
         parsed = parse_params(GeometryParams, params)
@@ -78,8 +73,9 @@ def run(params: dict) -> dict:
     rewritten: set = set()
     syms = parsed.symbols or None
 
-    def to_point(coords):
-        return _to_point(coords, syms, rewritten)
+    def to_point(coords: list[str]) -> Point:
+        return Point(*[safe_parse(c, symbols=syms, rewritten=rewritten)
+                       for c in coords])
 
     try:
         op = parsed.operation
@@ -107,53 +103,35 @@ def run(params: dict) -> dict:
             line_a = Line(pts[0], pts[1])
             line_b = Line(pts[2], pts[3])
             result = line_a.intersection(line_b)
-        elif op == "circle_area":
+        elif op in ("circle_area", "circle_circumference"):
             if parsed.radius is None:
-                return {"error": "circle_area requires 'radius'."}
+                return {"error": f"{op} requires 'radius'."}
             center = to_point(parsed.center) if parsed.center is not None else Point(0, 0)
-            result = Circle(center, safe_parse(parsed.radius, symbols=syms, rewritten=rewritten)).area
-        elif op == "circle_circumference":
-            if parsed.radius is None:
-                return {"error": "circle_circumference requires 'radius'."}
-            center = to_point(parsed.center) if parsed.center is not None else Point(0, 0)
-            result = Circle(center, safe_parse(parsed.radius, symbols=syms, rewritten=rewritten)).circumference
-        elif op == "polygon_area":
+            circle = Circle(center, safe_parse(parsed.radius, symbols=syms, rewritten=rewritten))
+            result = circle.area if op == "circle_area" else circle.circumference
+        elif op in ("polygon_area", "polygon_perimeter"):
             if len(pts) < 3:
-                return {"error": f"polygon_area requires at least 3 points (got {len(pts)})."}
+                return {"error": f"{op} requires at least 3 points (got {len(pts)})."}
             # Pre-check collinear/degenerate that would surface as Segment2D
             if len(pts) == 3 and Point.is_collinear(*pts):
-                return {"error": "polygon_area: degenerate polygon (collinear points) - at least 3 non-collinear points required."}
-            result = Polygon(*pts).area
-        elif op == "polygon_perimeter":
-            if len(pts) < 3:
-                return {"error": f"polygon_perimeter requires at least 3 points (got {len(pts)})."}
-            if len(pts) == 3 and Point.is_collinear(*pts):
-                return {"error": "polygon_perimeter: degenerate polygon (collinear points) - at least 3 non-collinear points required."}
-            result = Polygon(*pts).perimeter
-        elif op == "triangle_properties":
+                return {"error": f"{op}: degenerate polygon (collinear points) - at least 3 non-collinear points required."}
+            poly = Polygon(*pts)
+            result = poly.area if op == "polygon_area" else poly.perimeter
+        else:  # op == "triangle_properties"
             if len(pts) != 3:
                 return {"error": f"triangle_properties requires exactly 3 points (got {len(pts)})."}
             if Point.is_collinear(*pts):
                 return {"error": "triangle_properties: degenerate triangle (collinear points) - Segment2D has no triangle properties."}
             tri = Triangle(*pts)
-            if parsed.evaluate:
-                result = {
-                    "area": str(tri.area.evalf(parsed.precision)),
-                    "perimeter": str(tri.perimeter.evalf(parsed.precision)),
-                    "is_right": tri.is_right(),
-                    "is_equilateral": tri.is_equilateral(),
-                    "is_isosceles": tri.is_isosceles(),
-                }
-            else:
-                result = {
-                    "area": str(tri.area),
-                    "perimeter": str(tri.perimeter),
-                    "is_right": tri.is_right(),
-                    "is_equilateral": tri.is_equilateral(),
-                    "is_isosceles": tri.is_isosceles(),
-                }
-        else:
-            return {"error": f"Unknown operation: {op}"}
+            area = tri.area.evalf(parsed.precision) if parsed.evaluate else tri.area
+            perimeter = tri.perimeter.evalf(parsed.precision) if parsed.evaluate else tri.perimeter
+            result = {
+                "area": str(area),
+                "perimeter": str(perimeter),
+                "is_right": tri.is_right(),
+                "is_equilateral": tri.is_equilateral(),
+                "is_isosceles": tri.is_isosceles(),
+            }
 
     except MathParseError as e:
         return {"error": str(e)}

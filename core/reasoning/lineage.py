@@ -76,6 +76,7 @@ from collections import Counter
 from datetime import date
 
 from core.reasoning import citation_groups
+from core.reasoning.base import append_section, markdown_link
 from core.reasoning.payload_validation import finite_number
 from core.reasoning.scholar import _DOI_RE, _DOI_TRIM, doi_for, openalex_id
 from safety.policy_enforcement import redact_output_text
@@ -734,8 +735,8 @@ def build(scholar, candidates, *, max_seeds: int, citers_per_seed: int,
 # ---- What a person reads ----------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def _s(n: int, word: str, plural: str | None = None) -> str:
-    return f"{n} {word if n == 1 else (plural or word + 's')}"
+def _s(n: int, word: str) -> str:
+    return f"{n} {word if n == 1 else word + 's'}"
 
 
 def trace_line(record) -> str:
@@ -783,12 +784,6 @@ def _md(text: str) -> str:
     return _MD_SPECIAL.sub(r"\\\1", text)
 
 
-def _autolink(url: str) -> str:
-    if re.fullmatch(r"https?://[^\s<>`]+", url):
-        return f"<{url}>"
-    return f"`{url.replace('`', '')}`"
-
-
 def cite(entry: dict) -> str:
     """A work as one line of prose: title, year, venue, link."""
     title = entry.get("title")
@@ -800,7 +795,7 @@ def cite(entry: dict) -> str:
         text += f" ({detail})"
     if entry.get("retracted"):
         text += ", retracted"
-    return f"{text}. {_autolink(link(entry))}"
+    return f"{text}. {markdown_link(link(entry))}"
 
 
 def _placed(held: dict) -> int:
@@ -908,9 +903,8 @@ def literature_section(record) -> str:
             lines += ["", "Works near papers in more than one group, where "
                           "they may meet:", ""]
             for entry in held["between"]:
-                numbers = [str(n) for n in entry["groups"]]
                 lines.append(f"- {named(entry['id'])} Near groups "
-                             f"{', '.join(numbers[:-1])} and {numbers[-1]}.")
+                             f"{_listed(entry['groups'])}.")
     if held.get("not_placed") and _placed(held) >= 2:
         lines += ["", "Not placed, because OpenAlex holds too few works "
                       "around it to compare:", ""]
@@ -1138,10 +1132,4 @@ def completeness_input(record) -> tuple[str, str]:
 def with_section(report: str, record) -> str:
     """`report` with the section after it, once: a resumed run reaches this
     again with the section already on a stored report."""
-    text = section(record)
-    if not text:
-        return report
-    body = (report or "").rstrip()
-    if body.endswith(text.rstrip()):
-        return report
-    return f"{body}\n\n{text}" if body else text
+    return append_section(report, section(record))

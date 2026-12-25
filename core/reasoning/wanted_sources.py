@@ -62,6 +62,7 @@ from urllib.parse import unquote, urlsplit
 
 import config
 from core.reasoning import workspace_evidence
+from core.reasoning.base import append_section, markdown_link
 from core.reasoning.source_corpus import arxiv_id_from_url, normalize_url
 from safety.policy_enforcement import redact_output_text
 from tools.builtin import _robots
@@ -238,15 +239,6 @@ def record(corpus, claims, asks, supplied) -> dict:
             "supplied": [doc.artifact() for doc in (supplied or {}).values()]}
 
 
-def _link(url: str) -> str:
-    """`url` as Markdown a report can carry: an autolink when it is one,
-    else a code span, so a model-supplied URL cannot break the list."""
-    url = " ".join(str(url).split())
-    if re.fullmatch(r"https?://[^\s<>`]+", url):
-        return f"<{url}>"
-    return f"`{url.replace('`', '')}`"
-
-
 def section(sources) -> str:
     """The report's section, or "" when the run wanted nothing.
 
@@ -264,7 +256,7 @@ def section(sources) -> str:
         lines += [("Claims in this report cite these sources, and the run "
                    "could not read them in full."), ""]
         for s in cited:
-            lines.append(f"- {_link(s['url'])}: {s['reason']}. Cited by "
+            lines.append(f"- {markdown_link(s['url'])}: {s['reason']}. Cited by "
                          f"{', '.join(s['cited_by'])}.")
         if others:
             lines += ["", f"{others} other source{'' if others == 1 else 's'}"
@@ -283,13 +275,7 @@ def section(sources) -> str:
 def with_section(report: str, sources) -> str:
     """`report` with the section after it, once. A resumed run reaches this
     call again with the section already on a stored report."""
-    text = section(sources)
-    if not text:
-        return report
-    body = (report or "").rstrip()
-    if body.endswith(text.rstrip()):
-        return report
-    return f"{body}\n\n{text}" if body else text
+    return append_section(report, section(sources))
 
 
 def summary(sources) -> str | None:
@@ -448,7 +434,7 @@ def scout_report(sources, path: str, run_id) -> str:
     for heading, group in grouped(sources):
         lines.append(f"**{heading}** ({len(group)})")
         lines.append("")
-        lines += [f"- {_link(s['url'])}"
+        lines += [f"- {markdown_link(s['url'])}"
                   + ("" if not_found(s) else f": {s['reason']}")
                   for s in group]
         lines.append("")

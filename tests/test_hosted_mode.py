@@ -651,14 +651,14 @@ class TestALocalInstallIsUnchanged:
         from tui.app import _connect_policy
 
         monkeypatch.setattr(hosted, "MODE", hosted.OFF)
-        persist, paste, where = _connect_policy(None)
+        persist, paste, where = _connect_policy()
         assert persist and paste
         assert "0600" in where
 
     def test_the_shared_policy_is_the_opposite(self, shared):
         from tui.app import _connect_policy
 
-        persist, paste, where = _connect_policy(None)
+        persist, paste, where = _connect_policy()
         assert not persist and not paste
         assert "never written" in where
 

@@ -198,9 +198,9 @@ def load_provider_data() -> dict:
 _SECRET_FILE_MODE = 0o600
 
 
-def _write_secret_json(path: str, data: dict) -> None:
-    """Write JSON to a file created 0600, never world-readable even briefly,
-    and never half-written.
+def _write_provider_data(provider_data: dict) -> None:
+    """Write `LLM_PROVIDERS_FILE` created 0600, never world-readable even
+    briefly, and never half-written.
 
     0600 AT CREATION, NOT open() followed by os.chmod. A post-write chmod
     leaves a window in which the key is on disk with the umask's
@@ -225,11 +225,8 @@ def _write_secret_json(path: str, data: dict) -> None:
     holding credentials were the last two stores in the project still
     carrying a private copy of it.
     """
-    write_json_atomic(path, data, mode=_SECRET_FILE_MODE, indent=2)
-
-
-def _write_provider_data(provider_data: dict) -> None:
-    _write_secret_json(LLM_PROVIDERS_FILE, provider_data)
+    write_json_atomic(
+        LLM_PROVIDERS_FILE, provider_data, mode=_SECRET_FILE_MODE, indent=2)
 
 
 def save_credentials(

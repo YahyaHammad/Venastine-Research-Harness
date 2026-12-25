@@ -29,6 +29,14 @@ from tools.context import ToolContext
 GRILL_ME_TASK = "Grill this thread: surface what still needs a decision."
 
 
+def _intersect_optional(own, parent) -> Optional[set]:
+    """Intersect two optional allowlists; None means unrestricted."""
+    if own is not None:
+        own_set = set(own)
+        return own_set & parent if parent is not None else own_set
+    return set(parent) if parent is not None else None
+
+
 class AgentManager:
     """Lookup + scope composition over the loader's discovered agents."""
 
@@ -110,17 +118,8 @@ class AgentManager:
         ways rather than reasoned about, because "the other composer
         looks similar" is how a fix grows past its finding."""
         parent = parent_context or ToolContext()
-        if agent.allowed_tools is not None:
-            own = set(agent.allowed_tools)
-            child_allowed = own & (
-                parent.allowed_tools if parent.allowed_tools is not None
-                else own
-            )
-        else:
-            child_allowed = (
-                set(parent.allowed_tools)
-                if parent.allowed_tools is not None else None
-            )
+        child_allowed = _intersect_optional(
+            agent.allowed_tools, parent.allowed_tools)
         overrides = {k: v for k, v in parent.approval_overrides.items() if v}
         overrides.update(
             {k: v for k, v in agent.approval_overrides.items() if v})
@@ -132,17 +131,8 @@ class AgentManager:
         # one spawn it. Intersection makes the restriction survive the
         # hop, and an agent declaring none inherits its parent's roster
         # unchanged rather than widening back to everything.
-        if agent.spawn_targets is not None:
-            own_targets = set(agent.spawn_targets)
-            child_targets = own_targets & (
-                parent.spawn_targets if parent.spawn_targets is not None
-                else own_targets
-            )
-        else:
-            child_targets = (
-                set(parent.spawn_targets)
-                if parent.spawn_targets is not None else None
-            )
+        child_targets = _intersect_optional(
+            agent.spawn_targets, parent.spawn_targets)
         return ToolContext(
             allowed_tools=child_allowed,
             approval_overrides=overrides,

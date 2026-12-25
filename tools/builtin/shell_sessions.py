@@ -50,7 +50,7 @@ import config
 from core import shell_sessions as core_sessions
 from security import capability, posture
 from security.sandbox import SandboxUnavailable
-from tools.base import ApprovalPrompt, invalid_params
+from tools.base import ApprovalPrompt, invalid_params, parse_params
 from tools.builtin import shell
 
 BACKGROUND = "shell_background"
@@ -338,21 +338,11 @@ KILL_TOOL_SCHEMA = _schema(
 # ---------------------------------------------------------------------------
 
 
-#: Why these params would not validate, in one line, or None.
-#:
-#: MOVED TO tools/base.py IN BATCH 146, where the refusal_check contract it
-#: serves is defined, because file_ops' gates now need it too -- they were
-#: the one pair in the tree that was not total over a JSON object, and this
-#: is the renderer that made the sibling's refusals readable. The name stays
-#: so the six call sites below read as they always did.
-_invalid = invalid_params
-
-
 def _start_refusal(name: str, model):
     def refusal(params: dict, context=None) -> Optional[str]:
         """§32 A7: a start that will be refused is not asked about. Bad
         arguments, a bad pattern, nothing to wake, or the cap."""
-        invalid = _invalid(name, model, params)
+        invalid = invalid_params(name, model, params)
         if invalid:
             return invalid
         return core_sessions.sessions.start_refusal(
@@ -365,21 +355,25 @@ monitor_refusal = _start_refusal(MONITOR, MonitorParams)
 interactive_refusal = _start_refusal(INTERACTIVE, InteractiveParams)
 
 
+def _timeout_text(params: dict) -> Optional[str]:
+    """`{timeout}s` (plus `(asked for ...s, capped)` when clamped), or None."""
+    requested = params.get("timeout_s")
+    if not (isinstance(requested, int) and not isinstance(requested, bool)
+            and requested >= 1):
+        return None
+    timeout, capped = core_sessions.SessionManager.effective_timeout(requested)
+    return f"{timeout}s" + (f" (asked for {requested}s, capped)" if capped else "")
+
+
 def _start_notice(name: str):
     def notice(params: dict, context=None) -> ApprovalPrompt:
         """Shell's notice -- where it runs -- plus what a session adds: how
         long it may keep running, and for a monitor what wakes the agent."""
         prompt = shell.shell_approval_prompt(params, context, tool=name)
         text = prompt.text
-        requested = params.get("timeout_s")
-        if isinstance(requested, int) and not isinstance(requested, bool) \
-                and requested >= 1:
-            timeout, capped = core_sessions.SessionManager.effective_timeout(
-                requested)
-            text += (f" Keeps running after this call returns, for up to "
-                     f"{timeout}s"
-                     + (f" (asked for {requested}s, capped)" if capped else "")
-                     + ".")
+        limit = _timeout_text(params)
+        if limit is not None:
+            text += f" Keeps running after this call returns, for up to {limit}."
         pattern = params.get("pattern")
         if name == MONITOR and isinstance(pattern, str):
             text += f" Wakes the agent on every output line matching {pattern!r}."
@@ -400,21 +394,17 @@ def interactive_notice(params: dict, context=None) -> str:
     exactly what `_interactive_approval_check` refuses to do.
     """
     text = shell._interactive_approval_notice(params, context)
-    requested = params.get("timeout_s")
-    if isinstance(requested, int) and not isinstance(requested, bool) \
-            and requested >= 1:
-        timeout, capped = core_sessions.SessionManager.effective_timeout(
-            requested)
-        text += (f" Stays open for up to {timeout}s"
-                 + (f" (asked for {requested}s, capped)" if capped else "")
-                 + f", or {config.SHELL_SESSION_IDLE_TIMEOUT_S}s with "
+    limit = _timeout_text(params)
+    if limit is not None:
+        text += (f" Stays open for up to {limit}, or "
+                 f"{config.SHELL_SESSION_IDLE_TIMEOUT_S}s with "
                  f"nothing typed into it.")
     return text
 
 
 def input_refusal(params: dict, context=None) -> Optional[str]:
     """§32 A7: a send that will be refused is not asked about."""
-    return _invalid(INPUT, InputParams, params)
+    return invalid_params(INPUT, InputParams, params)
 
 
 def declared_control(params) -> str:
@@ -513,12 +503,11 @@ def _outside(name: str) -> dict:
 
 
 def _start(name: str, model, params: dict, memory, call_id, approved_prompt=None) -> dict:
-    invalid = _invalid(name, model, params)
+    parsed, invalid = parse_params(name, model, params)
     if invalid:
         return {"error": invalid}
     if memory is None:
         return _outside(name)
-    parsed = model(**params)
     if name == INTERACTIVE:
         if params.get("backend", shell.BACKEND_CONTAINER) != shell.BACKEND_CONTAINER:
             return {"error": "An interactive shell requires the container backend."}
@@ -577,12 +566,11 @@ def interactive_run(params: dict, memory=None, call_id=None) -> dict:
 
 
 def input_run(params: dict, memory=None) -> dict:
-    invalid = _invalid(INPUT, InputParams, params)
+    parsed, invalid = parse_params(INPUT, InputParams, params)
     if invalid:
         return {"error": invalid}
     if memory is None:
         return _outside(INPUT)
-    parsed = InputParams(**params)
     return core_sessions.sessions.send(
         parsed.session, memory.thread_id, text=parsed.text,
         control=parsed.control or "", wait_s=parsed.wait_s,
@@ -600,24 +588,22 @@ def sessions_run(params: dict, memory=None) -> dict:
 
 
 def output_run(params: dict, memory=None) -> dict:
-    invalid = _invalid("shell_output", OutputParams, params)
+    parsed, invalid = parse_params("shell_output", OutputParams, params)
     if invalid:
         return {"error": invalid}
     if memory is None:
         return _outside("shell_output")
-    parsed = OutputParams(**params)
     limit = min(parsed.limit or config.MAX_READ_CHARS, config.MAX_READ_CHARS)
     return core_sessions.sessions.output(parsed.session, memory.thread_id,
                                          offset=parsed.offset, limit=limit)
 
 
 def kill_run(params: dict, memory=None) -> dict:
-    invalid = _invalid("shell_kill", KillParams, params)
+    parsed, invalid = parse_params("shell_kill", KillParams, params)
     if invalid:
         return {"error": invalid}
     if memory is None:
         return _outside("shell_kill")
-    parsed = KillParams(**params)
     return core_sessions.sessions.kill(parsed.session,
                                        owner_thread=memory.thread_id,
                                        reason=core_sessions.KILL_MODEL)

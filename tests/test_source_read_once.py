@@ -224,7 +224,7 @@ class TestTheCorpusHoldsTheWholeFetch:
 
         joined = DOCUMENT[4940:5000] + DOCUMENT[40_000:40_060]
         assert _verify_quote(joined, URL, corpus) is None
-        assert GAP in corpus.text_for(URL)
+        assert GAP in corpus.get(URL).text
 
     def test_the_corpus_bound_stops_text_and_says_the_run_lost_some(
             self, monkeypatch):
@@ -247,7 +247,7 @@ class TestTheCorpusHoldsTheWholeFetch:
 
         corpus.add("fetch_url", _page(5000, n=10_000))
 
-        assert len(corpus.text_for(URL)) == 12_000
+        assert len(corpus.get(URL).text) == 12_000
         assert corpus.get(URL).lost is True
 
     def test_the_corpus_bound_counts_every_document(self, monkeypatch):
@@ -256,7 +256,7 @@ class TestTheCorpusHoldsTheWholeFetch:
         corpus.hold(URL, DOCUMENT[:10_000], total=10_000)
         corpus.hold(FINAL, DOCUMENT[:10_000], total=10_000)
 
-        assert len(corpus.text_for(FINAL)) == 2000
+        assert len(corpus.get(FINAL).text) == 2000
 
     def test_a_fourth_version_drops_the_second_and_keeps_the_first(self):
         corpus = SourceCorpus()

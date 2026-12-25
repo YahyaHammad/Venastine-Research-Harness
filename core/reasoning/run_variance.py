@@ -9,6 +9,7 @@ from itertools import combinations
 
 from core.client import embedding_origin
 from core.reasoning import pipeline_storage, resume
+from core.reasoning.base import CLAIM_TIERS
 from core.reasoning.run_settings import origin_digest, render
 from core.reasoning.source_scoring import cosine, make_scorer
 from safety.policy_enforcement import redact_diagnostic_text
@@ -23,7 +24,7 @@ _BOUNDS = re.compile(r"(?P<bound>\b(?:at least|at most|no more than|no less than
 _BOUND_KIND = {"at least": ">=", "no less than": ">=", "at most": "<=",
                "no more than": "<=", "up to": "<=", "more than": ">",
                "over": ">", "less than": "<", "under": "<", "≥": ">=", "≤": "<="}
-_TIERS = frozenset({"HIGH", "MEDIUM", "LOW", "UNVERIFIED"})
+_TIERS = frozenset(CLAIM_TIERS)
 _BASELINE = r"(?:original|initial|baseline|prior|previous)"
 _COMPARISON_TARGET = r"(?:current|new|final|updated|resulting)"
 _PERCENT = r"(?<![\w.,+-])(?P<amount>[0-9]{1,9}(?:\.[0-9]{1,8})?)\s*%"

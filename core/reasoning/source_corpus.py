@@ -59,7 +59,6 @@ about one source in one artifact.
 from __future__ import annotations
 
 import hashlib
-import logging
 import re
 import threading
 from dataclasses import dataclass, field, replace
@@ -68,8 +67,6 @@ from urllib.parse import urlsplit, urlunsplit
 
 from core.reasoning.workspace_evidence import WorkspaceFiles
 from safety.policy_enforcement import redact_output_text
-
-logger = logging.getLogger(__name__)
 
 # Bounds, not tuning. A research pass calls fetch_url a bounded number of
 # times (§31 budgets), so these are a backstop against a pathological run
@@ -909,7 +906,6 @@ class SourceCorpus:
             self.resolved.add(key)
 
     def add_supplied(self, name: str, text: str,
-                     retrieved_at: str | None = None,
                      url: str | None = None, whole: bool = False) -> int:
         """A file the user supplied (§113, WT3), under `supplied/<name>`.
         Redacted and bounded like every other document.
@@ -922,8 +918,7 @@ class SourceCorpus:
         `whole` (§106): the harness held all of the file, so a quote not
         found in it means what it means for a whole fetched page."""
         added = self._store(url=f"supplied/{name}", text=text, title=name,
-                            tool="supplied", retrieved_at=retrieved_at,
-                            whole=whole)
+                            tool="supplied", whole=whole)
         held = self.documents.get(normalize_url(f"supplied/{name}"))
         key = normalize_url(url) if isinstance(url, str) else ""
         if held is None or not key:
@@ -991,10 +986,6 @@ class SourceCorpus:
         """The document held for `url`, or None. Normalizes first, so a
         caller passing the model's spelling gets the fetched page."""
         return self.documents.get(normalize_url(url))
-
-    def text_for(self, url: str) -> str:
-        document = self.get(url)
-        return document.text if document is not None else ""
 
     def __len__(self) -> int:
         return len(self.documents)

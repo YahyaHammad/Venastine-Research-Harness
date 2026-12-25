@@ -393,12 +393,7 @@ class Registry:
                 run.tools = tuple(str(name) for name in names if name)
 
     def tools_done(self, key: str) -> None:
-        with self._lock:
-            run = self._live.get(key)
-            if run is not None:
-                run.phase, run.since, run.last_byte = (
-                    WAITING, self._clock(), None)
-                run.tools = ()
+        self.call_started(key)
 
     @contextmanager
     def watching(self, memory, exclude=(), phase_only=()):

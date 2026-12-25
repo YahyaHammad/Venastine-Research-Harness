@@ -74,11 +74,9 @@ logger = logging.getLogger(__name__)
 
 STYLE_SYSTEMONE = "systemone"
 STYLE_OPENAI_JSON = "openai_json"
-STYLES = (STYLE_SYSTEMONE, STYLE_OPENAI_JSON)
 
 ON_FAIL_ASK = "ask"
 ON_FAIL_REJECT = "reject"
-ON_FAIL_CHOICES = (ON_FAIL_ASK, ON_FAIL_REJECT)
 
 PASS = "pass"
 FAIL = "fail"
@@ -199,7 +197,6 @@ class Verdict:
     error: str = ""
     model: str = ""
     elapsed_s: float = 0.0
-    at: float = 0.0             # time.monotonic() when it was made
     # ROADMAP_v3 §144 (NK1): the harness decided this from the network it
     # knows the call uses, and the model was not asked.
     known_network: bool = False
@@ -240,8 +237,7 @@ def judge(values: dict, settings: Settings, model: str = "",
         if not ok:
             failed.append(metric.name)
     return Verdict(outcome=FAIL if failed else PASS, values=tuple(ordered),
-                   failed=tuple(failed), model=model, elapsed_s=elapsed_s,
-                   at=time.monotonic())
+                   failed=tuple(failed), model=model, elapsed_s=elapsed_s)
 
 
 def known_network_verdict(settings: Settings) -> Optional[Verdict]:
@@ -258,13 +254,11 @@ def known_network_verdict(settings: Settings) -> Optional[Verdict]:
     if settings.threshold("network") >= 1.0:
         return None
     return Verdict(outcome=FAIL, values=(("network", 1.0),),
-                   failed=("network",), at=time.monotonic(),
-                   known_network=True)
+                   failed=("network",), known_network=True)
 
 
 def _error(text: str, elapsed_s: float = 0.0) -> Verdict:
-    return Verdict(outcome=ERROR, error=text, elapsed_s=elapsed_s,
-                   at=time.monotonic())
+    return Verdict(outcome=ERROR, error=text, elapsed_s=elapsed_s)
 
 
 # ---------------------------------------------------------------------------
