@@ -8500,6 +8500,15 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
     if key is None:
         _config_write(app, proposal)
         return
+    if key in config_edit.WARNED_KEYS:
+        # The owner's choice for these: said, not asked. Before the write, so
+        # the warning is there whether or not the write succeeds.
+        if proposal.after is True:
+            app._transcript.write_error(
+                f"Warning: {row.name} decides "
+                f"{config_edit.AUTHORITY_EFFECT[key]}")
+        _config_write(app, proposal)
+        return
 
     # AUTHORITY. The gate is the compensating control for letting a slash
     # command reach these at all (batch 84): what makes it defensible is

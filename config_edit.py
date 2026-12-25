@@ -219,6 +219,10 @@ AUTHORITY_EFFECT = {
         "how large one file a container or host-fallback command writes "
         "may grow. A program writing a larger one is killed part way, its "
         "file cut at the limit; 0 sets no limit."),
+    "sandbox_pass_proxy": (
+        "whether, under Podman, a sandbox command with network access gets "
+        "this computer's proxy settings. On, the command and the agent can "
+        "read them, a user name and password in the address included."),
     "redact_tool_outputs": (
         "whether secrets are stripped from tool output before it reaches "
         "the model and the transcript."),
@@ -255,6 +259,15 @@ AUTHORITY_EFFECT = {
         "whether a tool stops to ask you before it runs. Turning one off "
         "removes a prompt you would otherwise see."),
 }
+
+#: The authority keys `/config` writes WITHOUT stopping to confirm. Turning
+#: one on shows its `AUTHORITY_EFFECT` sentence as a warning beside the
+#: write; turning it off says nothing extra. Everything else about them is
+#: any authority key's: no settings file, environment variable or tool call
+#: can set one. The owner's choice, key by key
+#: (docs/devlog/YahyaHammad/sandbox-proxy-setting.md), so a key is added here
+#: by name and never by a rule.
+WARNED_KEYS = frozenset({"sandbox_pass_proxy"})
 
 #: config.yaml key -> the settings.json path that outranks it. Declared here
 #: rather than derived, because only one of the three sources IS a table:
@@ -1145,7 +1158,9 @@ def explain(name: str, *,
         lines.append(f"AUTHORITY. This decides {AUTHORITY_EFFECT[key]}")
         lines.append(
             "No settings file, environment variable or tool call can reach "
-            "it. Changing it here asks first.")
+            "it. " + ("Turning it on here warns you and does not ask first."
+                      if key in WARNED_KEYS else
+                      "Changing it here asks first."))
     if row.kind == "pair":
         role = "critic" if name == "critic_model" else "embedder"
         lines.append(

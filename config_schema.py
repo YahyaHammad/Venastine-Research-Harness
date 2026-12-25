@@ -569,6 +569,9 @@ class HarnessConfig(_Model):
     # the container can leave in the workspace, and the disk bounds decide
     # how much of this machine a command may use. Zero turns a bound off.
     sandbox_drop_mknod_setfcap: StrictBool
+    # An AUTHORITY key and in the frozen posture too: it decides what of this
+    # computer's own settings a command in the container can read.
+    sandbox_pass_proxy: StrictBool
     sandbox_min_free_disk_mb: NonNegativeInt
     sandbox_max_disk_growth_mb: NonNegativeInt
     sandbox_max_file_mb: NonNegativeInt
@@ -797,6 +800,8 @@ RETIRED_TO = "/ssh"
 #: call -- and `/config` writes one only behind a confirmation naming what
 #: the key permits (batch 84; `config_edit.AUTHORITY_EFFECT` is that
 #: sentence, per key, and a test holds the two lists against each other).
+#: The keys in `config_edit.WARNED_KEYS` show that sentence as a warning and
+#: are written without the question.
 #: Four are the frozen security posture
 #: (`security/posture.Posture`); three are the Authority rosters that name a
 #: provider the harness will call (E2, SQ7); two are the global tool floor.
@@ -840,6 +845,8 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "sandbox_min_free_disk_mb",
     "sandbox_max_disk_growth_mb",
     "sandbox_max_file_mb",
+    # The host's proxy settings, for a networked command under Podman.
+    "sandbox_pass_proxy",
     "redact_tool_outputs",
     # ROADMAP_v3 §142 (LE2, LE4): a file-tool path that leaves the workspace
     # through a link, and the warning on a prompt about any outside path.
@@ -1254,6 +1261,7 @@ PRESET_SCALARS = (
     "sandbox_min_free_disk_mb",
     "sandbox_max_disk_growth_mb",
     "sandbox_max_file_mb",
+    "sandbox_pass_proxy",
     "redact_tool_outputs",
     # ROADMAP_v3 §142 (LE5).
     "file_link_escape",
@@ -1358,6 +1366,7 @@ _DEFAULT_PRESET = {
     "sandbox_min_free_disk_mb": 1024,
     "sandbox_max_disk_growth_mb": 0,
     "sandbox_max_file_mb": 0,
+    "sandbox_pass_proxy": False,
     "redact_tool_outputs": True,
     "file_link_escape": "ask",
     "file_outside_warning": False,
@@ -1445,6 +1454,7 @@ PRESET_DIRECTION = MappingProxyType({
     "sandbox_min_free_disk_mb": "floor",
     "sandbox_max_disk_growth_mb": "cap",
     "sandbox_max_file_mb": "cap",
+    "sandbox_pass_proxy": "off",
     "redact_tool_outputs": "on",
     "file_link_escape": "order",
     "file_outside_warning": "on",

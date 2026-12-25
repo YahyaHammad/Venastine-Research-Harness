@@ -347,7 +347,7 @@ class TestTheRoundTripIsLossless:
         # since batch 370: `read_whole_sources` (§116, QA3). 209 since batch
         # 372: `read_pages_together` (§106, SO8). 210 since batch 374:
         # `recheck_conclusions` (§111, DG11).
-        assert touched == 210, f"{touched} settable scalars, expected 210"
+        assert touched == 211, f"{touched} settable scalars, expected 211"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,

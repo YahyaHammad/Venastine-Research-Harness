@@ -833,6 +833,8 @@ def _section_sandbox(ctx: DoctorContext) -> list[str]:
         f"run_as_user={_fmt_bool(h.run_as_user)}, "
         f"read_only_root={_fmt_bool(h.read_only_root)}"
     )
+    lines.append("  Proxy settings passed to networked Podman commands: "
+                 f"{_fmt_bool(current_posture.sandbox_pass_proxy)}")
     growth = f"{d.max_growth_mb} MB" if d.max_growth_mb else "off"
     fsize = f"{d.max_file_mb} MB" if d.max_file_mb else "off"
     floor = f"{d.min_free_mb} MB" if d.min_free_mb else "off"
