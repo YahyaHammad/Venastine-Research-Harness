@@ -538,7 +538,8 @@ def _git_members(tree: bytes, folder: str) -> dict:
     return members
 
 
-def read_git(url: str, folder: str = "") -> Candidate:
+def read_git(url: str, folder: str = "", *,
+             harness: Optional[str] = None) -> Candidate:
     """Read committed blobs at the remote's default branch without checkout."""
     _validate_git_url(url)
     name = None
@@ -619,7 +620,8 @@ def read_git(url: str, folder: str = "") -> Candidate:
             manifest = files[MANIFEST].decode("utf-8-sig")
         except UnicodeDecodeError:
             raise PluginFormatError([f"{MANIFEST}: not UTF-8 text"]) from None
-        name = plugin_format.parse_manifest(manifest, None).name
+        name = plugin_format.parse_manifest(manifest, None,
+                                            harness=harness).name
     return Candidate(id=name, name=name, files=files,
                      source={"kind": "git", "url": url, "commit": commit,
                              "path": folder})

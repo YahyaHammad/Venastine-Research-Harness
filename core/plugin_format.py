@@ -97,6 +97,10 @@ SERVERS = "servers"
 TOP_LEVEL = frozenset({MANIFEST, README, LICENSE, REQUIREMENTS, MCP_JSON,
                        "skills", "agents", "tools", SERVERS, "tests"})
 
+#: PN52. A name kept for the resource adapters a later version reads, so no
+#: plugin can come to mean something else by it first.
+ADAPTER = "adapter.yaml"
+
 #: PN20. Every tool a plugin adds is `plugin__<plugin>__<tool>`. A plugin
 #: name never holds `_` and a tool name never holds `__`, so unlike
 #: `mcp__<server>__<tool>` this prefix CAN be taken apart again.
@@ -255,6 +259,33 @@ def version_tuple(text: str) -> tuple:
     if match is None:
         raise ValueError(f"{text!r} is not a version like 1.2.3")
     return tuple(int(part) for part in match.groups())
+
+
+def newer_than(text: str, harness: Optional[str]) -> Optional[str]:
+    """Why the plugin whose `plugin.yaml` is `text` needs a newer harness
+    than `harness`, or None when it does not or that cannot be told (PN52).
+
+    ASKED ONLY OF A PLUGIN THIS HARNESS REFUSES. A manifest written for a
+    newer one holds fields this one has never heard of, and reporting those
+    told its reader to fix a plugin that is not broken. So this reads the two
+    fields that say who the plugin is for and nothing else, and whatever it
+    cannot read is left to the refusal it would have replaced."""
+    if len(text.encode("utf-8", "replace")) > MAX_MANIFEST_BYTES:
+        return None
+    try:
+        data = load_yaml(text)
+        wanted = data["min_harness"]
+        name = data.get("name")
+        if not isinstance(wanted, str) or not _VERSION.fullmatch(wanted):
+            return None
+        if version_tuple(harness or "") >= version_tuple(wanted):
+            return None
+    except (yaml.YAMLError, ValueError, TypeError, KeyError, AttributeError,
+            RecursionError):
+        return None
+    who = name if valid_name(name) else "this plugin"
+    return (f"{who} needs harness {wanted} or later, and this is {harness}. "
+            f"Update the harness, then install it")
 
 
 # ---- settings ------------------------------------------------------------
@@ -1154,10 +1185,23 @@ def yaml_strings(text: str) -> list:
     return sorted(out, key=lambda item: item[0])
 
 
-def parse_manifest(text: str, name: Optional[str]) -> Manifest:
+def parse_manifest(text: str, name: Optional[str], *,
+                   harness: Optional[str] = None) -> Manifest:
     """`plugin.yaml`'s text, for the plugin whose folder is `name` +
     SUFFIX. A Git repository root has no folder name to match, so passes
-    None. PluginFormatError listing every problem otherwise."""
+    None. PluginFormatError listing every problem otherwise, or, given the
+    `harness` version reading it, the one sentence saying the plugin is for
+    a newer one (PN52)."""
+    try:
+        return _parse_manifest(text, name)
+    except PluginFormatError:
+        newer = newer_than(text, harness)
+        if newer:
+            raise PluginFormatError([newer]) from None
+        raise
+
+
+def _parse_manifest(text: str, name: Optional[str]) -> Manifest:
     if len(text.encode("utf-8")) > MAX_MANIFEST_BYTES:
         raise PluginFormatError(
             [f"{MANIFEST} is over {MAX_MANIFEST_BYTES // 1024} KB"])
@@ -1352,9 +1396,12 @@ def check_files(sizes: dict) -> list:
             problems.append(f"{path!r}: {sizes[path]:,} bytes; one file holds "
                             f"at most {MAX_FILE_BYTES:,}")
         top = parts[0]
-        if top not in TOP_LEVEL:
+        if top == ADAPTER:
+            problems.append(f"{path!r}: describes a resource adapter, which "
+                            f"needs a newer harness than this one")
+        elif top not in TOP_LEVEL:
             problems.append(f"{path!r}: {top!r} is not part of the plugin "
-                            f"format")
+                            f"format this harness reads")
         elif top in (MANIFEST, README, LICENSE, REQUIREMENTS, MCP_JSON):
             if len(parts) > 1:
                 problems.append(f"{path!r}: {top} is a file, not a folder")
@@ -1408,10 +1455,12 @@ def python_encoding_problem(data: bytes) -> Optional[str]:
             f"you say yes is what runs")
 
 
-def validate(name: str, files: dict) -> Manifest:
+def validate(name: str, files: dict, *,
+             harness: Optional[str] = None) -> Manifest:
     """The manifest of the plugin called `name`, whose files are `files`
     ({path: bytes}), after every check this module owns. Raises
-    PluginFormatError with every problem."""
+    PluginFormatError with every problem, or with the one that explains
+    them all: the plugin is for a newer harness than `harness` (PN52)."""
     problems = check_files({path: len(data) for path, data in files.items()})
     if not valid_name(name):
         problems.insert(0, f"{name + SUFFIX!r}: the folder name must be "
@@ -1448,7 +1497,9 @@ def validate(name: str, files: dict) -> Manifest:
     if manifest is not None:
         problems.extend(_code_files(manifest, files, servers))
     if problems:
-        raise PluginFormatError(problems)
+        newer = newer_than(files.get(MANIFEST, b"").decode(
+            "utf-8", "replace").lstrip(BOM), harness)
+        raise PluginFormatError([newer] if newer else problems)
     return replace(manifest, requirements=requirements, servers=servers)
 
 
@@ -1524,13 +1575,14 @@ def _code_files(manifest: Manifest, files, servers: tuple) -> list:
     return problems
 
 
-def read_installed(root: str, name: str) -> Manifest:
+def read_installed(root: str, name: str, *,
+                   harness: Optional[str] = None) -> Manifest:
     """The manifest of the plugin installed at `root`, with its
     requirements and servers, read from disk. PluginFormatError or OSError
     otherwise. Not `validate`: the files were validated at install, and
     PN8's hashes say whether they still are those files."""
     with open(f"{root}/{MANIFEST}", encoding="utf-8-sig") as handle:
-        manifest = parse_manifest(handle.read(), name)
+        manifest = parse_manifest(handle.read(), name, harness=harness)
     requirements, servers = (), ()
     try:
         with open(f"{root}/{REQUIREMENTS}", encoding="utf-8-sig") as handle:

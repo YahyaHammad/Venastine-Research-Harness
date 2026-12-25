@@ -221,7 +221,9 @@ def _fetch(rest: str, shell: Shell, verb: str):
                 url, *options = source.split()
                 if options and (len(options) != 2 or options[0] != "--path"):
                     raise FetchError("use --from <git-url> [--path <name.plugin>]")
-                return plugin_source.read_git(url, options[1] if options else "")
+                return plugin_source.read_git(
+                    url, options[1] if options else "",
+                    harness=harness_version())
             return plugin_source.read_folder(source)
         return plugin_source.fetch(plugin_id, config.PLUGIN_MARKETPLACE)
     except PluginFormatError as exc:
@@ -254,7 +256,8 @@ def _prepare(candidate, shell: Shell) -> Optional[Prepared]:
     """Validate, stage and read a fetched plugin. None (with the reason
     written) when it cannot be installed; the caller discards `staging`."""
     try:
-        manifest = plugin_format.validate(candidate.name, candidate.files)
+        manifest = plugin_format.validate(candidate.name, candidate.files,
+                                          harness=harness_version())
     except PluginFormatError as exc:
         _format_problems(candidate.id, exc, shell)
         return None
@@ -597,7 +600,8 @@ def _info(rest: str, shell: Shell) -> None:
 
 def _installed_manifest(record, shell: Shell):
     try:
-        return plugin_format.read_installed(record.root, record.name)
+        return plugin_format.read_installed(record.root, record.name,
+                                            harness=harness_version())
     except (OSError, UnicodeDecodeError, PluginFormatError) as exc:
         shell.error(f"{record.id}'s {plugin_format.MANIFEST} cannot be read: "
                     f"{_one_line(exc)}. Install it again.")

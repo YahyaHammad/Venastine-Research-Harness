@@ -1995,3 +1995,55 @@ class TestAVersionThisInstallCannotRead:
         assert plugin_commands._too_new(self.manifest()) is None
         monkeypatch.setattr(plugin_commands, "harness_version", lambda: "0.2.0")
         assert "needs harness 0.3.0" in plugin_commands._too_new(self.manifest())
+
+
+class TestAPluginForANewerHarness:
+    """PN52. The parser reported a field it did not know before anything
+    compared `min_harness`, so a plugin made for a newer harness was called
+    broken instead of telling its reader to update."""
+
+    NEWER = ('min_harness: "9.0.0"\n'
+             'made_later: {a: b}\n')
+
+    def test_an_unknown_field_is_explained_by_the_version(
+            self, project, tmp_path, monkeypatch):
+        monkeypatch.setattr(plugin_commands, "harness_version", lambda: "0.3.13")
+        folder = write_plugin(tmp_path, "demo", plugin_files(extra=self.NEWER))
+        rec = run(f"install --from {folder}", answer=True)
+        assert rec.asked == []
+        assert "demo needs harness 9.0.0 or later, and this is 0.3.13" in rec.text
+        assert "not a manifest field" not in rec.text
+
+    @pytest.mark.parametrize("extra", [
+        'made_later: 1\n', 'min_harness: "0.3.0"\nmade_later: 1\n',
+        'min_harness: 9\nmade_later: 1\n'])
+    def test_the_field_is_still_the_problem_otherwise(self, extra):
+        text = _manifest(extra)
+        with pytest.raises(PluginFormatError, match="made_later is not a manifest field"):
+            plugin_format.parse_manifest(text, "demo", harness="0.3.13")
+
+    def test_a_version_nobody_can_read_explains_nothing(self):
+        for harness in (None, "", "not a version"):
+            with pytest.raises(PluginFormatError, match="made_later"):
+                plugin_format.parse_manifest(_manifest(self.NEWER), "demo",
+                                             harness=harness)
+
+    def test_a_problem_in_another_file_is_explained_too(self):
+        files = plugin_files(extra='min_harness: "9.0.0"\n',
+                             more={"mcp.json": b'{"later": 1}'})
+        with pytest.raises(PluginFormatError) as caught:
+            plugin_format.validate("demo", files, harness="0.3.13")
+        assert caught.value.problems == [
+            "demo needs harness 9.0.0 or later, and this is 0.3.13. Update "
+            "the harness, then install it"]
+
+    def test_a_name_that_is_not_one_is_never_repeated(self):
+        said = plugin_format.newer_than(
+            'name: "\\e[2Jx"\nmin_harness: "9.0.0"\n', "0.3.13")
+        assert said.startswith("this plugin needs harness 9.0.0")
+
+    def test_adapter_yaml_is_kept_for_a_later_harness(self):
+        problems = plugin_format.check_files(
+            {"plugin.yaml": 1, "README.md": 1, "adapter.yaml": 1})
+        assert problems == ["'adapter.yaml': describes a resource adapter, "
+                            "which needs a newer harness than this one"]
