@@ -531,8 +531,12 @@ class Bridge:
     def _html(self, body: str, status: int = 200):
         from starlette.responses import HTMLResponse
 
-        return HTMLResponse(body, status_code=status,
-                            headers=_SECURITY_HEADERS)
+        # Not stored, since the terminal's page carries a ticket, and framed
+        # only by the platform's own site, as the sign-in page is.
+        return HTMLResponse(body, status_code=status, headers={
+            **_SECURITY_HEADERS,
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": f"frame-ancestors {self.framed_by}"})
 
     async def landing(self, request):
         # HD13: each ModelScope site's line only where this bridge can
@@ -682,7 +686,9 @@ def build_bridge(env=None, root: Optional[Path] = None,
     command = [str(python), str(root / "main.py"), "--tui"] if python else None
     requested = single_user.requested(env)
     url = single_user.public_url(env)
-    gate = single_user.ReachabilityGate(url) if requested else None
+    gate = (single_user.ReachabilityGate(
+        url, not_found_is_private=single_user.not_found_is_private(url, env))
+        if requested else None)
     state_dir = None
     if requested:
         state_dir = Path(env.get("VENASTINE_STATE_DIR")
@@ -708,6 +714,9 @@ def build_bridge(env=None, root: Optional[Path] = None,
                     framed_by=FRAMED_BY.get(platform, "'none'"))
     # Decide at start, so a public deployment that asked for single-user
     # says so in its log before anyone visits, and a private one has its
-    # config.yaml written before the first session imports it.
+    # config.yaml written before the first session imports it. Nothing is
+    # listening yet, so the answer is not kept for the first visitor.
     bridge.refusal()
+    if gate is not None:
+        gate.forget()
     return bridge

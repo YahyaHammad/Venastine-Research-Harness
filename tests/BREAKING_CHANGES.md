@@ -25,7 +25,39 @@ other name.
 | **The template changes in one place** | `test_contributing_shows_the_same_template` | `docs/CONTRIBUTING.md` and `scripts/devlog_comment.py` show the same one |
 | **The template's hints stop being HTML comments** | `test_the_template_handed_in_as_it_is_is_too_thin` | Copied unfilled, it would pass |
 | **`docs/devlog/` is counted among the readable documents** | `test_the_documented_doc_read_bound_is_not_understated` | Every pull request would then edit the number in `AGENTS.md`. Its bytes do count |
-| **15310 tests** | `test_the_documented_count_is_the_real_one` | The 50 of `test_devlog_comment.py`, and `devlog.yml` in `test_no_expression_is_pasted_into_a_shell_line` |
+| **15433 tests** | `test_the_documented_count_is_the_real_one` | The 50 of `test_devlog_comment.py`, and `devlog.yml` in `test_no_expression_is_pasted_into_a_shell_line` |
+
+## http for an https address asks, and a request goes to the address checked (batch number set at merge, ROADMAP_v3 §148)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`url_supply.composed` and `registry.composed_url`** | ~~`test_an_address_the_person_gave_is_not_composed`'s http line~~ → `test_it_is_asked_about` | UP7. `url_supply.question` and `registry.url_question` return a `Question` (notice and hint) or `None`. A fixture that stubs the registry's half stubs `url_question` |
+| **`_denial_reason(composed=)`** | `test_headless_it_is_refused_and_told_to_use_https` | `asked=`, the `Question` |
+| **`fetch_url` and `_robots` ask `permitted_addresses`** | `test_the_address_checked_is_the_address_used`, `test_robots_txt_goes_to_the_address_it_checked` | UP8. It returns `(refusal, addresses)`. A test that stubs the check stubs that name; `fetch_url.is_url_permitted` still guards a held page and the link filter |
+| **Real httpx stubbed at `httpx.stream`** | `test_real_httpx_reports_the_url_that_answered`, `test_real_httpx_a_503_robots_txt_refuses_and_a_404_allows` | A pinned request opens a client of its own. Replace `HTTPTransport.handle_request`, and read the site from the Host header: the URL there names the address |
+| **15382 tests** | `test_the_documented_count_is_the_real_one` | 44 more: `test_pinned_address.py`'s 27 and 17 in `test_url_supply.py` |
+
+## Ten findings from a review, checked and fixed (batch number set at merge)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A branch starts with an empty corpus** | `test_it_holds_the_pages_its_parent_read_before_the_boundary`, `test_a_page_read_after_the_boundary_is_not_carried` | ME6. A branch and a resume share one block in the orchestrator; what a branch reads back is what its parent read before the boundary |
+| **`_restore_supplied` looks in the run's own folder only** | `test_a_branch_reads_them_from_the_run_they_were_given_to` | ME6. `folder_of` names the parent for a branch |
+| **The trust prompt printed as it comes** | `test_the_trust_prompt_shows_every_character_a_file_holds`, `test_an_ordinary_project_gets_no_warning` | Through `_print_project_content`. Characters are shown as `<U+...>`, not removed |
+| **A project file read whole for that prompt** | `test_no_file_is_read_whole_to_show_its_first_lines`, `test_a_limit_reads_that_much_and_no_more` | `_prompt_lines` and `_parse_md_file(limit=)`. A test that stubs `read_regular_text` takes `limit` |
+| **`main._apply_preset`** | `test_nor_does_a_launch_a_folder_check_refuses`, `test_nor_does_a_mode_the_launch_refuses` | CP9. `_stage_preset` returns `(proposal, fields)` and writes nothing. Arguments a mode refuses are refused in `_check_mode_args`, before the log, the database and the trust prompt |
+| **A flag carried through a `/config` restart** | `test_what_the_first_launch_settled_is_not_asked_again` | `relaunch_argv` drops `--preset` and `--trust-project`, however they were spelled |
+| **The targets file at the umask's mode** | `test_only_its_owner_may_read_or_change_it` | 0600, as the stores beside it |
+| **A `/` or a port in an SSH target's host** | `test_a_host_is_a_host_and_nothing_else`, `test_what_ssh_takes_there_still_passes` | A saved target with one is reported as unreadable, with why |
+| **`save_form` and `delete_with_secrets` with the store locked** | `test_a_locked_store_refuses_a_save_it_would_be_part_of`, `test_a_locked_store_refuses_a_delete_it_would_be_part_of` | Both shells open it first; a caller that does not is refused |
+| **MCP servers registered by name alone** | `test_whatever_the_alphabet_says` | The user's own first, then by name |
+| **A severity outside 0 to 1** | `test_outside_0_to_1_is_refused`, `test_it_scores_as_the_nearest_end`, `test_a_severity_that_is_no_number_scores_as_the_harshest` | NF1. ~~`test_a_nan_severity_is_the_best_score_there_is`~~ and ~~`test_a_long_severity_raises_in_pass_5`~~ pinned what the scorer did without the boundary; it no longer does |
+| **`confidence.authority_full_credit: 0`** | `test_full_credit_is_never_zero` | Falls back to the default with a warning, as any value out of range does |
+| **One sign-off for a blocking and a background spawn** | `test_a_yes_to_one_kind_of_spawn_is_not_a_yes_to_the_other` | The payload's `subject` differs; `label` is what the reuse notice says |
+| **A name-level grant of a sign-off-only tool with nobody there** | `test_a_SIGNOFF_ONLY_tool_in_a_HEADLESS_grant_is_not_covered` | R13. Enforcement agrees with what is advertised |
+| **404 counts as private anywhere** | `test_not_found_is_private_only_at_the_platforms_own_address`, `test_the_answer_from_before_the_app_listens_is_not_kept` | HD7. A gate built in a test takes `not_found_is_private=True` for a Space's 404 |
+| **The hosted pages framed by any site** | `test_only_the_platforms_own_site_may_frame_it` | The landing page, the terminal's and the notices say `frame-ancestors` and `no-store`, as the sign-in page does |
+| **15338 tests** | `test_the_documented_count_is_the_real_one` | 79 more, in the files above and in `test_installers.py`, `test_scholar.py`, `test_config_update.py` and `test_mcp_client.py` |
 
 ## An equation is read, and an empty cell keeps its place (batch number set at merge, ROADMAP_v3 §92)
 

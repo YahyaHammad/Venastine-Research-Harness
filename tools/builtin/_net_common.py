@@ -58,7 +58,7 @@ from urllib.parse import urlsplit
 import config
 from safety.policy_enforcement import redact_output_text
 from security import protected_paths
-from tools.builtin import _pace
+from tools.builtin import _pace, _pinned
 
 logger = logging.getLogger(__name__)
 
@@ -1033,14 +1033,22 @@ def service_turn(service: str) -> None:
 
 
 @contextlib.contextmanager
-def stream(method: str, url: str, **kwargs):
+def stream(method: str, url: str, addresses=(), **kwargs):
     """`httpx.stream`, admitted and counted against the tool meter, after
-    its host's turn (OA2)."""
+    its host's turn (OA2).
+
+    *addresses* are the ones `permitted_addresses` checked for this URL: the
+    request connects to those and looks nothing up (ROADMAP_v3 §148, UP8),
+    unless a proxy makes the connection."""
     import httpx
 
     TOOLS.admit()
     _host_turn(url, kwargs.get("headers"))
-    with httpx.stream(method, url, **kwargs) as response:
+    if addresses and not _pinned.behind_proxy(url):
+        opened = _pinned.stream(method, url, addresses, **kwargs)
+    else:
+        opened = httpx.stream(method, url, **kwargs)
+    with opened as response:
         try:
             yield response
         finally:

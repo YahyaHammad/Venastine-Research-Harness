@@ -23,6 +23,7 @@ ignores it entirely.
 import ast
 import collections
 import inspect
+from types import SimpleNamespace
 
 import pytest
 
@@ -556,6 +557,35 @@ class TestGrantPolicyReachesEveryPlaceThatAsks:
                             channel=_AnswerChannel(), mocker=mocker)
         assert prompts == [], (
             "the sign-off grant stopped covering the tool it exists for")
+
+    def test_a_SIGNOFF_ONLY_tool_in_a_HEADLESS_grant_is_not_covered(
+            self, mocker):
+        """Enforcement agrees with the advertisement: with nobody there to
+        answer, the name alone buys nothing."""
+        _, final = _drive("write_project_doc", granted={"write_project_doc"},
+                          mocker=mocker)
+        assert final.granted_calls == []
+
+    def test_an_ordinary_granted_tool_is_covered_headless(
+            self, gated_pair, mocker):
+        _, final = _drive("mcp__t__plain", granted={"mcp__t__plain"},
+                          mocker=mocker)
+        assert [c["tool"] for c in final.granted_calls] == ["mcp__t__plain"]
+
+    def test_a_call_with_no_id_is_not_taken_for_an_authorized_one(self, mocker):
+        """No provider branch leaves one empty. If one did, "nothing was
+        authorized" and "this call" must not compare equal."""
+        seen = {}
+        mocker.patch("core.loop.registry.approval_needed", return_value=False)
+        mocker.patch("core.loop.registry.dispatch",
+                     side_effect=lambda *a, **kw: seen.update(kw) or {})
+        call = SimpleNamespace(id=None, name="get_time", input={},
+                               parse_error=None)
+        for _ in core.loop._dispatch_one(
+                call, context=None, run_info=RunInfo(model="m", provider_name="p"),
+                response_channel=None, memory=None, activity=None):
+            pass
+        assert seen["approval_callback"] is None
 
     def test_an_ordinary_granted_tool_is_untouched(self, gated_pair, mocker):
         """Control for both halves at once: the GRANT_ANYWHERE case must

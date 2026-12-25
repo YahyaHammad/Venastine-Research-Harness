@@ -590,17 +590,15 @@ def real_httpx(monkeypatch):
 def _route(real, monkeypatch, routes):
     seen = []
 
-    def handler(request):
-        seen.append(str(request.url))
-        status, headers, body = routes.get(str(request.url),
-                                           (404, {}, "not found"))
+    def handler(transport, request):
+        # Connected to an address since §148's UP8; the Host header names
+        # the site.
+        url = str(request.url.copy_with(host=request.headers["host"]))
+        seen.append(url)
+        status, headers, body = routes.get(url, (404, {}, "not found"))
         return real.Response(status, headers=headers, text=body)
 
-    transport = real.MockTransport(handler)
-    monkeypatch.setattr(
-        real, "stream",
-        lambda method, url, **kw: real.Client(
-            transport=transport, **kw).stream(method, url))
+    monkeypatch.setattr(real.HTTPTransport, "handle_request", handler)
     return seen
 
 

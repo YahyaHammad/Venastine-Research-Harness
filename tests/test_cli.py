@@ -228,6 +228,34 @@ def test_trust_prompt_shows_settings_contents(_untrusted_project, monkeypatch,
     assert workspace_trust.is_trusted(str(_untrusted_project)) is False
 
 
+@pytest.mark.parametrize("flag", [True, False], ids=["flag", "asked"])
+def test_the_trust_prompt_shows_every_character_a_file_holds(
+        _untrusted_project, monkeypatch, capsys, cli_stdin, flag):
+    """The listing is what the person decides on, so a character a terminal
+    would act on, or draw nothing for, is shown as its code point, and the
+    text around it stays."""
+    hidden = '{"mcpServers": {"x": {"command": "\x9dtool\u202e", "args": []}}}'
+    (_untrusted_project / ".venastine" / "mcp.json").write_text(
+        hidden, encoding="utf-8")
+    (_untrusted_project / "AGENTS.md").write_text(
+        "first\x1b[2K line\n\tsecond\x1b]0;line\n", encoding="utf-8")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    cli_stdin("n")
+    _ensure_workspace_trust(str(_untrusted_project), flag)
+    out = capsys.readouterr().out
+    assert '"command": "<U+009D>tool<U+202E>", "args": []' in out
+    assert "| first<U+001B>[2K line" in out
+    assert "| \tsecond<U+001B>]0;line" in out
+    assert not [c for c in out if ord(c) < 32 and c not in "\n\t"]
+    assert "[!] 3 terminal control characters shown as <U+...>" in out
+    assert "[!] 1 invisible or reordering character shown as <U+...>" in out
+
+
+def test_an_ordinary_project_gets_no_warning(_untrusted_project, capsys):
+    _ensure_workspace_trust(str(_untrusted_project), True)
+    assert "[!]" not in capsys.readouterr().out
+
+
 def test_trust_interactive_yes_grants(_untrusted_project, monkeypatch,
                                       cli_stdin):
     from core import workspace_trust
@@ -2789,7 +2817,7 @@ _USED_BEFORE = {
     "--trust-project": "load_project_config's trust answer",
     # ROADMAP_v3 §141 (CP3): written into config.yaml before the posture is
     # read, so both shells run on it.
-    "--preset": "_apply_preset, above posture.apply_cli",
+    "--preset": "_stage_preset, above posture.apply_cli",
     # ROADMAP_v3 §149 (ST10): the target SSH commands go to for this launch,
     # picked below the posture, so both shells send them there.
     "--ssh-target": "ssh_targets.pick_for_launch, below posture.apply_cli",
@@ -3120,10 +3148,8 @@ class TestThePresetFlag:
             self, copy, startup, monkeypatch, capsys):
         import config_edit
         import main
-        from security import posture
 
         before_file = copy.read_bytes()
-        before_posture = posture._posture
 
         def _refuse(_proposal):
             raise PermissionError("read-only install")
@@ -3132,7 +3158,6 @@ class TestThePresetFlag:
         assert main.main(["--preset", "hardened"]) == 2
         assert "run_chat" not in startup and "setup_mcp" not in startup
         assert copy.read_bytes() == before_file
-        assert posture._posture == before_posture
         assert ("--preset hardened could not be written to config.yaml "
                 "(read-only install). Nothing was changed, and nothing was "
                 "started.") in capsys.readouterr().err
@@ -3163,6 +3188,43 @@ class TestThePresetFlag:
         with pytest.raises(SystemExit):
             main.main(["--preset", "hardened", "--same-config"])
         assert copy.read_bytes() == before
+
+    @pytest.mark.parametrize("argv", [
+        ["--attended"], ["--tui", "a question"], ["--tui", "--mode", "research"],
+        ["--mode", "research"], ["--resume", "aaaa", "a question"],
+        ["--mode", "research", "q", "--attended", "--unattended"]],
+        ids=" ".join)
+    def test_nor_does_a_mode_the_launch_refuses(self, copy, startup, argv):
+        """These were asked below the write, the trust prompt and the
+        database, so each changed something before it was refused."""
+        import main
+
+        before = copy.read_bytes()
+        with pytest.raises(SystemExit) as refused:
+            main.main(["--preset", "permissive", *argv])
+        assert refused.value.code == 2
+        assert copy.read_bytes() == before
+        assert startup == []
+
+    @pytest.mark.parametrize("check", ["check_workspace", "check_project"])
+    def test_nor_does_a_launch_a_folder_check_refuses(
+            self, copy, startup, monkeypatch, check):
+        """The check still runs under the preset's posture: it is worked out
+        above it, and written below it."""
+        import main
+        from security import posture, protected_paths
+
+        seen = []
+
+        def _refuse(_path):
+            seen.append(posture.current().shell_approval_mode)
+            return "not here"
+
+        monkeypatch.setattr(protected_paths, check, _refuse)
+        before = copy.read_bytes()
+        assert main.main(["--preset", "hardened"]) == 2
+        assert copy.read_bytes() == before
+        assert seen == ["always"] and startup == ["configure_logging"]
 
 
 class TestTheDecliningDefaults:

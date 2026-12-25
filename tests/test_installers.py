@@ -1103,3 +1103,15 @@ class TestInstallerHardening:
         monkeypatch.setattr(install.subprocess, "run", fake_subprocess_run)
         install.run(["python", "--version"])
         assert captured["env"].get("NoDefaultCurrentDirectoryInExePath") == "1"
+
+
+def test_the_npm_launcher_looks_for_every_python_the_installer_does():
+    """Two lists of the same versions, one in shell and one in JavaScript:
+    a version one of them learns is a machine the other says has no Python."""
+    root = Path(install.__file__).resolve().parent.parent
+    shell = (root / "install.sh").read_text(encoding="utf-8")
+    launcher = (root / "bin" / "venastine.mjs").read_text(encoding="utf-8")
+    wanted = set(re.findall(r"python(3\.\d+)", shell))
+    assert "3.14" in wanted
+    assert set(re.findall(r"cmd: 'python(3\.\d+)'", launcher)) == wanted
+    assert set(re.findall(r"args: \['-(3\.\d+)'\]", launcher)) == wanted

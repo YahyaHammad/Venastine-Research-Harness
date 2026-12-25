@@ -871,7 +871,8 @@ class TestTheSingleUserGate:
     @pytest.mark.parametrize("answer, allowed", [
         ((200, f"<p>{single_user.HEALTH_MARKER}</p>"), False),
         ((302, ""), False),
-        ((404, "Not found"), True),
+        ((404, "Not found"), False),
+        ((401, ""), True),
         ((403, '{"Message":"Unauthorized, please login"}'), True),
         ((200, "a sign-in page"), False),
     ])
@@ -883,13 +884,49 @@ class TestTheSingleUserGate:
     def test_only_privacy_responses_allow_single_user_mode(self):
         """An error, startup page or unknown reply is not a privacy check.
         Check the whole HTTP status range beside the accepted controls."""
-        private = {401, 403, 404}
-        for status in range(100, 600):
-            gate = single_user.ReachabilityGate(
-                "https://x.hf.space", get=lambda url, s=status: (s, ""))
-            assert gate.allowed() is (status in private), status
-            if status not in private:
-                assert f"HTTP {status}" in gate.reason
+        for own_space, private in ((False, {401, 403}), (True, {401, 403, 404})):
+            for status in range(100, 600):
+                gate = single_user.ReachabilityGate(
+                    "https://x.hf.space", not_found_is_private=own_space,
+                    get=lambda url, s=status: (s, ""))
+                assert gate.allowed() is (status in private), status
+                if status not in private:
+                    assert f"HTTP {status}" in gate.reason
+
+    @pytest.mark.parametrize("env, counts", [
+        ({"SPACE_HOST": "me-app.hf.space"}, True),
+        ({"SPACE_HOST": "me-app.hf.space",
+          "VENASTINE_PUBLIC_URL": "https://ME-app.hf.space/"}, True),
+        ({"SPACE_HOST": "me-app.hf.space",
+          "VENASTINE_PUBLIC_URL": "https://me-ap.hf.space"}, False),
+        ({"VENASTINE_PUBLIC_URL": "https://me-app.hf.space"}, False),
+        ({"SPACE_HOST": "me-app.hf.space",
+          "VENASTINE_PUBLIC_URL": "https://[bad"}, False),
+        ({}, False)])
+    def test_not_found_is_private_only_at_the_platforms_own_address(
+            self, env, counts):
+        """A wrong address answers 404 as surely as a private Space does."""
+        assert single_user.not_found_is_private(
+            single_user.public_url(env), env) is counts
+
+    def test_the_answer_from_before_the_app_listens_is_not_kept(
+            self, tmp_path, monkeypatch):
+        """At start there is nothing behind the address yet. The first
+        visitor's question is asked of the running app."""
+        answers = [(404, ""), (200, single_user.HEALTH_MARKER)]
+        monkeypatch.setattr(single_user.ReachabilityGate.__init__,
+                            "__kwdefaults__", dict(
+                                single_user.ReachabilityGate.__init__.__kwdefaults__,
+                                get=lambda url: answers.pop(0)))
+        monkeypatch.setattr(web.single_user, "unlock_config", lambda: [])
+        monkeypatch.setattr(web.Bridge.__init__, "__kwdefaults__", dict(
+            web.Bridge.__init__.__kwdefaults__, unlock=lambda: []))
+        bridge = web.build_bridge(
+            env={"VENASTINE_SINGLE_USER": "1", "SPACE_HOST": "x.hf.space",
+                 "VENASTINE_STATE_DIR": str(tmp_path / "state")},
+            root=tmp_path)
+        assert len(answers) == 1
+        assert "answers anyone" in bridge.refusal()
 
     def test_a_redirect_is_not_privacy(self):
         """Batch 194, measured: Hugging Face answers plain http with a 301
@@ -920,6 +957,7 @@ class TestTheSingleUserGate:
             return answer[0]
 
         gate = single_user.ReachabilityGate("https://x.hf.space", get=get,
+                                            not_found_is_private=True,
                                             clock=lambda: now[0])
         assert not gate.allowed()
         answer[0] = (404, "Not found")
@@ -1287,7 +1325,8 @@ class TestTheRoutes:
 
     @pytest.mark.parametrize("answer, status", [
         ((200, single_user.HEALTH_MARKER), 403),
-        ((404, ""), 200),
+        ((404, ""), 403),
+        ((403, ""), 200),
     ])
     def test_single_user_on_a_public_deployment_is_refused(self, tmp_path,
                                                            answer, status):
@@ -1301,7 +1340,7 @@ class TestTheRoutes:
             client.get("/terminal")
         assert first.status_code == status
         if status == 403:
-            assert "answers anyone" in first.text
+            assert "asked to run privately" in first.text
             assert unlocked == []
         else:
             assert unlocked == [1], "config.yaml is unlocked once, not per tab"
@@ -1793,8 +1832,14 @@ class TestTheModelScopeCallback:
         with self._client(bridge) as client:
             csp = client.get(sign_in.MODELSCOPE.callback_path).headers[
                 "content-security-policy"]
+            pages = [client.get(path) for path in ("/", "/terminal")]
         assert csp.endswith(f"frame-ancestors {framed_by}")
         assert "default-src 'none'" in csp and "form-action 'none'" in csp
+        for page in pages:
+            assert page.status_code == 200
+            assert page.headers["content-security-policy"] == \
+                f"frame-ancestors {framed_by}"
+            assert page.headers["cache-control"] == "no-store"
 
     def test_the_callbacks_from_one_address_are_limited(self, tmp_path):
         bridge = web.Bridge(_supervisor(tmp_path))
