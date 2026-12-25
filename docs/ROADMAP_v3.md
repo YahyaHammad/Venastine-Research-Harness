@@ -51,26 +51,30 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§101. Flags a full-screen launch dropped: `--effort`, `--thread` and `--ref` under `--tui`** - **(BUILT in batch 277; LF5 in batch 278)** (`run_tui()` received the provider and model and nothing else, so `--tui --effort low` ran at the shipped `high` with `high` in the sidebar, the `--thread` a `/config` restart writes was ignored by the TUI it relaunched, and `--ref` attached nothing. All three reach the TUI now: the flag's effort outranks `tui.effort`, the thread opens at mount through `switch_to_thread`, the references attach through `/ref`'s writer and a restart does not attach them twice; and a census read from the parser gives every flag one answer under `--tui`. Batch 278 refuses `--tui` with a data command such as `--memories`, which ran while `--tui` went unused, and names the slash command; LF1-LF5)
 - **§102. A model call that never answers is reported before half an hour has passed** - **(BUILT in batch 284)** (a stalled OpenAI-compatible or Anthropic endpoint took fifteen requests a turn, because the SDKs' two retries sat inside each of the harness's three attempts and inside the lookups before them, all at the call's 600 s, so the first warning came an hour in and the failure after two and a half; google-genai had no timeout at all; and a stop pressed while a call was silent still sent every remaining attempt and ended the turn failed. The SDKs retry nothing now, the harness reads the two headers they read, every provider waits `model_call_read_timeout_s` (600) for each byte and a lookup 30 s, a stop is never retried past, and a waiting chat turn says `waiting 4m12s` in both shells; MW1-MW4)
 - **§103. A reader who scrolls up stays where they scrolled, and the transcript can be selected** - **(BUILT in batch 281)** (every write scrolled the transcript to the bottom, because `RichLog.auto_scroll` follows every write: a reader at row 5 was at the bottom again after five streamed rows, and the run and session viewers, which repaint whole, did the same on every new entry. A drag selected nothing, because `RichLog` implements none of the selection the pinned textual's screen supports. A transcript now follows only while its reader is at the bottom, follows again there or on any submit, and counts in its border what arrived below them; all four panes keep a scrolled-up reader's place through a repaint; and a drag selects the rows as drawn, copied with ctrl+c; SV1-SV4)
-- **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3 stay proposals in `ROADMAP_v3_researcher_feedback.md`, after §106)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
+- **§104. A reply the output ceiling cut is reported, not corrected** - **(OC1, OC4, OC5, OC6 and OC7 BUILT in batch 289; OC2 and OC3, with the owner's OC10, OC11 and OC12, BUILT in batch 350)** (a reply the provider's output ceiling ended reached the loop as `complete`, because only two branches read the signal and only for tool arguments, so a cut Pass 2 was asked for the same JSON at the same size twice more: three requests and a parse failure, measured, and a Pass 1 that spent the ceiling thinking was six. It is `max_tokens` now, from one field mapped in all four branches; a JSON answer it cut is used if it parses and otherwise fails naming the ceiling, an Anthropic call it cut does not run, and a resume asks once for the whole answer)
 - **§105. A claim that ran out of rounds keeps the tier it earned** - **(BUILT in batch 280)** (D2 overwrote the tier of every claim that ran out of revision rounds with UNVERIFIED, so a partly grounded claim scoring 0.45 (LOW) was published as one nothing supports beside a breakdown still saying 0.45. D2 keeps the tier 6b scored and records `loop_exhausted`; a flagged claim names its largest deduction; an exhausted claim publishes the revision 6b scored with what it was first stated as beside it; and every shell's report ends with a code-rendered "Where the evidence is thin" section, built after the review; XR1-XR4)
-- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 and SO5-SO7 BUILT in batch 324; SO4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (the corpus held the first 20,000 characters of a document `fetch_url` holds 200,000 of, so a genuine quote from character 40,000 of a paper read to its end was `quote_verified: false`, the fabricated-citation signal; the 24 similarity windows reached character 9,000; a page read out of order was dropped; and every pass downloaded the paper again. A research run's corpus now takes each fetch's whole text, by position; a later pass reads the run's copy through `fetch_url`, which says how old it is, and `fresh: true` fetches the live page, a changed page kept beside the earlier one; `false` means the whole source was held; and the windows are chosen from the whole text)
+- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 and SO5-SO7 BUILT in batch 324; SO4 BUILT in batch 372 as `read_pages_together`, with the owner's SO8: it ships off, and §115 gates turning it on for everyone; SO9, a paper's pages held apart, BUILT, batch number set at merge)** (the corpus held the first 20,000 characters of a document `fetch_url` holds 200,000 of, so a genuine quote from character 40,000 of a paper read to its end was `quote_verified: false`, the fabricated-citation signal; the 24 similarity windows reached character 9,000; a page read out of order was dropped; and every pass downloaded the paper again. A research run's corpus now takes each fetch's whole text, by position; a later pass reads the run's copy through `fetch_url`, which says how old it is, and `fresh: true` fetches the live page, a changed page kept beside the earlier one; `false` means the whole source was held; and the windows are chosen from the whole text)
 - **§107. OpenAlex with a key and a backoff** - **(OA1, OA3, OA4 and OA5 BUILT in batch 288; OA2 in batch 323)** (one cited DOI OpenAlex has no record of cost three requests and turned the scholarly lookup off for the rest of the run, because every failure was retried twice in the same instant and then believed; a rate limit met the same, a spent daily budget was tried twice more, and no key could be set. Each answer now has its rule: a 404 is no record, asked once; a pace waits its Retry-After; weather backs off from `scholar_retry_base_delay_s`; a 401, a 403 or a spent budget ends the lookups, the budget with one line naming 00:00 UTC; and `OPENALEX_API_KEY` goes in a header, to api.openalex.org only)
 - **§108. A research pass you can watch** - **(PW1-PW4, PW6 and PW7 BUILT in batch 282; PW5 in batch 283)** (a pass that streamed 40,000 characters of thinking and 3,000 of text announced 2,000 and its view, which reads the archive, showed its task alone until the call ended; a finished pass could not be opened from the TUI at all. Thinking is activity, every run's view streams the step in progress from a live record the loop writes, a running pass row says how long, what and how much, research rows open their pass, finished subagents stay in the agent panel, running rows spin, and the CLI says when a pass has waited a minute on the model. Batch 283: a run's and each pass's calls, tokens and time are stored on its record and shown in its trace, the panel's foot and `/usage --run`)
-- **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report)
-- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled)
-- **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 stays a proposal in `ROADMAP_v3_researcher_feedback.md`)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
-- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms and ME4 remain proposals)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, and run a user's own case set under the pipeline and an agent on the same budget, graded blind)
-- **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 stays a proposal in `ROADMAP_v3_researcher_feedback.md`, gated on §115)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
+- **§109. A launch you can read before it runs** - **(BUILT in batch 348: LC1, LC3 and LC5-LC7; LC2 declined; LC4 superseded by §124)** (nothing showed a resolved launch before it ran -- provider/model/effort/window provenance, per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and their grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. `/doctor` in both shells and `--doctor` at launch now print the resolved view read-only from the real resolvers, with zero network calls, zero prompts, no database or log files created, launch-preview flags supported, and a redacted session view in shared hosted mode; `read`/`write`/`edit` stay off without a new first-run prompt (LC2 declined), `remember` is unchanged and reported as on, approval-gated and `GRANT_NEVER`, and provider keys already live in §124's encrypted store)
+- **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285; AD3 BUILT in batch 365 as `synthesis_outline`, with the owner's AD4: it ships off, and §115 gates turning it on for everyone)** (final synthesis is handed the claims and never the draft, so the report rebuilt a structure the draft already had, and the researcher it was built for reads the draft. Every run now writes `01_annotated_draft.md`, the draft with each claim's id and tier marked where it was made and an entry per claim after it, and `report_style: draft-first` makes it the report. `synthesis_outline: true` gives final synthesis the draft's headings, with the claims made under each, to follow)
+- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10; DG3 BUILT in batch 374 as `recheck_conclusions`, a setting that ships off, once the links had been measured, DG11-DG14; what still waits on a graded study is its default)** (claims were a flat list, so nothing recorded which claims a conclusion used as premises, and a reader who rejected a premise could not find what rested on it. Pass 2 now records `depends_on`; each claim's premise floor, the lowest tier anywhere beneath it, is derived in code from the final tiers, through cycles never, and shown in `/claims` and the annotated draft, scoring nothing; and every run writes `claim_graph.html`, drawn by code with one hash-pinned script and dark by default: what rests on what, and the sources beneath, the unread ones labelled; and with `recheck_conclusions` on, a conclusion naming as a premise a claim the revision loop left LOW or UNVERIFIED goes through 6a and 6b once more, told which, its score never lowered for it)
+- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and LG5-LG10 BUILT in batch 351, with LG2 in part: references and citers; LG11, LG13 and LG14 BUILT in batch 355, which groups the run's papers into literatures and refuses the ring flag (LG12); LG15 BUILT in batch 356, which names the one work a group hangs on; LG16-LG20 BUILT in batch 357, the lines of work around the run's papers, which completes LG2; LG4 BUILT in batch 368 as two settings, `plan_wider_queries` and `completeness_lineage`, with the owner's LG21 and LG22, and LG23: both ship off, and §115 gates turning either on for everyone)** (nothing returned a work's references or citers, so a run followed citations only as far as the model built them itself, through `fetch_url` to OpenAlex. The `citations` tool now lists a paper's references or the works citing it, from OpenAlex, best first by OpenAlex's own percentile or else citations per year, allowed with no approval; and while `scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, keeps each one's references and its 20 best citers, and lists the works those citers cite that none of the run's papers do, in `lineage.json` and the report's last section. The report also says whether those papers are one connected literature or several that hardly meet, what lies between them, and the one work a literature hangs on, if it does; and it lists the lines of work around them, naming the ones the run read nothing in. No pass reads it and nothing is scored from it)
+- **§113. Asking for the paper instead of plowing on** - **(WT1, WT3, WT5 and WT6 BUILT in batch 286; WT2 and WT7-WT10 BUILT in batch 287; WT4 BUILT in batch 361)** (a 403 was a failed tool call the model worked around, and nothing kept that a source was wanted, by which claim, and not obtained. Every run now records what it could not read, in `wanted_sources.json` and the report; asks after Pass 1 and after Pass 3a, with three set answers and the user's own; redrafts or grounds again with files put in the run's `supplied/` folder and read with `read_source`, a file matched by identifiers to the address it stands for; and `--unattended` turns every question off. `--scout` stops after Pass 1 on the list, and resuming it is the rest of the run)
+- **§115. Comparing research runs and keeping their settings** - **(ME1 BUILT in batch 311; ME2 BUILT in batch 321; ME3's runner, agent baseline and blind grading BUILT in batch 326; its knock-out arms BUILT in batch 353 with the owner's ME5-ME9; its trial arms BUILT in batch 364 with the owner's ME10-ME14; ME4 BUILT in batch 375 with the owner's ME15-ME17; a model grader BUILT in batch 376 with the owner's ME18-ME22)** (compare completed runs by claim overlap, tier agreement and recurrence, keep settings at each start and resume, count the published tiers each confidence constant decides, run a user's own case set under the pipeline and an agent on the same budget, graded blind, under the pipeline with one model pass removed, and under the pipeline with one proposed change added, both branched from the case's pipeline run; have a model that wrote none of the answers grade them beside a person; and hold every change to what a run sends or how it scores to a record of what stands behind it)
+- **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325; QA3 BUILT in batch 370 as `read_whole_sources`, with the owner's QA5, and its ask after the draft, QA6, in batch 371: it ships off, and §115 gates turning it on for everyone)** (nothing said what questions the harness is good at, which models suit it or what `auto` effort sends; `/research --help` started a research run on "--help"; two sandbox errors told a user to turn on the host fallback without saying what it does; and a model table committed to the repository would name providers and models. `docs/ASKING.md` is the guide, with an invented worked example, and `/research --help` prints it in brief and starts nothing; `--model-table` and `/research --models` build the table from this machine's runs, one row per run setup, whole-run figures, a run resumed on another setup left out and counted; and every message that names the fallback setting says first that commands would run directly on this machine, unisolated)
 - **§117. A number with no finite value, and a URL the normalizer could not parse** - **(BUILT in batch 290)** (found by an outside review: a citation whose port was `:abc` raised out of the URL normalizer and failed the run, and `NaN`, which `json.loads` reads, was full credit -- a NaN similarity scored 1.0, a NaN critic severity tiered a claim HIGH -- while an overlong integer raised out of Pass 3a and Pass 5. One definition of a usable number, `finite_number`, is now read where a number is read: the payload boundary asks again for a typed field, the scorer reads a source's number as unusable, and Pass 5 skips it; a URL it cannot parse is kept and matches nothing, and an IPv6 host keeps its brackets)
 - **§118. A resend that answered nothing, and a stream a stop left open** - **(BUILT in batch 291)** (found by the same outside review: when a model refused the reasoning effort and the resend without it timed out, dropped or was answered 503 or 429, the turn failed on the first 400, which is never retried; and a stop left the OpenAI-compatible stream open until a garbage collection ran, the server writing the rest of the answer, because the SDK's stream refers to itself and nothing closed it. A transient resend failure is now raised as itself, chained from the refusal, and retried; the model is recorded as taking no effort once the resend is accepted; and every branch closes what it opened in a `finally` or a `with`, however its loop ends)
 - **§119. A merge that stopped part way, and a confirmation that waited** - **(BUILT in batch 292)** (found by the same outside review: an update's settings merge that stopped after writing `config.yaml` was retried from the merged file, which it recorded as what the release shipped, so the values the user had set were lost at the update after; and `/config`'s confirmation wrote the file as it was when it opened, replacing an edit saved meanwhile. The shipped bytes are now staged before `config.yaml` is touched and the state files written in an order a retry can finish from; a confirmed change is built again on the file as it is unless its own key moved; and every writer refuses a file saved since it read it)
 - **§120. MCP servers connect at once, and teardown keeps to its budget** - **(BUILT in batch 293)** (found by the same outside review: startup connected MCP servers one at a time, so three that never answered spent the whole 60 s connect budget, the caller's timeout tore down the server that had connected and MCP was off for the session; a server that connected and then failed to list its tools kept its connection, and a stdio server's process, until quit; and teardown's floors overran a budget under about 3 s. Servers now connect at once, each in its own task; one that outlives every bound is stopped without costing the others; a failed listing is closed at once; and teardown never waits past `teardown_budget_s`)
 - **§121. The session sidebar shows the newest state, and a failed start is kept like any finished session** - **(BUILT in batch 294)** (found by the same outside review: a session manager change posted its snapshot after letting go of the lock, so a session that ended at once could be left on the sidebar as running -- a background subagent that returned at once, every time -- and a start whose backend raised left a row that was never pruned. Every snapshot is now numbered and the newest wins, in the manager and again where the sidebar draws; a failed start is pruned like any finished session)
+- **§152. A turn that comes back without its reasoning** - **(BUILT in batch 373)** (seen while checking batch 372 on a live provider: §44 sends a turn's reasoning only to the model that wrote it, and a provider whose thinking mode wants reasoning back refuses a tool call that comes back with none, so a research pass resumed mid-loop on another model, or a model's own call made without thinking first, could never go on. The request is now sent once more with a blank in the field of each such turn, only after the model refused it, and remembered for the session if it is accepted; no model is sent another's reasoning; and where `echoes_reasoning` is off, the error names the flag; RP1-RP5)
+- **§151. Choosing the native host shell** - **(BUILT in batch 349)** Explicit local opt-in, independent fallback and WSL controls, host approval bound to the command and destination, and no implicit host reads. HS1-HS6.
 - **§150. NUL is not a terminal** - **(BUILT in batch 345)** (found by a live probe on Windows: the C runtime's `isatty()` calls NUL a terminal, so a run with stdin from NUL passed every "is someone there to ask?" check in `main.py`, and each printed its question and read end-of-input as the answer where a pipe is refused up front; IC1-IC3)
-- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(NOT BUILT in full: designed with the owner in batch 338; the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- BUILT in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- BUILT in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- BUILT in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- BUILT in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- BUILT in batch 343; the words -- ST11 and ST42-ST45 -- BUILT in batch 344, the wiki's page held for the release that ships `/ssh`)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
-- **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
+- **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(BUILT in batches 339-344, designed with the owner in batch 338: the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- in batch 343; the words -- ST11 and ST42-ST45 -- in batch 344. Released in 0.3.46, and its wiki page is live)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
+- **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6. Since then http for an address given with https asks too, and a request goes to the address that was checked; UP7, UP8)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
-- **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5)
+- **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334, BN6-BN9 in batch 358 and BN10 in batch 359)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5. Python 3.11's `shutil.which` ignores that variable and an MCP server does not inherit it, so the first is corrected and the second is given it; BN6-BN9. PATH can name the folder too, on any system, so only its full paths are kept; BN10)
 - **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
 - **§144. Under `classified`, a call the harness knows uses the network is the harness's to judge** - **(BUILT in batch 332)** (found by the same security review: the decision model is told the command and the project path and nothing else, so a call that declared `requires_network` was judged local from its text, and `make`, `pytest`, `npm test` and `python build.py` ran unasked with the network on a PASS where `tiered` asked. A call the harness knows uses the network -- declared, or a command it recognises -- now counts as networkedness 1, which below a threshold of 1 fails without the model being asked, and `shell_classifier_on_fail` decides what that does; NK1-NK4)
 - **§143. The files in a repository's working tree that git runs on this machine** - **(BUILT in batch 331)** (found by the same security review: `.git` was the only part of a repository the agent could not write, and a project whose `core.hooksPath` points into the tree took `write .husky/pre-commit` unasked, which the next commit ran on the host. The folder a hooks path names, `.husky`, and pre-commit's and lefthook's configuration now count as files git runs: a `write` or `edit` to one asks with a warning whatever `tool_approvals` says, or is refused under `file_hook_write: refuse`, which hardened sets; a shell command naming one asks; and the container mounts the ones that exist read-only beside `.git`; git is asked where its hooks are, by absolute path; HK1-HK6)
@@ -89,7 +93,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§130. The provider store's first launch: one bad row, two launches at once, an interrupted create, and another program's providers.json** - **(BUILT in batch 305)** (found by an outside review and verified: one row whose key did not decrypt hid every provider and, with an old file beside the store, failed every launch; two first launches, a keystore entry that was not base64, a full disk or a sign-in that would not move escaped `prepare_store`; any `providers.json` in the launch folder that parsed as an object of objects was imported and deleted; a create killed part way left a store nothing could open or replace; a file with a BOM never imported. A bad row now loses its own key, the launch never raises, a store is published whole, and only a providers file is imported; PL1-PL7)
 - **§129. What the harness writes and reads under output/ goes through no link, and report.pdf fetches nothing** - **(BUILT in batch 304)** (found by an outside review and verified: every artifact was written with `open(path, "w")`, which writes through a link planted at its name, and `output/` is in the workspace the agent writes; the run's folders were never checked, so one that was a link had every artifact written wherever it led, and `supplied/` was listed wherever it led and its files read for the model; report.pdf rendered the model's raw HTML with WeasyPrint's default fetcher, which reads `file:` URLs. Every artifact now replaces its name, a linked folder is refused or not read, and the PDF fetches nothing; AW1-AW4)
 - **§128. The context figure after a fold, and after a call that reported no usage** - **(BUILT in batch 303)** (owner report: after a compaction the sidebar's `ctx` kept the size from before it until a later exchange, with no error, so whether it went through could not be told. Verified: the figure is the last call's input count and only a call wrote it, `/compact` did not redraw the line, the trigger read the same stale number, and a provider that reports no usage froze an earlier provider's figure for good. A fold now sets an estimate at once -- the measurement less the view that went plus the summary -- and says it; a call with no input count gives way to an estimate; both shells mark an estimate as one; CX1-CX4)
-- **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
+- **§127. Room to work: the step and output ceilings raised, and a ceiling a model refuses sent lower** - **(BUILT in batch 302; OC13 and OC14 in batch 369: 250 steps, and pages of 10,000 characters)** (owner request: `max_iterations` from 50 to 100, one key for chat turns and research passes, and `max_tokens` from 16,000 to 32,000. Nothing clamps the output ceiling to a model, so a model capped below 32,000, or a server whose window must hold the prompt and the ceiling together, would refuse calls it took at 16,000; a refusal that names the ceiling is now sent once more with what fits -- the cap it states, kept for the session, the room its window leaves, or 16,000 -- in all four branches, and a cut reply names the figure it was sent. The fetch cache's cap, derived from the step ceiling, rises to 208; OC8, OC9)
 - **§126. A stream request that brought back no reply** - **(BUILT in batch 301)** (a filter in front of an OpenAI-compatible provider dropped every request holding an XML external entity and answered HTTP 200 with a JSON body; the openai SDK reads a stream request's body as events whatever its type, so it gave no chunk, the turn ended `complete` with nothing said, and every later turn sent the content again. A stream request that brings back no reply is now `NoReply` in all four branches, never retried, naming its status, type and a redacted excerpt: an answer that is not an event stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content; nothing that streams today is refused. A bare empty reply is asked about once, sharing §95's ask, and both shells and replay draw it; NR1-NR6)
 - **§125. Providers edited in the TUI** - **(BUILT in batch 299)** (owner request: `/providers` adds, edits and removes a provider entry without a restart -- a picker of every entry and a New provider row, then one form for its base URL, its key and the flags that decide what the harness sends it -- written to §124's store or the file `AGENT_PROVIDERS_FILE` names)
 - **§124. Provider keys in an encrypted store** - **(BUILT in batch 298)** (owner request: provider keys leave the plaintext `providers.json` for `~/.config/venastine/providers.db`, one per user, each key sealed with AES-GCM under a data key the OS keystore holds -- or, where none answers, a passphrase wraps. An old file is imported, read back and deleted at launch, and `AGENT_PROVIDERS_FILE` still names a plaintext file for deployments and CI)
@@ -891,9 +895,11 @@ decisions above are corrected by measurement rather than implemented.**
   and RB6):** a sweep on write, and an entry cap, both in the shared class. This entry said the eviction
   policy was "a decision about a cache this batch only needed to make correct", which was the right call
   at the time and is what made it a one-paragraph decision rather than a rushed one.
-- **Still open, and recorded rather than decided:** a reachable window larger than 65,536 bytes, which
+- **Still open, and recorded rather than decided:** ~~a reachable window larger than 65,536 bytes, which
   would need the security bound re-argued rather than raised (PG6), and is the owner's call rather than a
-  batch's; `web_search`'s overlapping pages, which are the provider's behaviour and are disclosed rather
+  batch's~~ (closed in batch 240, §92: a page is held as its text, 200,000 characters of it, and an HTML
+  or PDF download has a bound of its own); `web_search`'s overlapping pages, which are the
+  provider's behaviour and are disclosed rather
   than corrected, since de-duplicating across pages would mean holding a result set the tool does not
   otherwise keep; and a cross-run or on-disk page cache, deliberately not built -- the held body is
   process-local and expires, like the two caches beside it.
@@ -995,7 +1001,8 @@ one of them states the exact mechanism that defeats the redactor:
   guarantee the transcript enforces. If some other producer ever hands the model two adjacent fragments,
   no redactor sees them together. Unchanged by §52 and stated because §51's register raised it.
 - **`MAX_ENTRIES` is a count and the thing it bounds is bytes.** For `fetch_url` the two are equivalent
-  only because `MAX_CONTENT_BYTES` holds an entry to ~64 KB; for `arxiv` and `web_search` the entries are
+  only because `HELD_CHARS` holds an entry to 200,000 characters (~64 KB until batch 240); for `arxiv`
+  and `web_search` the entries are
   much smaller, so the same cap is far looser for them than for the caller it was derived from. Accepted:
   a byte-accounting cache would need every caller to declare a size function, which is a cost paid by
   three callers to bound one.
@@ -1145,7 +1152,8 @@ for `/quit`, because `/network` now sorts ahead of `/new` under `/n`.
   on this process's loop events; a timer would be a wall-clock repaint in every test. `/network`
   reads the ledger afresh.
 - **Bytes the kernel received after a read stopped early are not counted.** `fetch_url` stops at its
-  64 KB cap and closes; what was already in the socket buffer crossed the wire and is in no
+  cap (`fetch_max_html_mb`, `fetch_max_pdf_mb`, or 64 KB for anything else) and closes; what was
+  already in the socket buffer crossed the wire and is in no
   figure. IO5's list says so.
 
 ---
@@ -1784,7 +1792,8 @@ record it if it is appropriate and possible. It is both, with one caveat large e
 stated here rather than discovered during implementation: **UHP has no concept of approval**, and
 the approval gate is the most heavily designed subsystem in this repository.
 
-Specified in slices, none of them built. The design round that locks the remaining shapes happens
+Specified in slices, none of the protocol's built: slice 0, cancellation, is its own section,
+§61 (UH6). The design round that locks the remaining shapes happens
 when a slice is picked up, which is the §49 cycle.
 
 ### What UHP is, verified against the specification
@@ -2080,8 +2089,10 @@ for abandonment and the wrong one for a cancellation, which has a status of its 
   say they are stopping, so a slow stop reads as a stop rather than as a dead key.
 - **A long tool call delays the stop by its own duration** (CN6). A `shell` call running a test suite
   is the realistic worst case, and `shell_kill` is the existing control for it.
-- **A cancel during a retry backoff costs one more model call.** Batch 91's retry sleeps in
-  `provider_errors.wait(delay)` and nothing checks the token across it, so the next attempt starts
+- **A cancel during a retry backoff costs one more model call.** *(Closed in batch 284, §102 MW4: the
+  wait looks for the stop, and a stopped turn is not retried. What follows is how it was.)* Batch 91's
+  retry sleeps in `provider_errors.wait(delay)` and nothing checks the token across it, so the next
+  attempt starts
   and the stop lands on its first token. Not a correctness problem -- the extra call is accounted
   and persisted like any other -- and deliberately left rather than fixed here, because the obvious
   fix interacts with the retraction: `partial` holds the failed attempt's text, which batch 113
@@ -3129,7 +3140,9 @@ store, the backend reading it and the import of the retired keys, and decided ST
 Batch 340 built the master passphrase at first use and decided ST16-ST18. Batch 341 built `/ssh` in
 the TUI and decided ST19-ST26. Batch 342 built the alias import and the host key's fetch and copy,
 and decided ST27-ST33. Batch 343 built the CLI's `--ssh` and `--ssh-target` and decided ST34-ST41.
-Batch 344 built the words and decided ST42-ST45; the wiki's page waits for a release (ST45).** Setting up
+Batch 344 built the words and decided ST42-ST45. Release 0.3.46 shipped `/ssh` on 2026-12-12, and
+the wiki's page went live on 2026-12-20 with the rest of the wiki, checked against release 0.3.50
+(ST45). §149 is complete.** Setting up
 the SSH backend meant seven flat `ssh_*` keys in `config.yaml`, each a separate row in `/config` that
 says nothing about how it relates to the others, and secret entries in `/secrets` whose names
 (`ssh.<host>.key_passphrase`, `ssh.<host>.login`, `ssh.<host>.sudo`) nothing in the TUI or the wiki
@@ -3241,9 +3254,8 @@ between.
   is plain JSON, written by hand or named by `AGENT_SSH_TARGETS_FILE` for tests and a hosted image.
 - **Windows' own `ssh-keyscan` is not used anywhere.** It fails against current servers (ST27), so
   the refusal for a target with no pinned key, and the pin check's, point at the form's fetch.
-- **The wiki is not live yet** (ST45). The pages are committed in a local clone with a patch in the
-  shared notes; until a release carries `/ssh` and the owner pushes them, the live wiki still
-  names the retired keys.
+- ~~**The wiki is not live yet** (ST45).~~ Live since 2026-12-20: Shell and Sandbox has the
+  step-by-step setup.
 - **`--ssh edit` cannot lift a running session's quarantine** (ST42). It runs in its own process;
   the TUI's `/ssh` is the in-session fix, and the refusal names both.
 
@@ -3323,7 +3335,8 @@ collision the unmerged side renumbers.
    `ssh_targets.json`, `secrets.json` and their two variables; CONFIG_ARCHITECTURE.md is ST44;
    SECURITY.md, PRIVACY.md and AGENTS.md are corrected; SS46 is corrected below its table. The
    wiki's Shell and Sandbox page gets the step-by-step setup and a table of which secret goes
-   where, with small edits to five other pages, committed locally and held (ST45).
+   where, with small edits to five other pages, committed locally and held (ST45). **Live on
+   2026-12-20**, after release 0.3.46 carried `/ssh`.
 
 Every batch runs the full suite in the pinned venv and the branch-only CI checks (ruff, bandit with
 its count check, pip-audit, gitleaks), and a revert check for each guard it adds.
@@ -3388,6 +3401,94 @@ Measured on Windows 11 with stdin a console of its own, NUL, a pipe and a file (
 
 ---
 
+## §151. Choosing the native host shell
+
+**Built in batch 349 (2026-12-17).** A user may want just one command to run with their
+own toolchain even while Docker is working. Choosing that destination and recovering from
+a missing runtime have different consequences. Both need explicit host permission.
+
+### Decisions (HS1-HS6)
+
+| Decision | Behaviour |
+|---|---|
+| **HS1** | `allow_host_backend` gates all native commands. Local callers may select `host` for a single command, background job or monitor. Interactive sessions stay in a container. Private hosted sessions retain fallback only. Shared sessions have no shell. |
+| **HS2** | Only omission permits fallback and only if the runtime is unavailable and `allow_insecure_sandbox_fallback` is also on. Every explicit selection is binding. INERT and HOST_READ keep their classification but lose their implicit host routes. |
+| **HS3** | Host approval covers one matching command and route. The classifier cannot grant it. `auto_approve_host_commands` permits unattended commands even under `always`. Under `never`, calls requiring host consent are refused. Agent restrictions still apply. |
+| **HS4** | Protected paths, Git hooks and managed sudo are refused on the host. Literal elevation tokens still require approval. Output redaction applies to host commands and sessions. These text checks cannot contain arbitrary code. |
+| **HS5** | Both host routes use the configured native shell. `allow_unisolated_host_commands` restores the inherited environment except harness variables and disables Unix resource limits. Disk monitoring, timeouts, closed stdin and process cleanup remain. |
+| **HS6** | WSL has its own `auto_approve_wsl_commands` setting for tiered, contained and classified modes. SSH retains its separate rules. All new keys default off and upgrades never infer consent from the retired fallback settings. |
+
+### Gap register (§151)
+
+Interactive host execution is deferred. A long-lived shell needs a separate decision
+about the scope of consent for later input.
+
+---
+
+## §152. A turn that comes back without its reasoning
+
+**Seen while checking batch 372 on a live provider, decided with the owner and built in batch 373** (2026-12-24). §44's
+WS4 sends a turn's reasoning back only to the model that wrote it, and says that dropping the rest is always safe. It is
+not. A provider whose thinking mode wants its reasoning back refuses a tool call that comes back with none: HTTP 400,
+"The `reasoning_content` in the thinking mode must be passed back to the API." A 400 is never retried, and nothing in
+the thread changes, so every later try was refused the same way.
+
+### What reaches it
+
+**Measured** on one OpenAI-compatible provider of this kind, with the owner's key, in 16 made-up requests that offered
+one tool:
+
+| an earlier assistant turn sent with no `reasoning_content` | |
+|---|---|
+| a tool call whose result is being answered now | refused |
+| the same call, after one more step the model took itself | refused |
+| a tool call from before the latest user message | accepted |
+| an answer in text, or a whole thread another model wrote, before the latest user message | accepted |
+| the refused turn again, with an empty string, one space or a sentence in the field | accepted, all three |
+
+**Its documentation is stricter than it is**: every earlier turn, text included, whenever the request offers tools. So
+both rules were driven offline, through the real loop, the real store and the real SDK:
+
+| what the person did | the measured rule | the documented rule |
+|---|---|---|
+| resumed a research run stopped mid-loop, on another provider or model (§98, RS4, RS8) | refused | refused |
+| nothing: the model called a tool without reasoning first | refused | refused |
+| `/model` or `--thread` onto another provider, or another model of the same one, and a message | answered | refused |
+| nothing: an answer came with no reasoning, and then a message | answered | refused |
+
+The report expected `/model` part way through a chat to be refused. On this provider it is not, because the next message
+puts the other model's calls behind it. What it had seen was the first row: stored passes, cut mid-loop. A reply that a
+stop cut short is stored without reasoning too (§61, CN4), so the last row covers it.
+
+### Decisions (RP1-RP5)
+
+| # | Decision |
+|---|---|
+| **RP1** | **WS4's gate stands: no model is sent another's reasoning** (owner, over sending the stored reasoning as the asked model's own, and over refusing the switch with a message). Sending it would hand one provider's reasoning to another and still leave the turns that have none. Refusing would need the harness to know which providers have this rule, and would stop switches that work |
+| **RP2** | **A turn with nothing this model may be sent carries a blank, one space, in `reasoning_content`.** Every such assistant turn in the request, because the documented rule asks for every one: another model's, another provider's, one with signed blocks, one that came with none. A space and not the empty string, which a server that tests the field for truth reads as missing, and not a sentence, which would put words into the model's own thinking. The blank is what one request says. It is never stored, so a switch back sends the first model its own reasoning again |
+| **RP3** | **After a refusal, once, and not before one** (owner, over always while `echoes_reasoning` is on, and over a new per-provider flag). That flag says a provider takes its reasoning back, not that it requires it, and the measurement shows that the rule cannot be told from the documentation. So a request a provider takes is sent the bytes it always was. A 400 or 422 that names `reasoning_content` is answered by one more request with the blanks in it, believed only if it is accepted. Refused for the reasoning again, the first refusal is raised; refused for anything else, that is raised with the first as its cause, because it is what is left to put right. It is the innermost of the resends (batch 258's effort, OC8's ceiling), so a model that refuses two things in one request is answered on both |
+| **RP4** | **A model that took the blanks is sent them for the rest of the session**, per (provider, model), as an effort it refused is (batch 258). It has to be: a resumed pass has the turn in front of it at every later step. One WARNING says so. A research run records it beside a lowered ceiling and a dropped effort (§115, ME1) |
+| **RP5** | **Where `echoes_reasoning` is off, the turn still fails, and the error says which flag to turn on and where** (owner, over sending the reasoning back anyway for the session). RO7 stands: the flag is the user's. It matters because every entry ships with it off, and a provider with this rule then refuses its own first tool loop, on the second request, with no switch at all. The effort resend still goes first there, as it did |
+
+### What it does not change
+
+- **Any request that is accepted.** 1,372 requests were built by the code before this batch and after it: every mix of
+  two turns with seven kinds of reasoning record, on seven provider entries, mid-loop and after a message, with an effort
+  and without. Every one is the same, byte for byte. (For ANTHROPIC, GOOGLE and CHATGPT it was the messages that were
+  compared, not the whole request.)
+- **ANTHROPIC, GOOGLE and CHATGPT.** They carry reasoning in their own shapes. Google's own rule of this kind has had its
+  own stand-in since §82 (GS3).
+
+### Gaps
+
+- **What a blank costs the answer is not measured.** The model is told that it thought nothing at that turn.
+- **One provider was measured, with one inexpensive model at low effort.** Another server of the kind words its refusal
+  another way, and both name the field. One that does not name it is raised as it always was.
+- **A refusal that arrives inside a stream**, after an HTTP 200, is not read.
+- **It is not remembered between launches**, so each model costs one refused request a session.
+
+---
+
 ## §148. `fetch_url` asks about an address the model composed
 
 **Found by the same security review as §142, decided with the owner and built in batch 336**
@@ -3398,7 +3499,7 @@ unasked, in chat and in an unattended research pass. Redaction removes key shape
 the input check refuses a literal key in an argument, but an encoding defeats both, and most private
 text is not key-shaped.
 
-### Decisions (UP1-UP6)
+### Decisions (UP1-UP8)
 
 | # | Decision |
 |---|---|
@@ -3408,6 +3509,8 @@ text is not key-shaped.
 | **UP4** | **Headless, the call is refused and the model is told what it may fetch**: an address exactly as a result or a page gave it (`url_supply.HINT`), not the generic "vary the arguments" |
 | **UP5** | **Not an `approval_check`**, so `fetch_url` stays grantable by name (`ToolSpec.url_param` instead). A name-level grant, possible only where `config.yaml` gates `fetch_url` by name, answers for every address in the run, as it did before |
 | **UP6** | **A call with no conversation behind it is not asked**: the harness's own re-fetch of a run's recorded sources (`_retry_fetches`) passes no memory, and nothing but that record named the address. `read_project_doc`'s scope is unchanged (the owner's choice) |
+| **UP7** | **http for an address given with https is asked about** (2026-12-24, the owner's choice, over leaving UP1 as it was or requiring whole addresses exactly). UP1 drops the scheme before it matches, so an address given with https could be fetched with http, and the request and the page would travel unencrypted. It asks when every supplied text that holds the address gave it with https, with a notice and a headless hint of its own. https for http, and an address given with no scheme, run as before. Requiring exact addresses was declined because an unattended pass could no longer open the page above a link it was given |
+| **UP8** | **A request goes to the address that was checked** (2026-12-24, the owner's choice, over leaving the limit recorded). `permitted_addresses` returns the addresses `is_url_permitted` looked up, and `_net_common.stream` connects to those, so a name is looked up once per hop and not once by the check and again by the HTTP library. For `fetch_url` and robots.txt. Declined when the check was written, because naming the site in a header while connecting to an address was thought to fight the certificate check; httpx documents an extension for the TLS name (`sni_hostname`), so the certificate is checked against the site as before. Not behind a proxy, which does its own lookup and may decide by name |
 
 ### Built (batch 336)
 
@@ -3420,7 +3523,27 @@ text is not key-shaped.
   `_denial_reason` takes `composed` for UP4.
 - **`tests/test_url_supply.py`** (new, 26 tests).
 
+### Built (UP7 and UP8, batch number set at merge)
+
+- **`tools/url_supply.py`**: `question` returns why an address is asked about, `COMPOSED` or
+  `UNENCRYPTED`, each a `Question` with its notice and hint. It replaces `composed`.
+- **`tools/registry.py`**: `url_question` replaces `composed_url`, and `core/loop.py`'s
+  `_denial_reason` takes it as `asked`.
+- **`safety/policy_enforcement.py`**: `permitted_addresses`, beside `is_url_permitted` and through the
+  same check.
+- **`tools/builtin/_pinned.py`** (new): `stream` and `behind_proxy`. `_net_common.stream` takes
+  `addresses`.
+- **`tests/test_pinned_address.py`** (new, 27 tests), over real httpx and a TLS server on the test's
+  own machine; 17 more in `tests/test_url_supply.py`.
+
 ### Gap register (§148)
+
+- **A site's own redirect from https to http is followed** (UP7 reads what the model asks for, and a
+  redirect is the site's answer).
+- **Behind a proxy the address checked and the one the proxy connects to can differ** (UP8). A host in
+  `NO_PROXY` is sent as before while a proxy is set for its scheme.
+- **The search and arXiv requests are not pinned**: their hosts are the harness's own constants, or
+  `ddgs`'s, and no check looks them up.
 
 - **A page that lists many addresses** (one per character, say) can still leak text slowly: each is
   supplied. This rule raises the cost; it does not close the channel.
@@ -3509,6 +3632,11 @@ default.
 | **BN3** | **One setting for the whole process, not a resolver per call site** (the owner's choice, of the two the review offered). It covers every start by bare name, including ones added later, and every child that inherits the environment |
 | **BN4** | **What does not change.** §143's `_host_git` still finds git in absolute PATH entries, `.exe` only; `_ssh_binary` still prefers the system's OpenSSH; a host command's scrubbed environment is not given the variable, because its shell is PowerShell, measured above |
 | **BN5** | **Nothing is set on POSIX**, where a bare name is looked up in PATH alone |
+| **BN6** | **On Windows with Python 3.11, `keep_current_folder_out()` also replaces `shutil.which` with one that follows the variable** (the owner's choice, batch 358, over a helper used at each call site and over requiring Python 3.12). 3.11's own never reads it. One replacement covers the file index's `git`, `ssh` where Windows' own is missing, the MCP SDK's lookup of a server's command, and lookups added later, which is BN3's reason. The search is still the standard library's: it is given PATH with the current folder named last, so 3.11 does not put it first, and an answer from there is dropped. What 3.12 leaves alone is left alone. The isolated tool child makes the same call before it imports a tool's module. This goes when 3.11 does |
+| **BN7** | **An MCP server is given the variable, and its `mcp.json` entry has the last word** (the owner's choice, batch 358). The SDK starts a server with twelve variables of the harness's environment, and this is not one, so on every Python a server's launch script looked in the launch folder first for what it named. `program_lookup.server_env` adds it on Windows. An entry that names the variable is passed as written, and an empty value there takes it out: an empty one in a child's environment still counts as set (measured), so passing it on would have been a switch that does nothing. That is for a server that starts a helper by name from its own `cwd`. The name shows in the consent prompt, as every `env` name does |
+| **BN8** | **`scripts/install.py` holds its own copy of BN6's rule**, `find_program`, for `uv` and for its own command. It runs alone, before anything is installed, so it cannot import the module. This replaces the gap register's note that it was not changed here |
+| **BN9** | **compat.yml's Windows job runs `tests/test_program_lookup.py`.** Windows with Python 3.11 is the pair the variable does not cover, and batch 334 measured 3.13 only. Its own test failed on 3.11, and no job ran it there |
+| **BN10** | **The harness keeps only the full paths of its own PATH, on every system** (the owner's choices, batch 359: to close what the gap register had left open, and to drop every relative entry, not only those that are the current folder itself). An entry that is not a full path is read against the current folder: an empty one, `.` and `C:` are that folder, and `./node_modules/.bin` is inside it, where a planted program is found just the same. `keep_current_folder_out()` does it first, so the harness and every child have the result, and nothing outside the process changes. The cost, accepted: a tool reached only through a relative entry is no longer found by bare name in a command the harness runs on the host. The container's PATH is its own. Quotes are looked through on Windows, where `cmd.exe` and Node read a quoted entry. With nothing left, PATH is Python's default held to the same rule, since an empty PATH is an empty entry. `bin/venastine.mjs` and `scripts/install.py` each hold the rule themselves, for the lookups made before the module can run, and one test table holds the three together. This replaces BN5's "nothing" for PATH alone; the variable is still set only on Windows |
 
 ### Built (batch 334)
 
@@ -3521,12 +3649,68 @@ default.
   `main.py` has the variable at every program it starts; the npm launcher has it at its first start,
   recorded by a module preloaded with `--import`.
 
+### Measured again, and what was missing (2026-12-22, Windows, Python 3.11.15 and 3.13.13)
+
+Two findings reported to the owner, both reproduced before anything was changed, with a program
+that only writes down that it ran.
+
+| From a launch folder holding a copy of the program | 3.11 | 3.13 |
+|---|---|---|
+| Opening the TUI, default preset: `git` for the file index | the copy ran, twice | PATH's |
+| An MCP server started by npm's launch script: its `node` | the copy ran | the copy ran |
+| The server's own command, looked up by the SDK | the copy ran | PATH's |
+| `scripts/install.py`: `uv` | the copy was chosen | PATH's |
+| `subprocess.run` of a bare name, with the variable set | PATH's | PATH's |
+
+After batch 358 every row is PATH's on both. An entry's `"NoDefaultCurrentDirectoryInExePath": ""` runs the copy
+again, as BN7 says, and `"0"` does not.
+
+### Built (batch 358)
+
+- **`security/program_lookup.py`**: `following_the_variable`, `WHICH_IGNORES_IT` and `server_env`.
+- **`mcp_client/client.py`**: a server's environment through `server_env`.
+- **`tools/isolation.py`**: the child's own call, before the tool's module.
+- **`scripts/install.py`**: `find_program`.
+- **`.github/workflows/compat.yml`**: the test file, on Windows with Python 3.11.
+- **`tests/test_program_lookup.py`**: 29 more tests. 3.11's order is stood in for, so the correction is checked
+  on every Python and system; the server's start is the real SDK's.
+
+### What PATH let back in, measured for BN10 (2026-12-23)
+
+With the variable set, for a program held only by the current folder and this entry between two system
+folders. `x` means it was found or run. Windows is Python 3.13; 3.11 differs only in `which`, which BN6
+corrects.
+
+| Entry | Windows: `which` | Windows: started by name | `cmd.exe` | Node on Windows | Linux, all four |
+|---|---|---|---|---|---|
+| empty | x | x | | | x |
+| empty, at the end | x | | | | x |
+| `.`, `./` or `.\` | x | x | x | x | x |
+| `"."` | | | x | x | |
+| `C:` | x | | | x | not measured |
+
+A full path with a space before or after it is found by nothing on Windows, so dropping it takes nothing
+away. The TUI, started with `;.;` before the rest of PATH, ran the launch folder's `git` on 3.13 as well;
+it does not now.
+
+### Built (batch 359)
+
+- **`security/program_lookup.py`**: `full_paths`, and `_keep_full_paths` first in `keep_current_folder_out`.
+- **`bin/venastine.mjs`**: `fullPaths`, before the first `spawnSync`.
+- **`scripts/install.py`**: `full_paths`, at the top of `main`.
+- **`tests/test_program_lookup.py`**: 15 more tests.
+
 ### Gap register (§146)
 
-- **A PATH with an empty or `.` entry** brings the current folder back on any system, and it is the
-  user's PATH. The harness does not edit it.
-- **`scripts/install.py`** looks `uv` up with `shutil.which` from wherever the installer is run. It is
-  run by a person, once, outside any session, and is not changed here.
+- ~~**A PATH with an empty or `.` entry** brings the current folder back on any system~~ (closed by BN10 in
+  batch 359; the measurement is below).
+- **A full path that is the launch folder**, or a folder inside it, is kept: the user wrote where it is.
+- **A PATH in a server's `mcp.json` entry** is that server's, and is passed as written.
+- **`install.sh` and `install.ps1`** look for Python in the user's own shell, before anything of the harness's runs.
+- **A server's own code** looks programs up as it likes. One running on Python 3.11 that calls
+  `shutil.which` ignores the variable it was given.
+- **`scripts/build_demo_bundle.py` and `scripts/deploy_demo.py`** call `shutil.which` for a
+  maintainer, from the repository, and are not changed.
 - **The inert route's disclosure** names `shutil.which`'s answer, which reads PATH in order, while
   CreateProcess reads `System32` before PATH. For a program both hold, such as `whoami`, the two can
   name different files. This was so before §146 and is not changed by it.
@@ -3835,7 +4019,7 @@ before building.
 | **CP6** | **Permissive**: `read`, `view_image`, `write`, `edit`, `shell`, `shell_background`, `shell_monitor`, `shell_interactive` and `shell_input` on; `shell_approval_mode: contained`; `allow_git_writes: true`. `allow_insecure_sandbox_fallback` and `auto_approve_sandbox_fallback` stay off -- the one thing the request named -- and so do WSL and SSH; the container's flags, the disk bounds and redaction stay as they ship |
 | **CP7** | **Every launch names its preset**, on the startup-notice channel both shells write (not in a shared deployment): what hardened is known to break, with the preset's own figures; for custom, its base, the keys that differ and how to put them back. The TUI sidebar shows the preset above the posture badge, hidden for the shipped default; `/config preset` says the state and what each preset sets, and `/config <key>` says what its base sets for a covered key |
 | **CP8** | **Hardened refuses nothing; a failed command says which protection may explain it.** When a command fails -- a one-shot's non-zero exit, a session's non-zero exit or disk stop -- and its output carries a protection's signature (`Read-only file system`, `Permission denied`, `Operation not permitted`, `File size limit exceeded`, the growth cap's stop) while that protection is on and can reach where it ran, the result ends with a line naming the key, whether a preset set it, and how to relax it |
-| **CP9** | **`--preset` is written before anything reads the posture, and folds in through `posture.apply_cli`** -- the first flag that does, so UN2's ordering guard is live on a preset launch that changes anything. Below every `parser.error`, so a refused command line writes nothing. A `config.yaml` that cannot be written refuses the launch (exit 2) with nothing changed, rather than running a preset the file does not hold |
+| **CP9** | **`--preset` is written before anything reads the posture, and folds in through `posture.apply_cli`** -- the first flag that does, so UN2's ordering guard is live on a preset launch that changes anything. Below every `parser.error`, so a refused command line writes nothing. A `config.yaml` that cannot be written refuses the launch (exit 2) with nothing changed, rather than running a preset the file does not hold **Amended (batch number set at merge)**: worked out where it was written, and written below the last refusal that reads the posture (`_stage_preset`, then `config_edit.commit`), and the arguments a mode refuses are checked above both, so no refused launch writes anything. A `/config` restart does not repeat the flag: the file already holds the preset, and what was changed since. |
 | **CP10** | **The drift guard**: every authority key is a preset key or in `OUTSIDE_PRESETS` with a reason; every posture field maps to a preset key; every tool that ships off is a preset key; every preset sets exactly the covered keys; `default` equals the shipped file; hardened is never looser than default, and tightens every key that ships at its loose end unless `HARDENED_LEAVES_LOOSE` names it with a reason; permissive never turns on the host fallback, its auto-approve, WSL or SSH. A new protection that ships off cannot be added without a decision about hardened |
 
 ### What §141 deliberately does not change
@@ -4420,8 +4604,9 @@ A mutation pass made 12 mutations, one per claim, against a green control: the i
 
 - **Two machines, or two deployments, are not paced together.** The terms count all of a user's
   machines; nothing here can see another one.
-- **`fetch_url` of an arxiv.org page or PDF is not paced** by this; arXiv's robots.txt governs
-  those once §136 reads it.
+- **`fetch_url` of an arxiv.org page or PDF is not paced** by this. Both halves of what governs
+  those came later: §136 reads arXiv's robots.txt (batch 313), and §107's OA2 (batch 323) starts
+  requests to any one host a second apart.
 - **The pace directory's 0700 is asserted on POSIX only**; the Windows run cannot check a mode.
 
 ---
@@ -5068,6 +5253,27 @@ before.
 
 OC8 and OC9 are the owner's answers. The 64-token margin, the 1,024 floor and 208 are this batch's.
 
+### 250 steps, and longer pages (batch 369: OC13, OC14)
+
+**Asked for on 2026-12-24**, while §116's QA3 was being settled. QA3 asks Pass 1 to read whole sources, and the
+owner was shown what that meets: a page was 5,000 characters, a pass stops at 100 steps, and a Pass 1 that stops
+with nothing written fails the run. Six papers of 80,000 characters, read a page a step, are 96 steps. They answered
+with both figures, for every run and every chat turn.
+
+| # | Decision |
+|---|---|
+| **OC13** | **`max_iterations` ships at 250** (owner; OC9's 100 until batch 369). RB6's cap rises to 512, above twice 250, the relation OC9 pinned. An install that kept 100 gets 250 with the update (§119) |
+| **OC14** | **A page of `fetch_url` is 10,000 characters** (owner; 5,000 until batch 369). `read_source` pages a supplied file by the same constant, where it had a copy of the number. A page lists 60 of the links it cites, not 30: it holds twice the text, and at 30 it would have named half of their addresses. That last is this batch's |
+
+An 80,000-character paper is now 8 pages, and 250 steps read 31 of them a page a step where 100 read 6. What a reader
+of short pages pays: `fetch_url` of a long document returns twice as much whether or not it is wanted, about 2,500
+tokens where it was 1,250.
+
+**Tests that spelled the old page out went on passing.** The split-credential tests put a secret across character
+5,000, which is inside page 1 now. With §52's defect put back in a throwaway copy, 11 of them caught it as they
+stood and 24 once their sizes came from the constant. Every test that pages through `fetch_url` takes them from it
+now.
+
 ### What §127 deliberately does not change
 
 - **An agent's own `max_steps`.** The built-in agents name theirs (build 30, explore 30, general 20
@@ -5101,7 +5307,7 @@ relation, which held at 50 too.
 
 ### Gap register (§127)
 
-- **A `max_iterations` set above 104 outgrows the fetch cache's cap.** It is a constant, sized to
+- **A `max_iterations` set above 255 outgrows the fetch cache's cap** (104 until batch 369). It is a constant, sized to
   the shipped ceiling, as it was before at 64.
 - **A window fit is not remembered.** A thread whose prompt keeps the ceiling over its window pays
   one refusal per call until compaction folds it.
@@ -5456,9 +5662,11 @@ first chosen read-only hooks and config. After the measurement they chose a read
 
 ### Gap register (§123)
 
-- **Only the workspace's top `.git` is mounted.** A repository nested deeper, such as a vendored
+- ~~**Only the workspace's top `.git` is mounted.** A repository nested deeper, such as a vendored
   checkout with its own `.git` directory, is protected from the file tools, whose rule is by segment,
-  but not in the container. Finding every one would walk the whole tree at each command.
+  but not in the container. Finding every one would walk the whole tree at each command.~~ Closed in
+  batch 322 (§140, CD2), within bounds: repositories up to three folders down are mounted read-only
+  too. §140's register says which are missed.
 - **A `.git` that does not exist at launch is not protected in the container.** A sandboxed
   `git init` makes one the agent can write, hooks included. It only matters if someone later uses
   that repository on the host.
@@ -6110,7 +6318,7 @@ first argument, where `_clamp`'s `min` first made the same NaN 1.0.
 
 | # | Decision |
 |---|---|
-| **NF1** | **A number is one the pipeline can do arithmetic with, by one definition, read where the number is read** (owner: not a number, where read). `payload_validation.finite_number(value)` returns a float, or None for a boolean, a non-number, a float with no finite value and an integer too long for a float. The payload boundary's `_of_type` refuses a value it rejects whatever type was declared, so a typed field is asked again as a string `severity` already was, with the message saying why (`which is not a finite number; expected number`, `which is too large a number`); the source scorer's `_as_number` is it, so a similarity reads as unusable (0.0, `gave no usable similarity_score`) and an adjustment is dropped with a new trace line, `adjusted authority by something that is not a number, so it was dropped`, said only when something was sent; and `source_quality` reads it, so a source with one is skipped like a string. The parser is unchanged: no reply is re-asked whole for one number. |
+| **NF1** | **A number is one the pipeline can do arithmetic with, by one definition, read where the number is read** (owner: not a number, where read). `payload_validation.finite_number(value)` returns a float, or None for a boolean, a non-number, a float with no finite value and an integer too long for a float. The payload boundary's `_of_type` refuses a value it rejects whatever type was declared, so a typed field is asked again as a string `severity` already was, with the message saying why (`which is not a finite number; expected number`, `which is too large a number`); the source scorer's `_as_number` is it, so a similarity reads as unusable (0.0, `gave no usable similarity_score`) and an adjustment is dropped with a new trace line, `adjusted authority by something that is not a number, so it was dropped`, said only when something was sent; and `source_quality` reads it, so a source with one is skipped like a string. The parser is unchanged: no reply is re-asked whole for one number. **Amended (batch number set at merge)**: a `severity` outside 0 to 1 is refused and asked again too (`Spec.entry_ranges`), and Pass 5 scores one that reached it another way at the nearest end, naming it in the breakdown. |
 | **NF2** | **A cited URL the normalizer cannot parse is kept as it was sent, and matches nothing** (owner: kept, matching nothing). `.port` is read inside `normalize_url`'s guard, so a port that is not a number from 0 to 65535 returns the stripped URL, as the function's docstring already promised for an unparseable one; the source keeps its host's domain authority and its quote has nothing to be checked against, like any URL the run never fetched. A key is its own normalization: an IPv6 host keeps the brackets `hostname` takes off. |
 | **NF3** | **Every number a model sends** (owner: yes, every model number). The critic's `severity` in Pass 3b and Pass 6b is refused by NF1 at the boundary, and Pass 2's `asserted_by_candidates` members with it, since `_of_type` checks members too. |
 
@@ -6169,10 +6377,10 @@ Pass 5); the 12 that pass there are the controls. The mutation result is in `DEV
 
 ## §116. How to ask it a question
 
-**QA1, QA2 and QA4 BUILT in batch 325 (2026-12-05), each as the owner shaped it; QA3 stays a
-proposal in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#116-how-to-ask-it-a-question),
-gated on §115.** The researcher put this gap first: nothing said what questions the harness is good
-at, which models suit it, or what effort to choose. They had set the effort to `auto` with no idea
+**QA1, QA2 and QA4 BUILT in batch 325 (2026-12-05), each as the owner shaped it, and QA3 in batch 370
+(2026-12-24) as a setting that ships off, with QA5, and QA6 in batch 371, below; §116 is complete.** Proposed in
+[the researcher feedback](ROADMAP_v3_researcher_feedback.md#116-how-to-ask-it-a-question). The researcher put this
+gap first: nothing said what questions the harness is good at, which models suit it, or what effort to choose. They had set the effort to `auto` with no idea
 what level was running.
 
 ### What the code did (main `90d72c4`, 0.3.40)
@@ -6216,12 +6424,14 @@ what level was running.
 |---|---|
 | **QA1** | **A question guide, `docs/ASKING.md`, with an invented worked example** (owner). It says what the harness is strongest and weakest at; that a question that works well names the decision the answer will serve, where the literature it should read begins and ends, and what kind of answer would count, each with the pass that uses it; that the draft tends to follow the question's structure; and, for choosing a model, what the passes ask of one (tools in Pass 1, JSON in eight passes, one long reply in Pass 3a, a critic on another model), how effort is chosen and what `auto` sends, and the context window. It names no model. `/research --help` and `-h`, among the leading flags only, print the registry's usage line, the guide's short form (`core/reasoning/question_guide.py`) and its absolute path, and start no run (owner); `-h` inside a question stays the question. The registry's usage line names every option `/research` reads and is the one the TUI's usage error prints. The CLI's `--mode` help names the path, and the npm package ships the file. Tests hold the guide's points, its JSON and critic passes, the shipped values it quotes and the settings it names to the code and the config |
 | **QA2** | **A model table generated from this machine's run store, never committed** (owner): `--model-table` and `/research --models`, read-only, nothing sent. **One row is one run setup** (owner): main provider, model and effort, the critic when it differs, the ensemble when there is one; `auto` or no effort reads "auto (no level sent)". Its figures are whole-run figures: runs, completed, the runs that stopped grouped by the stage they last completed, JSON corrections a run (trace lines ending on `json_retry.CORRECTIVE_TAIL`, the one copy the retry lines use), input and output tokens a run as the provider reported them (with "reported on N of M calls" when not every call reported, and over the runs that recorded totals), and the runs in which a provider adjusted the effort. **Left out and counted** (owner): a run whose attempts name different setups, a run saved before runs recorded their settings, a run still marked running, and a scouted run waiting to be resumed. Rows run busiest first. `pipeline_storage.runs_for_model_table` reads five columns of every run, oldest first |
-| **QA3** | **Two Pass 1 sentences on reading whole sources and searching rather than recalling** (proposed, gated on §115) |
+| **QA3** | **`read_whole_sources` in `config.yaml`, off as shipped** (owner, over two settings, over giving it to every run, and over giving every run only the half about citations). Pass 1 is told to read the whole of each source its answer relies on, and to search for a citation it has in mind and never write one from memory. AD4's rule: §115 now gates the DEFAULT, and the setting and the study's `with-whole-sources` arm (ME10) read one file, so what a study of the arm measures is what the setting sends. A run it was on for records it, with a digest of its words. Batch 370 |
+| **QA5** | **Its words say what a pass is given to do that with** (owner, over leaving them as batch 364 wrote them and over a paging setting of its own): ask for a document's remaining pages together in one reply, and leave replies to write the answer in, because a pass that runs out with nothing written has no answer. In the same reply the owner raised what a pass is given: OC13 and OC14, §127. The cost is a cleaner study: `with-pages-at-once` (§106's SO4) says the first of those to Pass 1 too, so a study naming both arms cannot tell them fully apart there. Batch 370 |
+| **QA6** | **A finished draft is asked once for the documents it opened and did not read to the end** (owner, who asked for it after batch 370's live check, and chose after the draft over keeping the list under every set of results). While `read_whole_sources` is on, and in the `with-whole-sources` arm, a Pass 1 that has answered is sent, in its own thread, each such document with how much of it was read and the offsets left, and is asked to read what its answer relies on and write the whole answer again. Once a draft, by §95's rule; nothing is sent when nothing is unread, or to a draft that the spend cap, the step ceiling or the output ceiling ended; every ensemble candidate is asked of its own documents. **The first draft stands** unless the second read at least one page more, finished, and is at least half the first one's length, and an ask that fails is a trace line and not a failed run. The row is the harness's own (`unread_pages`), so a resume finds it whatever its words, and `unread_pages.standing` decides which draft stands from the thread for the run and the resume alike. Its words are in the setting's digest. Batch 371 |
 | **QA4** | **Every message that names `allow_insecure_sandbox_fallback: true` says first what it does**: that commands would run directly on this machine, as you, with no filesystem or network isolation (owner). One sentence, `sandbox.HOST_FALLBACK_ADVICE`, after `sandbox.CONTAINER_ADVICE`, in the one-shot, session and no-runtime messages; a test fails on any other string in shipped code that names the setting's `true` |
 
 ### What it does not change
 
-No prompt changes: QA3's sentences wait on §115, because a sentence in Pass 1 changes every run.
+No prompt of a run that does not ask: QA3's sentences change every run they are in, so they ship off.
 Scoring, tiers and the pipeline are untouched. The table reads the run store and writes nothing,
 and it ranks no model; it reports what the runs recorded.
 
@@ -6258,18 +6468,116 @@ and it ranks no model; it reports what the runs recorded.
 - **The effort is the level a run asked for.** A level the provider refused or changed is counted per
   row, and `--research-settings` shows it per run; the table does not show which passes ran at what.
 - **The guide's account of what the harness is good at comes from one researcher's runs**, not a
-  graded case set; §115's ME4 would measure it. "The draft tends to follow the question's
+  graded case set; a study (§115, ME3) would measure it. "The draft tends to follow the question's
   structure" is observed, not enforced: Pass 1's prompt says nothing about structure.
 - **The table has no grade column**: §115's grades do not exist yet.
 - **The bare word `help` is still a question.** Only the flag spellings are help.
+
+### Reading whole sources (batch 370: QA3, QA5)
+
+**Asked for** on 2026-12-24. QA3 waited on a graded study, and none has run. The owner was given four ways on and
+chose a setting that ships off, and chose to have its words say what a pass is given to read with.
+
+**What runs did without it.** Counts only, from the seven stored runs on the owner's machine whose Pass 1 fetched
+anything: it opened 40 documents longer than a page, read 5 of them whole, and left 26 after their first page.
+
+**Built.** `read_whole_sources`, and `prompts/initial_generation_whole_sources.md`, which the setting and the
+`with-whole-sources` arm both read (`trials/with-whole-sources.md` is gone). The words reach Pass 1 as every other
+setting's do (§112, LG21), after the plan's searches when both are on. The record, the study's refusal and its
+`not_applicable` cell came with the arm's entry in `SETTING_OF`. A test holds the length of a page, the field and the
+offsets the words give to what `fetch_url` does.
+
+**Measured on a live provider**, with the owner's key: one inexpensive model at low effort, two questions, each run
+stopped after Pass 1, under OC13 and OC14 (§127).
+
+| both questions together | not told | told, first wording | told, as built |
+|---|---|---|---|
+| documents longer than a page it opened | 7 | 15 | 18 |
+| of those, read whole | 0 | 0 | 1 |
+| pages read, of the pages those runs' documents have | 9 of 65 | 26 of 174 | 31 of 201 |
+| replies used, by two runs of up to 250 each | 23 | 39 | 40 |
+| input tokens | 574,000 | 1,648,000 | 1,864,000 |
+| citations naming an author found in nothing the run retrieved | 1 of 37 | 0 of 51 | 1 of 50 |
+
+- **Told, it opened more and finished almost none of it.** It read about three times the pages, for about three times
+  the tokens, because it opened more documents. The first wording asked for the pages that are left in one reply;
+  the one built gives the length of a page, the field that says how long the document is, and a worked example.
+- **It hardly cited from memory to begin with**, so the other half had next to nothing to change.
+- **No wording sent it back.** Three finished runs were each taken to just before their answer and one reply was
+  asked for, under each of five wordings: in 15 replies it never asked for an unread page of a document it had
+  open, and in 12 it wrote the answer. Given as well a note at the end of the thread naming the documents it had
+  read in part and the offsets left, it went back in 2 of 3, for 4 pages and for 8. That note was not built: it is a
+  mechanism and not QA3's words, and the owner's to ask for. *(They did: QA6, below.)*
+- **Nobody has judged an answer**, and this is one model at low effort.
+
+### Gaps (batch 370)
+
+- ~~**It is an instruction, and a model can pass it by**, as this one mostly did. Nothing checks that a source was read
+  whole, and the trace does not say how much of each was.~~ *(Batch 371: the harness counts what was left unread and
+  asks once, and the trace gives both figures. A model can still pass the ask by.)*
+- **A study of `with-whole-sources` may find little** on a model that does the same. Look at what the arm's Pass 1
+  read before reading its grades.
+
+### The pages a draft left unread (batch 371: QA6)
+
+**Asked for** on 2026-12-24, from batch 370's gap. The replies there were asked for just BEFORE a run wrote its answer,
+and the harness cannot stand there: a reply with no tool call is the draft, so it learns that a pass is writing when
+the draft has arrived. The owner was given the two places it can speak from and chose after the draft, once.
+
+**Built.** `core/reasoning/unread_pages.py`, and `prompts/initial_generation_unread_pages.md` for its words.
+What was read is counted from the pages the thread holds. The run's corpus cannot say: it holds the whole text of a
+document a pass was given one page of (§106, SO1). An arXiv abstract page and the paper's PDF are two documents here,
+though the corpus gives them one key, because reading the one is not reading the other.
+
+**Which draft stands is read from the thread**, by the run and by a resume. A resume had always taken a pass's last
+reply as its answer, and after this ask the last reply can be "Nothing more to read.", or a remark that the pages
+changed nothing.
+
+**Measured on a live provider**, as batch 370 was: the same model at low effort, the same two questions, four runs
+stopped after Pass 1.
+
+| four runs together | the first draft | after the ask |
+|---|---|---|
+| documents longer than a page it had opened | 27 | 27 |
+| of those, read whole | 0 | 17 |
+| pages read | 55 | 130 |
+| replies used | 98 | 12 more |
+| length of the drafts, in characters | 61,900 | 78,000 |
+| works cited by author and year | 86 | 126: 82 kept, 4 dropped, 44 new |
+| of those, naming an author found in nothing the run retrieved | 4 | the same 4 |
+
+- **It worked in all four**, where batch 370's words alone finished 1 of 18. Each run asked for the pages it wanted in
+  one to three replies and wrote the whole draft again. Two runs finished every document listed, and two finished 5 of
+  9 and 5 of 11, which is the choice the ask leaves to the model.
+- **The second drafts used what was read.** They hold 56 figures (percentages, effect sizes, decimals) the first did
+  not, and 27 of those are in the pages read after the ask and nowhere in what was read before. One pair, a range of
+  percentages in one draft, was found in nothing that run retrieved.
+- **It does nothing about a citation from memory.** One run's first draft had four, and so did its second.
+
+**What it costs** is a second draft and the pages. By the length of what was sent, the ask was between 14%
+and 33% of a pass's input. The four runs used 5.4 million input tokens, 92% of them read from the provider's cache.
+
+### Gaps (batch 371)
+
+- **Nobody has judged an answer.** The second drafts cite more, and give more figures, some of them found only in the
+  pages read after the ask. Whether they are better is what a study of `with-whole-sources` would say.
+- **It asks once.** What the model leaves out after that is left out, and the trace says how many pages it read and
+  not which documents it finished.
+- **It asks about every document left in part**, not only those the answer rests on, and leaves the choice to the
+  model. A very long one is worth more pages than a context window holds, and nothing stops a model asking for them
+  all; if that reply fails, the first draft stands.
+- **A second draft that drops something the first had** replaces it all the same, down to half its length. The first
+  is kept in the pass's thread.
+- **Whether a stronger model, or more effort, follows it is not measured.**
 
 ---
 
 ## §115. Comparing research runs and keeping their settings
 
-**ME1 BUILT in batch 311, ME2 in batch 321, ME3's first part in batch 326.** The owner chose
-configured embeddings and asked the harness to retain every attempt's settings. ME3's knock-out
-arms and ME4 remain proposals in [the researcher feedback](ROADMAP_v3_researcher_feedback.md#115-measuring-whether-a-pass-a-weight-or-a-prompt-earns-its-place).
+**ME1 BUILT in batch 311, ME2 in batch 321, ME3's first part in batch 326, its knock-out arms
+in batch 353 (ME5-ME9), its trial arms in batch 364 (ME10-ME14), ME4 in batch 375 (ME15-ME17), and a model
+grader in batch 376 (ME18-ME22).** The owner chose
+configured embeddings and asked the harness to retain every attempt's settings.
 
 Before this work, completed run records held the exact question, final claims
 and tiers, and partial model information. They could not establish that two runs
@@ -6401,7 +6709,8 @@ hitting the cap stops it mid-step with `token_budget_exceeded`.
     `grades.csv` is filled in. The key stays in state.json.
   - A case goes in whole, once every arm has run, and a case graded in full is not sent again.
   - `blind()` removes the two sections the harness appends to a report and `[TIER]` tags, and
-    runs on every arm. A pipeline cell's answer is its final report, whatever `report_style`
+    runs on every arm. *(Since batch 357 it removes the lineage's sections too, which §112 had added
+    to the report's end.)* A pipeline cell's answer is its final report, whatever `report_style`
     shows.
   - A grades value off its scale, an unknown code, or a row whose case is not its code's
     refuses the whole file, naming the row.
@@ -6432,8 +6741,9 @@ hitting the cap stops it mid-step with `token_budget_exceeded`.
 **What ME3 does not do yet.**
 
 - **No knock-out arms.** The pipeline with one pass removed is the next part; §98's resume
-  points could make it cheap.
-- **No model grader.** The expert grades every answer.
+  points could make it cheap. *(Built in batch 353, below.)*
+- ~~**No model grader.** The expert grades every answer.~~ *(Built in batch 376, below: beside the expert, whose
+  sample it needs before anything ships on it.)*
 - **Blinding is partial.** Confidence a model wrote into its own prose stays, and an answer's
   shape can still give its arm away.
 - **The match is on tokens, not time.** The cap is checked after each call, so an agent cell
@@ -6442,13 +6752,292 @@ hitting the cap stops it mid-step with `token_budget_exceeded`.
 - **Not run against a real provider.** The baseline prompt and the push follow-up are a first
   choice, recorded by digest in every cell, not a tuned one.
 
-### Design Decisions Record — §115 (ME1, ME2, ME3)
+### ME3's knock-out arms: the pipeline with one pass removed (batch 353)
+
+**Asked for.** On 2026-12-21 the owner asked for one of the roadmap items, and chose this one
+from three that no measurement gated. It is the instrument six proposals wait on: §114's
+falsification pass, §106 SO4, §110 AD3, §111 DG3, §112 LG4 and §116 QA3 are each "built only
+behind §115", and a pass can only be shown to earn its place beside a run without it.
+
+**What the code did (main `a7f47ad`, 0.3.52).** A study had a `pipeline` arm and two agent arms.
+Nothing ran the pipeline without one of its passes. A run kept one resume point, its latest
+(RS2), so nothing could start a run from an earlier stage of another; and `snapshot` holds each
+claim's own `vars()`, safe for a resume point only because it is written as JSON at once.
+
+**The owner's answers.**
+
+- **Which passes:** every model pass but the draft and the claims, so seven arms (ME5).
+- **What a knock-out cell runs:** it branches from its case's pipeline run at the last boundary
+  before the removed pass, so the draft and the claims are that run's, and a fresh run only
+  where no point was kept (ME6). Recommended, and chosen.
+- **What the passes after it receive:** they are told the pass did not run (ME7). The
+  recommendation was to leave the removed pass's output empty and tell nothing, so the arm
+  measured one change; the owner chose telling.
+- **Where:** studies only, no flag (ME8).
+
+**Built.**
+
+- **`core/reasoning/knockout.py`** names the seven arms, what each removes and the line each
+  later pass is told, chooses the point a branch starts from, and says which runs are knock-out
+  runs. It imports nothing of the project at load, so every module below can read it.
+- **The orchestrator** takes `knock_out`, `branch` and `keep_points`, all three a study's. A
+  removed pass's stage ends on a line saying so (`Pass 3a: removed in this run ...`, which a
+  reader of the trace by prefix finds as the pass's result) and leaves what it would have made
+  empty; gate D1 sends nothing to a removed loop; with no synthesis the report is the annotated
+  draft, drawn once the run knows what it could not read. Every later pass's input ends with the
+  arm's line, in brackets so a pass reading a draft or claims does not take it for part of them.
+  A knock-out run has no §20 review, however it is called. `keep_points` is handed a JSON copy of
+  the save point at D0, Pass 3a, Pass 3b, Pass 3c, Pass 5 and Merge.
+- **`resume.branch`** rebuilds a run as it stood at a kept point -- the parent's trace and pass
+  threads cut to the boundary, nothing spent, no run id -- and refuses before any record is made
+  when the parent or the point cannot be read back. The orchestrator then goes through its own
+  body as for a resume, as a new run with a record of its own, whose first point is its boundary.
+  Every resume point carries the arm, and a resume keeps it.
+- **The study.** The seven arms join `ARMS`, off unless named and each needing `pipeline`. A
+  pipeline cell keeps its points in `<stem>.study/points/<case>.json`, whatever arms the file
+  names, so an arm added later can still branch. A knock-out cell runs on the setup its pipeline
+  run recorded; it is resumed when stopped, and started again fresh when its run cannot be
+  resumed or its parent branched from. The packet grades a knock-out run's report: from a
+  without-synthesis report it takes the annotated draft back to the draft Pass 1 wrote, and from
+  any answer it removes the told line where a model copied it. The results count how many of an
+  arm's cells branched, and `status` says branched or fresh.
+- **What reads every run.** `run_settings` records the arm (only on a knock-out run, so a full
+  run's settings are unchanged) and a branch's attempt as `branch`, naming its parent, so
+  `--compare-runs` refuses a knock-out run beside a full one by its own rule. The model table
+  and the constants sweep's every-run default leave knock-out runs out and say how many.
+
+**Measured.** Every arm was driven through the real pipeline on the real loop with a scripted
+model (`tests/test_knockout_arms.py`): the removed pass made no call, every later pass and no
+earlier one was told, and a branch from a full run's kept point ended with the same claims,
+tiers and report as a fresh run of the same arm, calling no pass before its boundary. The first
+run of those tests found the kept D0 point already carrying Pass 3a's grounding: `snapshot`'s
+claims are the live claims' dicts, so a point kept by reference changed with the run. `keep`
+hands over a JSON copy taken at the boundary.
+
+**What the knock-out arms do not do.**
+
+- ~~**ME4 is not built**~~ *(built in batch 375)*, ~~and nothing grades with a model~~ *(batch 376)*.
+- **A told model can say so.** The packet removes the told line copied word for word; in a
+  model's own words it stays, and gives the arm away.
+- **A pipeline cell that ran before this kept no points**, so its knock-out arms are fresh runs.
+  The points live beside the case file: a study moved without its folder loses them too.
+- **A branch's spend is only what it spent after its boundary**; the results say so.
+- **Not run against a real provider or the stand-in server.**
+
+### ME3's trial arms: the pipeline with one proposed change added (batch 364)
+
+**Asked for.** On 2026-12-23 the owner asked for one of the open roadmap items, and chose this one
+from three.
+
+**What the code did (main `dc031b9`, 0.3.57).** Four proposals waited on "§115 can measure it": §106
+SO4, §110 AD3, §112 LG4 and §116 QA3. Nothing in §115 could. Each of them ADDS something to what a pass
+is told, and every arm a study had either ran the pipeline as it ships, took a pass out of it, or was
+an agent. A proposal could only have been measured by shipping it.
+
+**LG4 could not be built as it was written.** It has the plan and the completeness pass see the
+lineage. The lineage is built from the papers Pass 1 read, so it does not exist when the plan is
+written. Its two halves are therefore two arms, each measured alone.
+
+**The owner's answers.** Each was the option recommended.
+
+- **LG4:** two arms. In `with-wider-queries` the plan also writes searches in the words of the mechanism
+  rather than the question's own, and Pass 1 is given them with the plan. In `with-lineage` Pass 3c is
+  given the lineage and asked what is missing from it.
+- **SO4's passes:** Pass 1, Pass 3a and Pass 6b, the three that read sources.
+- **What the other passes are told:** nothing, unlike ME7.
+- **What the results show:** the arm's tokens beside the pipeline run's on the same passes. SO4 is about
+  cost, and a branched run's total cannot be set beside a full run's.
+
+**Built.**
+
+- **`core/reasoning/trial_arms.py`** names the five arms, the passes each changes, the branch point, and
+  what two of them add to an input. The words are in `prompts/trials/`, one file an arm (since batches 365,
+  368, 370 and 372 every arm is also a setting and reads the setting's files, beside the passes' own
+  prompts, and that folder is gone: §110, AD4; §112, LG21; §116, QA3; §106, SO8), loaded into a table of their own, so `passes_prompts` holds nothing an ordinary run is not given.
+- **How the words reach a pass.** A pass's system prompt is built afresh for every call from the pass's
+  name, so text added where a pass is started would miss its corrective retries and a resume. It
+  travels on `RunAuthorization.pass_additions`, on the bundle every call of a run is already handed, and
+  goes at the end of the pass's own prompt, before the catalogs, where it would stand if it shipped.
+- **What two arms add to an input.** `annotated_draft.outline` gives the draft's headings in order with
+  the ids of the claims made under each, placed as the annotated draft's marks are.
+  `lineage.summary` gives the lineage as data, with the counts the report gives of what it leaves out. A
+  run with nothing to add says so in its trace.
+- **Branching.** A pipeline cell now keeps a save point after Pass 0 too, so the two arms that change
+  Pass 1 keep the plan their pipeline run made.
+- **The study.** The cell runner is the knock-outs', for both kinds. `with-lineage` is refused before
+  anything runs while `scholar_lookup` is off, and a case whose pipeline run has no lineage gets a
+  `not_applicable` cell: a case is graded only once every arm has run, so a cell that can never run
+  would have kept the whole case from the grader.
+- **What reads every run.** The model table, the constants sweep and `--compare-runs` leave a trial run
+  out as they do a knock-out.
+
+**Measured.** Each arm was driven through the real pipeline, on the real loop and with the real
+prompts, with only the model scripted (`tests/test_trial_arms.py`). Beside a full run, the passes the arm
+names had exactly its words added and every other call was byte for byte the same, prompt and input.
+The words were there in a corrective retry, in each batch, in each ensemble candidate and after a
+resume. A branch made the same calls as a fresh run of its arm from the boundary on, and ended with the
+same claims and report.
+
+**What the trial arms do not do.**
+
+- **None of the five has shipped, and this says nothing yet about whether one should.** That takes a
+  study on a real provider and a person who grades it. Nothing here has run against one. *(Batch 365:
+  `with-outline`'s change is also a setting, `synthesis_outline`, off as shipped: §110, AD4. Batch 368:
+  so are both of LG4's, `plan_wider_queries` and `completeness_lineage`: §112, LG21. One live model has now
+  been given LG4's words, ungraded: §112. Batch 370: so is `with-whole-sources`'s, `read_whole_sources`: §116, QA3,
+  whose words changed with it, QA5. Batch 371: that arm and its setting also ask, once, for the pages a draft left
+  unread, QA6. Batch 372: so is `with-pages-at-once`'s, `read_pages_together`: §106, SO8.)*
+- ~~**`with-wider-queries` changes only the plan's prompt.**~~ *(Batch 368 tells Pass 1 to try them, LG22; a
+  live model that was not told ran none.)* Pass 1 is given the searches as part of the
+  plan, which its input calls loose context, so it may ignore them. The trace says how many the
+  plan wrote, and Pass 1's thread shows the searches it ran. Pass 3c and Pass 4 read the plan too, so
+  they see them.
+- **One change at a time.** No arm tries two together.
+- ~~**Two proposals still have no arm.**~~ *(Batch 374 gave §111's DG3 one, `with-rechecked-conclusions`: it
+  adds a round and its words, DG14.)* §114's falsification pass is a pass of its own and has none.
+- **A pipeline cell that ran before this kept no point after Pass 0**, so the two arms that change
+  Pass 1 are fresh runs there, plan and all. The other two branch from its older points.
+- ~~**ME4 is still not built.**~~ *(Batch 375.)*
+
+### ME4: what stands behind a change (batch 375)
+
+**Asked for.** On 2026-12-24 the owner asked for ME4. It is defined once, in the feedback document, as a rule: no
+change that alters a score, a pass or a prompt ships without one of ME1-ME3 behind it. Batch 353's notes, and one of
+§116's gaps, had used the id for a model that grades answers, which is another thing. The owner chose both, the rule
+first. The grader has ids of its own.
+
+**What the code did (main `af0ee1f`, 0.3.65).** Nothing held the rule. The six proposals gated on §115 each ship as a
+setting that is off, because someone remembered to ask. Meanwhile batches 300, 318, 350 and 369 each changed what every
+run is given, and no comparison, sweep or study had been run on a real provider. An open pull request, #334, records
+a change's prediction and result in a ledger, and leaves noticing a missing entry to a reviewer: no list of paths can
+tell a reworded prompt from a refactor.
+
+**The owner's answers.** Each was the option recommended.
+
+- **How it is held:** #334's ledger, and a check that a change has an entry.
+- **What may stand behind a change:** a comparison, a sweep or a study, or the owner's exception with its reason.
+  Exceptions are listed, so what shipped unmeasured stays in view.
+
+**Built.**
+
+- **`scripts/change_ledger.py`** is #334's, with a `shipped` line and two commands that write it, `ship` and
+  `revert`. A change is one file, `docs/changes/<slug>.jsonl`, and `docs/CONTRIBUTING.md` says how to write one.
+- **`tests/test_shipped_run.py` compares what a run sends, not the source.** It drives the real pipeline on the real
+  loop with a scripted model, three times: a run that goes well, one whose every pass is corrected, and one that asks
+  about its claims one at a time. What each call was sent, what each tool says of itself, the settings the run
+  recorded and Pass 5's verdict on a grid of claims and sources become 93 named parts. A refactor sends the same text
+  and moves none of them. That is the answer to what no list of paths could tell.
+- **`tests/shipped_run.json` says which change each part rests on.** The value is in that change's own entry, so
+  agreeing with the check by editing a value means writing a line that says what is behind it.
+- **A change ships only the kinds its prediction named.** A prompt edit that also moves a score is refused until the
+  prediction says so.
+- **Taking a change out needs nothing new behind it.** `revert` rests each part on the change it rested on before. An
+  earlier value that comes back without that, as when a merge takes the wrong side, is a change like any other.
+
+**Two things differ from #334.** A measurement says how many models it ran on, never which, because a provider or a
+model is not named in a tracked file here. And a measurement says which instrument it was, because only three of them
+count.
+
+**Checked.** The same 93 values came out of Python 3.11, 3.13 and 3.14 on Windows and 3.11 on Linux. 28 guards were
+each broken in a throwaway copy against a green control. Three breaks got through at first: two showed gaps in the
+tests of `revert`, now closed, and one a rule that repeated another, now gone. In a full suite the order tools are
+offered in is whatever order modules were imported in, so the check compares the set.
+
+**What it does not see.**
+
+- **Chat.** A chat turn's prompt is not a part. Its tools' descriptions are, because a pass is offered most of them.
+- **What ships off:** a setting's words, the study's arms and prompts, an ensemble, a scout, the review, the lineage.
+  Turning one on for everyone is seen.
+- **What a tool returns,** but for the length of a page.
+- **A route no scripted run takes,** and what a real model does with any of it. A change can leave all 93 parts alone
+  and still change a run.
+- **Whether an exception was the owner's.** A file cannot tell who wrote it.
+
+### A model that grades too (batch 376)
+
+**Asked for** with ME4 on 2026-12-24, as the second half of it. Batch 326 left it out, and the proposal had said why it
+is second best: a model grading instead of an expert brings back the blind spot `critic_model` exists for, so the expert
+grades a sample even when a model grades the rest.
+
+**What the code did (`f215328`, 0.3.65-b.1).** Every grade came from a person, through a packet. No study has been run on
+a real provider, and the time it takes a person to grade every answer is part of why.
+
+**The owner's answers.** Each was the option recommended.
+
+- **Which model grades:** one the case file names, refused if it wrote any answer it would grade. Not the critic by
+  default, which has shaped every pipeline answer.
+- **What it sees:** one answer a call, and no tools. Shown every arm's answer at once it would rank them, and order would
+  count. With tools it would be a second researcher, at a researcher's cost.
+- **The person's part:** the harness picks a sample at random, and the two sets of grades are never mixed.
+- **As evidence for ME4:** only with a person's sample.
+
+**Built.**
+
+- **`--study judge <case-file>`,** in both shells, and the case file's `judge`: a provider, a model and, if wanted, an
+  effort. It is the second action that makes model calls.
+- **An author is refused before anything is sent** (ME18). Authors are read from what each run recorded: its main model,
+  critic and ensemble at every start and resume, and every model its token totals name. A branched run also answers for the
+  run it began from, whose critic may have been another.
+- **The judge goes through the pass entry point** with a prompt and an instruction source of its own, `prompts/study_judge.md`.
+  The answer is data to it: it stands between two lines carrying a code drawn for it, and the prompt says that nothing
+  in it can ask for a grade.
+- **No tools means no catalog either.** The pass entry point ran a restricted pass without the tools its context left
+  out, and still told it to load a skill. No pass had been run restricted, so nothing showed it.
+- **A grade is one of the scale's values with a reason, or null.** Anything else is corrected in the same thread by the
+  recovery every pass uses (§99), and an answer cut off at the output ceiling is not asked again (§104).
+- **It is saved after every answer,** with digests of what was asked and of the answer. A study graded half by one
+  instrument and half by another would compare nothing, so a change to either grades again, and `results` counts and leaves
+  out what is stale.
+- **A record changed meanwhile is kept.** `run` and `judge` take long enough for a packet to be made or grades read
+  while they work, and each saved the whole record it had begun with, dropping them. A packet's key is nowhere else, so
+  its answers could never have been matched to their arms. Each now saves only its own part.
+- **`--study packet --sample N`** draws N of the ready questions with the system's random source and records the draw.
+- **`results`** gives the model's grades by arm under a line naming it, then, over the answers both graded, how often the
+  two agree on each question, which way they part, and how far apart their means are.
+- **The ledger's `graded_by`** (ME22): a study says `person`, `model` or `both`, and a change behind a study needs one that
+  a person graded some of.
+
+**Checked.** Through the real command line, against a local stand-in endpoint: four answers graded in five calls, the first
+reply being prose and corrected in its thread. No call offered a tool, no tag the harness writes reached the judge, and no
+arm was named. A second run sent nothing. The same in the mounted TUI, on the real loop with a scripted model.
+
+**What it does not do.**
+
+- **One model under two unrelated names is not caught.** Names are all a record has. The owner a router puts first is
+  taken off, and nothing else is.
+- **It cannot look anything up.** On a question that turns on the literature it has what it remembers, which is why it
+  may say it cannot tell, and why a person's sample stands beside it.
+- **Agreement is counted and not tested.** Two graders who both say no nearly always agree nearly always. The counts are
+  there to read, and nothing says how many are enough.
+- **What a failed grading cost is said and not kept.**
+- **Not run against a real provider,** so nobody knows how well any model does this.
+
+### Design Decisions Record — §115 (ME1-ME22)
 
 | id | decision |
 |---|---|
 | **ME1** | Compare completed same-question, same-settings runs using the configured embedder, and retain the resolved settings and provider adjustments for each research attempt. |
 | **ME2** | Sweep each confidence constant alone over the published claims of the named completed runs, or of every completed run, by ±0.05, ±0.10 and ±0.15 from each run's recorded value, re-scored by Pass 5's own formula with a tier it does not reproduce left out; in both shells, with no model call. |
-| **ME3** | Run the user's own case file, kept outside the repository, each case under the `pipeline` arm (an unattended research run, nothing granted, no review, resumed when stopped) and the `agent` arm (one agent loop with the same main model, effort and research tools, capped at the tokens that case's pipeline run spent, counted the same way); `agent-pushed`, asked to check and improve its answer while another round fits, is available and off by default. Grade blind from a packet of shuffled answers under random codes, the key kept in the study's record, with what code can find of the harness's own marks removed and the blinding called partial; a case file may set its own rubric, the proposal's four by default. The held-out half is shown only when asked, and every showing is recorded. Both shells. The arms that remove one pass, and a model grader, are not built. |
+| **ME3** | Run the user's own case file, kept outside the repository, each case under the `pipeline` arm (an unattended research run, nothing granted, no review, resumed when stopped) and the `agent` arm (one agent loop with the same main model, effort and research tools, capped at the tokens that case's pipeline run spent, counted the same way); `agent-pushed`, asked to check and improve its answer while another round fits, is available and off by default. Grade blind from a packet of shuffled answers under random codes, the key kept in the study's record, with what code can find of the harness's own marks removed and the blinding called partial; a case file may set its own rubric, the proposal's four by default. The held-out half is shown only when asked, and every showing is recorded. Both shells. The arms that remove one pass, and a model grader, are not built (the arms were built in batch 353: ME5-ME9; the grader in batch 376: ME18-ME22). |
+| **ME5** | Seven knock-out arms, each off unless a case file names it and each needing `pipeline`: `without-plan` (Pass 0), `without-grounding` (Pass 3a), `without-critique` (Pass 3b), `without-completeness` (Pass 3c), `without-assumptions` (Pass 4), `without-revision` (the 6a/6b loop: a claim gate D1 flags keeps the tier Pass 5 gave it) and `without-synthesis` (no final synthesis: the report is the annotated draft, graded as the draft Pass 1 wrote). Pass 1, Pass 2 and the code stages are not arms. A removed pass's stage ends on a line saying so, and what it would have produced is left empty. Batch 353, the owner's choice. |
+| **ME6** | A knock-out run branches from its case's pipeline run at the newest kept save point before the removed pass (D0, Pass 3a, Pass 3b, Pass 3c, Pass 5 or Merge): a new run whose earlier stages are that run's, read back from its record and threads and never written. A study's pipeline cell keeps those points in the study's folder whatever arms the case file names. With no point -- the plan's arm, or a pipeline run that kept none -- it is a fresh run, and its first line and the study's record say which. A branch's spend is its own. Batch 353, the owner's choice. (Batch 364 keeps a point after Pass 0 as well, for the trial arms: ME12.) **Amended (batch number set at merge)**: a branch reads its earlier stages' sources back from the threads it carries, as a resume does. It held none before, so a revision round had no page to check a quote against and the branch's record named no source. |
+| **ME7** | Every model pass after the removed one is told: its input ends with a bracketed line naming the removed pass. The owner's choice over leaving the removed pass's output empty and telling nothing. The grading packet removes the line where a model copied it word for word; in a model's own words it stays, and the blinding stays partial. Batch 353. |
+| **ME8** | Studies only: no flag or command starts a knock-out run. The arm is recorded in the run's settings, only on a knock-out run, and in every resume point, so a resume -- the study's or `--resume` -- goes on without the same pass; a knock-out run has no §20 review. `--compare-runs` refuses to set one beside a full run, and the model table and the constants sweep's every-run default leave knock-out runs out and say how many. Batch 353, the owner's choice. |
+| **ME9** | A knock-out cell runs on the main model and effort its case's pipeline run recorded, unattended, nothing granted, and is skipped with the reason when that run has not finished, is gone from the store, or ran on more than one main model. A cell stopped part way is resumed; one whose run cannot be resumed, or whose parent cannot be branched from, starts again as a fresh run. Batch 353, following ME3's agent arms. |
+| **ME10** | Five trial arms, each the pipeline with one parked proposal added, each off unless a case file names it and each needing `pipeline`: `with-wider-queries` (Pass 0 also writes searches outside the question's own literature) and `with-lineage` (Pass 3c is given the citation lineage and asked what is missing from it), the two halves of §112's LG4; `with-whole-sources` (Pass 1, §116's QA3); `with-pages-at-once` (Passes 1, 3a and 6b, §106's SO4); and `with-outline` (final synthesis is given the draft's outline, §110's AD3). ME8 holds for them: studies only, the arm in the run's settings with a digest of its words and in every resume point, no §20 review, and left out of what reads every run. Being an arm ships nothing. Batch 364, the owner's choice. (Batch 368: `with-wider-queries` changes Pass 1 too, and both halves of LG4 are settings that ship off: LG21, LG22. Batch 374: a sixth, `with-rechecked-conclusions`, §111's DG3.) |
+| **ME11** | An arm's words go at the end of the system prompt of the passes it changes, before the catalogs, carried on the run's authorization bundle (`pass_additions`), so every attempt, corrective retry, batch, ensemble candidate and resume of such a pass has them. Two arms also add a block to the end of the input. No other pass is told, unlike ME7 (the owner's choice): nothing is missing from the run, and a pass that was told would measure what would not ship. A run that had nothing to add says so in its trace. Batch 364. |
+| **ME12** | A trial run branches as ME6 has a knock-out branch: from its case's pipeline run at the newest kept save point before the first pass it changes. A pipeline cell keeps one after Pass 0 for this, so an arm that changes Pass 1 keeps that run's plan. `with-wider-queries` changes Pass 0 and is always a fresh run. ME9 holds for its cells. Batch 364. (Batch 374: a pipeline cell also keeps one where its revision loop ended, for the arm that adds a round there: §111, DG14.) |
+| **ME13** | The results give, for a trial arm, the input and output tokens its cells spent beside what their pipeline runs spent on the same passes: those after the branch, or all of them for a fresh run, from the per-pass figures each run stored. The owner's choice. Calls that reported no counts are said. Batch 364. |
+| **ME14** | Where a case's pipeline run has no citation lineage, `with-lineage` has nothing to add: no run is made, the cell is recorded `not_applicable` with the reason, and the case is graded without that arm. It is asked again if the case gets another pipeline run. A study naming the arm while `scholar_lookup` is off is refused before anything runs, unless every pipeline cell has already started. Batch 364. |
+| **ME4** | No change to what a default research run sends or how it scores ships without a comparison (ME1), a sweep (ME2) or a study (ME3) behind it, or the owner's exception. Every shipped change is recorded with what stands behind it, and a change with no record fails the suite. A setting that ships off changes no default run and needs none until it is turned on for everyone. Batch 375, the owner's choice. |
+| **ME15** | The record is one file a change, `docs/changes/<slug>.jsonl`, one JSON object a line, appended and never edited: `predicted` first and once (`change`, `refs`, `alters`, `prediction`, `measure`); any number of `measured` (`kind`: comparison, sweep, study or other; `what`; `models`, a count and never a name; `result`; `metrics` if there are any) and of `shipped` (`behind`, `reason`, `parts`); at most one `decided`, last (kept, reverted or abandoned, and why). An unknown key, a missing field or a date that goes back is refused by file and line, and a kept change needs a measurement. From the owner's choices for #334, with `kind`, the count and `shipped` added. No change before batch 375 has an entry of its own. |
+| **ME16** | The check works out what a default run is by driving the real pipeline with a scripted model, as named parts of the four kinds `alters` names (`score`, `pass`, `prompt`, `wording`), and compares each with the value the change it rests on shipped (`tests/shipped_run.json`). It reads no source, so a refactor passes. A setting a run records that is neither a part nor listed as not one fails the check, so a new setting is placed by whoever adds it. `ship` records what moved, under one change; `revert` rests its parts where they rested before. Batch 375, the owner's choice of a ledger and a check over #334's ledger alone and over a check alone. |
+| **ME17** | An exception names no instrument and must give its reason; only the owner gives one, and nothing in the code can tell. `list` ends with how many parts of a default run rest on one, and why. What shipped before the rule is one entry, `before-the-rule`, itself an exception: all 93 parts on the day it began. Batch 375, the owner's choice over evidence only, which would have stopped every change until the first study, and over covering only a setting's default. |
+| **ME18** | A case file's `judge` names the provider, the model and, if wanted, the effort that grade its answers. It is refused before anything is sent if it wrote or shaped any answer it would grade: a run's main model, critic or ensemble at any start or resume, any model its token totals name, those of the run a branch began from, or an agent cell's model. Names are compared without a router's owner prefix and ignoring case. An answer whose record names no model is left ungraded and named. Batch 376, the owner's choice over the critic model by default and over grading with whatever the session uses. |
+| **ME19** | `--study judge` makes one call an answer, with no tools and no catalog, through the pass entry point under a prompt of its own that keeps the injection defence. It sends the question, the case's criteria, the rubric and the answer blinded as a packet's is, and says nothing of arms, cases or other answers. A reply gives each rubric question one of its scale's values, or null, and a reason; one of another shape is corrected in its thread as a pass's is. Batch 376, the owner's choice over showing it every arm's answer together and over giving it the research tools. |
+| **ME20** | The judge's grades are kept in the study's record under `judged`, saved after every answer, with digests of what it was asked and of the answer. An answer is graded again only when one of them changed. The held-out half is graded only with `--held-out`, recorded as a showing. Grading says that an answer was graded, never how. An answer it could not grade is named and the rest go on; a call that fails stops it. Batch 376. |
+| **ME21** | A person's grades and the model's are never added together. `--study packet --sample N` puts N of the ready questions in a packet, drawn at random by the harness and recorded. `results` gives the model's grades by arm on lines that name it, and then, over the answers both graded, how often the two gave the same answer to each question, which way they differed, and the difference of their means on a numeric scale. Batch 376, the owner's choice over a person grading whatever they like and over no person at all. |
+| **ME22** | A `measured` line of kind `study` says `graded_by`: `person`, `model` or `both`. A study only a model graded is recorded like any other, and a change cannot ship behind it: a study a person graded at least a sample of must stand above the `shipped` line. Batch 376, the owner's choice over counting it like any study and over not recording it. |
 
 ---
 
@@ -6457,7 +7046,7 @@ hitting the cap stops it mid-step with `token_budget_exceeded`.
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`. WT1 accepted, WT3 and WT5 reshaped by the
 owner, and WT6 added by the owner, all built in batch 286 (2026-11-23). WT2 (`--scout`) built in batch
 287 (2026-11-23) as the owner shaped it, with WT7-WT10, the owner's answers to four entries of batch
-286's gap register. WT4 (Zotero through MCP) stays a proposal there.** The researcher would rather a run said which paper it
+286's gap register. WT4 (Zotero through MCP) built in batch 361 (2026-12-22).** The researcher would rather a run said which paper it
 could not get than carry on as if it had: where a paper matters to a line of evidence it is worth
 digging up, and nobody accepts an answer whose excuse is a missing source. The owner asked for the
 run to stop and ask, with a few set answers and room for their own, and to wait for the answer; and for
@@ -6513,7 +7102,8 @@ feedback document now points here.
 - **`read` stays off,** and nothing hands the model a path. `read_source` reads the harness's copy.
 - **`01_raw_response.md` is the draft the run went on with.** After a redraft that is the second
   draft; the first stays in its pass thread, named in `pass_threads.json`.
-- **WT4 (Zotero through MCP)** stays a proposal.
+- **`fetch_url` still refuses this machine.** WT4 reaches Zotero through an MCP server the user adds,
+  and no code of the harness's knows it is there.
 - **A scout is not a setting.** There is no settings.json or config.yaml key for it: it is a run you
   choose to make light, and a persisted one would quietly cut every run short.
 - **A match is never a guess.** An ambiguous file is matched to nothing, and a file the identifiers do
@@ -6600,8 +7190,70 @@ flag; the listing; and both shells' flag, refusals, header, usage and splitter. 
 by four: the census row, the refusal in chat, the refusal with `--resume`, and the launch. Existing
 tests whose contract changed are listed in `tests/BREAKING_CHANGES.md`.
 
+### WT4, the user's own library (batch 361)
+
+| # | Decision |
+|---|---|
+| **WT4** | **Zotero is reached through a documented read-only MCP server**, not by widening `fetch_url`: [ZOTERO.md](ZOTERO.md) and the entry it hands out, [zotero-mcp.json](zotero-mcp.json). The server is `zotero-fulltext`, pinned exactly, with what it depends on held to a date. Nothing ships connected, no entry carries `autoApprove`, and a research run needs `--grant` as for any MCP tool |
+
+**Which server, and what was read** (2026-12-22). Three were looked at, by their code or their own
+description:
+
+| server | why, or why not |
+|---|---|
+| `zotero-fulltext` 0.6.2 | five tools, all reads; pages a paper. Its client sends `GET` and nothing else, never asks Zotero for the key a write needs, starts no process, and writes one file, its list of the library. The published wheel is the tagged source, compared file by file. It is young and has one author, which is what the pin is for |
+| `kujenga/zotero-mcp` 0.3.3 | better known, three tools, all reads, but returns a paper whole. An MCP result is cut at `max_read_chars` (A79), so a long paper's end could not be reached |
+| `54yyyu/zotero-mcp` 0.18.0 | describes itself as read-write |
+
+**Read-only twice over.** Zotero's local API takes a write only from version 10, and only with a key
+the user grants in a dialog; the entry carries none, and the server has no code to ask.
+
+**Measured through the harness's own `MCPClient`**, against a stand-in for Zotero's API and a paper of
+135,000 characters:
+
+| | the server's defaults | the entry |
+|---|---|---|
+| one page of the paper | 65,004 characters, cut to 49,998 | 39,628, whole |
+| what the page says to read next | the paragraph after the UNCUT page, so the ones between are never read | the next paragraph |
+| requests to Zotero before the server answers | the whole library's list; one that took 9 s made connecting take 14.2 s of the 20 | none |
+
+So the entry sets `ZOTERO_MAX_FULLTEXT_CHARS` to 36000 (40000 until batch 362) and turns
+`ZOTERO_STARTUP_SYNC` off. At 36,000 a page reaches the model once: the structured copy does not fit beside the text and is dropped, with
+a note. At 20,000 both copies fit and the model is sent every page twice.
+
+**What the review of the pull request changed** (batch 362, 2026-12-23), each point checked first:
+
+| point | what was seen |
+|---|---|
+| a launch asks PyPI again once `uvx`'s cached answer is stale | with the index out of reach `uvx` exited 2 after 16 s; with `--offline` it ran in 2 s. The entry carries `--offline` |
+| the setting counts paragraph text only | the pinned server (MCP SDK 2.4.0) writes compact JSON, about 28 characters a paragraph; SDK 2.3.0 indents, about 53. 200 paragraphs of 199 characters came to 46,050 at 40,000, whole, but the same length in quotes and backslashes, which JSON writes twice, was cut. 36,000 holds either form, and the guide's rule is now 14,000 less than `max_read_chars` |
+| every page carries the author list | whole at 500 authors, 37 of 40 paragraphs at 700, none at 3,000 |
+| two libraries share one saved list | the file's name holds no library, so the guide gives a group library its own `ZOTERO_CACHE_DIR` |
+| Zotero 8 and 9 report synced versions | with a version that does not move, as Zotero documents it, a paper added to the stand-in was not found, nor after a restart, and was once the folder was deleted |
+| the saved list holds more than names | abstracts, tags, DOIs, links, dates and collections; both documents say so |
+
+**Built:** the guide, the entry, and `tests/test_zotero_config.py` (27, offline): the entry is read by the
+harness's own parser, asks about every call, asks no package index, pins what it runs and carries no
+key; its page passes `_normalize` whole, compact or indented, where the server's own does not, and so
+does the guide's rule at lower bounds; and the guide's copy, commands and tool names are the entry's. `tests/test_zotero_integration.py` (3, `integration`) runs the real server under the entry
+against `tests/zotero_local_fixture.py`: the paper read to its last sentence with no paragraph missed,
+only `GET` seen after every tool was called, every tool offered to a research run's grant, and
+Zotero closed said in the answer.
+
 ### Gap register (§113)
 
+- **No real Zotero was used.** The stand-in follows Zotero's documentation; a real library's first
+  sync, and an index with gaps in it, are unmeasured.
+- **A paper read through Zotero is not in the run's corpus**, which takes `fetch_url`, `arxiv_search`,
+  `web_search` and supplied files. A quote from it reads `quote_verified: None`, and a source the run
+  wanted stays wanted. The guide says to put a paper a claim rests on in `supplied/`.
+- **A `fulltext_search` with many long matches can pass the bound** and is cut, with the note. Asking
+  for fewer matches is the way round.
+- **A page can still be cut** when its text is mostly quotes and backslashes or its paper has several
+  hundred authors, and it still says to go on past the cut. The harness's note says it was cut; no
+  value of the setting covers every paper.
+- **The entry's page is sized for the shipped `max_read_chars`.** A user who lowers that must lower the
+  page too; the guide says so and nothing checks it.
 - **Matching is by identifiers only.** A file named otherwise and holding no DOI or arXiv id on its
   first page (a preprint under another title, a scan with no text layer) is read as it is and cited
   by its name; an ambiguous one is left to the pass.
@@ -6609,17 +7261,454 @@ tests whose contract changed are listed in `tests/BREAKING_CHANGES.md`.
   no cited sources in it; what grounding wants is asked on the resume, after Pass 3a.
 - **A scout's report is replaced when its resume finishes.** The list stays in the trace and in
   `wanted_sources.json`'s questions, and the resumed run's record is the run's whole one.
-- **Bounds.** Past 200,000 characters a supplied file is not held, the corpus keeps its first 20,000
-  (§106's limit, for fetched pages too), and a file under 16 characters is readable but not in the
-  corpus.
+- **Bounds.** Past 200,000 characters a supplied file is not held, by `read_source` or by the corpus
+  (which kept the first 20,000 until batch 324, §106 SO1), and a file under 16 characters is readable
+  but not in the corpus.
 - **A 404 is still wanted.** WT10 words and orders it; nothing tells a moved paper from an address
   the model made up.
 - **The hosted demo** shows the question, and nobody there can put a file in the server's folder, so
   a scout there has nothing to resume with.
 - **The link test is skipped on Windows** (creating a link needs privilege there); CI runs it on
   Linux.
-- **The wiki** (a separate repository) does not yet describe `wanted_sources.json`, the question,
-  `supplied/`, `--unattended` or `--scout`.
+- ~~**The wiki** (a separate repository) does not yet describe `wanted_sources.json`, the question,
+  `supplied/`, `--unattended` or `--scout`.~~ It does (Research Runs, read on 2026-12-23).
+
+---
+
+## §112. Looking where the paper would not have looked: citations, both ways, and out of network
+
+**LG1, LG3 and LG5-LG10 BUILT in batch 351 (2026-12-20), with LG2 in part: each paper's
+references and citers. LG11, LG13 and LG14 BUILT in batch 355 (2026-12-22): the run's papers
+grouped into literatures. The ring flag was measured and refused there (LG12). LG15 BUILT in
+batch 356 (2026-12-22): the one work a group hangs on is named. LG16-LG20 BUILT in batch 357
+(2026-12-22): the lines of work around the run's papers, which completes LG2. LG4 BUILT in batch
+368 (2026-12-24) as two settings that ship off, LG21-LG23; a study can try each half since batch
+364.** An assessment the researcher passed on found a run's prior-art survey possibly
+circular, the seed paper's own reference list re-sorted, and the researcher found the run had
+followed citations toward the high-level work and missed the cross-disciplinary work, whose lines
+often do not cite each other. They suggested building the citation network itself: who cites a
+paper, and what it cites.
+
+### What the code did (main `2e34e2b`, 0.3.51)
+
+- **Nothing returned a work's references or citers.** `scholar.py` asked OpenAlex about a cited
+  paper's venue, citation percentile and authors, for authority scoring, and no stage read a graph.
+- **A model that wanted the graph built it through `fetch_url`**, composing `api.openalex.org`
+  addresses, as the researcher's run did. Since §148 such an address asks, and is refused where
+  nobody can answer.
+- **Pass 0's plan names no works.** Its JSON holds claim types, entities, source domains and gaps,
+  so the proposal's "seed works the plan names" did not exist; and Pass 0 reads nothing.
+- **The proposal's decision ids were LN1-LN4**, which §133 took for the dependency notices in
+  batch 308. They are LG1-LG4 now, renamed in the feedback document in this batch.
+
+### What was measured (2026-12-20, against OpenAlex, keyless)
+
+- **What it costs.** A lookup by id or DOI costs no credit, a list request one and a search ten,
+  of the 1,000 a day ($0.10) OpenAlex gives a network's address without a key, shared with everyone
+  on it. A free key is its own $1 a day. One hop each way on five seeds spent 26 credits and 1.3
+  MB, ten of them on a search and ten on newest-first lists the design below does not make: about
+  six for what it keeps. The proposal's "possibly the whole keyless day" was two orders too high.
+- **One filter ORs at most 100 values**; 101 is HTTP 400. The proposal had 50.
+- **OpenAlex gives no citation context.** The full record has no field naming a citation's
+  context or intent, so the proposal's "sentence-level context where a source provides it" has
+  nothing to read from.
+- **References are there for a preprint and an old paper alike**: an arXiv DOI resolved to the
+  merged record with its 94 references, and a 1953 paper had its 6.
+- **The order.** Over three seeds' citers, ranking by citations per year changed four or five of
+  the best twenty against the raw count; a second, newest-first list of 200 added none of the
+  per-year best twenty. OpenAlex's own `citation_normalized_percentile` was null on 3 of 356
+  neighbours of five biology seeds, and on 18 of the 200 most cited and 38 of the 200 newest
+  citers of one preprint, nearly all of them preprints.
+- **Clusters.** The five seeds' neighbourhood of 357 works was one connected component of 333,
+  with 10% of their references landing inside it: grouping by connection finds nothing.
+- **What the field cites beyond the seeds.** The 58 best citers read cited 5,828 works; 140 of them
+  were cited by at least five and by no seed. The first were the field's landmark reviews and a
+  1995 theory paper from a neighbouring discipline -- the kind of work the researcher missed.
+- **The key.** OpenAlex reads `Authorization: Bearer`: a key it does not know is HTTP 401 there,
+  as in `api_key=`. The harness takes `OPENALEX_API_KEY` from the environment, or a `.env` found
+  from the launch folder up, or the file `AGENT_ENV_FILE` names; nothing in the app sets it.
+- **Seeds a real run would have.** The three completed runs in the checkout's own store cited 9,
+  0 and 0 papers with a DOI or an arXiv id.
+
+### The owner's answers (2026-12-20)
+
+- **The seeds are the papers the run read**, not a new Pass 0 field (a prompt change, behind §115)
+  and not an OpenAlex search on the question's words (the circularity §112 is about): what Pass 1
+  read in full or cited, and any paper the question names. So the stage runs after Pass 1.
+- **It runs while `scholar_lookup` is on**, through that lookup's client, rather than under a key of
+  its own or on every run.
+- **The `citations` tool ships allowed with no approval**, as `arxiv_search` does, in research
+  passes and chat, whether or not `scholar_lookup` is on.
+- **The lineage goes to a file and a report section**, not into §113's wanted sources, until §115
+  can measure LG4.
+- **The order is OpenAlex's percentile where a work has one, and citations per year otherwise**,
+  including when the budget runs out. Asked how the two scales combine in one list: a work without
+  the percentile takes its citations-per-year rank among the same list's works, as a 0-1 figure.
+- **Clusters and the ring flag wait for a later slice**, measured on several topics first.
+- **The caps are 10 seeds, 20 citers a seed and a list of 15 works cited by at least three**, each a
+  `config.yaml` key.
+- **The tool's rows go to the model only**, not into `lineage.json`.
+- Asked mid-batch whether an OpenAlex key can be supplied to go past the keyless budget: it can,
+  as above, and OpenAlex reads it as the harness sends it (measured).
+
+### What was measured for clusters and rings (2026-12-22, batch 355, keyless)
+
+The owner had asked for several topics first. Twelve were fetched with six search results each as
+seeds, through the shipped `ScholarLookup`: Raynaud's phenomenon, fish oil and platelets, migraine,
+magnesium and vessels, attention in translation models, epidemics on networks, perovskite cells,
+the minimum wage, slime-mould networks, modified gravity, working memory training and no-till
+soils. Two pairs of them are the textbook case of literatures that do not cite each other. Twelve
+more, fetched after the rule below was fixed, tested it.
+
+- **Clusters of the whole neighbourhood exist and do not hold still.** With the seeds taken out,
+  Louvain on the citations beats a rewired graph (modularity 0.27-0.61 against 0.21-0.50), but
+  two runs of it agreed 0.57 (adjusted Rand, 1.0 being the same groups; 0.35 on the worst topic),
+  and a run on 80% of the works agreed 0.47 with the whole.
+- **Shared references hold better than citations.** Linking works by the references they share, 10
+  nearest each, gave 0.77-0.81 between runs and 0.61-0.72 on 80% of the works, with the worst
+  topic at 0.40-0.61. It needs every reference's own reference list: no request more, since the
+  stage already asks for those works, but about 4.6 kB for each. Without them it can place 20% of
+  the works. A consensus of 20 runs did no better.
+- **Two fields put together come apart.** Over the 66 pairs of the first twelve topics, a cluster
+  was 99.9% one topic on average and 99.3% at worst.
+- **Six papers are enough to see that.** Two papers' surroundings -- the paper, its references, its
+  20 kept citers and what they cite -- overlap by 15% of the smaller at the median within a topic
+  and by nothing across topics; the two sets of pairs separate all but completely (AUC 1.000).
+- **The rule was fixed, then tested.** Linked at five shared works and 2% of the smaller, all of the
+  first 12 topics stayed in one group and 65 of 66 pairs stayed apart. On the 12 fetched
+  afterwards, 10 stayed in one group and 64 of 66 pairs stayed apart. The merges are neighbours:
+  epidemics on networks with slime-mould networks, gut and brain in depression with
+  antidepressants, and gene editing with protein structure. The splits were a paper about
+  screen layouts among pooling designs, which is not about them; one with 33 works around it; and
+  one on herbal medicine beside antidepressants, which is arguable.
+- **Citers are what it rests on.** With 5 citers a seed instead of 20, 20 of 24 topics stayed whole;
+  with none, 11. One seed alone without its citers, as a new preprint would be, still
+  found its topic 139 times in 144, and four of the five that did not had 18 to 43 works around
+  them.
+- **The two numbers are a plateau, not a point.** `CONFIG_ARCHITECTURE.md` has the table: from 0.015
+  to 0.03 with 3 to 10 works little changes; lower, fields run together (35 of 132 pairs apart at
+  one shared work and no share); at 0.05 or 20 works, topics break up.
+- **A ring marks nothing.** The proposal's sign of a field-staking review was members that mostly
+  cite each other. Over 32 pairs of a well-cited review and an article of the same subfield, within
+  three years and nearest in reference count, the density of citation among a review's own
+  references was 0.074 and an article's 0.080, the review higher in 10 of 32. Among 82 clusters,
+  60 kept inside them more than half of the references they made to these works, and how much
+  they kept did not follow
+  their share of reviews (rank correlation 0.06).
+
+### The owner's answers (2026-12-22, batch 355)
+
+- **Group the run's papers, by default**; clusters of the whole neighbourhood are still worth
+  exploring, so they stay a proposal, with shared references as the method to start from.
+- **The ring flag is dropped**, and the measurement kept so nobody rebuilds it from the proposal.
+- **The report says it always**, one group or several.
+- **The two numbers are `config.yaml` keys**, with it said beside them that changing them is not
+  supported and makes the groups unreliable, if that is so: it is, outside the range above.
+
+### The work a group hangs on (2026-12-22, batch 356)
+
+One of batch 355's live runs came out as one literature through a single citing work (*Measured
+after*, below), and the report did not say so. **The owner's answer: name it.** Two things about how
+were measured first, by taking away each kept citer and each of the run's own papers in turn, with
+what only it brings, and grouping the rest again:
+
+| What counts as falling apart | One subject, 506 sets of 3 to 6 papers | Two subjects wrongly joined, 3 pairs |
+|---|---|---|
+| any paper cut loose, citing works only | 12 marked | 2 marked |
+| any paper cut loose, own papers only | 24 marked | 3 marked |
+| two sides of two or more papers, citing works only | 0 marked | 2 marked |
+| two sides of two or more papers, own papers only | 0 marked | 3 marked |
+
+So a side takes two papers, and the run's own papers are tried too, or the pair joined only by one
+of them (epidemic models and slime mould) would be missed. Of the 24 topics one is marked: the one
+the rule already splits in three, in its largest group. The live run is marked, by the one work and
+into the five and five. It takes under a tenth of a second and no request.
+
+### What was measured for the lines of work around them (2026-12-22, batch 357, keyless)
+
+Batch 355 left clusters of the whole neighbourhood open because none it tried agreed with itself.
+Each of those had to put every work somewhere, and it was the works between two groups that moved.
+So the question asked this time was what is left when a work may belong to nothing.
+
+The rule: link the works that share more references than luck would give, 10 nearest each; group
+them 30 times, leaving a different fifth out each time; keep two works together only when at least 90%
+of the times that held both put them together; drop every work tied to under half of its group; and
+call eight works or more a group. It was fixed on batch 355's first 12 topics and then run on the
+other 12, whose reference lists were fetched for it (63 requests).
+
+| | first 12 topics | 12 held out |
+|---|---|---|
+| groups, in all and per topic | 97, 5 to 12 | 96, 4 to 11 |
+| works in a group | 35% (21-47%) | 40% (20-51%) |
+| agreement on 80% of the works | 0.98, worst 0.85 | 0.97, worst 0.89 |
+| agreement with one of the six papers gone | 0.98, worst 0.88 | 0.99, worst 0.96 |
+| agreement between two halves of the papers | 0.79 | 0.73, worst 0.00 |
+| groups found again from half the papers | 32 of 77 | 43 of 77 |
+| groups made of shuffled references, 36 shuffles | 1 | 0 |
+| groups holding none of the six papers | 69 | 57 |
+
+Agreement is adjusted Rand over the works both sides placed, 1.0 being the same groups; batch 355's
+best was 0.61-0.72 on 80% of the works.
+
+- **Each step earns its place.** Without dropping the loosely tied works, agreement was 0.83: one
+  work lying between two groups joined them. Without the luck guard, references shuffled among the
+  same works made 40 groups for every 115 real ones.
+- **Two fields put together come apart.** Over every pair of topics, 1 group in 1,426 mixed two (a
+  language-model topic and protein structure).
+- **Citations agree, though the rule does not read them**: works in one group cite each other 4 to 30
+  times as densely as works in two.
+- **OpenAlex's topic can name a group.** 174 of the 193 are led by a topic at least half of their
+  works carry.
+- **A small neighbourhood has few or none.** Of the 144 neighbourhoods of one paper, 85 gave no
+  group. In 15 of those a set of 8 to 19 works was each alike to at least half of the set, and the
+  method cut it in a different place each time. Where a neighbourhood had groups, 3 of 53 such sets
+  were missed. So "no group" is not "nothing in common", and the report says so.
+- **Splitting a group that dropping works leaves in two pieces was tried and not kept**: 101-104
+  groups instead of 97, and agreement 0.974 instead of 0.981 (first 12 topics only).
+- **Time**: about a second or less for a usual run, 1 to 3 s at 1,000 works and 12 to 28 s at 3,600, on a
+  machine doing other work. It asks OpenAlex for nothing it was not already asked: the
+  references' own lists and topics come in the requests the stage already makes.
+
+### The owner's answers (2026-12-22, batch 357)
+
+- **Groups, each named by the topic most of its works carry**, over groups with no name and over
+  only counting the works no group holds.
+- **The report lists every group**, not only those the run read nothing in.
+- **The works shown for a group are the ones its own works cite most**, an exception to LG8: by
+  LG8's order the first work of a group was often a field's landmark that says nothing about it.
+- **One key, how many the report lists**; 0 turns the grouping off. The rule's own numbers are not
+  keys. The question gave 5 as the default, which would have hidden groups the answer before it
+  asked to see, so the default is 12, the most any of the 24 topics had.
+
+### Design Decisions Record — §112
+
+| id | decision |
+|---|---|
+| **LG1** | **A `citations` tool over OpenAlex** (owner: allowed with no approval, like `arxiv_search`): a paper named by DOI, arXiv id, OpenAlex id or an address holding one; `references` or `cited_by`; up to 50 rows, 20 by default, best first by LG8, each with its title, year, venue, type, citation count, standing, basis, retraction and link. Asked through a `ScholarLookup` of its own, so §107's key, pace, cache and status rules hold, and whatever `scholar_lookup` says. Its links are supplied addresses for §148. A title or venue is redacted, then cut (300 and 200 characters), with control and format characters dropped |
+| **LG2** | **A lineage stage, one hop each way, capped** -- BUILT in part: each seed's references and its best citers. **Clusters, and a ring flag where a cluster's members mostly cite each other, remain proposed** (owner), because the measured neighbourhood was one component. (Batch 355: the ring flag is refused, LG12, and the seeds are grouped instead, LG11; clusters of the whole neighbourhood remain proposed. Batch 357: built, as LG16) |
+| **LG3** | **Citation counts choose what is read and never enter the confidence score**: the stage moves no score, tier or route, and no pass reads its record |
+| **LG4** | **Plan and completeness passes see the lineage and are asked for out-of-network searches** -- BUILT in two halves. As written it cannot be built whole: the lineage is made from the papers Pass 1 read, so no plan can see it. Batch 364 built its two halves as study arms, `with-wider-queries` and `with-lineage` (ME10), and batch 368 gives either to any run that asks, under LG21 and LG22 |
+| **LG5** | **The seeds are the papers the run read** (owner): every source Pass 1 read in full that has a DOI or an arXiv id, then every paper Pass 1's draft cites by address, DOI or `arXiv:` id, then every one the question names, each once, through `doi_for`. A search snippet or an abstract the draft does not cite is not a seed. The stage is `Lineage`, after Pass 1 and before Pass 2, a resume stage of its own, and a scout ends before it |
+| **LG6** | **It runs only while `scholar_lookup` is on, through the run's own `ScholarLookup`** (owner), so the stage and Pass 3a's scoring share one key, one cache and one failure state, and it is still the one network call outside the tool layer |
+| **LG7** | **The record is `lineage.json` and a report section, `What the field cites beyond these sources`**, written in code after the sources the run could not read (owner). The record rides in every later resume point, so a resumed run spends no request on it again. A run with no seed still writes the file, saying so; a run with the lookup off writes neither |
+| **LG8** | **One order for a list of works** (owner): OpenAlex's own field-and-age `citation_normalized_percentile` where the work has one; otherwise its citations per year, ranked among every work in the same list as the share it is above, ties counting half, a list of one being 0.5. Then the raw count, then the id. Each row says its `basis`. A spent budget leaves no row rather than a row without its percentile, since both come in one request |
+| **LG9** | **Caps in `config.yaml`** (owner): `lineage_max_seeds` 10 (the most cited kept), `lineage_citers_per_seed` 20 (of the 200 most cited, one request a seed), `lineage_field_works` 15 and `lineage_field_min_citers` 3. A seed's references are all kept. Run settings record the four |
+| **LG10** | **The tool's rows go to the model only** (owner): `lineage.json` holds what the stage found, never what the model chose to look up |
+| **LG11** | **The run's papers are grouped into literatures by how much the works around them overlap** (owner): a seed, its references, its kept citers and what those cite. Two seeds are linked at `lineage_group_min_works` shared works and `lineage_group_min_share` of the smaller set, and a group is what links connect, so one answer from OpenAlex always gives one grouping. A seed linked to none is a group of its own only with 50 works around it and an answer about its citers; otherwise it is `not_placed`. A lookup that stopped compares nothing. Up to five works around papers of more than one group are kept as lying between them. It spends no request of its own but, where the field list has none, one to name those |
+| **LG12** | **No ring flag** (owner): refused, not waiting. A review's references cite each other no more than an article's, and most clusters would have carried it |
+| **LG13** | **The report says whichever it is** (owner), in `Whether these sources are one literature`, before what the field cites: one connected literature is said with what it cannot show, a parallel line it never cites, because that is the circularity this section is about; several are listed with their papers and the works between them, as separate literatures or a paper that is not about the question; and one paper, too little to say and a stopped lookup each say so. Every pair's overlap is in `lineage.json` |
+| **LG14** | **The two numbers are `config.yaml` keys** (owner), recorded in the run settings, with the range they hold in said beside them and that other values are not supported. The floor of 50 works is a constant, written into `lineage.json` |
+| **LG15** | **The one work a group hangs on is named** (owner): a kept citer, or one of the run's own papers, without which the rest of its group falls into two or more sides of at least two papers by LG11's rule. The group stays one group. The report says it is held together by one work, names the work and whether it is the run's own or how many of the group's papers it cites, lists the sides and any paper then linked to nothing, and names up to two more works the group also hangs on; `lineage.json` has them all under `literatures.bridges`, the ones that leave the largest second side first. The trace line says it when the run is one group. The two papers a side takes are a constant, written into `lineage.json` |
+| **LG16** | **The works around the run's papers are grouped by shared references, and only what holds still is kept** (owner): the papers, their references and their kept citers, grouped 30 times with a fifth left out each time by the hash of the work's id, two works staying together when at least 90% of the times that held both agree. A work tied to under half of its group leaves it, and a group has eight works or more; the rest, over half, are in no group and are counted. Nothing is drawn at random, so one answer from OpenAlex always gives the same groups. A lookup that stopped groups nothing. `lineage.json` has every group under `nearby` |
+| **LG17** | **A group is called by OpenAlex's topic** (owner): the one at least half of its works carry, else the two most of them do, "among others" |
+| **LG18** | **The report lists every group** (owner), in `Lines of work around these sources`, between LG13's section and what the field cites, and names the ones that hold none of the run's papers. `lineage_nearby_groups` is how many it lists, 12 as shipped, the most measured; the rest are counted, and all are in `lineage.json`. 0 groups nothing and asks for no more than before |
+| **LG19** | **The works shown for a group are the three its own works cite most** (owner), then by citation count, then by id: the one exception to LG8 |
+| **LG20** | **The rule's numbers are constants in `citation_groups.py`** (owner: one key only), written into `lineage.json`. They were measured together and no others were |
+| **LG21** | **Two settings in `config.yaml`, `plan_wider_queries` and `completeness_lineage`, both off as shipped** (owner, over one setting for both, over giving them to every run, and over running a study before any of it was built). AD4's rule: §115 now gates the DEFAULTS. Each setting and its arm read one set of prompt files and one function, so what a study of the arm measures is what the setting sends. A run one was on for records it, with a digest of its words, so `--compare-runs` names it. A study naming an arm whose setting is on is refused while a pipeline run has yet to start, and a case whose pipeline run was given the change records the arm as `not_applicable`: what counts is the attempt that ran the pass, not the run's last, and this holds for `with-outline` too. `completeness_lineage` reaches a run that has a lineage or is about to build one, so with `scholar_lookup` off it changes nothing, and the trace and `/doctor` say so. A pass a setting and an arm both change is given both, the setting's words first. Neither is an authority key |
+| **LG22** | **Pass 1 is told to try the plan's searches** (owner, over leaving them in the plan for it to find), in the arm as in the setting: run each with its search tools before it finishes, use what bears on the question, and mention none of it. It is told only when the plan is still to be written or holds some searches, so a resumed run whose plan has none, and a knock-out run with no plan, are not |
+| **LG23** | **The words are the ones a live run held up** (measured below). The plan takes the question's own subject out first, then names other fields that meet what is left and writes one search for each. Pass 3c writes each gap about the question, and never mentions the lineage, the run or what was read, because the report discloses its gaps to a reader who has seen none of them |
+
+### What it does not change
+
+No prompt and no pass input as the project ships: Passes 0-6, final synthesis and the review see what
+they saw. *(Batch 368: two settings change three of them, for whoever turns them on.)*
+Scoring, tiers and routing are untouched, and so is the scholarly lookup's authority scoring. With
+`scholar_lookup` off, as shipped, a run makes no request it did not make before. The `citations`
+tool is a new call to `api.openalex.org` that a model can make unasked, sending the work it names;
+PRIVACY.md says so.
+
+### Built (batch 351)
+
+- `core/reasoning/scholar.py`: `ScholarLookup.record`, `works` and `citers`, `openalex_id`,
+  `OR_LIMIT`, `PAGE_LIMIT`.
+- `core/reasoning/lineage.py` (new): `seed_candidates`, `standings`, `ranked`, `row`, `link`,
+  `field_works`, `build`, `trace_line`, `section`, `with_section`.
+- `core/reasoning/orchestrator.py`: the `Lineage` stage after Pass 1, and the report section last;
+  `base.PipelineRun.lineage`; `resume.py`'s stage list and the point's `lineage`;
+  `output_writer.py`'s `lineage.json`; `run_settings`' source policy.
+- `tools/builtin/citations.py` (new) and its registration; `tools/url_supply.SUPPLYING_TOOLS`;
+  `tui/ravens.py`.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `citations` in both tool tables and
+  the four `lineage_*` keys.
+
+### Measured after
+
+- **Live, keyless, outside a pipeline** (2026-12-20): `lineage.build` on the 2015 deep-learning
+  review and the transformer preprint, with a third, made-up DOI, kept 2 seeds of 3 (the made-up one
+  was a 404, asked once), 182 references and 40 citers, and listed 15 works, in 9 requests and 9.7 s.
+  The `citations` tool on `1706.03762` returned its 94 references and the 200 most cited of its
+  131,891 citers, ranked.
+- **OpenAlex's percentile saturates at the top.** All 40 kept citers had one, and all 40 read 1.0,
+  so among a famous paper's most cited citers the order is in practice the raw count, its tiebreak.
+  Of the 184 references named, 32 had no percentile and were ranked in their list, and 19 read
+  1.0. The order discriminates in the middle of a field, not at its peak.
+- **The list reads as intended**: for those two seeds, the first entries were the ImageNet papers,
+  a 2018 language-representation paper, a 1989 approximation theorem and batch normalisation -- what a deep-learning field cites and
+  neither seed does. OpenAlex holds one paper as two works in places (the 2012 and 2017 ImageNet
+  records), and the list shows both.
+- In the suite, through the real pipeline with only the model and OpenAlex scripted: the stage
+  after Pass 1 and before Pass 2, its trace line, its section last in the report, no pass input
+  carrying anything it found, nothing at all with `scholar_lookup` off, the caps read from
+  `config.yaml`, and a run resumed past the stage asking OpenAlex nothing and keeping the record.
+- **Mutations:** 25, one per guard, against a green control, all killed, each by the test
+  written for it: the seeds, the order and its tiebreaks, the field list's floor and exclusions,
+  redaction and Markdown, the stage's switch, its resume guard and its place, the report section,
+  the file, the lists' batching and sort, and the tool's switch, arXiv ids, links and shipped
+  approval. One test was strengthened first: its ties ordered the same by id as by count. A 26th,
+  stopping `works` after a spent budget, survived because `_get` already sends nothing then, and
+  the redundant check was removed.
+
+### Built (batch 355)
+
+- `core/reasoning/lineage.py`: `surroundings`, `literatures`, `_compare`, `literature_section`;
+  `section` is that and `field_section`; the trace line says how many groups; the record is version
+  2 and holds `literatures`. A record an older build kept has none, and its report says nothing of
+  it.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `lineage_group_min_share` 0.02 and
+  `lineage_group_min_works` 5, passed by `orchestrator.py` and recorded by `run_settings`.
+- **Mutations:** 35, one per guard, against a green control. Two survived at first, both gaps in the
+  tests: a small paper that is linked was never the first seed, and no work near fewer groups was
+  near more papers. Both tests were changed and all 35 are killed.
+
+### Measured after (batch 355)
+
+Two live research runs (2026-12-22, one OpenAI-compatible provider, keyless OpenAlex), the first to
+have the stage in a pipeline. Both were stopped once it had answered, to spare the tokens, so no live
+run has yet written the section into a finished report: it was rendered from the two stored records.
+
+| Run | Papers compared | Pairs linked | Groups | Requests |
+|---|---|---|---|---|
+| Whether working memory training raises intelligence | 10 of 49 | 45 of 45, the least overlap 5.7% | 1 | 45 |
+| Whether fish oil could help Raynaud's phenomenon | 10 of 13 | 32 of 45 | 1 | 28 |
+
+The first is what it should be. **The second was picked to come out as two**, being the textbook
+case of two literatures that did not cite each other. One is true today, and it rests on one work:
+Swanson's 1986 *Fish Oil, Raynaud's Syndrome, and Undiscovered Public Knowledge*, the paper that
+joined them, is a kept citer of papers on both sides. Without it the ten papers split five and five,
+the fish oil papers and the Raynaud's papers. The report says "one connected literature" and does
+not say what it hangs on.
+
+So the same check was run on the 24 topics: take away each kept citer in turn and group again.
+None of the 22 topics that are one group comes apart. Of the three pairs of topics wrongly joined,
+one does, into exactly its two topics. Batch 356 built on this (LG15).
+
+### Built (batch 356)
+
+- `core/reasoning/lineage.py`: `bridges` and `_bridge_lines`; `surroundings` takes `without`, and
+  `literatures`' overlap and grouping are functions of their own (`_overlap`, `_connected`) that
+  `bridges` uses too, so there is one rule. The live run's stored comparison came out unchanged. The
+  record stays version 2, which no release has written, and a record without `bridges` reads as before.
+- **The built check over the measured data**: 0 of 506 one-subject sets marked, and all three wrong
+  joins.
+- **Mutations:** 43, one per guard, against a green control, batch 355's guards that moved among
+  them. One survived at first, a gap in the tests: the ids in the ordering test were already in the
+  order it asserts. Fixed, all 43 are killed.
+
+### Built (batch 357)
+
+- `core/reasoning/citation_groups.py` (new): `groups`, on the standard library alone. It knows nothing of
+  OpenAlex, a run or a report.
+- `core/reasoning/lineage.py`: `nearby`, `nearby_section`, the trace line's count, and `HEADINGS`.
+  While the grouping is on, the references are asked for with their own reference lists and topic. The
+  record is version 3 and holds `nearby`; an older one has none, and its report says nothing of it.
+- `config.yaml`, `config_schema.py`, `CONFIG_ARCHITECTURE.md`: `lineage_nearby_groups`, passed by
+  `orchestrator.py` and recorded by `run_settings`.
+- **A study's grading packet now removes the lineage's sections** (`study_grading.py`, §115). Since
+  batch 351 a pipeline report whose run had `scholar_lookup` on could carry them into the packet, and
+  tell a grader which arm wrote it.
+
+### Measured after (batch 357)
+
+- **The built module over the 24 topics** gives the 193 groups the rule was measured with, whatever
+  order the works come in and whatever process asks.
+- **The live run on fish oil and Raynaud's phenomenon, replayed** from its stored papers (keyless, 25
+  requests): 7 lines of work holding 140 of 330 works, and the run read nothing in three of
+  them: how Raynaud's phenomenon works, blood flow in peripheral vascular disease, and
+  literature-based discovery. Its literatures and the work they hang on came out as before.
+- **Mutations:** 88, one per guard, against a green control. Twenty were not caught at first:
+  seventeen were gaps in the tests, now filled; two were guards that could never act, now removed;
+  and one changed nothing and was replaced. All 88 are killed.
+
+### Built (batch 368)
+
+**Asked for.** On 2026-12-24 the owner asked for LG4, the last of §112. It was held behind a graded study,
+and none has run, so how to build it was the owner's to say: LG21 and LG22.
+
+- **`prompts/preliminary_plan_wider_queries.md`** and **`prompts/completeness_lineage.md`**: batch 364's
+  words, moved out of `prompts/trials/` and rewritten (LG23). **`prompts/initial_generation_wider_queries.md`**
+  is new (LG22). `system_prompts.SETTING_FILES` names what each setting adds to which pass, and an arm
+  with a setting names the same object.
+- **`orchestrator.py`** reads the settings once a run. The words go on the authorization bundle, as
+  an arm's do (ME11), joined where a setting and an arm change one pass. `_with_block` adds the lineage
+  to Pass 3c's input as it adds the outline to final synthesis's; one that cannot be made is a warning
+  and a trace line, and the pass runs without it (#81).
+- **`lineage.completeness_input`** makes the block and says what it holds, for the arm and the setting.
+- **`trial_arms.py`**: an arm's passes can each have words of their own; `SETTING_OF`, `joined`, `digest`.
+- **`run_settings.py`**, **`study_run.py`** and **`doctor.py`**: the record, the refusal and the
+  not-applicable cell for all three settings, and the line `/doctor` prints.
+
+### Measured on a live provider (batch 368)
+
+With the owner's key, one inexpensive model at low effort. Each run was stopped after the lineage, and Pass 3c
+was then run by itself. The searches were sorted by reading them.
+
+- **Telling Pass 1 is what makes it search.** Told, it ran the plan's searches nearly word for word, all
+  six on one question and five of six on another. Not told, as batch 364's arm was, it ran none of eight.
+- **Batch 364's words for the plan did not do what LG4 asks.** Asked for another field's words, the model
+  wrote its own field's: on phantom traffic jams, all six were the traffic literature's own models. Over six
+  questions about 7 of 39 searches left the question's field. With LG23's words about 33 of 36 did: packet
+  networks and serial production lines for traffic jams, interbank default cascades for power grids.
+- **Batch 364's words for Pass 3c had it talk about the lineage.** Over twelve replies on two saved lineages,
+  27 of 100 gaps named the lineage or the run, one of them "Literature not represented in the run's citation
+  lineage". With LG23's words none of 103 did, and they still named works the lineage lists.
+- **Both settings together, with LG23's words**, on a question about ants that asked for papers by DOI. The plan
+  asked for multi-robot allocation, peer-to-peer load balancing, labour supply, microbial division of labour,
+  workforce switching and human organisations. Pass 1 searched all six, after the papers the question asked for,
+  and **nothing from those fields reached the draft**. The run cited 30 papers, so the lineage had 10 seeds and 10
+  lines of work, 5 of them holding none of the run's papers. Pass 3c named works the field cites and the
+  run had not used, and none of its 16 gaps mentioned the lineage.
+- **Nobody has judged an answer.** These say the settings do what they say, not that a report is better.
+
+### Gaps
+
+- ~~**LG4**, as above.~~ Built in batch 368. **Neither default has a graded study behind it**, which is why
+  both ship off.
+- **The live measurements are one model's**, at one effort, on a handful of questions, sorted by one reader.
+- **A far field's work can mislead.** A search in another field's words also returns work that only shares
+  a word with the question. Pass 1 is told to judge each result by what it says, and nothing checks it did.
+- **`plan_wider_queries` costs every ensemble candidate its own searches**, since each drafts alone.
+- **The lineage is often thin when Pass 3c gets it.** It is built from papers with a DOI or an arXiv id: one
+  of the live runs had none and two had one, and then there is little for the pass to ask about.
+- **A resume reads the settings as they are then**, as `synthesis_outline`'s does. Each attempt records its own.
+- **Most works are in no group** (LG16), about six in ten. That is what makes the groups hold still, and
+  it means a line of work under eight works, or one that shades into its neighbours, does not show.
+- **One close set with little around it can be missed** (LG16, measured above): most often after a
+  run that read a single paper. The report's words for no group say so.
+- **Other papers, other lines.** Half of the papers found only about half of the groups again, so the
+  lines are those around the papers this run read, not a map of the field. The report says so.
+- **Two lines can carry one name**, when OpenAlex gives both the same topic, as two of the live run's
+  seven do. The works listed under each tell them apart.
+- **Two groups joined by one stray work can lose one of them**, when dropping the loosely tied works
+  takes the smaller with it. Splitting them instead was measured and was no better (above).
+- **Thousands of works take time**: up to 50 s was seen at 6,000, more than ten usual papers bring.
+- **A grouping is as good as OpenAlex's reference lists**, and was measured on searches for one
+  topic at a time. A run whose question is about two neighbouring fields can see them as one
+  group.
+- **No shipped agent lists `citations`.** Five agents narrow `allowed_tools` to a list that names
+  `arxiv_search`, so a subagent cannot call the new tool; adding it is a change to the roster.
+- **The seeds are what Pass 1 read.** A paper only a later pass read is not a seed, because the stage
+  sits where LG4 will need it, before Pass 3c.
+- **Seeds are looked up one at a time.** A lookup by DOI is free, and a DOI may hold a `,` or a `|`,
+  which a filter of ORed DOIs would read as syntax.
+- **A group two works hold together, each enough alone, names neither** (LG15): taking one away
+  leaves the other. Trying every pair of works was not measured.
+- **The order saturates among the most cited** (measured above): there it is the raw count.
+- **A `.env` in the launch folder can supply the key** (OA1's rule, unchanged), and the tool now
+  reads it on every install, not only where `scholar_lookup` is on. A cloned repository's `.env`
+  could name a key of its owner's, under which OpenAlex would count this user's lookups. Whether
+  that matters depends on what OpenAlex shows a key's owner, which was not measured.
+- **The wiki does not describe the tool or the keys.** Still so on 2026-12-23: its pages are for
+  release 0.3.50, and this came in 0.3.51.
 
 ---
 
@@ -6628,7 +7717,8 @@ tests whose contract changed are listed in `tests/BREAKING_CHANGES.md`.
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`. DG1 and DG2 accepted by the owner and
 built in batch 300 (2026-11-30), with the owner's DG4-DG7, which settle what the proposal left open,
 and DG8-DG10, the claim graph page the owner asked for while it was built. DG3 -- whether a premise
-floor routes a claim to 6a or caps its tier -- stays a proposal there, gated on §115.** The
+floor routes a claim to 6a or caps its tier -- was measured and built in batch 374 (2026-12-24): it
+routes, never caps, as a setting that ships off, with the owner's DG11-DG14.** The
 researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be
 computed from what it depends on and the graph's consistency tested mechanically. While it was built
 the owner asked for the graph to be drawn: what claims rest on what, and the sources beneath them,
@@ -6649,7 +7739,7 @@ document now points here.
   older than this section. The page below draws each from its artifacts, in 1 ms and 5 ms, the larger
   as 158 KB.
 
-### Decisions (DG1, DG2, DG4-DG10)
+### Decisions (DG1-DG14)
 
 | # | Decision |
 |---|---|
@@ -6662,16 +7752,23 @@ document now points here.
 | **DG8** | **`claim_graph.html` draws the claims, what each rests on and the sources beneath them** (owner's request; built in this batch, self-contained, written and linked, each the owner's choice). The layout is computed in code and drawn as inline SVG: sources in the first column, once each by normalized URL, and each claim one column right of the deepest claim it rests on, each column ordered by two barycentre sweeps with ties in claim order. A cited source the run did not read in full is drawn dashed with why; one it could not read that no claim cites is listed under the drawing. A table under it carries every claim's tier, text, premises, floor and sources, so the page says everything with its script off. Every run but a scout writes it beside its artifacts; `report.md`'s first line and the annotated draft's introduction link it. A page that cannot be drawn is replaced by one that says so, with a warning (#81). |
 | **DG9** | **The page runs one script of its own, and nothing else** (owner: a small inline script). Clicking a claim lights everything it rests on and its sources, and, fainter, what rests on it, and opens a panel with its text, premises, floor and sources; clicking a source lights the claims citing it. Every string a model or a page wrote is escaped, only an http or https URL becomes a link, the data the script reads is a JSON block with `<`, `>` and `&` escaped, and the script builds its panel with `textContent`. The Content-Security-Policy allows the page's own style and script by SHA-256 and nothing else, so nothing is fetched when the page opens. |
 | **DG10** | **The page is dark by default, and light is one click away** (owner, during the batch). The default ignores the system's preference. A switch in the heading, shown only once the script runs, changes it, and the browser remembers the choice where it lets a page store one; the page works the same where it does not. |
+| **DG3** | **A weak premise sends a conclusion to be revised once more, and never lowers its tier** (the proposal left it open: route or cap, once §115 had measured the links). Measured first, below. DG11-DG14 are how. |
+| **DG11** | **`recheck_conclusions` in `config.yaml`, off as shipped** (owner, over the same check in every run, over a cap, and over declining DG3). With it on, a conclusion resting on a weak claim goes through Passes 6a and 6b again and is scored as any revised claim is. Nothing is subtracted for the premise: about half the links on a conclusion name something it needs, so a cap would be wrong about as often as right, and no rewording can lift a capped claim, which is the defect §90 took the disagreement penalty out for. |
+| **DG12** | **Picked after the revision loop, from the tiers it left, and once a run** (owner, over picking at gate D1). In one stored run 20 factual claims were weak when D1 ran and 3 when the loop was done. A premise the loop repaired sends nothing back, and 6a is given one it did not as it now stands. It costs one more round of 6a and 6b, and only in a run with such a conclusion. The conclusions sent are on the run and in its resume points as `rechecked`, so a resume finishes the round it was in whatever the setting says by then, and never looks twice. One the round lowers stays in the loop to D2's cap; those that rest on IT are not sent. |
+| **DG13** | **Conclusions only, and the premises they name themselves** (owner, for the premises; the claims are what the measurement left). A `synthesis` or `speculative` claim still above LOW, with a premise that is LOW or UNVERIFIED, factual or not. Not a factual claim: half its links were no premise at all, and it has sources of its own. Not the whole chain, which is what the floor in the views follows (DG7): each step multiplies the links that are wrong. Not a link inside a cycle, by DG7's rule. |
+| **DG14** | **6a is told which premise, and only then** (following ME11 and ME12). A conclusion sent back carries `premise_feedback`: each weak premise's id, its text as it now stands, its tier and what limited it. `prompts/revise_weak_premises.md` says what to do with one, and is added to Pass 6a's prompt only once a conclusion has been sent back, so up to that round a run is byte for byte what it is with the setting off. The study arm `with-rechecked-conclusions` sends the same. It branches where its pipeline run's loop ended, a point a pipeline cell now keeps, so all the two differ in is the round; it is not applicable where that run has nothing to send back. |
 
 DG1 and DG2 are the proposal's, accepted with what DG4, DG6 and DG7 settle. DG4-DG7 are the owner's
 answers to this batch's four questions, DG8 and DG9 to four more about the page, and DG10 the owner's
-request after seeing it.
+request after seeing it. DG11-DG13 are the owner's answers in batch 374.
 
 ### What §111 deliberately does not change
 
 - **Any score, tier, route or count.** Pass 5, the gates, 6a, 6b and the review read what they read
-  before; the same claims with and without links end on the same tiers and breakdowns.
-- **The prompts after Pass 2.** They are shown the field and told nothing about it.
+  before; the same claims with and without links end on the same tiers and breakdowns. *(Batch 374:
+  except in a run with `recheck_conclusions` on, where 6b scores the conclusions it was sent again.)*
+- **The prompts after Pass 2.** They are shown the field and told nothing about it. *(Batch 374: except
+  the Pass 6a of that round, DG14.)*
 - **The report.** Final synthesis is handed the links with the claims and asked nothing new; the
   report gains only the link to the page in its first line.
 - **A stored run.** One written before this batch has no links, and every view reads it as before.
@@ -6693,9 +7790,9 @@ request after seeing it.
 
 ### Gap register (§111)
 
-- **The links are unmeasured.** No live run has extracted them: how often Pass 2 links and how often
-  a link is right is §115's to measure, and DG3 waits on it. A link to a claim about the same subject
-  that is not a premise passes every check here, as long as the id exists.
+- ~~**The links are unmeasured.**~~ *(Measured in batch 374, below, on one inexpensive model.)* A link
+  to a claim about the same subject that is not a premise still passes every check here, as long as the
+  id exists.
 - **Pass 2's prompt is longer**, so every run's extraction may differ a little from before; §115's
   run-to-run variance (ME1) would say by how much.
 - **`/graph` is deferred** (owner). The page is reached through its file and the links to it; nothing
@@ -6711,12 +7808,77 @@ request after seeing it.
   its stored choice -- was checked in a browser on synthetic runs of 7 and 40 claims, and no test runs
   it.
 
+### DG3: a conclusion on a weak premise is checked again (batch 374)
+
+**Asked for.** On 2026-12-24 the owner asked for DG3. It was held until §115 measured the links, and
+nothing had: none of the 17 research runs in the owner's store holds one. So the links were measured
+first, with the owner's leave to use their key, and the four choices put to them with the numbers.
+
+**The links, measured.** Pass 2 was run again on three stored drafts, four times each, through the
+harness's own code on one inexpensive model at low effort: 1,385 claims, 1,938 links.
+
+- **Conclusions are linked almost always and factual claims by chance.** 576 of 589 synthesis and
+  speculative claims had a premise. Of the factual claims 317 of 796 had one, and in repeats of a single
+  draft that ran from 18% to 94%.
+- **About four in five links on a conclusion are right, and half of those on a factual claim are not.**
+  168 links were judged blind among as many made-up ones, each the same conclusion with another claim of
+  the same type:
+
+  | | the claim needs it | it lends some support | no premise |
+  |---|---|---|---|
+  | a conclusion's link (128) | 52% | 30% | 18% |
+  | made up (128) | 4% | 19% | 77% |
+  | a factual claim's link (40) | 30% | 20% | 50% |
+  | made up (40) | 0% | 5% | 95% |
+
+  The judge was the model that wrote the links, so 22 of the pairs were read by hand before their labels
+  were seen: all 6 made-up ones were called no premise, and 14 of the 16 extracted ones a premise at least
+  in part.
+- **Two readings of one draft agree on about half of what would be picked.** With the same claims made
+  weak in both, the conclusions picked by their direct premises overlapped by 48% to 62%, and factual
+  claims by 16% to 31%.
+
+**The loop, read from the six stored runs that finished with claims.** It cleared 26 of the 83 factual
+claims it was sent and none of the 80 conclusions. A conclusion skips Passes 3a and 3b, so it scores 0.65 less 0.15 for each assumption Pass 4
+flagged, and no round audits those flags again: one flag makes it LOW for good. So a conclusion still
+MEDIUM after the loop is one nothing has yet questioned, and the round DG11 adds is the first time the
+critic reads it. Applied to the tiers of two of those runs, DG13's rule picks about 69% and 38% of such
+conclusions, 4 and 10 claims; the whole chain would pick 75% and 59%, and factual premises alone 20% and 7%.
+
+**The words, tried.** 20 calls of Pass 6a on the same model, over conclusions from two of those drafts,
+some of them given a made-up weak premise that a good answer leaves alone. With the feedback and no
+words it left 2 of 16 of those alone; with the first wording 9 of 16, and it wrote facts from a premise
+into claims that did not have them. The wording that ships asks first whether the claim uses the premise
+at all and forbids bringing anything else from it: 21 of 32 left alone, while 61 of 72 real ones were
+changed, by stating the condition the claim depends on or by narrowing what it says.
+
+**Built.** `claim_graph.to_recheck` and `recheck_line`; the round in the orchestrator's loop, `rechecked`
+on `PipelineRun` and in every resume point; `prompts/revise_weak_premises.md`; `recheck_conclusions` in
+`config.yaml`, `/config` and `/doctor`; the study arm, its branch point after the loop, its
+not-applicable cell, and its line in the results, which leaves the loop the branch did not run out of the
+pipeline run's figure. The trace names what went back and why, or says that nothing did;
+`02_claims.json` carries `rechecked_for`, and the annotated draft says which claims were checked again.
+
+**Gaps.**
+
+- **Nobody has judged a report made with it.** The words were read claim by claim. Whether a report is
+  better for them is what the arm is for, and why the setting is off.
+- **One model wrote the links, judged them and was given the words.** Another may link better or worse.
+- **About one premise in five is still wrong**, and a third of the made-up ones changed the claim. A claim
+  changed that way says less than it could, or states a condition it does not need.
+- **The round can lower a conclusion**, because 6b's critic scores it, though never for the premise.
+- **`/claims` does not say which claims were checked again.** It reads the claims alone, and the record is
+  the run's.
+- **A conclusion stuck at LOW for one assumption flag is as it was.** The measurement found it and DG3 does
+  not touch it: no round of the loop runs Pass 4 again, which is a known gap (AGENTS.md).
+
 ---
 
 ## §110. The draft you can read, with its checks on it
 
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; AD1 and AD2 accepted by the owner and
-built in batch 285 (2026-11-23). AD3 stays a proposal there, gated on §115.** The researcher reads
+built in batch 285 (2026-11-23). AD3 built in batch 365 (2026-12-23) as a setting that ships off,
+AD4.** The researcher reads
 the raw Pass 1 draft and finds `report.md` hard to use: the draft sets its assumptions out one at a
 time, so a reader can reject one and know which conclusions to drop, while in a synthesis each point
 leans on others out of sight and the subtle problems compound. The owner kept the unannotated draft
@@ -6748,20 +7910,23 @@ proposal's §110 is this section; the feedback document now points here.
   LaTeX), or reworded. Placed in order, the claims ran forward through the draft with 2 steps back in
   66, and one span occurred twice. The 81-claim run's annotated draft renders in 0.16 s.
 
-### Decisions (AD1, AD2)
+### Decisions (AD1-AD4)
 
 | # | Decision |
 |---|---|
 | **AD1** | **Every research run writes `01_annotated_draft.md` in code, beside `01_raw_response.md`, which is unchanged** (owner). It is the draft, each surviving candidate under its own heading in ensemble mode, with every claim marked where it was made: the claim's id and tier as a code span, `` `c012 LOW` ``, at the end of the sentence its span ends in (owner: this short mark, over the reason inline and over Markdown footnotes). A span is placed by the first of three steps that answers: normalised, which places a verbatim span too; the fragments either side of an ellipsis; one verbatim run covering most of the span (60%, and at least 20 characters). A span that occurs twice is the one after the claim before it, and a claim is looked for only in the candidates that asserted it. A mark never goes inside a code span or a fenced block (it follows the fence, on a line of its own) and never past a table cell's closing `|`. After the draft, one entry per claim in the order they were made: id, tier, score and type, the published text, the first statement when it differs, the rounds when they ran out, what limited a flagged claim (§105's reason, with the weights the run was scored with, which the run now keeps), grounding, the critic's findings, what it rests on, the candidates that asserted it, and its sources with their titles. A claim no step places is listed after them under a count, with what Pass 2 recorded, so a placement failure is never silent |
 | **AD2** | **`report_style` in `config.yaml`, `synthesis` as shipped or `draft-first`** (owner: the synthesis stays the default). Under `synthesis`, `report.md` is the synthesis, opening with a link to the annotated draft. Under `draft-first` it is the annotated draft, the synthesis is `report_synthesis.md`, and every shell shows the annotated draft as the run's report: the TUI's answer, `/copy report` and `/copy all`, and the CLI's printout (owner), through one function, `annotated_draft.shown_report`. `report.pdf` renders whatever `report.md` is. A draft that cannot be rendered is skipped with a warning and the synthesis is the report, whatever the style (#81). Not an authority key: it names one of two files the run already wrote |
+| **AD3** | **Final synthesis is given the draft's outline**: its headings in order, and under each the ids of the claims made there, placed as AD1 places its marks, with the unplaced ones listed last. It comes at the end of the input, and words at the end of the prompt say to follow the draft's argument, to reword or drop a heading the claims no longer support, and not to mention the outline, the draft or an id. Built in batch 364 as a study's `with-outline` arm (ME10), and in batch 365 for any run, under AD4 |
+| **AD4** | **`synthesis_outline` in `config.yaml`, off as shipped** (owner, over giving it to every run at once, which would have set the gate aside, and over running a study before any of it was built). §115 now gates the DEFAULT: it is turned on for everyone only once a graded study shows the report is better for it. The setting and the arm read one prompt file and one function, so what a study of the arm measures is what the setting sends. The §20 review's second synthesis is given the outline when the first was. A run it was on for records it, with a digest of the words, so `--compare-runs` names it as the difference between two runs. A study naming `with-outline` is refused while the setting is on and a pipeline run has yet to start, and a case whose pipeline run was given the outline records the arm as `not_applicable` (ME14's rule). Not an authority key. Batch 365 |
 
 AD1's mark and AD2's default and shells are the owner's choices; the rest of AD1 is the proposal's,
 with the placement ladder taken from the measurement above.
 
 ### What §110 deliberately does not change
 
-- **The synthesis, its prompt and its input.** AD3, handing final synthesis the draft's outline,
-  changes the report's text, and §115 gates such a change.
+- **The synthesis, its prompt and its input**, as the project ships. AD3, handing final synthesis
+  the draft's outline, changes the report's text, and §115 gates such a change. *(Batch 365: a
+  setting makes it, for whoever turns it on; the shipped report is what it was.)*
 - **`01_raw_response.md` and `01_candidate_N.md`**, byte for byte.
 - **The database.** The annotated draft is derived when the files are written, from the claims and
   the draft the run holds, and is not stored. `PipelineRun.confidence_weights` is in-memory working
@@ -6787,8 +7952,35 @@ with the placement ladder taken from the measurement above.
 
 Tests: `tests/test_annotated_draft.py` (63): each placement step and its bounds, on drafts built so the steps after it cannot answer instead; a repeated span; where a mark goes after a sentence, a quote, in a table row, past a code span and after a fence; marks that only add; every line of an entry; the ensemble sections; both styles on disk and in the PDF; a draft that cannot render; the CLI's printout, `/copy report` and `/copy all`, and the TUI's answer under each style; and the run keeping its weights. Sixty-six mutations, one per line that carries a decision, were each killed by a failed assertion. The first pass left four alive, all gaps in the tests: a dash and a re-wrapped line were each placed anyway by the longest-run step, so those tests now split the span in the middle; the code-span test never put a sentence end inside one; and a multi-line claim was caught only by its first-statement line.
 
+### Built (batch 365)
+
+**Asked for.** On 2026-12-23 the owner asked for §110, whose one part left was AD3. It was held
+behind a graded study, and none has run, so how to build it was the owner's to say: AD4.
+
+- **`prompts/final_synthesis_outline.md`**: batch 364's words, moved out of `prompts/trials/`, which
+  holds what no ordinary run can be given. The arm reads them from there.
+- **`annotated_draft.outline_input`** makes the block and says what it holds, for the arm and the
+  setting alike.
+- **`orchestrator.py`** reads the setting once a run. The words go on the authorization bundle, as
+  an arm's do (ME11), so a corrective retry and a resume have them; `_with_outline` adds the block,
+  at both places final synthesis is started. A run of the arm itself is not given it twice. An outline
+  that cannot be made is a warning and a trace line, and the report is written without it (#81).
+- **`run_settings.py`**, **`study_run.py`** and **`doctor.py`**: the record, the refusal and the
+  not-applicable cell, and the line `/doctor` prints.
+
+**Measured.** `tests/test_synthesis_outline.py` drives the real pipeline with the real prompts and
+only the model scripted. With it on, final synthesis gained exactly the words and the block, and
+every other call was byte for byte what it was; a run with the setting on and a run of the arm sent
+the same calls.
+
 ### Gap register (§110)
 
+- **Nobody has shown the outline makes a better report.** No study has run, and this has not been
+  tried on a live provider. That is why it ships off.
+- **Nothing checks that the report kept the outline to itself.** The words say not to mention it or a
+  claim's id, and a model can.
+- **A resume reads the setting as it is then**, so a run stopped before its synthesis is given the
+  outline if the setting was turned on since. Each attempt records its own.
 - **Placement is approximate, as the span is.** A span Pass 2 reworded or wrote in other notation is
   listed unplaced. A short span that also occurs before the claim before it is placed at the first
   occurrence after that claim, which is usually right and can be wrong.
@@ -6797,8 +7989,57 @@ Tests: `tests/test_annotated_draft.py` (63): each placement step and its bounds,
 - **A draft with CRLF line ends** gets an LF before a mark that follows a fenced block.
 - **A run stored before this batch has no annotated draft**, and nothing renders one for a stored run
   from the shells.
-- **The wiki's Research Runs page** (a separate repository) does not yet describe the annotated
-  draft or `report_style`.
+- ~~**The wiki's Research Runs page** (a separate repository) does not yet describe the annotated
+  draft or `report_style`.~~ It does (read on 2026-12-23). It does not describe `synthesis_outline`.
+
+---
+
+## §109. A launch you can read before it runs
+
+**Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; LC1, LC3 and LC5-LC7 accepted by the owner and built in batch 348 (2026-12-15); LC2 declined by the owner; LC4 superseded by §124 (batch 298).** A researcher built an external launcher just to see what each launch does: the resolved provider, model, effort and flags, permissions now against as shipped, and a safety summary. The harness already owned every fact through its real resolvers, and had no read-only view of them before or during a session. The proposal's §109 is this section; the feedback document now points here.
+
+### What the code did (main `a9c9466`, 0.3.47)
+
+- **No single launch summary.** `config_edit.explain` explained one `config.yaml` key at a time, `presets.launch_lines` named the preset, and `_announce_posture` warned about weakened security flags, while provider flags (`echoes_reasoning`, `accepts_images`, `supports_stream_usage`, `is_v1_compatible`), known-vs-assumed effort levels and context windows, now-vs-as-shipped tool tables, headless-hidden tools with their grant policy, container/backend/fallback availability, OpenAlex/embedder/robots/network-limit status, and credential store state were spread across ten modules with no unified read-only command.
+- **No non-mutating pre-launch inspection.** `main.py` had no `--doctor` flag; invoking a session opened `app.db`, initialized `logs/`, prompted for workspace trust or store passphrases, and connected MCP servers. (`--venastine-doctor` belongs to the npm/GitHub launchers and reports only install/interpreter/state paths.)
+- **Existing surfaces already covered two earlier sub-proposals.** Since §109 was proposed, §123 (workspace `.` + one-time narrowing notice), §124 (encrypted `providers.db` under OS keystore or passphrase), §141 (`--preset hardened|permissive|default`), §147 (launch-folder `providers.json` warning), and §148 (`fetch_url` composed-URL gate) all landed on `main`.
+
+### Decisions (LC1-LC7)
+
+| # | Decision |
+|---|---|
+| **LC1** | **`/doctor` in both shells and `--doctor` at launch print the resolved launch, posture, model/effort/window (known vs assumed), per-provider flags with one-line reasons, tool permissions and approvals now against as shipped, headless-hidden tools and grant flags, sandbox/backends/fallback in plain words, research services and network settings, and credential store state**, built in one core module (`core/doctor.py`) from the real resolvers the code uses, with each setting's origin (`--flag`, `tui` session switch, `settings.json` user/project, `ui_preferences.json`, env override, or `config.yaml` / shipped default) |
+| **LC2** | **Declined by the owner**: `read`, `write` and `edit` stay off by default and **no first-run folder-purpose prompt is added**. §123's one-time workspace notice, §141's `--preset` / `/config preset`, and §148's `fetch_url` composed-URL gate already cover that surface, keeping §109 strictly read-only |
+| **LC3** | **`remember` is unchanged**: `/doctor` explicitly reports it as enabled, approval-gated, `GRANT_NEVER`, and hidden on headless research runs |
+| **LC4** | **Superseded by §124 (batch 298)**: provider keys live in `~/.config/venastine/providers.db` (AES-256-GCM under the OS keystore or a scrypt passphrase), with `AGENT_PROVIDERS_FILE` as the plaintext deployment/CI override, ChatGPT OAuth tokens in `chatgpt_auth.json` (§83/§137), and §147's launch-folder `providers.json` check. `/doctor` reports the actual store/file/ChatGPT state without unlocking or prompting |
+| **LC5** | **Read-only and zero side effects** (owner): probe local sandbox runtimes only (`sandbox.runtime_status(probe=True)` for Docker/Podman, and `sandbox.wsl_available()` only when `allow_wsl_backend` is on). Zero network calls (never queries provider `/models` or Anthropic capabilities; reads cache and static tables via `client.describe_effort_levels` and `compaction.describe_context_limit` without logging or mutating warn-once sets), zero interactive prompts (never asks for workspace trust, provider-store passphrase, or secrets passphrase; reads `providers.db` metadata via `provider_store.store_metadata` and project `settings.json` only if already trusted), zero MCP server startup (lists configured servers from `mcp.json` and, in-session, currently connected servers), and `--doctor` creates no `app.db` and no `logs/`. In the TUI, `/doctor` runs in a background worker thread and writes directly into `#transcript` (selectable, `/copy`-able, no modal) |
+| **LC6** | **`--doctor` launch-preview flags and refusals** (owner): `--doctor` accepts read-only launch-preview flags (`--provider`, `--model`, `--effort`, `--mode`, `--attended`, `--unattended`, `--review`, `--no-review`, `--grant`, `--grant-tools`, `--scout`, `--ssh-target`) so a user can preview what a launch would resolve to before running it; refuses `--tui` naming `/doctor` (LF5), mutating flags (`--preset`, `--trust-project`), and incompatible standalone commands or session flags (`--thread`, `--ref`, `--resume`, `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh`, `--init`, `--software-project`, `--research-project`, `--project-config`, `--compare-runs`, `--run-settings`, `--sweep-constants`, `--model-table`, `--study`, `--held-out`, positional `query`) |
+| **LC7** | **Shared hosted mode redaction** (owner): when `hosted.is_shared()` is true (`VENASTINE_HOSTED=shared`), `/doctor` renders a redacted session view (active provider/model, effort, context window, provider flags, effective tools with hosted refusals, OpenAlex/embedder status, and an in-memory session-key note) and omits host paths (including store-problem/read-error strings), container/sandbox runtime details, WSL/SSH details, deployment environment variables, and operator-configured `API_URL` endpoints (reduced to `configured (redacted in shared demo)`; session-connected `/connect` endpoints remain visible) |
+
+### What §109 deliberately does not change
+
+- **No defaults or security boundaries move.** `read`, `write`, `edit`, `remember`, `shell_approval_mode`, and every credential store keep their existing behaviour.
+- **No network or model call.** Effort levels and context windows for providers that require a live lookup (Anthropic capabilities, unqueried OpenAI-compatible endpoints) are reported as cached when already probed during the session, or as assumed from `config.yaml`'s tables with a note that a live check runs at call time.
+- **No secret values anywhere in output.** Provider keys, OpenAlex keys, ChatGPT tokens, and SSH/WSL secrets are reported only by presence/count/location, never value.
+
+### Built (batch 348)
+
+- **`config_schema.py`**: `active_env_overrides()`, `SHIPPED_TOOL_PERMISSIONS`, and `SHIPPED_TOOL_APPROVALS` (pinned against `config.yaml` by `tests/test_doctor.py`).
+- **`provider_store.py`**: `store_metadata(path=None)` read-only `meta` table inspection via SQLite `mode=ro` URI (never creates a store even under TOCTOU deletion, never unlocks, never touches `keyring`).
+- **`core/client.py`**: `entry_accepts_images()`, `LIVE_EFFORT_PROVIDERS`, shared `_local_effort_levels()`, `known_effort_levels()`, and `describe_effort_levels()` (offline, zero network/log/cache side effects, uncached live-queried providers marked `known=False`).
+- **`core/compaction.py`**: `describe_context_limit()` (four-tier precedence matching `context_limit()`, zero warning side effects; `context_limit()` delegates to it).
+- **`mcp_client/registration.py`**: `registered_servers()` read-only snapshot of connected server names to registered tool names so `/doctor` never relies on splitting `__`.
+- **`security/sandbox.py`**: `runtime_status(probe=True)` returning `(name, reason, refused)`.
+- **`core/doctor.py`** (new): `DoctorContext`, `PROVIDER_FLAG_HELP`, `NATIVE_PROVIDERS`, `report_lines()`, `describe_provider_origin()`, `describe_model_origin()`, `describe_effort_origin()`, and `load_settings_readonly()`.
+- **`core/commands.py`**, **`cli_commands.py`**, **`tui/app.py`**, **`main.py`**: registered `/doctor` in the shared command catalog and both shells (TUI via background worker into `#transcript`; both shells receive launch `provider_origin`/`model_origin`/`effort_origin` from `main()` and update them on restore, `/model`, `/effort`, and effort-validation fallback), and wired `--doctor` in `main.py` above logging, `create_db_and_tables`, `load_project_config`, `prepare_store`, and `setup_mcp`.
+
+Tests: `tests/test_doctor.py` (51 tests); `tests/test_cli.py` (+2 tests for `--doctor` in `_DATA_COMMANDS`); `tests/test_tui.py` (updated bare-slash sliding-window ordinals for `/doctor` sorting before `/effort`).
+
+### Gap register (§109)
+
+- **Pass-level effort overrides.** Every research pass currently inherits the run's single effective effort (plus critic/submodel/ensemble pairs when configured), which `/doctor` reports; if a future section adds per-pass effort keys, `core/doctor.py` should read that resolver too.
+- ~~**Wiki pages** (a separate repository) do not yet document `--doctor` and `/doctor`.~~ They do
+  (Configuration, read on 2026-12-23).
 
 ---
 
@@ -6982,7 +8223,8 @@ status listed newest first, the limit, and an old run reading `{}`. The mutation
 - ~~**The CLI's waiting line is for research passes.** A CLI chat turn waiting on the model prints
   nothing until it answers.~~ Closed in batch 284 (§102, MW3): a chat turn prints it too, and the
   TUI's prompt border says `waiting 4m12s`.
-- **The wiki's user guide** (a separate repository) does not describe the sidebar's new figures.
+- ~~**The wiki's user guide** (a separate repository) does not describe the sidebar's new
+  figures.~~ It does (Research Runs, read on 2026-12-23).
 
 ---
 
@@ -7152,15 +8394,16 @@ Linux too, where the lock is `fcntl`'s.
 - **Other 4xx answers are not remembered**, so a malformed query asked twice is two requests.
 - **Nothing has seen a live 429.** The 429 rules rest on OpenAlex's documentation and offline tests;
   the live check was a 404 and a 200, keyless.
-- **The wiki** (a separate repository) does not describe the key or `scholar_retry_base_delay_s`.
+- **The wiki** (a separate repository) does not describe `scholar_retry_base_delay_s`. It describes
+  the key (Research Runs, read on 2026-12-23).
 
 ---
 
 ## §106. A source is read once per run, and checked against all of itself
 
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; SO1-SO3 built in batch 324
-(2026-12-05) with the owner's answers, SO3 as the owner reshaped it. SO4 stays a proposal there,
-gated on §115.** The researcher saw a run spend about 30 minutes reading one paper, Pass 6b fetch
+(2026-12-05) with the owner's answers, SO3 as the owner reshaped it. SO4 built in batch 372
+(2026-12-24) as a setting that ships off, SO8.** The researcher saw a run spend about 30 minutes reading one paper, Pass 6b fetch
 the same preprint again at offsets 5,000 through 75,000 after Pass 1 had read it, and 4.6 M input
 tokens against 502.8 K output. The proposal's measurement held on main `8c06b6d` (0.3.39), and
 measuring it found a second defect the proposal did not have.
@@ -7206,23 +8449,25 @@ from an 80,000-character document:
   snippet, an abstract, or a partly held document is None, the existing "nothing to check against".
 - **Windows chosen from the whole text** by a lexical prefilter, the budget of 24 unchanged.
 
-### Decisions (SO1-SO3, SO5-SO7; SO4 stays proposed)
+### Decisions (SO1-SO9)
 
 | # | Decision |
 |---|---|
 | **SO1** | **The corpus takes the whole text each `fetch_url` fetch held, at the fetch**: in a research pass `fetch_url` hands it to the run's corpus through `RunInfo.corpus`, carried on the authorization bundle like the supplied files. One version holds at most `MAX_DOCUMENT_CHARS`, now `HELD_CHARS` (200,000) and pinned equal by a test; the corpus at most 40,000,000 characters |
 | **SO2** | **Similarity windows are chosen from the whole held text, every version of it**: each window is ranked by the claim's words it shares, a word weighted by how rare it is among the document's windows, numbers counted and words of two letters or fewer not; the top 24 go to the embedder in document order. A source of 24 windows or fewer is scored exactly as before |
 | **SO3** | **In a research pass `fetch_url` serves a page the run already holds from the run's copy, offset 0 included** -- after the URL policy, sending nothing, so asking no robots.txt and taking no host's turn -- and says how old the copy is and that `fresh: true` fetches it again. `fresh: true` skips the copy and the 300 s cache, and says whether the page changed. No `read_source(url)` |
-| **SO4** | *Still proposed*: pass prompts ask for a whole document's pages in one reply. Gated on §115 |
+| **SO4** | **Pass prompts ask for a long document's pages in one reply**: Passes 1, 3a and 6b, the owner's choice when batch 364 built it as a study's `with-pages-at-once` arm (ME10) and again in batch 372, over adding Pass 0, which pages long documents too (the counts are below). With Pass 0 the arm could not branch from its pipeline run's plan (ME12). A run is given it by SO8's setting. Batch 372 |
 | **SO5** | **`quote_verified: false` only when the run holds all of every version of the source it read**; a quote not found otherwise is None. A quote is looked for in every version held |
 | **SO6** | **A page that changed during the run is kept beside the version read before it**, at most three versions -- the first, which the earliest passes grounded on, and the newest two -- and every version is written to `sources/` under its own hash, the index naming the earlier ones |
 | **SO7** | **A version's parts are held by position in the document**, so a page read out of order is held where it sits, and two parts that do not meet are joined by a marked gap (`[...]`), never spliced. Two parts that disagree where they overlap -- or two fetches whose whole-document digests differ -- are two versions |
+| **SO8** | **`read_pages_together` in `config.yaml`, off as shipped** (owner, over having `fetch_url`'s own message name every offset that is left, in every run and chat; over a setting that does both; and over declining SO4 on the counts below). AD4's rule: §115 now gates the DEFAULT, and the setting and the study's `with-pages-at-once` arm read one file, so what a study of the arm measures is what the setting sends. A run it was on for records it, with a digest of its words. Batch 372 |
+| **SO9** | **An arXiv paper is one source with several pages, and the run's copy is the page asked for** (owner, 2026-12-24). A citation of any page is still a citation of the paper, so `normalize_url` keeps one key, and `/html/` joins `/abs/` and `/pdf/` in it. What is held under the key says which page it is the text of, version included (`arxiv_page`), and `copy_at` serves that page or nothing. The abstract page alone is an abstract: the paper is not read in full, and a quote not found in it is None |
 
 ### What §106 deliberately does not change
 
-- **SO4, the prompt sentence**, which changes what the model does and waits on §115. So the
+- **SO4, the prompt sentence**, which changes what the model does and waits on §115. *(Batch 372: built as a setting that ships off, SO8. What follows holds for a run without it.)* So the
   first-order cost the proposal's arithmetic found -- a pass paging one 5,000-character page per
-  step, re-sending everything before it -- is unchanged; what this batch removes is the downloads
+  step (10,000 since batch 369: §127, OC14), re-sending everything before it -- is unchanged; what this batch removes is the downloads
   and the false signals.
 - **Outside a research run `fetch_url` is as it was**: offset 0 fetches, and `fresh` only skips the
   300 s cache.
@@ -7268,7 +8513,7 @@ for it did not need -- and each now has a test that kills it; all 71 are killed.
 
 ### Gap register (§106)
 
-- **SO4 is unbuilt**, so the input a paged read costs is unchanged.
+- ~~**SO4 is unbuilt**, so the input a paged read costs is unchanged.~~ *(Batch 372: a setting that ships off, below.)*
 - **Embedding cost can rise for a long source many claims cite**: each claim now chooses its own 24
   windows, so the distinct windows embedded for that source can reach 24 per claim (each is
   embedded once, by text). A source of 24 windows or fewer costs what it did.
@@ -7278,6 +8523,108 @@ for it did not need -- and each now has a test that kills it; all 71 are killed.
   the run's copy, however old.
 - **The prefilter is lexical**: a window that states the claim in other words can lose to one that
   shares its words. The quote is still scored as its own window.
+
+### Asking for pages together (batch 372: SO4, SO8)
+
+**Asked for** on 2026-12-24. SO4 waited on a graded study, and none has run. The owner was shown the counts below first,
+and chose a setting that ships off.
+
+**What runs did without it.** Counts only, from the 17 runs stored on the owner's machine, all from when a page was
+5,000 characters.
+
+| Passes 1, 3a and 6b together | |
+|---|---|
+| documents longer than a page that a pass paged on in | 41 |
+| later pages asked for, and the replies that asked | 233, in 116 |
+| replies that asked only for later pages of a document already paged on in | 23 of 477 |
+| the input sent for those 23, as a share of the three passes' | 4.9% |
+
+- **Models already grouped most of it.** The proposal's arithmetic was one page a reply, 190,000 tokens a paper against
+  25,000. These runs asked for two a reply on average, so 4.9% is about the most this could save them. Pages of 10,000
+  characters (§127, OC14) halve how many there are to ask for.
+- **Pass 0 pages too**: 27 later pages in 16 replies, 5 of which asked only for later pages of a document already paged
+  on in. It is not one of the three (SO4).
+
+**Built.** `read_pages_together`, and `prompts/reading_pages_together.md`, which the setting and the
+`with-pages-at-once` arm both read. It was the last arm without a setting, so `prompts/trials/` is gone. The words were
+rewritten as QA5's were (§116): they give the length of a page, the field that says how long a document is, and a worked
+example, and a test holds the three to what `fetch_url` does.
+
+**A study could have compared an arm with a run that already had some of it.** ME14's rule asks which attempt ran a pass,
+and took the last to start before the pass was done. Grounding is done in batches and re-validation in rounds, and a
+resume keeps the parts done (§104, OC11), so an attempt that was not the last can have been given the words for a batch
+that stands. No arm with a setting changed such a pass before this one. `study_run._settings_for` now returns every
+attempt that may have run some of the pass. An attempt records the stage it began after and not the round, so a run
+resumed with the setting on after a round of Pass 6b counts as given it whether or not another round followed: that case
+is graded without the arm, which is the safe way to be wrong.
+
+**Measured on a live provider**, with the owner's key: one inexpensive model at low effort. Twelve points were taken from
+the stored runs, each where a pass had asked for ONE more page of a document with more than two left after it. The thread
+was cut there and one reply asked for, with nothing added, with the words, and with `fetch_url`'s own messages naming
+every offset that was left in place of the next one.
+
+| of 12 replies each | nothing added | SO4's words | the messages naming every offset |
+|---|---|---|---|
+| asked for two or more pages of that document together | 0 | 6 | 4 |
+| ... in Pass 1 / Pass 3a / Pass 6b, of 6 / 3 / 3 | 0 / 0 / 0 | 5 / 0 / 1 | 3 / 0 / 1 |
+| pages of that document asked for | 9 | 29 | 18 |
+| later pages of any document asked for | 17 | 58 | 26 |
+
+- **The words are followed, about half the time, and mostly in Pass 1.** They did better than the message, which is the
+  other way SO4 could have been built.
+- **They also ask for more.** In the six Pass 1 threads the words had 22 pages of those documents asked for at once,
+  and the runs the threads came from had gone on to read 12, a page a reply. So they save replies, and part of what that
+  saves is spent on pages. Whether a whole run costs less was not measured.
+- **What it does not show.** The points were picked because a pass had paged singly there, so the first column is not
+  how often a pass does. One of them had been asked once before, to try the script, and grouped its pages under all
+  three, the one with nothing added included. Most of the threads were written by another model, their pages are the old
+  length and the words' figures were set to match, and the replies were not acted on.
+
+### Gaps (batch 372)
+
+- **No whole run has been made with it on**, so neither its cost nor its answers are known. A study of
+  `with-pages-at-once` gives both: ME13's line sets the arm's tokens beside the pipeline run's on the same passes.
+- **`fetch_url` still names only the next offset**, in its message and its description. Naming them all moved this model
+  too, and it would change every run and chat, so it is the owner's to ask for.
+- **`read_source` is not named in the words.** A file the person supplied is paged the same way, and a pass told this may
+  or may not carry it over.
+
+### A paper's pages held apart (batch number set at merge: SO9)
+
+**Found on 2026-12-24** while looking at reading papers from arXiv's HTML, and reproduced on `SourceCorpus`. The abstract
+page and the PDF of a paper had one key, which is right for a citation, and `copy_at` served what the key held. Once any
+pass had opened the abstract page:
+
+| | before | now |
+|---|---|---|
+| asking for the PDF | the abstract page again, "nothing was sent" | the PDF is fetched |
+| a later page of the PDF | an empty page, past the end of the abstract page | fetched, then served from the run's copy |
+| `fresh: true` on the PDF | the PDF, "the page changed since this run's copy" | the PDF, with nothing said of a change |
+| `reading` of the paper | `full` | `abstract` until the PDF or the HTML is read |
+| a quote from the paper, not in the abstract page | `quote_verified: false` | None |
+| `/pdf/Xv2` after `/pdf/Xv1` | v1 | v2 |
+| an `/html/` address | no arXiv paper: no DOI, so no citation lookup | the paper |
+
+`arxiv_search` offers the abstract page when it cuts an abstract or an author list, so a run met this in normal use.
+
+**What stays one source.** The key, and with it: a claim's source and its DOI, the claim graph's node, the lists of what
+was not read, the paper as a lineage seed, and the entry in `sources/index.json`, whose text is the paper's when it is held
+and whose `earlier_versions` holds the other pages. A quote and the similarity windows are looked for in every page held.
+
+**What follows from the abstract page not being the paper.**
+- A claim that cites a paper known only by its abstract page is listed as "abstract only", as one known only from
+  `arxiv_search` always was. The question a run can stop to ask may name more papers than it did.
+- "I've connected access" fetches the PDF of a paper listed by its abstract page (`paper_url`).
+- A file the person supplies for it is held under the address, over the abstract page.
+- It is not a lineage seed until it is read.
+
+**A run stored before this**, when it is resumed, is read by the new rule: its corpus is rebuilt from the stored results,
+and each names the address that answered. A PDF that had been answered with the abstract page counts as the abstract page,
+and a pass that asks for it gets the PDF. Scores the run had already finished are not computed again.
+
+**Gaps.** `/pdf/X` and `/pdf/Xv2` are two pages until a fetch shows they are the same text, so a run that asks for both
+downloads both, once. After a resume a DOI link that had led to the abstract page reads as `full`, as it did, because the
+stored results do not say where it led.
 
 ---
 
@@ -7384,7 +8731,8 @@ outweighs "no source", and a test now covers that case.
   recorded then.
 - **The section's text is the claims' own.** A claim containing Markdown renders as Markdown inside
   its quotes, as the synthesis model's text always has.
-- **The wiki's user guide** (a separate repository) may still describe D2's UNVERIFIED fallback.
+- ~~**The wiki's user guide** (a separate repository) may still describe D2's UNVERIFIED
+  fallback.~~ It says such a claim keeps its tier (FAQ, read on 2026-12-23).
 - **A "retry honesty" figure** (the owner's notes, outside this repository) can now be computed from
   `loop_exhausted`; it is not built.
 
@@ -7394,7 +8742,8 @@ outweighs "no source", and a test now covers that case.
 
 **Proposed 2026-11-20 in `ROADMAP_v3_researcher_feedback.md`; OC1 accepted by the owner and built in
 batch 289 (2026-11-26), with four decisions of the owner's the proposal did not have (OC4-OC7).
-OC2 and OC3, batching the JSON passes, stay proposals there, after §106.** The researcher's Pass 3a
+OC2 and OC3, batching the JSON passes, were accepted by the owner and built in batch 350
+(2026-12-20), with three more decisions of the owner's (OC10-OC12), below; §104 is complete.** The researcher's Pass 3a
 failed on "Unterminated string starting at: line 755 column 16 (char 36142)": one call grounding all
 63 factual claims, retried with the corrective message, which took a long time. The proposal read
 the code and found why the retry could not work. A reply cut off by the output ceiling --
@@ -7446,7 +8795,8 @@ pass's treatment (OC1), and OC4-OC7 are the owner's choices (batch 289).
 
 - **Batching (OC2, OC3).** The JSON passes still take every claim in one call, so the researcher's
   63-claim Pass 3a now fails at once naming the ceiling instead of after three calls. Raising
-  `max_tokens` is the remedy until §106 makes batching affordable.
+  `max_tokens` is the remedy until §106 makes batching affordable. *(Built in batch 350: see
+  "Batching the JSON passes" below.)*
 - **`max_tokens` itself**, at 16,000, and `max_json_retries`, at 2. (`max_tokens` is 32,000 since batch 302, §127's OC9.)
 - **The corrective for an answer that finished.** A complete reply that does not parse is corrected
   as before.
@@ -7504,8 +8854,9 @@ are the controls and the endings that are not cuts. The mutation result is in `D
 
 ### Gap register (§104)
 
-- **The JSON passes still answer for every claim in one call** (OC2, OC3), so a long Pass 3a is cut
-  where it always was; it now fails at once and says which setting to raise.
+- ~~**The JSON passes still answer for every claim in one call** (OC2, OC3), so a long Pass 3a is cut
+  where it always was; it now fails at once and says which setting to raise.~~ Closed in batch 350:
+  they take `research_claims_per_call` claims a call, and a cut batch is asked again in halves.
 - **Google's function calls are not checked.** A Google reply that ends on `MAX_TOKENS` with a call
   in it runs the call: the wire hands calls over whole, and no cut one has been seen.
 - **A subagent cut by the ceiling** returns its text to its parent with nothing saying it was cut;
@@ -7514,7 +8865,104 @@ are the controls and the endings that are not cuts. The mutation result is in `D
   window, which raising `max_tokens` does not help, and it ends `complete` as before.
 - **Nothing has seen a live cut** through this code. The branches' spellings are the pinned SDKs'
   own, and the cases above are offline.
-- **The wiki** (a separate repository) does not describe the stop.
+- ~~**The wiki** (a separate repository) does not describe the stop.~~ It does (Research Runs, read
+  on 2026-12-23).
+
+### Batching the JSON passes (batch 350: OC2, OC3, OC10, OC11, OC12)
+
+The owner chose this from the researcher-feedback proposals on 2026-12-20, and answered six
+questions about it, in two rounds, before any code was written.
+
+#### What the code did (main `8ad5480`, 0.3.50)
+
+- **Every claim in one call.** Passes 3a and 3b were asked about every factual claim, Pass 4 about
+  every claim, and 6a and 6b about every claim still flagged, each in one reply. OC1 made a cut
+  reply fail at once, naming `max_tokens`; nothing made the question smaller.
+- **A grouping by entity cannot hold every entity's claims together.** Measured on a stored run
+  of 77 factual claims and 41 entities: three entities name 23, 21 and 17 claims, and claims linked
+  by any shared entity form one group of 76 and one of 1. The proposal's "a deduplicated entity's
+  claims stay in one batch" would have been one batch of 76.
+- **The ceiling had already moved.** `max_tokens` went from 16,000 to 32,000 in batch 302 (OC9),
+  and that 77-claim run's grounding answer was 26,812 characters, which fit. The researcher's
+  63-claim answer was cut past character 36,142 at 16,000; thinking still shares the ceiling on
+  some providers.
+- **Pass 3a is a tool-using pass.** It researches each deduplicated entity once and maps the
+  result back, so batching it divides the searching too, not only the answer.
+- **A resume knew stages, not parts of one.** A point is saved at the end of a stage, and a
+  failed pass continues in its own thread when exactly one thread opened after the point (RS4).
+
+#### Decisions (OC2, OC3, OC10, OC11, OC12)
+
+| # | Decision |
+|---|---|
+| **OC2** | **The JSON passes that answer for claims take them `research_claims_per_call` at a time, grouped by each claim's first entity, and a batch the ceiling cuts is asked again as two halves, once** (owner: first-entity grouping, over packing by overlap or plain order; batching up front with one halving, over splitting only after a cut; and Passes 3a, 3b, 4, 6a and 6b, Pass 4 added to the proposal's four). Shipped 20, and 0 is one call per pass with no halving. Claims are grouped by the entity each names first, case and spacing folded, and whole groups are packed into batches in the order Pass 2 wrote them; only a group over the limit is cut, its last piece left open for the groups after it. A list within the limit is ONE batch, asked exactly what the pass asked before, with no line or save point of its own. A cut is OC1's `CutOffAnswer`, or a reply that spent the ceiling with no text (now a `CutOffAnswer` too, still a `ValueError`); a half that is cut, a one-claim batch, or a cut with batching off fails the pass as OC1 says. A halved batch emits no `pass_failed`, and its pass line says it `was cut off`. A batch's trace line begins `Pass 3a,`, never `Pass 3a:`, which is a pass's result to every reader of a trace by prefix, and a batch's "dropped" line (#247, #248) is written after the pass's result line, where it always was. |
+| **OC3** | **3b answers for its batch with the run's other factual claims as context, by id and text only** (owner, over the whole list with its grounding, which was 88,607 characters on the 77-claim run and would have been sent with every batch). The section says it is context only and asks for no entry about it; an entry about a context claim is dropped and traced, the rule every batched pass follows. |
+| **OC10** | **Pass 4 is batched too, and its lists are concatenated in batch order with an exact repeat kept once** (owner; new). `per_claim_flags` keeps each batch's flags for its own claims, and a flag for another batch's claim is dropped and traced. `hidden_premises`, `framing_issues` and `domain_gaps` are read by nothing but `04_assumptions.json`, so no merge rule could move a tier; one batch of every claim keeps the answer exactly as given. |
+| **OC11** | **A resume asks only for the claims a batched pass had not answered** (owner; new, over redoing the whole pass). A save point follows each batch, still naming the last stage completed and carrying `in_progress` (the pass, its round, the ids answered and the count applied); the resume point is version 2 and version 1 is read as before, while a build that reads only version 1 refuses a version 2 point rather than redo a batch it cannot see was done. A batch's pass-thread entry names its claims (`claims`) and whether it is half of a cut batch (`halved`), so a failed batch continues in its own thread with exactly the claims it was asked about, whatever `research_claims_per_call` is now, and a resumed half is not halved again. A round of 6a still counts once, after its last batch. |
+| **OC12** | **A pass's batches run one after another** (owner; new, over in parallel). A later batch reads pages an earlier one fetched from the run's corpus (§106), the panel shows one live call, and §135's pacing is untouched. |
+
+OC2's batching, halving and default, and OC3's context, are the proposal's; the grouping, OC3's
+id-and-text form, Pass 4 and OC10-OC12 are the owner's choices (batch 350).
+
+#### What batch 350 deliberately does not change
+
+- **A run of 20 claims or fewer.** Every input, save point and pass-thread entry is what it was:
+  `tests/test_claim_batches.py` compares them, at 6 and 20, with batching off.
+- **The pass prompts.** Each batch is told what it is answering for in its input, as batch 220
+  scoped 3a and 3b, so no prompt file changed and nothing here waits on §115 (ME4 was a proposal then).
+- **§113's re-grounding** after the sources question, which asks once about the claims the
+  answer named, and **Final synthesis**, a prose pass whose cut is traced and used.
+- **OC1's rule for a cut that cannot be halved**, and `max_tokens`.
+
+#### Built (batch 350)
+
+- **`core/reasoning/claim_batches.py`** (new): `batches`, `halves`, `context_listing` and
+  `merge_answers`, pure code with the limit passed in.
+- **`core/reasoning/orchestrator.py`**: `batched` drives a pass a batch at a time, saves a point
+  after each and halves a cut batch once; `mark` keeps the last boundary and the pass in
+  progress; 3a, 3b, 4, 6a and 6b each give it their input and apply; `_run_pass_with_json_retry`'s
+  `cut_is_handled`; `_note_thread` and the recorder name a batch's claims; `_check_not_truncated`
+  raises `CutOffAnswer` for a reply with no text.
+- **`core/reasoning/resume.py`**: version 2 and `READABLE_RESUME_VERSIONS`, `in_progress` on the
+  point, `ResumePoint.answered` and `pending_batch`.
+- **`config.yaml`**, **`config_schema.py`**, **`CONFIG_ARCHITECTURE.md`**: `research_claims_per_call`;
+  **`core/reasoning/run_settings.py`** records it under `limits`.
+
+Tests: `tests/test_claim_batches.py`, through the real pipeline with only the model scripted, as
+`tests/test_research_resume.py` drives it:
+- the grouping, the packing order, a group over the limit, folded spellings, claims with no
+  entity, the halves, the context listing and Pass 4's merge, as pure code;
+- every batched pass asking about at most the limit and each claim once, the 77-claim shape kept
+  apart, the batches one after another, a round counted once, the trace's lines, a save point per
+  batch, the threads naming their claims, and the number in the run's settings;
+- a batched run ending with the same claims, tiers, flags and report as one call per pass;
+- within the limit, every input and save point exactly as before;
+- 3b's context by id and text, and an answer about another batch's claim dropped and traced after
+  the result line; Pass 4's lists joined and each claim keeping its own batch's flags;
+- a cut batch halved and the run ending as an uncut one, a reply that spent the ceiling thinking
+  halved too, a cut half, a one-claim batch and a cut with batching off each failing as OC1 says;
+- a failed batch of each of the five passes resumed alone in its own thread and the run ending as
+  an unbroken one, the resume's line, a changed limit, a failed half and a resumed half cut again;
+- version 1 points read, a newer version refused, and `in_progress` read only for its own pass
+  and round and only in the shape this build writes.
+
+Against 0.3.50's orchestrator, resume and run settings, 34 of the 60 fail, every one on an
+assertion; the 26 that pass are the 18 tests of the new pure module and the 8 controls.
+
+#### Gap register (batch 350)
+
+- **A secondary entity is researched once per batch that names it.** On the 77-claim run one
+  entity appears in 23 claims across groups. §106 serves a page a batch already fetched from the
+  run's own copy, but a search is a call each time.
+- **A resume loses the "dropped" lines of the batches it does not redo.** They are written after
+  the pass's result line, which the stopped attempt never reached; what they record was dropped
+  either way.
+- **The panel shows a batch as its pass starting again.** No event field says which batch (P1's
+  rule: a field argues for itself); the trace line does.
+- **No live run has been batched.** Every case above is the scripted model through the real
+  pipeline, and 20 is measured only against two stored answers' sizes.
+- **The wiki** does not describe `research_claims_per_call`. Still so on 2026-12-23: its pages are
+  for release 0.3.50, and this came in 0.3.51.
 
 ---
 
@@ -7614,8 +9062,8 @@ reader through a poll and counts what arrived). The mutation result is in `DEVLO
   its source text.
 - **No key scrolls the transcript from the prompt.** Not new, but SV1 makes scrolling up matter
   more.
-- **The wiki's user guide** (a separate repository) may still say the transcript cannot be
-  selected.
+- ~~**The wiki's user guide** (a separate repository) may still say the transcript cannot be
+  selected.~~ It says how to select it (FAQ, read on 2026-12-23).
 
 ---
 
@@ -7751,7 +9199,8 @@ new ones. The mutation result is in `DEVLOG.md`.
 - **Google's timeout covers its connect too**, since google-genai takes one figure. A host that never
   accepts a connection waits the whole read timeout there, where openai and anthropic give up in 5 s.
 - **The researcher's seven minutes** is still not known to be a read timeout.
-- **The wiki's user guide** (a separate repository) does not describe the key or the border's wait.
+- ~~**The wiki's user guide** (a separate repository) does not describe the key or the border's
+  wait.~~ It does both (FAQ, read on 2026-12-23).
 
 ---
 
@@ -8045,9 +9494,9 @@ The other three are guards that held before too.
   0.3.19 when this was built. A process keeps the code it started with, so its retries stay
   unseen until a run starts on an update.
 - **A pass's requests stay large** (TECHNICAL_DEBT 123).
-- **A text reply cut off by the provider's output limit is still corrected as malformed JSON**
+- ~~**A text reply cut off by the provider's output limit is still corrected as malformed JSON**
   (TECHNICAL_DEBT 122). A retry for that reason is now visible, which makes the cost easy to
-  see but no smaller.
+  see but no smaller.~~ Closed in batch 289 (§104, OC1): the pass fails at once, naming the ceiling.
 
 ---
 
@@ -8153,6 +9602,8 @@ refusal, both shells. `tests/test_storage_e2e.py` runs the listing on real SQLit
 - **The 6a/6b loop's points are per pass, not per claim.** A round's 6a and its 6b each end
   with a point, and a failure between them resumes from 6a's, through 6b's own thread. That is
   as fine as the passes are: 6a and 6b are each one batched call across the round's claims.
+  *(Batch 350, §104 OC2 and OC11: they take 20 claims a call, and a point follows each batch, so a
+  resume asks only for the claims not yet answered.)*
 - **A run left 'running' in another live process can be resumed from here.** Two processes would
   then write one record. Nothing in the record can tell a live run from an abandoned one, and
   RS1 says so in the listing instead of guessing.
@@ -8493,9 +9944,11 @@ which a sibling test caught first, was re-run against its own test and killed th
   the loop (through the pass's entry point since §99) and gets RO2's own ask, so a pass that never answers spends six
   calls at the default `max_json_retries: 2`. Whether the corrective recovers the measured model
   is not measured: the tests drive the real loop under a scripted provider.
-- **A reasoning-only reply cut off by the token limit is asked about the same way.**
+- ~~**A reasoning-only reply cut off by the token limit is asked about the same way.**
   `ModelResponse` carries no provider finish reason, and a step cut off mid-reasoning gets the
-  same ask, which is still a reasonable thing to ask.
+  same ask, which is still a reasonable thing to ask.~~ Closed in batch 289 (§104, OC4): the
+  response says when the ceiling cut it, and that ends the turn before the ask, which would have
+  spent another step the same way.
 
 ---
 
@@ -8603,20 +10056,22 @@ Both tools, called as they are, on live pages and searches:
 - **A search row carried `published: null` on every result** (ddgs returns no date) and two flags
   that were almost always false: 361 of a result's 2,651 characters. Snippets were cut mid-word.
 
-### Decisions (PT1-PT10)
+### Decisions (PT1-PT12)
 
 | # | Decision |
 |---|---|
 | **PT1** | **An HTML page is read as its main content, with Python's `html.parser` and no new dependency** (owner). The region is the page's `<main>` or `role="main"`, else its first `<article>`, else `<body>`; inside it, page furniture is dropped by tag, ARIA role, hiddenness and a short list of class and id names, and structure is kept as `#` headings, list items, table rows and verbatim `<pre>` blocks (`tools/builtin/_page_text.py`). Measured on the same pages after: Wikipedia 840 KB of HTML to 79,573 characters of article, MDN 210 KB to 1,831, every first page under 6% markup |
 | **PT2** | **Links stay in the prose as markers and their URLs are listed per page** (owner). A link gains `[L<n>]` after its text; distinct URLs are numbered once per document, up to 200; each returned page lists the URLs for the markers it carries, up to 30, and says how many more. A link the tool would refuse, or one too long for it to accept, gets no marker |
 | **PT3** | **An HTML page is read up to `fetch_max_html_mb` (2 MB), amending PG6** (owner). What is held is the extracted text, so the bound is on the download rather than the memory. A text body that is not HTML -- JSON, plain text, XML -- keeps PG6's 64 KB |
-| **PT4** | **A PDF is read with pypdf** (owner, after a measurement put to them). On three arXiv papers pypdf kept every probe sentence whole on a one-column and a two-column paper and ran 0.8% of words together on the 77-page Llama 2 report; markitdown[pdf] ran words together on all three (22% on Llama 2) and turned BERT's two columns into a table of fragments, at 188 MB of dependencies against pypdf's 4.1 MB and none. Pinned at 6.21.4, the owner's choice over the two-weeks-old 6.21.2: pip-audit found seven advisories in 6.21.2 (crafted PDFs that loop forever or exhaust memory, CVE-2026-119203 to -119209), all fixed in 6.21.4, which extracted the three papers identically. Ligatures are expanded, a line-end hyphen before a lower-case letter is joined, and each page is marked `[page N]` |
+| **PT4** | **A PDF is read with pypdf** (owner, after a measurement put to them). On three arXiv papers pypdf kept every probe sentence whole on a one-column and a two-column paper and ran 0.8% of words together on the 77-page Llama 2 report; markitdown[pdf] ran words together on all three (22% on Llama 2) and turned BERT's two columns into a table of fragments, at 188 MB of dependencies against pypdf's 4.1 MB and none. Pinned at 6.21.4, the owner's choice over the two-weeks-old 6.21.2: pip-audit found seven advisories in 6.21.2 (crafted PDFs that loop forever or exhaust memory, CVE-2026-119203 to -119209), all fixed in 6.21.4, which extracted the three papers identically. **Amended in batch 360: 7.4.2** (owner), four days old, for CVE-2026-150312 and a second way to exhaust memory that the newest two-weeks-old release still has; see below. Ligatures are expanded, a line-end hyphen before a lower-case letter is joined, and each page is marked `[page N]` |
 | **PT5** | **A PDF is parsed in `tools/isolation`'s killable child under `tool_compute_timeout_s`** (owner). PDF parsers have a history of hostile files that spin or exhaust memory, and a thread cannot be stopped. The child imports pypdf before a shared deployment confines it, redacts the whole text before it cuts the window (RB1), and returns only that window |
 | **PT6** | **A PDF is downloaded up to `fetch_max_pdf_mb` (32 MB), configurable** (owner). A PDF cannot be read in part, so one past the limit is refused whole, before any of it is read when its Content-Length says so |
 | **PT7** | **200,000 characters are held, and the rest is reachable by offset** (owner: "the entire page should be readable even if not retrieved in one pass"). An offset past the held window fetches again and serves the window there. PG5's splice is named rather than risked silently: the held entry carries a digest of the whole document, and a re-fetch whose digest differs says the document changed |
 | **PT8** | **`fetch_url` and the scholar lookup send a descriptive User-Agent** naming the project and its public repository -- nothing about the user. Wikimedia's policy asks for one, and refused the default |
 | **PT9** | **A body that is not text, HTML or a PDF is refused with a reason**, as soon as its type or first bytes show it, and the reason says a shell command is the way to keep the file. A PDF is recognised by its magic bytes whatever its header claims |
 | **PT10** | **`web_search`: an empty search is an answer, a rate limit is reported at once, and a row carries only what it says.** `published` is gone, a truncation flag is present only when true (`arxiv_search`'s shape), and a cut snippet ends at a word with an ellipsis. Measured after: the same search's dead-field characters fell from 361 to 81 |
+| **PT11** | **An equation is read as the symbols the page displays, in one line, with their layout written out** (owner, 2026-12-24): `x^{2}`, `a_{i}`, `(a)/(b)`, `sqrt(x)`, on every site, from MathML's layout elements, up to 2,000 characters an equation. No attribute, no annotation and no part the page hides is read. Chosen over the TeX a page may carry beside an equation, which would need a rule for the sites whose TeX to use and another for the rest, and over the symbols with no layout, where a squared x and an `x2` read the same |
+| **PT12** | **An empty cell keeps its place** (owner, 2026-12-24), so a value stays under its heading: `Base \|  \| 65.3`. A row's first empty cells are kept in a table that has headings (`\| Accuracy \| Recall`, over a column of names) and dropped in one that has none, where they are a layout's spacers; the ones a row ends with are dropped |
 
 ### Built and measured (batch 240, 2026-11-07)
 
@@ -8638,7 +10093,58 @@ absent, and a snippet is cut at the cap and then back to a word (`test_paging.py
 `test_redact_before_cut.py`'s sweep); `test_config_edit.py`'s settable-scalar count went from 156
 to 158.
 
+### pypdf 7.4.2 (batch 360, 2026-12-23)
+
+pip-audit reported CVE-2026-150312 for 6.21.4: a small PDF can make it take a great deal of memory
+while it reads a font's character map. It is listed as fixed in 7.2.0. Two files of 117 KB and 59 KB,
+through `pdf_window`, by the memory the process reached:
+
+| | 6.21.4 | 7.2.0 | 7.3.1 | 7.4.2 |
+|---|---|---|---|---|
+| a very long character map | 1.6 GB | 1.6 GB | 0.17 GB | 0.17 GB |
+| a page stream in ASCII85 | 5.8 GB | 5.8 GB | 5.8 GB | 0.22 GB |
+
+7.3.1 was the newest release two weeks old. The second problem has no advisory yet. On Linux the
+child's 2 GB limit stopped the second file on every version, with an error the agent gets; on Windows only
+the clock could have.
+
+The three papers read the same on 7.3.1 and 7.4.2, and slightly better than on 6.21.4. On BERT and
+Llama 2 the letters are the same and only the spaces differ: 292 pairs of words are now apart that were run
+together, and 26 are joined that were apart. Encrypted, cut and broken files give the answers they gave.
+
+### Equations and empty cells (batch number set at merge: PT11, PT12)
+
+**Found on 2026-12-24** on arXiv's HTML pages. `<math>` was in the list of elements dropped whole, and a run of empty
+cells was joined into one separator:
+
+| on the page | before | now |
+|---|---|---|
+| a Dp-brane (with p = 3 for a 4-dim universe) | `a D-brane (with  for a -dim universe)` | `a Dp-brane (with p=3 for a 4-dim universe)` |
+| Ours, 91.2 written as maths, 70.1 | `Ours \| 70.1` | `Ours \| 91.2 \| 70.1` |
+| Base, an empty cell, 65.3 | `Base \| 65.3` | `Base \|  \| 65.3` |
+| an empty corner, Accuracy | `Accuracy`, over the names | `\| Accuracy` |
+
+The second is the one that matters: under the headings Model, Accuracy and Recall, the recall read as the accuracy.
+
+- **`tools/builtin/_math_text.py`** (new): one element's text from its children's, pure and total.
+- **`tools/builtin/_page_text.py`**: walks an equation with the stack it already keeps, so the rules for what is dropped
+  hold inside one. A dropped part leaves its place, so a fraction keeps two parts. An element that cannot be in an
+  equation ends one that was never closed, as a browser does.
+- **`strip_markup` in `core/reasoning/source_scoring.py`** takes a `<` for a tag only when a tag could follow it, and an
+  equation's `<` stands apart (`x < y`). The quote check and the similarity windows read held text through it, and it took
+  everything from a `<` to the next `>`: "p<0.05 and q>0.1" read "p 0.1", in a PDF's text too.
+- **A page's own `|` is text now.** The separator is a mark of the module's own until the prose is tidied; it was a `|`,
+  and a page's `range1 || range2` lost one.
+
+**Compared on 285 HTML files** found on the machine that built it, for the most part documentation of installed packages.
+261 read the same, character for character. In the other 24 a page's own `||` is kept, a separator has one space on each
+side, or an empty cell's separator at the end of a row is gone, and no word differs. None of them holds an equation, and
+arXiv could not be reached from there, so the equations are tested on markup written as arXiv's converter writes it.
+
 ### Gap register
+- **A cell that spans columns or rows still moves the ones after it** (`colspan`, `rowspan`): its text is given once.
+- **An equation set as a picture, or by a script after the page loads, is not read.** Wikipedia's is a picture, with
+  MathML beside it that its page hides.
 
 - **The furniture list is heuristic.** A class word like `menu` drops a menu, and would drop a
   page whose prose sat in a `menu` class. Each entry is measured against a real site, and the list
@@ -8647,8 +10153,11 @@ to 158.
   its top `<header>` and the furniture rules stand between the reader and the site's own text.
 - **A PDF past the held window is downloaded again.** The 13.7 MB Llama 2 report read past
   character 200,000 costs a second 13.7 MB, counted by the §53 meter.
-- **pypdf runs some words together on tightly kerned PDFs** (0.8% on Llama 2) and reads no
-  scanned page: a PDF with no text layer says so rather than returning page markers.
+- **pypdf runs some words together on tightly kerned PDFs** (0.8% on Llama 2, fewer since batch
+  360) and reads no scanned page: a PDF with no text layer says so rather than returning page markers.
+- **On Windows the child that reads a PDF has no memory limit** (§31's H3), only the 20 seconds of
+  `tool_compute_timeout_s`. Batch 360 measured what that allows and the owner chose to add one, in a
+  batch of its own.
 - **A JSON body past 64 KB is still cut there**, as PG6 always cut it.
 
 ---
@@ -10406,6 +11915,14 @@ Batch 166 deployed the same bundle to a private Studio,
    - pip-audit finds nothing in that set or in the bridge's;
    - a dry run of each platform built, scanned and audited clean.
 
+   **Amended on 2026-12-24, the owner's call:** the audit has refused every
+   deploy since 2026-12-22, over orjson 3.13.0, which Gradio requires up to
+   6.33.0 and which has no fixed release, and over pillow 13.0.0.
+   `GRADIO_VERSION` moved to 6.33.1, the first release on meteorjson, a
+   maintained fork of orjson, so the first is gone from both sets. pillow's
+   one finding is accepted by its ID on 2026-12-25, for 13.0.0 alone, until
+   the fixed release: nothing the bridge installs calls what it is about.
+
 ### What §79 deliberately does not change
 
 **The credential split.** Provider keys still live in `providers.json` and
@@ -10430,7 +11947,7 @@ nothing in a context window can reach it.
 | **HD4** | **Two hosted modes, read from the real environment only**: `VENASTINE_HOSTED=shared` and `VENASTINE_HOSTED=single-user`. A `.env` cannot set either, by A70. Shared mode only REMOVES capability: `/config` is refused, because it writes a file every session in the container shares; `/copy --file` delivers to the reader's browser instead of writing a server path; and a banner says the session is temporary. **Amended in batch 168**: `/secrets` is refused there too -- the store holds the shell tools' SSH and sudo passwords, which have no use where those tools are refused, and a password typed into a shared server is what HD12 refuses for keys -- and the `[mcp] created ...` startup notice is not shown, because it named a file in a temporary session directory that nothing there can edit. **Amended in batch 174**, when image input (§81) merged into this branch: `view_image` reads a workspace file under `read`'s rules, so it joins the tools a shared deployment refuses whatever `config.yaml` says, and a test now refuses every tool registered with the file approval check, so the next one cannot arrive the same way. **Amended in batch 197**, the owner's request and wording: the banner of either kind of hosted deployment ends with "Like it? Star the repo on GitHub to support its development:" and the repository's address, after whatever it says about connecting a model; a local install shows no banner, so nothing. **Amended in batch 199**, the owner's request and choices: that line is drawn apart from the rest of the banner, which is the harness narrating in dim italic and was read past with it. It has its own role, `invite`: bold in the theme's success colour, its address ctrl+clickable -- the first line the harness itself writes to be clicked -- and left out of `/copy conversation` like the lines around it |
 | **HD5** | **In a shared deployment a credential comes only from a scoped sign-in and lives only in the session's process.** `/connect` offers Hugging Face's device code flow -- through a public OAuth app the project owns, its client id in `config.yaml` as `hf_oauth_client_id`, its scopes `openid profile inference-api` on the app's registration -- and OpenRouter's PKCE flow with the code shown to copy. A pasted key is refused there. The credential is held in an in-memory overlay in `credentials.py`, never written, and dropped when the session ends. In a local install, and in single-user mode, both sign-ins are offered and a pasted key is accepted and saved to `providers.json`. OAuth is offered for exactly these two providers because they are the two whose official documentation explicitly invites a third-party app to use it; that list grows only by the same test. **Amended in batch 165**: `hf_oauth_client_id` names the project's own public app, registered by the owner on 2026-10-20, so the sign-in works in every install without anyone registering another. A shared deployment offers -- in its banner, `/connect`'s list and the command panel -- only the sign-ins that work there, because offering Hugging Face with no client id led straight to the pasted-token refusal, measured on the Space. **Amended in batch 167**: a third provider signs in, ModelScope, by the same test -- its app registration offers the scope `api-inference` and invites the app in so many words -- and only where a hosted bridge can complete the flow, because ModelScope's token endpoint takes only a confidential client (HD13). A shared deployment offers it when its bridge says it can, and names its revoke page with the others. **Amended in batch 176**: ModelScope's second site, modelscope.cn, signs in by the same test -- its app form carries the same invitation in its original Chinese ("用户可以通过ModelScope OAuth 授权您的应用获得用户相关的魔搭权限") and offers the same `api-inference` scope, both read 2026-10-26 -- as a sign-in of its own, `/connect modelscope-cn`, because the two sites are separate: each is its own OAuth issuer with its own accounts and its own apps (HD13) |
 | **HD6** | **A session cannot read another session's memory.** Every hosted session process marks itself non-dumpable (`prctl(PR_SET_DUMPABLE, 0)`) at startup, after exec, which resets it, so another process of the same user is refused its `/proc/<pid>/mem`, `/proc/<pid>/environ` and a debugger attach. The Hugging Face token arrives from Hugging Face directly into the session and is never typed, so it never crosses the websocket. **Amended in batch 165**, by measurement: a ZeroGPU Space runs every session as root, and this still holds, because reading a non-dumpable process takes `CAP_SYS_PTRACE`, which the Space does not grant. What root does have is `DAC_OVERRIDE`, so a session that could run code could read another's FILES; that is why no tool in a shared deployment reaches the container, and why the one tool family that evaluates what the model sends is walled in (HD11). **Amended in batch 167**: the BRIDGE marks itself non-dumpable too, first thing at start, because it now holds a secret no session may read -- the ModelScope app's (HD13) -- and every session runs as the same user it does |
-| **HD7** | **Single-user mode is honoured only when the app is not reachable anonymously**, and fails closed. The bridge requests its own public URL with no credentials -- `SPACE_HOST` on Hugging Face, `VENASTINE_PUBLIC_URL` on ModelScope, where its absence refuses -- at startup and before each session, and an anonymous answer refuses every session with a page saying why. When honoured, a pasted key and a ModelScope token are accepted, an optional `VENASTINE_PROVIDERS_JSON` secret seeds the session's `providers.json`, `/config` and `/copy --file` work, and at bridge start `config.yaml` -- the one location, written with `config_edit`'s comment-preserving writer -- enables `read`, `write`, `edit` and `shell` and the host fallback, because the private container is the sandbox and a `/config` edit would be lost at the next restart. The owner asked for the tools explicitly. Interactive shell sessions still need Docker or Podman and stay unavailable. **Amended in batch 165**: every session of a single-user deployment shares ONE state directory that nothing deletes (`VENASTINE_STATE_DIR`, by default `$TMPDIR/venastine-state`), so the owner's threads survive a reloaded tab until the container restarts; a shared deployment still gives every tab a fresh directory and deletes it **Clarified in batch 193**: only login redirects (301, 302, 303, 307, 308) and access denials (401, 403, 404) count as private responses from that URL. A reply carrying the public health marker refuses whatever its status; every other response, including an unmarked 200, rate limiting and a startup or proxy error, is indeterminate and refuses. The minute cache keeps that refusal, never an approval from a failed check; a later recognized private response can allow the deployment again. **Amended in batch 194**: a redirect is indeterminate too, so only 401, 403 and 404 count. Measured that day: a private Space answers an anonymous `/healthz` with 404 and a private Studio with 403, and Hugging Face answers plain http with a 301 to https before it checks privacy, so an `http://` `VENASTINE_PUBLIC_URL` drew a redirect from a public Space as well. |
+| **HD7** | **Single-user mode is honoured only when the app is not reachable anonymously**, and fails closed. The bridge requests its own public URL with no credentials -- `SPACE_HOST` on Hugging Face, `VENASTINE_PUBLIC_URL` on ModelScope, where its absence refuses -- at startup and before each session, and an anonymous answer refuses every session with a page saying why. When honoured, a pasted key and a ModelScope token are accepted, an optional `VENASTINE_PROVIDERS_JSON` secret seeds the session's `providers.json`, `/config` and `/copy --file` work, and at bridge start `config.yaml` -- the one location, written with `config_edit`'s comment-preserving writer -- enables `read`, `write`, `edit` and `shell` and the host fallback, because the private container is the sandbox and a `/config` edit would be lost at the next restart. The owner asked for the tools explicitly. Interactive shell sessions still need Docker or Podman and stay unavailable. **Amended in batch 165**: every session of a single-user deployment shares ONE state directory that nothing deletes (`VENASTINE_STATE_DIR`, by default `$TMPDIR/venastine-state`), so the owner's threads survive a reloaded tab until the container restarts; a shared deployment still gives every tab a fresh directory and deletes it **Clarified in batch 193**: only login redirects (301, 302, 303, 307, 308) and access denials (401, 403, 404) count as private responses from that URL. A reply carrying the public health marker refuses whatever its status; every other response, including an unmarked 200, rate limiting and a startup or proxy error, is indeterminate and refuses. The minute cache keeps that refusal, never an approval from a failed check; a later recognized private response can allow the deployment again. **Amended in batch 194**: a redirect is indeterminate too, so only 401, 403 and 404 count. Measured that day: a private Space answers an anonymous `/healthz` with 404 and a private Studio with 403, and Hugging Face answers plain http with a 301 to https before it checks privacy, so an `http://` `VENASTINE_PUBLIC_URL` drew a redirect from a public Space as well. **Amended (batch number set at merge)**: 404 counts only at the address the platform itself gives the app (`SPACE_HOST`), where it is the private Space's answer; anywhere else it is as indeterminate as any other status. The answer taken at start, before the app listens, is logged and not kept. |
 | **HD8** | **The bridge bounds what it runs**: a maximum number of concurrent sessions (4 shared, 2 single-user), an idle timeout, a hard lifetime, address-space and CPU limits on the child, and the whole process group killed on stop. A websocket must carry a same-origin `Origin` header and a one-time ticket, and session creation is rate-limited per address. **Amended in batch 165**, three measurements: a session now dies with its bridge -- `prctl(PR_SET_PDEATHSIG, SIGTERM)` at startup, after a SIGTERMed bridge left its sessions running under WSL; the bridge's cleanup of a session is shielded from cancellation and forgets the session only once it has stopped, because a cancelled handler (Starlette's TestClient cancels one when its socket closes; any server does at shutdown) left the child running and its directory in place; and the rate limit keys on the LAST `X-Forwarded-For` entry, the one the platform's proxy appends, where it had keyed on the first, which the client writes. A session that never reaches the handshake has its stderr's tail logged, from a file in the session rather than a pipe nobody reads. **Amended in batch 166**: the entry the rate limit keys on is the one EACH platform's proxy writes, read from `BUILD_INFO.json`'s `platform` -- the last on Hugging Face, which appends, and the FIRST on ModelScope, which replaces the header and rebuilds it as `[client, hop, hop]`; keying on the last there put every visitor behind one of ModelScope's own hops. A platform not measured keeps the last. And `websockets` is a declared, exact requirement of the bridge, because uvicorn upgrades nothing without a websocket library and the bridge had relied on the platforms supplying one. **Amended in batch 168**, by measurement: the idle timeout had never fired. The bridge counts a session's output as activity -- rightly, so a long research run the person is watching is not cut off -- and an idle session's raven blinked at five redraws a second, 6.9 KB/s to a silent tab, with the prompt's cursor adding 0.6 KB/s once the tab had focus; so an abandoned tab held its slot for the full two-hour lifetime. A hosted session now draws nothing while idle -- the raven holds its first frame and the cursor does not blink, 0 bytes over a minute -- and a local install keeps both. And before it listens, the bridge deletes the `venastine-session-*` directories a killed predecessor left in its session root: directories only, never a link, never another user's, never the single-user state, and from `app.py` alone, because the suite builds bridges in parallel over one temporary directory. **Amended in batch 191**, from the owner's pre-public security review: every per-address limit -- the session tickets, and the sign-in callbacks (HD13) -- forgets an address once its newest request has left the 60-second window. Each had gained an entry for every address it ever counted and never lost one -- a probe found 5,000 one-off addresses all still held an hour later -- so a sender with many addresses (an IPv6 /64 is one machine) could grow the bridge until its container restarted, and every visitor's session with it. Forgetting costs no limit, since a forgotten address's requests had all left the window. The sweep runs at most once a window, because sweeping on every request would make each one cost as much as the addresses counted; a book holds at most the last two windows' addresses. **Amended in batch 200**, from PR #265's `compat` check: the idle raven did not always hold its first frame. At a turn's end the app resumes the raven's timer and then sets it idle, which pauses it again, with nothing between -- and Textual's timer task waits on an `asyncio.Event` that the resume had already released, so one tick ran after the frame was reset. After any stream longer than the 0.4s interval, the hosted raven sat still with its eye shut, measured. A tick that arrives while the raven holds its timer paused -- idle on a hosted session, or held for a token stream -- is now dropped |
 | **HD9** | **What deploys is a built bundle, only from `main`, only after the tests pass.** The bundle is the npm `files` allowlist -- what an end user runs, already checked against `neverDistribute` -- plus the deploy overlay, a generated per-platform README and requirements, and `BUILD_INFO.json` naming the commit, which the page shows. Never a git mirror: the Space README needs frontmatter the repository's must not carry, and ModelScope forbids the force push a mirror needs. The workflow runs on `workflow_run` of `tests.yml` completing with success, for a `push` event, from this repository, on `main`; a manual run is a dry run unless it is on `main`; a missing secret turns that platform's step into a dry run; gitleaks scans the bundle before anything is uploaded; every action is pinned by commit. Whoever can merge to `main` decides the code that runs beside every live visitor's credential, and this section says so in as many words. **Amended in batch 165**: `scripts/build_demo_bundle.py` builds the bundle. It refuses a `neverDistribute` match more strictly than the npm and pip channels apply the list -- an `exact` pattern at any depth, a `dir` pattern as any directory segment, an unknown match kind loudly -- and generates the root `app.py` shim, the README, the requirements, `.gitattributes` (an upload that deletes everything else keeps a Space's old one) and `session.lock`, recording in `BUILD_INFO.json` whether the build had local changes. The client id is a public value that gitleaks' `generic-api-key` reads as a key, so `.github/gitleaks.toml` allowlists that one line by its shape, and a bundle is scanned from its own root, where its path is `config.yaml`. **Amended in batch 166**: what each bundle carries differs by platform. The Space's has the README frontmatter and a `requirements.txt` the Space installs. The Studio's has a generated `Dockerfile`, `bridge.lock` and a `.dockerignore`, and no `requirements.txt`, which nothing there would install. The `.dockerignore` is an ALLOWLIST generated from the same file list the bundle wrote -- everything left out, then exactly the bundle's files let back in, then caches left out again -- because ModelScope builds from a git clone of the Studio, whose `.git` and anything else in it a denylist would have to anticipate; a path that cannot be named literally in it refuses the build. Measured with `.git`, `providers.json`, a stray file and `__pycache__` planted in the context: the image held exactly the bundle's files, and an integration test repeats that against a real image. The start-up shim turns Gradio's analytics off unless the operator sets the variable, because every start otherwise called huggingface.co and api.gradio.app. **Amended in batch 169**, by the owner's rule: a commit deploys only when EVERY CI check on it passed, not `tests.yml` alone. `scripts/deploy_gate.py` reads GitHub's record of the commit: every check run must be success or skipped -- a job its workflow lets fail and a scheduled run on the same commit included, this workflow's own and GitHub's `dynamic` runs excepted -- every workflow a push to `main` runs must have a successful push run, and the commit must be `main`'s tip. deploy-demo.yml lists exactly those workflows under `workflow_run`, the gate derives them from the files, and a test holds the two together; a push trigger filtered by path is refused, since the gate would wait for it forever. pip-audit runs on a push to `main` for this, and codeql and pip-audit key their concurrency on the event so a schedule cannot cancel a push run. The gate re-checks the trigger itself -- a push, to `main`, in this repository -- because a `workflow_run` job's `github.ref` is always the default branch and the `demo` environment's branch rule therefore cannot; the environment holds `HF_TOKEN`, a fine-grained token for the one Space, and only the deploy job enters it. Before anything is sent, `scripts/deploy_demo.py` scans the bundle from its root, audits the locks it installs -- on Hugging Face the bridge's packages resolved for the platform, since the Space installs Gradio itself -- accepting a finding only by ID while its version is pinned, and asks the gate once more. A Space is deployed when its page names the build. **ModelScope is deployed by the owner** with the same script and gate: its tokens are account-wide and it offers no trusted CI, so no workflow holds one. `--unverified` skips the gate for a private test deploy and the workflow never passes it. **Amended in batch 170**, the owner's choice: an open code scanning alert on `main` of security severity high or critical holds the deploy too. CodeQL on a push uploads its alerts and fails nothing -- the `CodeQL` check is posted on pull requests only -- so batch 169 had recorded that a new alert on a direct push would pass. The gate reads the alerts for `main` with `security-events: read`, and an alert list it cannot read stops the deploy rather than reading as empty; medium and low alerts and quality notes are triaged, not gated. The first triage of all 51 open alerts fixed 19 in code (17 empty `except` blocks given their reason, a dead store, a dead alias) and dismissed 32 with a reason each, and the one high alert, `json_store`'s `0o666` default, led to the consent store that had no mode of its own. **Amended in batch 198**, the owner's request: the Space's README names a cover image as its `thumbnail`, which Hugging Face takes as a URL, for social sharing. `docs/assets/` is not in the bundle, so the address is the file on GitHub's `main` -- the owner's choice over the build's own commit, which an unpushed or rebased commit would break -- and it resolves once the commit adding it has merged there. A Studio's README carries no frontmatter, so nothing here sets a Studio's cover. **Amended in batch 211**, the owner's choice: a release tag's runs no longer strand the deploy. Pushing `vX.Y.Z` re-runs CI on `main`'s tip and the gate counts those runs, as the rule says, but `workflow_run` wakes this workflow for runs on `main` only -- so the last of `main`'s runs found the tag's still going, waited, and nothing woke it again; all seven runs for 4a08b96 (v0.3.3) ended in WAIT, and no release commit had deployed. A wait whose every unfinished run cannot wake the deploy (a tag push's, a schedule's, a manual run's, another app's) is stranded, and the gate asks again every 30 s for up to 20 minutes (`--linger 1200`) instead of ending. Counting the `main` runs alone was the alternative declined: it would have let a failed npm publish or tag run through |
 | **HD10** | **Deferred: a model hosted on ZeroGPU, and keys held in the browser.** A ZeroGPU model would spend the visitor's few daily GPU minutes one agent step at a time, each a separate allocation with queueing and a possible cold start, and charging the visitor rather than the Space would mean forwarding their identity header from a subprocess; the no-op GPU function keeps the Space ready for it. Keys held in the browser would mean relaying every model call through the page, which only some providers permit from a browser at all |

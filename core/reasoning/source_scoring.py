@@ -60,7 +60,10 @@ logger = logging.getLogger(__name__)
 # score any `example.ac` as a university.
 _RESTRICTED_SECOND_LEVEL = frozenset({"gov", "mil", "edu", "ac"})
 
-_TAG_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>|<[^>]+>",
+# A tag opens with a letter, `/`, `!` or `?` straight after the `<`, as HTML
+# has it: `p < 0.05 ... q > 0.1` is text, and lost what lay between the two
+# (ROADMAP_v3 §92, PT11).
+_TAG_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>|<[a-z/!?][^>]*>",
                      re.IGNORECASE | re.DOTALL)
 _WHITESPACE_RE = re.compile(r"\s+")
 
@@ -447,7 +450,7 @@ def _score_authority(source: dict, scored: dict, claim,
 # --- Tunable -- change these, not the logic below, to retune similarity ---
 #
 # THE ONE IDEA HERE IS MATCHING GRANULARITY. A claim is one sentence; a
-# fetched page is up to 5000 characters. Embedding the page whole averages
+# fetched page is up to 10,000 characters. Embedding the page whole averages
 # twenty topics into one vector, and the claim's topic contributes a few
 # percent of its direction -- that IS the dilution, and it makes every long
 # source look equally irrelevant. A window of roughly a claim's own length

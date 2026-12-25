@@ -744,16 +744,12 @@ class TestSessionsCarryTheirGuard:
             timeout_s=60, shell_binary="bash")
         assert process.disk_watch == ("GUARD", started)
 
-    @pytest.mark.parametrize("route", ["ROUTE_HOST_READ", "ROUTE_INERT_HOST"])
-    def test_a_read_has_none_and_reads_no_baseline(self, started, baselines,
-                                                   monkeypatch, route):
-        monkeypatch.setattr(sandbox, "_route",
-                            lambda *a: getattr(sandbox, route))
+    def test_a_host_read_also_has_a_disk_guard(self, started, monkeypatch):
+        monkeypatch.setattr(sandbox, "_route", lambda *a: sandbox.ROUTE_HOST)
         process = sandbox.start_sandboxed(
             "ls", started, profile=_profile("INERT"), docker_available=True,
-            timeout_s=60)
-        assert process.disk_watch is None
-        assert baselines == []
+            timeout_s=60, shell_binary="bash")
+        assert process.disk_watch == ("GUARD", started)
 
     def test_an_interactive_shell_has_one(self, started, monkeypatch):
         monkeypatch.setattr(sandbox, "_route",

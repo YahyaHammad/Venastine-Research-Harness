@@ -58,7 +58,10 @@ def _shipped() -> dict:
 _POSTURE_KEYS = {
     "shell_approval_mode": "shell_approval_mode",
     "allow_insecure_fallback": "allow_insecure_sandbox_fallback",
-    "auto_approve_fallback": "auto_approve_sandbox_fallback",
+    "auto_approve_host_commands": "auto_approve_host_commands",
+    "allow_unisolated_host_commands": "allow_unisolated_host_commands",
+    "allow_host_backend": "allow_host_backend",
+    "auto_approve_wsl_commands": "auto_approve_wsl_commands",
     "allow_wsl_backend": "allow_wsl_backend",
     "allow_ssh_backend": "allow_ssh_backend",
     "allow_git_writes": "allow_git_writes",
@@ -281,8 +284,10 @@ class TestEveryKnobIsPlaced:
         """CP6, the one thing the request named, and the backends that are
         not sandboxes at all."""
         permissive = config_schema.PRESETS["permissive"]
-        for key in ("allow_insecure_sandbox_fallback",
-                    "auto_approve_sandbox_fallback",
+        for key in ("allow_host_backend", "auto_approve_wsl_commands",
+                    "allow_insecure_sandbox_fallback",
+                    "auto_approve_host_commands",
+                    "allow_unisolated_host_commands",
                     "allow_wsl_backend", "allow_ssh_backend"):
             assert permissive[key] is False, key
         assert permissive["redact_tool_outputs"] is True
@@ -688,7 +693,8 @@ class TestAFailedCommandNamesTheProtection:
             assert presets.failure_hints("Operation not permitted",
                                          "container")
 
-    def test_the_file_cap_reaches_the_host_fallback_and_says_its_size(self):
+    def test_the_file_cap_reaches_the_host_fallback_and_says_its_size(self, monkeypatch):
+        monkeypatch.setattr("security.sandbox.platform.system", lambda: "Linux")
         with posture.override_for_tests(
                 disk_bounds=posture.DiskBounds(max_file_mb=1024)):
             (hint,) = presets.failure_hints("File size limit exceeded",
@@ -696,6 +702,26 @@ class TestAFailedCommandNamesTheProtection:
         assert "sandbox_max_file_mb is 1,024" in hint
         assert "no file a command writes may grow past 1,024 MB" in hint
         assert "set sandbox_max_file_mb: 0 in config.yaml" in hint
+
+    def test_windows_host_never_claims_a_unix_file_cap(self, monkeypatch):
+        monkeypatch.setattr("security.sandbox.platform.system", lambda: "Windows")
+        with posture.override_for_tests(
+                disk_bounds=posture.DiskBounds(max_file_mb=1024)):
+            assert not presets.failure_hints("File size limit exceeded", "host")
+            assert presets.failure_hints("File size limit exceeded", "container")
+
+    def test_the_file_cap_is_not_blamed_on_unisolated_host_fallback(self):
+        with posture.override_for_tests(
+                allow_host_backend=True, allow_insecure_fallback=True,
+                allow_unisolated_host_commands=True,
+                disk_bounds=posture.DiskBounds(
+                    max_file_mb=1024, max_growth_mb=4096)):
+            assert presets.failure_hints("File size limit exceeded",
+                                         "host") == []
+            assert presets.failure_hints("File size limit exceeded",
+                                         "container")
+            assert presets.failure_hints(
+                "sandbox_max_disk_growth_mb", "host")
 
     def test_a_value_set_by_hand_names_no_preset(self, monkeypatch):
         monkeypatch.setattr(presets, "state", lambda: config_schema.PresetState(

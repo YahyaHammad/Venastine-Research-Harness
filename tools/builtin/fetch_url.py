@@ -10,7 +10,11 @@ import httpx
 from pydantic import BaseModel, Field
 
 import config
-from safety.policy_enforcement import is_url_permitted, redact_output_text
+from safety.policy_enforcement import (
+    is_url_permitted,
+    permitted_addresses,
+    redact_output_text,
+)
 from tools.builtin import _net_common, _pace, _page_text, _robots
 from tools.builtin._net_common import MAX_URL_CHARS, ThirdPartyText, TTLCache
 
@@ -24,7 +28,11 @@ _TOOL_DESCRIPTION = (
     "it was truncated, its message names the offset to pass for the next "
     "page."
 )
-MAX_CONTENT_CHARS = 5000
+# How many characters one page of a document is, and so what one step of a
+# reading pass can take in. 10,000 since batch 369, the owner's figure; 5,000
+# until then, at which an 80,000-character paper was 16 pages. `read_source`
+# pages a supplied file by the same number.
+MAX_CONTENT_CHARS = 10_000
 
 # ROADMAP_v2 §31 (H7), #55. How many BYTES of a TEXT body -- JSON, plain
 # text, XML, source -- may be pulled off the wire before the connection is
@@ -32,7 +40,7 @@ MAX_CONTENT_CHARS = 5000
 # needed and they bound different things: MAX_CONTENT_CHARS is what the
 # model reads, this is what the process holds.
 #
-# Generous next to 5000 characters -- a multi-byte encoding can spend
+# Generous next to 10,000 characters -- a multi-byte encoding can spend
 # four bytes on one of them -- because the point is not to be tight. It
 # is that `response.text` had no ceiling AT ALL: httpx.get buffers the
 # entire body before the slice happens, and the body is chosen by
@@ -56,8 +64,10 @@ REQUEST_TIMEOUT_S = 8.0
 HELD_CHARS = 200_000
 
 # How many link markers one page of text lists URLs for. Past it the page
-# says how many more it cited, so the cut is visible.
-LINKS_PER_PAGE = 30
+# says how many more it cited, so the cut is visible. Twice what it was
+# before batch 369, as the page is: at 30 a page of double the text would
+# have listed half of what it cites.
+LINKS_PER_PAGE = 60
 
 # Redirects are followed BY HAND (see run()), so this is the loop bound,
 # not httpx's. httpx's own default is 20; this is lower because a
@@ -80,11 +90,11 @@ _ACCEPT = ("text/html,application/xhtml+xml,application/pdf;q=0.9,"
 # actually pages over, not the milliseconds an eager probe measures:
 # four were byte-identical and `news.ycombinator.com` was not. Its first
 # difference landed at byte 2,019, INSIDE page 1, and the text at
-# offset 5000..10000 differed between the two fetches. So a model that read
-# page 1 and asked for page 2 would have been handed two halves of two
-# different documents, spliced at an arbitrary point, with nothing in the
-# result able to say so. A news front page is exactly what a research run
-# reads.
+# offset 5000..10000, page 2 then, differed between the two fetches. So a
+# model that read page 1 and asked for page 2 would have been handed two
+# halves of two different documents, spliced at an arbitrary point, with
+# nothing in the result able to say so. A news front page is exactly what a
+# research run reads.
 #
 # Since batch 240 a page PAST the held window does re-fetch, because the
 # owner asked for the whole document to be readable. The splice that
@@ -496,7 +506,8 @@ def _redacted(url: str, body: str) -> str:
     `check_output_policy`, so this text was always redacted -- but it was
     redacted AFTER the page had been cut out of it, and a pattern only
     matches what it can see whole. Measured (batch 106), a `ghp_` token
-    straddling character 5,000 survived both pages untouched, was rejoined by
+    straddling character 5,000, where page 1 ended then, survived both pages
+    untouched, was rejoined by
     the corpus's PG7 append, and landed in `sources/<sha256>.txt` and in the
     window sent to the embedding provider. Every one of the ten patterns is
     defeated by some cut; the fixed-length tokens and both credential shapes
@@ -691,7 +702,7 @@ def run(params: dict, parent_run=None) -> dict:
 
     url = parsed.url
     for _ in range(MAX_REDIRECTS):
-        refusal = is_url_permitted(url)
+        refusal, addresses = permitted_addresses(url)
         if refusal:
             return {"error": refusal}
 
@@ -714,7 +725,10 @@ def run(params: dict, parent_run=None) -> dict:
             # admitted and counted against the tool meter, once per hop.
             # Batch 240: a descriptive User-Agent, because Wikimedia
             # answers httpx's default with 403 (measured).
-            with _net_common.stream("GET", url, timeout=REQUEST_TIMEOUT_S,
+            # ROADMAP_v3 §148 (UP8): connected to the addresses the check
+            # above was given, so the host is not looked up twice.
+            with _net_common.stream("GET", url, addresses,
+                                    timeout=REQUEST_TIMEOUT_S,
                                     follow_redirects=False,
                                     headers={"User-Agent":
                                              _net_common.USER_AGENT,

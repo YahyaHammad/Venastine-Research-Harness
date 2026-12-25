@@ -18,7 +18,10 @@ every call would fail -- the defect D24 records for fetch_url.
 
 from pydantic import BaseModel, Field
 
-PAGE_CHARS = 5000
+from tools.builtin.fetch_url import MAX_CONTENT_CHARS
+
+#: A fetched page's size, so a supplied paper reads as a fetched one does.
+PAGE_CHARS = MAX_CONTENT_CHARS
 
 
 class ReadSourceParams(BaseModel):

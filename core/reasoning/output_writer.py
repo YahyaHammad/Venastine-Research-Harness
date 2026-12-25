@@ -39,6 +39,8 @@ from core.reasoning import (
     annotated_draft,
     claim_graph,
     claim_graph_page,
+    knockout,
+    lineage,
     run_settings,
     wanted_sources,
 )
@@ -86,7 +88,9 @@ def write_run_artifacts(run: PipelineRun) -> str:
       02_claims.json          Pass 2 extracted claims (full vars(c)), each
                               with four keys derived as the file is written
                               (ROADMAP_v3 §111, DG6): premise_floor,
-                              premise_path, rests_on_weaker, premise_cycle
+                              premise_path, rests_on_weaker, premise_cycle,
+                              and rechecked_for (DG11): the weak premises a
+                              conclusion was sent back through 6a and 6b for
       claim_graph.html        §111 (DG8): what each claim rests on, drawn
                               with the sources beneath it, unread ones
                               labelled; pure code (claim_graph_page.py)
@@ -103,6 +107,10 @@ def write_run_artifacts(run: PipelineRun) -> str:
       supplied/               §113 files you put here in answer to the
                               run's question; made as a run that can ask
                               starts, and read only by the harness
+      lineage.json            §112 the papers the run read, what each
+                              cites and what cites it, and what the field
+                              cites beyond them (only if scholar_lookup was
+                              on; core/reasoning/lineage.py)
 
     A scout (§113, WT2) stopped after Pass 1, so it writes what it has:
     00_plan.md, the draft(s), wanted_sources.json, pass_threads.json,
@@ -162,7 +170,8 @@ def write_run_artifacts(run: PipelineRun) -> str:
     # run ended with, and is not a field of the claim.
     graph = claim_graph.derive(run.claims)
     write("02_claims.json", json.dumps(
-        [_with_floor(vars(c), graph.get(c.id)) for c in run.claims], indent=2))
+        [_with_floor(vars(c), graph.get(c.id), run.rechecked)
+         for c in run.claims], indent=2))
     write("03_grounding.json", json.dumps(
         [{"claim_id": c.id, "sources": c.grounding_sources, "status": c.grounding_status}
          for c in run.claims],
@@ -216,6 +225,13 @@ def write_run_artifacts(run: PipelineRun) -> str:
     wanted = run.wanted_sources or {}
     if wanted.get("sources") or wanted.get("asks") or wanted.get("supplied"):
         write(wanted_sources.FILENAME, json.dumps(wanted, indent=2))
+
+    # ROADMAP_v3 §112 (LG7). Written whenever the Lineage stage ran, a run
+    # that found no seed included: a record saying so is the answer to "did
+    # it look", and with scholar_lookup off the stage never runs.
+    record = getattr(run, "lineage", None)
+    if record:
+        write(lineage.FILENAME, json.dumps(record, indent=2))
 
     # §27 AC6: which thread each pass ran in. Written unconditionally
     # (unlike the two above), because it is not a signal about how the run
@@ -302,16 +318,18 @@ def run_folder(run_id) -> str:
     return output_dir
 
 
-def _with_floor(claim: dict, node) -> dict:
+def _with_floor(claim: dict, node, rechecked=None) -> dict:
     """One claim of 02_claims.json: vars(c) and what the graph derives for
-    it (ROADMAP_v3 §111, DG6). The four keys are on every claim, so a
-    reader can tell "no floor" from "written before there were floors"."""
+    it (ROADMAP_v3 §111, DG6), with the premises it was rechecked for (DG11).
+    The five keys are on every claim, so a reader can tell "no floor" from
+    "written before there were floors"."""
     floor = node.floor if node is not None else None
     return {**claim,
             "premise_floor": floor.tier if floor else None,
             "premise_path": list(floor.path) if floor else [],
             "rests_on_weaker": bool(floor and floor.above),
-            "premise_cycle": list(node.cycle) if node is not None else []}
+            "premise_cycle": list(node.cycle) if node is not None else [],
+            "rechecked_for": list((rechecked or {}).get(claim.get("id")) or [])}
 
 
 def _write_claim_graph(run: PipelineRun, write) -> None:
@@ -355,6 +373,10 @@ def _write_reports(run: PipelineRun, write) -> str:
     rendered is skipped with a warning, and report.md is then the synthesis
     whatever the style says, with no link to a file that was not written."""
     style = getattr(config, "REPORT_STYLE", "synthesis")
+    if getattr(run, "knock_out", None) == knockout.WITHOUT_SYNTHESIS:
+        # ROADMAP_v3 §115 (ME5). No synthesis was written: the report the
+        # run ended with is the annotated draft and the sections after it.
+        style = annotated_draft.NO_SYNTHESIS
     try:
         draft = annotated_draft.render(run, style)
     except Exception as e:
@@ -364,6 +386,9 @@ def _write_reports(run: PipelineRun, write) -> str:
         write("report.md", run.final_report)
         return run.final_report
     write(annotated_draft.FILENAME, draft)
+    if style == annotated_draft.NO_SYNTHESIS:
+        write("report.md", run.final_report)
+        return run.final_report
     if style == annotated_draft.DRAFT_FIRST:
         write(annotated_draft.SYNTHESIS_FILENAME, run.final_report)
         write("report.md", draft)

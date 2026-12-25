@@ -58,19 +58,22 @@ from urllib.parse import urlsplit
 import config
 from safety.policy_enforcement import redact_output_text
 from security import protected_paths
-from tools.builtin import _pace
+from tools.builtin import _pace, _pinned
 
 logger = logging.getLogger(__name__)
 
 # ROADMAP_v3 §52 (RB6). How many entries any one of these may hold.
 #
-# Derived rather than picked: `config.MAX_ITERATIONS` is 100 (50 until
-# batch 302, when this was 128), so one pass can make at most 100 tool calls,
-# and a `fetch_url` whose URL redirects stores TWO keys for one body (the
-# requested spelling and the answering one). 200 keys is therefore the most
-# a single pass can reach, and this sits above it so that the cap bounds a
-# PROCESS -- which runs many passes and many runs -- without ever biting
-# inside one. A `max_iterations` set above 104 can outgrow it.
+# Derived rather than picked: `config.MAX_ITERATIONS` is 250 (100 until
+# batch 369, when this was 208), so a pass that asks for one page a step
+# makes at most 250 tool calls, and a `fetch_url` whose URL redirects stores
+# TWO keys for one body (the requested spelling and the answering one). 500
+# keys is therefore the most such a pass can reach, and this sits above it so
+# that the cap bounds a PROCESS -- which runs many passes and many runs --
+# without biting inside one. A `max_iterations` set above 255 can outgrow it.
+# So can a pass that asks for several NEW documents in every reply; entries
+# last 300 s, and a research pass reads what it already fetched from its
+# run's copy (§106) and not from here.
 #
 # That "without ever biting" is the requirement, not a nicety. A `fetch_url`
 # page-2 request that misses degrades to a re-fetch, which is exactly the
@@ -79,11 +82,12 @@ logger = logging.getLogger(__name__)
 # an unbounded correctness one.
 #
 # In entries and not in bytes, because a generic cache cannot measure the
-# size of what a caller hands it. For the caller that made this necessary the
-# two are interchangeable anyway: `fetch_url`'s MAX_CONTENT_BYTES holds each
-# body to ~64 KB whatever the encoding, so PG6's refusal to raise that cap is
-# what turns this count into a memory bound at all.
-MAX_ENTRIES = 208
+# size of what a caller hands it. For the caller that made this necessary each
+# entry is bounded too: `fetch_url` holds at most HELD_CHARS (200,000) of a
+# document's text, which is what turns this count into a memory bound at all:
+# 102 million characters, if a process fetched 512 documents that long within
+# five minutes.
+MAX_ENTRIES = 512
 
 
 # ROADMAP_v3 §73 (A58). How long a URL this harness is willing to SHOW the
@@ -1029,14 +1033,22 @@ def service_turn(service: str) -> None:
 
 
 @contextlib.contextmanager
-def stream(method: str, url: str, **kwargs):
+def stream(method: str, url: str, addresses=(), **kwargs):
     """`httpx.stream`, admitted and counted against the tool meter, after
-    its host's turn (OA2)."""
+    its host's turn (OA2).
+
+    *addresses* are the ones `permitted_addresses` checked for this URL: the
+    request connects to those and looks nothing up (ROADMAP_v3 §148, UP8),
+    unless a proxy makes the connection."""
     import httpx
 
     TOOLS.admit()
     _host_turn(url, kwargs.get("headers"))
-    with httpx.stream(method, url, **kwargs) as response:
+    if addresses and not _pinned.behind_proxy(url):
+        opened = _pinned.stream(method, url, addresses, **kwargs)
+    else:
+        opened = httpx.stream(method, url, **kwargs)
+    with opened as response:
         try:
             yield response
         finally:

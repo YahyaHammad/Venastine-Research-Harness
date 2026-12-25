@@ -79,9 +79,8 @@ AFTER_GROUNDING = "Pass 3a"
 
 # How much of one supplied file the harness holds: fetch_url's own window
 # (HELD_CHARS), so a supplied paper is as reachable as a fetched one, a page
-# of fetch_url's size at a time.
+# of fetch_url's size at a time (`read_source.PAGE_CHARS`).
 SUPPLIED_CHARS = 200_000
-PAGE_CHARS = 5000
 # A backstop, not a knob: a folder of a thousand files is not a reply.
 MAX_SUPPLIED_FILES = 50
 
@@ -262,8 +261,8 @@ def section(sources) -> str:
     others = len(sources) - len(cited)
     lines = [HEADING, ""]
     if cited:
-        lines += ["Claims in this report cite these sources, and the run "
-                  "could not read them in full.", ""]
+        lines += [("Claims in this report cite these sources, and the run "
+                   "could not read them in full."), ""]
         for s in cited:
             lines.append(f"- {_link(s['url'])}: {s['reason']}. Cited by "
                          f"{', '.join(s['cited_by'])}.")
@@ -398,19 +397,19 @@ def pending_note(supplied, obtained, note: str) -> str:
     if not (supplied or obtained or note):
         return ""
     lines = ["", "", "--- Since the first attempt ---",
-             "Some sources could not be read the first time. The user has "
-             "since answered:"]
+             ("Some sources could not be read the first time. The user has "
+              "since answered:")]
     if supplied:
-        lines += ["", "Files the user supplied for this run. Read them with "
-                      "`read_source`, by name, a page at a time. Cite a "
-                      "file that is the user's copy of an address by that "
-                      "address, and any other as `supplied/<name>`:"]
+        lines += ["", ("Files the user supplied for this run. Read them with "
+                       "`read_source`, by name, a page at a time. Cite a "
+                       "file that is the user's copy of an address by that "
+                       "address, and any other as `supplied/<name>`:")]
         lines += [f"- {doc.name} ({doc.total:,} characters)"
                   + (f": the user's copy of {doc.url}" if doc.url else "")
                   for doc in supplied]
     if obtained:
-        lines += ["", "Sources that failed before and answer now, with "
-                      "`fetch_url`:"]
+        lines += ["", ("Sources that failed before and answer now, with "
+                       "`fetch_url`:")]
         lines += [f"- {url}" for url in obtained]
     if note:
         lines += ["", f"The user's note: {' '.join(note.split())}"]
@@ -436,8 +435,8 @@ def scout_report(sources, path: str, run_id) -> str:
     because it is `report.md` and every shell shows it as the report."""
     sources = list(sources or ())
     lines = [SCOUT_HEADING, "",
-             "This run was a scout: it stopped after Pass 1, and its draft "
-             "is in the run's folder beside this report."]
+             ("This run was a scout: it stopped after Pass 1, and its draft "
+              "is in the run's folder beside this report.")]
     if not sources:
         lines += ["", "It read every source it asked for, so there is "
                       "nothing to supply. Resume the run to finish it: "

@@ -317,6 +317,8 @@
     "docs/ASKING.md",
     "docs/STUDIES.md",
     "docs/study-example.yaml",
+    "docs/ZOTERO.md",
+    "docs/zotero-mcp.json",
     "providers.json.example",
     ".env.example",
     "!**/__pycache__",

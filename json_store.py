@@ -377,7 +377,7 @@ def _parent_beneath(root: str, resolved: str, *, create: bool):
                 try:
                     os.mkdir(name, 0o777, dir_fd=handle)
                 except FileExistsError:
-                    pass
+                    pass  # made meanwhile by another writer: open it below
                 child = os.open(name, flags, dir_fd=handle)
             os.close(handle)
             handle = child
@@ -434,8 +434,14 @@ def open_beneath(root: str, resolved: str) -> int:
     return fd
 
 
-def read_regular_text(path: str, encoding: str = "utf-8-sig") -> str:
-    """The whole text of `path`, which must be a regular file. Raises OSError.
+def read_regular_text(path: str, encoding: str = "utf-8-sig",
+                      limit: Optional[int] = None) -> str:
+    """The whole text of `path`, which must be a regular file, or its first
+    `limit` characters. Raises OSError.
+
+    `limit` is for a reader that shows a little of a file it did not choose
+    the size of: the trust prompt prints a few lines of each, so it has no
+    reason to hold the rest.
 
     For content a cloned project brought with it (batch 219, #214), which
     the trust prompt reads BEFORE anyone has consented to it. Git stores a
@@ -465,7 +471,7 @@ def read_regular_text(path: str, encoding: str = "utf-8-sig") -> str:
         os.close(fd)
         raise OSError(errno.EINVAL, "not a regular file", path)
     with open(fd, encoding=encoding) as f:
-        return f.read()
+        return f.read() if limit is None else f.read(limit)
 
 
 def read_versioned(path: str, version: int, fallback_note: str = "") -> dict:

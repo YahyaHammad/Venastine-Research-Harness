@@ -9,8 +9,8 @@
 # no secret and asks scripts/deploy_gate.py for a verdict: most runs find a
 # workflow still going and WAIT; the run woken by the last one to finish
 # finds everything done and says DEPLOY. "Every check" is literal -- every
-# job of every workflow, including compat's py313-info, which its own
-# workflow lets fail, and any scheduled run on the same commit -- except
+# job of every workflow, including compat's py313-info and py314-info,
+# which their own workflow lets fail, and any scheduled run on the same commit -- except
 # this workflow's own and GitHub's `dynamic` runs (Dependabot's version
 # updates). And since batch 170 no code scanning alert of high or critical
 # severity may be open on main: CodeQL on a push uploads its alerts and
@@ -115,7 +115,7 @@ jobs:
 
       # requirements.txt's pin; the gate reads the workflow files with it.
       - name: Install the gate's one dependency
-        run: python -m pip install "pyyaml==6.0.3"
+        run: python -m pip install "pyyaml==6.0.5"
 
       - name: Ask GitHub whether every check passed
         id: gate
@@ -174,7 +174,7 @@ jobs:
       - name: Install the deploy's tools
         run: >-
           python -m pip install "huggingface_hub==2.2.0" "uv==0.13.4"
-          "pip-audit==2.10.1" "pyyaml==6.0.3"
+          "pip-audit==2.10.1" "pyyaml==6.0.5"
 
       # gitleaks.yml's pin and digest, outside the checkout.
       - name: Install Gitleaks
@@ -221,7 +221,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install the deploy's tools
-        run: python -m pip install "uv==0.13.4" "pip-audit==2.10.1" "pyyaml==6.0.3"
+        run: python -m pip install "uv==0.13.4" "pip-audit==2.10.1" "pyyaml==6.0.5"
 
       - name: Install Gitleaks
         run: |

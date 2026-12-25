@@ -148,6 +148,10 @@ AUTHORITY_EFFECT = {
         "classifier's judgement, and still run without asking you. Higher "
         "lets more through; at 1, a command the harness knows uses the "
         "network may run on the model's word."),
+    "allow_host_backend": (
+        "whether the agent can choose your native shell, with your files and "
+        "network. This also activates any enabled host fallback, automatic "
+        "approval and environment inheritance settings."),
     # ROADMAP_v4 §166 (PN10, PN11, PN25).
     "plugins_enabled": (
         "whether the plugins you installed load. Their skills and agents "
@@ -164,11 +168,18 @@ AUTHORITY_EFFECT = {
         "to the access you granted; elsewhere they can read, write and send "
         "anything you can."),
     "allow_insecure_sandbox_fallback": (
-        "whether a shell command may run WITHOUT the container when neither "
-        "Docker nor Podman can run one -- on the host, with your files."),
-    "auto_approve_sandbox_fallback": (
-        "whether that fallback to the host happens without asking you "
-        "first."),
+        "whether omitted backend requests can run on your machine when no "
+        "container runtime answers. Requires allow_host_backend."),
+    "auto_approve_host_commands": (
+        "whether the agent can run arbitrary host code without asking, even "
+        "under always. Requires allow_host_backend. Includes host fallback."),
+    "allow_unisolated_host_commands": (
+        "whether host commands inherit your environment and PATH, including "
+        "possible credentials, and skip Unix CPU, memory and file-size limits. "
+        "Requires allow_host_backend."),
+    "auto_approve_wsl_commands": (
+        "whether ordinary WSL commands can run without asking under tiered, "
+        "contained and classified. Root commands still ask."),
     "allow_wsl_backend": (
         "whether the agent may ask for a command to run in WSL instead "
         "of the container. WSL is not a sandbox: it reaches this "

@@ -1,7 +1,7 @@
 """
 core/reasoning/annotated_draft.py
 
-ROADMAP_v3 §110 (AD1, AD2). The draft Pass 1 wrote, with every claim Pass 2
+ROADMAP_v3 §110 (AD1-AD4). The draft Pass 1 wrote, with every claim Pass 2
 took from it marked where it was made: `c012 LOW` at the end of the
 sentence, and after the draft one entry per claim with its score, what held
 it back, and its sources. Written beside `01_raw_response.md`, which stays
@@ -15,7 +15,9 @@ structure is out of sight, while the draft sets its assumptions out one at
 a time, so a reader can reject one and know which conclusions to drop.
 Final synthesis is given the claims and never the draft, so the report
 rebuilds a structure the draft already had. This puts the checks on the
-thing that was checked.
+thing that was checked. `outline` is the other answer (AD3): the draft's
+headings with the claims made under each, which final synthesis is given
+while `synthesis_outline` is on (AD4), and in a study's `with-outline` arm.
 
 WHERE A CLAIM IS. Each claim carries Pass 2's `source_span`, which the
 prompt asks for as an "approximate location or quote from the raw
@@ -50,6 +52,10 @@ logger = logging.getLogger(__name__)
 FILENAME = "01_annotated_draft.md"
 SYNTHESIS_FILENAME = "report_synthesis.md"
 DRAFT_FIRST = "draft-first"
+#: ROADMAP_v3 §115 (ME5). Not a `report_style`: the style of a study's
+#: without-synthesis arm, whose report the annotated draft is because no
+#: synthesis was written.
+NO_SYNTHESIS = "no-synthesis"
 
 TIERS = ("HIGH", "MEDIUM", "LOW", "UNVERIFIED")
 
@@ -312,7 +318,7 @@ def _source_line(source: dict, titles: dict, unread=None) -> str:
 
 
 def _entry(claim, weights, titles: dict, candidates: bool,
-           placed: bool, unread=None, node=None) -> list[str]:
+           placed: bool, unread=None, node=None, rechecked=()) -> list[str]:
     """One claim's entry in the list after the draft."""
     tier = claim.confidence_tier or "untiered"
     breakdown = claim.score_breakdown or {}
@@ -355,6 +361,11 @@ def _entry(claim, weights, titles: dict, candidates: bool,
     # it, in the words the claims view uses (claim_graph.describe).
     for label, value in claim_graph.describe(node):
         item(label, value)
+    if rechecked:
+        # (DG11) Why its text can differ from the draft's though nothing was
+        # found wrong with the claim itself.
+        item("checked again for a weak premise",
+             ", ".join(_one_line(i) for i in rechecked))
     if candidates and claim.asserted_by_candidates:
         item("asserted by candidates",
              ", ".join(str(n) for n in claim.asserted_by_candidates))
@@ -382,6 +393,94 @@ def _counts(claims, unplaced: int) -> str:
     return line
 
 
+def _placements(claims, drafts, parsed):
+    """(claim's position in `claims`, draft index, start, end) for every place
+    a claim was made, claim by claim. In ensemble mode a claim is looked for
+    in the candidates that asserted it, and in every one when none is named."""
+    ensemble = drafts[0][2] is not None
+    hints = [0] * len(drafts)
+    for order, claim in enumerate(claims):
+        wanted = set(claim.asserted_by_candidates or ()) if ensemble else set()
+        for index, (_, _, number) in enumerate(drafts):
+            if wanted and number not in wanted:
+                continue
+            placed = parsed[index].place(claim.source_span, hints[index])
+            if placed is None:
+                continue
+            start, end = placed
+            hints[index] = start
+            yield order, index, start, end
+
+
+#: A heading as a draft writes one: Markdown's, or a line that is bold and
+#: nothing else, which models use for the same thing.
+_DRAFT_HEADING = re.compile(
+    r"^ {0,3}(?:#{1,6}[ \t]+\S.*|\*\*[^*\n]+\*\*:?[ \t]*)$", re.MULTILINE)
+_MAX_HEADING = 200
+
+
+def outline(run) -> tuple[str, int, int]:
+    """(the outline of `run`'s draft, its headings, the claims it places), for
+    final synthesis (ROADMAP_v3 §110, AD3). `outline_input` is what it reads.
+
+    Each draft's headings in order, and under each the ids of the claims made
+    there, in the order the draft makes them, placed as the marks above are.
+    A heading inside a code block is not one. A claim no draft places is
+    listed at the end, so the reader of the outline has every claim's id."""
+    claims = list(run.claims or [])
+    drafts = _drafts(run)
+    parsed = [_Draft(text) for _, text, _ in drafts]
+    made: list[list] = [[] for _ in drafts]
+    placed = set()
+    for order, index, start, _end in _placements(claims, drafts, parsed):
+        made[index].append((start, order))
+        placed.add(order)
+
+    def ids(orders) -> str:
+        return ", ".join(_one_line(claims[order].id) for order in orders) or "none"
+
+    out, total = [], 0
+    for index, (_, text, number) in enumerate(drafts):
+        fences = _fenced_lines(text)
+        headings = [(m.start(), _one_line(m.group())[:_MAX_HEADING])
+                    for m in _DRAFT_HEADING.finditer(text)
+                    if not any(a <= m.start() < b for a, b in fences)]
+        total += len(headings)
+        here = sorted(made[index])
+        if number is not None:
+            out += [f"Candidate {number}:", ""]
+        if not headings:
+            out += ["The draft has no headings. Its claims, in the order it "
+                    f"makes them: {ids(order for _, order in here)}", ""]
+            continue
+        before = [order for start, order in here if start < headings[0][0]]
+        if before:
+            out += [f"Before the first heading: {ids(before)}", ""]
+        ends = [start for start, _ in headings[1:]] + [len(text) + 1]
+        for (start, heading), end in zip(headings, ends):
+            out += [heading, "Claims: " + ids(
+                order for at, order in here if start <= at < end), ""]
+    unplaced = [order for order in range(len(claims)) if order not in placed]
+    if unplaced:
+        out += [f"Not placed in the draft: {ids(unplaced)}", ""]
+    return "\n".join(out).rstrip("\n"), total, len(placed)
+
+
+def outline_input(run) -> tuple[str, str]:
+    """(the block final synthesis's input ends with, what the trace says was
+    given), or ("", why there is none).
+
+    ONE place, for `synthesis_outline` (AD4) and a study's `with-outline` arm
+    (§115, ME10), so the arm measures exactly what the setting sends."""
+    text, headings, placed = outline(run)
+    if not headings and not placed:
+        return "", ("was given no outline, because the draft has no heading "
+                    "and no claim could be placed in it")
+    return (f"Outline of the draft these claims were taken from:\n{text}",
+            f"was given the draft's outline: {headings} heading(s), "
+            f"{placed} of {len(run.claims)} claim(s) placed")
+
+
 def render(run, style: str | None = None, weights: dict | None = None) -> str:
     """The annotated draft of `run`, as Markdown (AD1).
 
@@ -401,20 +500,10 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
     fences = [_fenced_lines(text) for _, text, _ in drafts]
     marks: list[dict] = [{} for _ in drafts]
     first_seen: dict[int, tuple[int, int]] = {}
-    hints = [0] * len(drafts)
-    for order, claim in enumerate(claims):
-        wanted = set(claim.asserted_by_candidates or ()) if ensemble else set()
-        for index, (_, _, number) in enumerate(drafts):
-            if wanted and number not in wanted:
-                continue
-            placed = parsed[index].place(claim.source_span, hints[index])
-            if placed is None:
-                continue
-            start, end = placed
-            hints[index] = start
-            at = _mark_point(drafts[index][1], end, fences[index])
-            marks[index].setdefault(at, []).append(_mark(claim))
-            first_seen.setdefault(order, (index, start))
+    for order, index, start, end in _placements(claims, drafts, parsed):
+        at = _mark_point(drafts[index][1], end, fences[index])
+        marks[index].setdefault(at, []).append(_mark(claims[order]))
+        first_seen.setdefault(order, (index, start))
 
     titles = {}
     for document in getattr(run, "source_documents", None) or []:
@@ -427,7 +516,10 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
                   "sources", ())
               if isinstance(s, dict) and isinstance(s.get("url"), str)}
     unplaced = [c for order, c in enumerate(claims) if order not in first_seen]
-    if style == DRAFT_FIRST:
+    if style == NO_SYNTHESIS:
+        where = ("This is the report: this run is a study's without-synthesis "
+                 "arm, which writes no synthesis from the claims.")
+    elif style == DRAFT_FIRST:
         where = (f"This is the report (`report_style: {DRAFT_FIRST}`); the "
                  "synthesis written from the same claims is "
                  f"[{SYNTHESIS_FILENAME}]({SYNTHESIS_FILENAME}).")
@@ -457,11 +549,13 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
     if claims:
         # ROADMAP_v3 §111 (DG6): derived from the tiers the run ended with.
         graph = claim_graph.derive(claims)
+        rechecked = run.rechecked or {}
         out += ["---", "", "## The claims, in the order they were made", ""]
         ordered = sorted(first_seen, key=lambda order: first_seen[order])
         for order in ordered:
             out += _entry(claims[order], weights, titles, ensemble, True,
-                          unread, graph.get(claims[order].id))
+                          unread, graph.get(claims[order].id),
+                          rechecked.get(claims[order].id, ()))
         if unplaced:
             out += ["", f"## Claims not found in the draft ({len(unplaced)})",
                     "", ("Pass 2 recorded where each of these came from, "
@@ -469,8 +563,43 @@ def render(run, style: str | None = None, weights: dict | None = None) -> str:
                          "recorded."), ""]
             for claim in unplaced:
                 out += _entry(claim, weights, titles, ensemble, False,
-                              unread, graph.get(claim.id))
+                              unread, graph.get(claim.id),
+                              rechecked.get(claim.id, ()))
     return "\n".join(out).rstrip("\n") + "\n"
+
+
+#: The lines `render` frames the draft with, for `unannotated` to find.
+_HEADING = "# Annotated draft"
+_CLAIMS_HEADINGS = ("## The claims, in the order they were made",
+                    "## Claims not found in the draft (")
+_TIERED_MARK = re.compile(r"[ \n]`[^`\s]+ (?:HIGH|MEDIUM|LOW|UNVERIFIED)`")
+_CANDIDATE = re.compile(r"^(## Candidate \d+) \(.*\)$", re.MULTILINE)
+
+
+def unannotated(text: str) -> str:
+    """`render`'s output with what `render` added taken out again: the
+    heading and the paragraph above the draft, each claim's mark, the
+    models a candidate's heading names, and the claims listed after it.
+    What remains is the text Pass 1 wrote. Text that is not an annotated
+    draft comes back as it was. ROADMAP_v3 §115 (ME5): a study grades the
+    without-synthesis arm's draft as it grades any answer, blind."""
+    if not text.startswith(_HEADING):
+        return text
+    lines = text.split("\n")
+    try:
+        start = lines.index("---") + 1
+    except ValueError:
+        return text
+    end = len(lines)
+    for index in range(start, len(lines)):
+        if lines[index] == "---" and any(
+                line.startswith(_CLAIMS_HEADINGS)
+                for line in lines[index + 1:index + 3]):
+            end = index
+            break
+    body = "\n".join(lines[start:end])
+    body = _TIERED_MARK.sub("", body)
+    return _CANDIDATE.sub(r"\1", body).strip("\n")
 
 
 def shown_report(run) -> str:
@@ -483,8 +612,11 @@ def shown_report(run) -> str:
     warning (#81): a finished run must not lose its report over the
     artifact built beside it. A scout's report is its list of what the
     draft could not read (ROADMAP_v3 §113, WT2), whatever the style."""
+    from core.reasoning import knockout
     if (getattr(config, "REPORT_STYLE", "synthesis") != DRAFT_FIRST
-            or getattr(run, "scouted", False)):
+            or getattr(run, "scouted", False)
+            or getattr(run, "knock_out", None) == knockout.WITHOUT_SYNTHESIS):
+        # §115 (ME5): a run with no synthesis has the draft as its report.
         return run.final_report or ""
     try:
         return render(run, DRAFT_FIRST)

@@ -57,6 +57,7 @@ import getpass
 import glob
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -252,6 +253,36 @@ def _token_problem(field: str, value: Any, *, required: bool,
     return ""
 
 
+def _host_problem(value: Any) -> str:
+    """`_token_problem`'s rules, and a host with nothing else in it. `ssh`
+    takes a whole `ssh://` address in the same place, and a port has a field
+    of its own, so a `/`, or a `:` outside an IPv6 address, is a second
+    answer to a question this record already answers."""
+    problem = _token_problem("host", value, required=True, at_sign=False)
+    if problem or not isinstance(value, str):
+        return problem
+    if "/" in value:
+        return "its host contains `/`; write the host name or address alone"
+    if ":" in value:
+        bare = value[1:-1] if value[0] == "[" and value[-1] == "]" else value
+        try:
+            ipaddress.IPv6Address(bare)
+        except ValueError:
+            return ("its host contains `:` and is not an IPv6 address; the "
+                    "port has a field of its own")
+    return ""
+
+
+def _user_problem(value: Any) -> str:
+    """`_token_problem`'s rules, and nothing `ssh` reads as the start of an
+    address. A `/` or a `:` alone stays allowed: some login gateways take
+    a user name that names the machine behind them."""
+    problem = _token_problem("user", value, required=False)
+    if not problem and "://" in value:
+        problem = "its user contains `://`, which ssh would read as an address"
+    return problem
+
+
 def _text_problem(field: str, value: Any, *, allow_newline: bool = False,
                   disallow_cmd_meta: bool = False) -> str:
     if not isinstance(value, str):
@@ -293,9 +324,7 @@ def target_from_record(name: Any, record: Any) -> Target:
     if not isinstance(record, dict):
         raise TargetsError("it is not an object")
     host = record.get("host", "")
-    problem = (_token_problem("host", host, required=True, at_sign=False)
-               or _token_problem("user", record.get("user", ""),
-                                 required=False))
+    problem = _host_problem(host) or _user_problem(record.get("user", ""))
     if problem:
         raise TargetsError(problem)
     port = record.get("port", DEFAULT_PORT)
@@ -350,11 +379,11 @@ def field_problem(field: str, value: str) -> str:
     elif field == "host":
         if not value:
             return "A target needs a host."
-        problem = _token_problem("host", value, required=True, at_sign=False)
+        problem = _host_problem(value)
     elif field == "user":
         if not value:
             return "A target needs the user to log in as."
-        problem = _token_problem("user", value, required=False)
+        problem = _user_problem(value)
     elif field == "port":
         if not value.isdigit() or not 1 <= int(value) <= 65535:
             return "The port is a whole number from 1 to 65535."
@@ -1032,11 +1061,10 @@ def pick_for_launch(name: str) -> None:
     """`--ssh-target NAME`: SSH commands go to *name* for this launch, and
     the file is not written, so the next launch is where it was (ST10).
     Raises `TargetsError` with `launch_pick_problem`'s clause."""
-    global _launch
     problem = launch_pick_problem(name)
     if problem:
         raise TargetsError(problem)
-    _launch = _LaunchPick(name)
+    _set_launch(_LaunchPick(name))
     # Nothing is written, but the target in force changed: the backend is
     # told as a write would tell it (ST12), so a read made before this --
     # none is, at launch -- could not outlive it.
@@ -1141,7 +1169,9 @@ def _writable(store: Store) -> None:
 def _write(store: Store, data: dict) -> None:
     data["version"] = STORE_VERSION
     try:
-        write_json_atomic(store.path, data, sort_keys=True,
+        # 0600, as the stores beside it: the record says which host a saved
+        # secret is sent to, so only its owner may read or change it.
+        write_json_atomic(store.path, data, mode=0o600, sort_keys=True,
                           trailing_newline=True)
     except OSError as exc:
         raise TargetsError(f"{store.path} could not be written ({exc})") from exc
@@ -1183,14 +1213,19 @@ def _write_moving_pick(store: Store, data: dict,
     """`_write`, with this launch's pick moved to *pick* first, so the
     listeners see the target in force after the change; put back when the
     write fails, since then nothing changed."""
-    global _launch
     before = _launch
-    _launch = pick
+    _set_launch(pick)
     try:
         _write(store, data)
     except TargetsError:
-        _launch = before
+        _set_launch(before)
         raise
+
+
+def _set_launch(pick: Optional[_LaunchPick]) -> None:
+    """This launch's pick is *pick* (`None`: no pick)."""
+    global _launch
+    _launch = pick
 
 
 def delete(name: str) -> bool:
@@ -1476,8 +1511,8 @@ def save_form(answer: dict, old: Optional[str], stored) -> Target:
 
     The secrets store must already be open when `secret_plan` touches it:
     each shell asks for the master passphrase in its own way first.
-    Raises `FormRefused` when there is no stored login password for sudo
-    to copy, and `TargetsError` with the sentence when the secrets store or
+    Raises `FormRefused` when it is not, or when there is no stored login
+    password for sudo to copy, and `TargetsError` with the sentence when the secrets store or
     the targets file refuses the write. A refused secrets write saves
     nothing.
 
@@ -1494,6 +1529,12 @@ def save_form(answer: dict, old: Optional[str], stored) -> Target:
     new = target.name
     values, copies, remove = secret_plan(answer, old, new, stored)
     flags = stored
+    if not secrets.is_unlocked() and (
+            values or (secrets.exists() and (copies or remove))):
+        # Saved anyway, the record would be written without them: a typed
+        # secret dropped, or one left under a name no target has.
+        raise FormRefused("The secrets store is locked, and this save "
+                          "changes what it holds.")
     if secrets.is_unlocked():
         try:
             held = set(secrets.names())
@@ -1591,10 +1632,15 @@ def delete_question(name: str) -> tuple:
 def delete_with_secrets(name: str) -> int:
     """Delete *name* and, with the secrets store open, its entries in the
     same step (ST20). Returns how many secrets went. Raises `TargetsError`
-    with the sentence; a refused secrets write deletes nothing."""
+    with the sentence; a refused secrets write deletes nothing, and nor does
+    a locked store that may hold one of them."""
     from security import secrets
 
     removed = []
+    if (not secrets.is_unlocked() and secrets.exists()
+            and delete_question(name)[1]):
+        raise TargetsError(f"`{name}` was not deleted: the secrets store is "
+                           f"locked, and it may hold its secrets.")
     if secrets.is_unlocked():
         ours = {secret_name(name, suffix) for suffix in SECRET_SUFFIXES}
         try:

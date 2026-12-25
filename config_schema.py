@@ -265,6 +265,7 @@ class ToolPermissionsModel(_Model):
     fetch_url: StrictBool
     get_time: StrictBool
     arxiv_search: StrictBool
+    citations: StrictBool
     symbolic_math: StrictBool
     linear_algebra: StrictBool
     probability_stats: StrictBool
@@ -313,6 +314,7 @@ class ToolApprovalsModel(_Model):
     fetch_url: StrictBool
     get_time: StrictBool
     arxiv_search: StrictBool
+    citations: StrictBool
     symbolic_math: StrictBool
     linear_algebra: StrictBool
     probability_stats: StrictBool
@@ -388,6 +390,11 @@ class HarnessConfig(_Model):
     # -- Deep research pipeline -------------------------------------------
     max_pipeline_retries: NonNegativeInt
     max_json_retries: NonNegativeInt
+    research_claims_per_call: NonNegativeInt
+    plan_wider_queries: StrictBool
+    read_whole_sources: StrictBool
+    read_pages_together: StrictBool
+    recheck_conclusions: StrictBool
 
     # -- Ensemble mode -----------------------------------------------------
     ensemble_mode: StrictBool
@@ -412,8 +419,9 @@ class HarnessConfig(_Model):
     # -- The sources/ artifact --------------------------------------------
     persist_source_text: StrictBool
 
-    # -- The report (ROADMAP_v3 §110, AD2) --------------------------------
+    # -- The report (ROADMAP_v3 §110, AD2, AD4) ---------------------------
     report_style: ReportStyle
+    synthesis_outline: StrictBool
 
     # -- Scholarly authority (OpenAlex) -----------------------------------
     scholar_lookup: StrictBool
@@ -431,6 +439,16 @@ class HarnessConfig(_Model):
     scholar_min_cohort_size: PositiveInt
     scholar_min_citation_age_days: NonNegativeInt
     scholar_retracted_authority: Unit
+
+    # -- The lineage of a run's papers (ROADMAP_v3 §112) -------------------
+    lineage_max_seeds: PositiveInt
+    lineage_citers_per_seed: PositiveInt
+    lineage_field_works: NonNegativeInt
+    lineage_field_min_citers: PositiveInt
+    lineage_group_min_share: Unit
+    lineage_group_min_works: PositiveInt
+    lineage_nearby_groups: NonNegativeInt
+    completeness_lineage: StrictBool
 
     # -- Reasoning effort --------------------------------------------------
     default_effort: Optional[str]
@@ -519,8 +537,11 @@ class HarnessConfig(_Model):
 
     # -- Shell / sandbox ---------------------------------------------------
     shell_binary: str
+    allow_host_backend: StrictBool
+    auto_approve_wsl_commands: StrictBool
     allow_insecure_sandbox_fallback: StrictBool
-    auto_approve_sandbox_fallback: StrictBool
+    auto_approve_host_commands: StrictBool
+    allow_unisolated_host_commands: StrictBool
     # ROADMAP_v3 §49 slice 3 (SS35). An AUTHORITY key: it decides
     # whether a command may leave the container at all. `wsl_distro`
     # below is not -- it names WHICH distro, which only matters once
@@ -838,7 +859,10 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "plugin_marketplace",
     "plugin_tool_isolation",
     "allow_insecure_sandbox_fallback",
-    "auto_approve_sandbox_fallback",
+    "auto_approve_host_commands",
+    "allow_unisolated_host_commands",
+    "allow_host_backend",
+    "auto_approve_wsl_commands",
     "allow_wsl_backend",
     "allow_ssh_backend",
     "allow_git_writes",
@@ -1011,6 +1035,11 @@ def _overridden() -> dict:
             if os.environ.get(variable) is not None}
 
 
+def active_env_overrides() -> dict:
+    """Public read-only view of `_overridden()` (ROADMAP_v3 §109, LC1)."""
+    return _overridden()
+
+
 def derived_values(cfg: HarnessConfig) -> dict:
     """The two `{UPPER_CASE_NAME: value}` entries with no `config.yaml` key.
 
@@ -1160,6 +1189,18 @@ def load(path: Optional[str] = None, force: bool = False) -> HarnessConfig:
     return _cached
 
 
+def stage(text: str) -> HarnessConfig:
+    """Validate and cache the document *text* as the one this process runs
+    on, before it is written. `main.py`'s `--preset` is the only caller: the
+    file it is about to write decides whether the launch is refused, and a
+    refused launch writes nothing. Raises ValueError and caches nothing."""
+    global _cached
+    data = _reader().load(text)
+    _cached = validate(_overlay_env(data), overridden=_overridden(),
+                       source=CONFIG_PATH)
+    return _cached
+
+
 def current() -> HarnessConfig:
     """The validated document this process is running on."""
     return load()
@@ -1234,7 +1275,10 @@ CUSTOM = "custom"
 PRESET_SCALARS = (
     "shell_approval_mode",
     "allow_insecure_sandbox_fallback",
-    "auto_approve_sandbox_fallback",
+    "auto_approve_host_commands",
+    "allow_unisolated_host_commands",
+    "allow_host_backend",
+    "auto_approve_wsl_commands",
     "allow_wsl_backend",
     "allow_ssh_backend",
     "allow_git_writes",
@@ -1310,12 +1354,45 @@ OUTSIDE_PRESETS = {
                              "never drops plugin container isolation",
 }
 
+#: The shipped values for every built-in tool's permission and approval
+#: boolean (ROADMAP_v3 §109, LC1). Pinned against `config.yaml` as shipped
+#: by `tests/test_doctor.py`, so `/doctor` can compare "now against
+#: as shipped" honestly in both checkouts and installed copies even after
+#: `config.yaml` has been edited in place.
+_SHIPPED_DISABLED_TOOLS = frozenset({
+    "read",
+    "view_image",
+    "write",
+    "edit",
+    "shell",
+    "shell_background",
+    "shell_monitor",
+    "shell_interactive",
+    "shell_input",
+})
+_SHIPPED_APPROVED_TOOLS = frozenset({
+    "spawn_subagent",
+    "remember",
+    "write_project_doc",
+})
+SHIPPED_TOOL_PERMISSIONS = MappingProxyType({
+    name: name not in _SHIPPED_DISABLED_TOOLS
+    for name in ToolPermissionsModel.model_fields
+})
+SHIPPED_TOOL_APPROVALS = MappingProxyType({
+    name: name in _SHIPPED_APPROVED_TOOLS
+    for name in ToolApprovalsModel.model_fields
+})
+
 #: The shipped values, which ARE the default preset: a test holds every one
 #: against config.yaml as it ships.
 _DEFAULT_PRESET = {
     "shell_approval_mode": "tiered",
     "allow_insecure_sandbox_fallback": False,
-    "auto_approve_sandbox_fallback": False,
+    "auto_approve_host_commands": False,
+    "allow_unisolated_host_commands": False,
+    "allow_host_backend": False,
+    "auto_approve_wsl_commands": False,
     "allow_wsl_backend": False,
     "allow_ssh_backend": False,
     "allow_git_writes": False,
@@ -1399,7 +1476,10 @@ PRESETS = MappingProxyType({
 PRESET_DIRECTION = MappingProxyType({
     "shell_approval_mode": "mode",
     "allow_insecure_sandbox_fallback": "off",
-    "auto_approve_sandbox_fallback": "off",
+    "auto_approve_host_commands": "off",
+    "allow_unisolated_host_commands": "off",
+    "allow_host_backend": "off",
+    "auto_approve_wsl_commands": "off",
     "allow_wsl_backend": "off",
     "allow_ssh_backend": "off",
     "allow_git_writes": "off",

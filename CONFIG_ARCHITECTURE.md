@@ -227,9 +227,10 @@ every provider's spelling: a chat turn ends `[stopped early: max_tokens --
 the reply reached the 16,000-token output ceiling (max_tokens in
 config.yaml)]`, a research pass's JSON answer it cut is used only if it
 still parses and otherwise fails the pass naming this key, and a resume
-after raising it asks the pass once for the whole answer. It is the remedy
+after raising it asks the pass once for the whole answer. It was the remedy
 for a JSON pass that answers for many claims in one call until §104's
-batching (OC2) is built.
+batching (OC2) was built in batch 350; `research_claims_per_call` is the
+other half now.
 
 32,000 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure; 16,000
 from batch 16 until then. Nothing clamps it to a model, so a model capped
@@ -250,12 +251,16 @@ Raised from 20 in batch 16 (#45): this is THE default step ceiling -- the
 value an invalid `max_steps:` frontmatter field is repaired to, and the
 ceiling of every chat turn and research pass that does not name its own.
 
-100 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure, one key for
-chat turns and research passes alike; 50 from batch 16 until then. The fetch
-cache's entry cap (`tools/builtin/_net_common.MAX_ENTRIES`, §52 RB6) is
-derived from it -- one pass makes at most this many calls, and a redirecting
-fetch keeps two keys -- so it rose with it, to 208, and a test holds the
-relation rather than the number. A value set above 104 outgrows that cap.
+250 since batch 369 (ROADMAP_v3 §127, OC13), the owner's figure, one key for
+chat turns and research passes alike; 100 from batch 302 and 50 from batch
+16. A step is one reply from the model, and a reply can call several tools.
+A research pass that reaches the ceiling with nothing written fails the run,
+so the ceiling is also how much a pass can read before it must answer. The
+fetch cache's entry cap (`tools/builtin/_net_common.MAX_ENTRIES`, §52 RB6)
+is derived from it -- a pass that asks for a page a step makes at most this
+many calls, and a redirecting fetch keeps two keys -- so it rose with it, to
+512, and a test holds the relation rather than the number. A value set above
+255 outgrows that cap.
 
 ### `model_call_max_retries`
 
@@ -387,6 +392,116 @@ max corrective follow-up attempts when a pass returns malformed JSON
 Since batch 267 the same budget covers Pass 1 and Final synthesis coming back with no
 text at all: each is asked again that many times, then the pass fails (ROADMAP_v3 §95,
 RO6 amended).
+
+### `research_claims_per_call`
+
+How many claims Passes 3a, 3b, 4, 6a and 6b ask about in one call (ROADMAP_v3 §104, OC2,
+batch 350). Shipped **20**.
+
+Each of those passes answers for every claim it is given in one reply, and a long run's reply
+outgrew the provider's output ceiling: the researcher's Pass 3a grounded 63 claims in one
+answer and was cut at character 36,142. Since OC1 a cut answer fails the pass at once, naming
+`max_tokens`; this is the other half of the remedy, a smaller question. More claims than this
+are split into batches, run one after another (OC12), each claim with the others that name
+the same entity first, and a batch the ceiling still cuts is asked again as two halves, once.
+
+**20 is the proposal's number, and it is measured against the ceiling, not the model.** A
+stored 77-claim run's grounding answer was 26,812 characters, about 350 per claim, and the
+researcher's 63-claim answer was cut past character 36,142, at least 570 per claim. At those
+rates 20 claims is 7,000 to 11,500 characters, a few thousand tokens under the 32,000-token
+ceiling, which leaves the rest for thinking where a provider counts both against it. A run
+of 20 claims or fewer asks exactly what it asked before: one call, the same input.
+
+**0 turns batching off**: every claim in one call, and a cut answer fails the pass as OC1
+says, with no halves. Raising it trades calls for size; lowering it below about 10 mostly
+adds calls, since Pass 3a then researches more shared entities in more than one batch.
+
+A run records the number it used in its settings (`limits.research_claims_per_call`), so two
+runs compared under §115 say whether they were batched alike, and a resume continues with
+the claims a failed batch was asked about, whatever this number is now (OC11).
+
+### `plan_wider_queries`
+
+ROADMAP_v3 §112 (LG4, LG21, LG22). Whether Pass 0's plan also writes three to six searches
+for work on the same problem in other fields, and Pass 1 is told to try them. Lines of research
+that solve one problem often do not cite each other, because each has its own words for it, so a
+search in the question's own words does not find them.
+
+The plan is told to take the question's own subject out of it first and then to write one search
+for each other field that meets what is left. That order matters: asked only to use another
+field's words, a live model wrote searches of the question's own field.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: it changes what every run reads, and no graded
+study has shown the answers are better for it (§115). It costs Pass 1 up to six more searches and
+whatever they lead it to read, for each ensemble candidate. `docs/STUDIES.md` says how to run a
+study; its `with-wider-queries` arm sends exactly what this does, and is refused while this is on.
+The trace says how many searches the plan wrote. A resumed run whose plan holds none is told of none.
+
+### `read_whole_sources`
+
+ROADMAP_v3 §116 (QA3, QA5, QA6). Whether Pass 1 is also told to read the whole of each source its
+answer relies on, and to search for a citation it has in mind rather than write it from memory.
+Left to itself a model often opens a paper, reads one page and goes on.
+
+The same words say how to do that within what a pass is given. A page is 10,000 characters, so a
+long paper is several, and it is told to ask for all that are left in one reply. A pass has no time
+limit but stops at `max_iterations` replies, and a draft that has not been started by then fails the
+run, so it is told to choose its sources, read those whole, and write.
+
+Then it is asked. Once the draft is written the harness lists each document the pass opened and did
+not read to its end, with the offsets left, and asks for the pages the answer relies on and the whole
+answer again. It asks once, and not at all when nothing was left unread or when a ceiling or the spend
+cap ended the draft. The first draft stands if the
+model reads nothing more, or does not finish, or replies with a remark instead of a draft, so a run is
+never worse off for the ask; the trace says what was unread and which draft stands.
+
+On the one model it was tried on, an inexpensive one at low effort, four runs opened 27 documents longer
+than a page and had read none of them whole when their drafts were written. After the ask they had read
+17 whole. The ask was between a seventh and a third of what each pass sent.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown the answers are better for
+it (§115), and every page read is sent again with each later reply of the pass. `docs/STUDIES.md`
+says how to run a study; its `with-whole-sources` arm sends exactly what this does, the ask included, and is refused
+while this is on.
+
+### `read_pages_together`
+
+ROADMAP_v3 §106 (SO4, SO8). Whether the three passes that read sources, 1, 3a and 6b, are also told to
+ask for all the pages they need of a long document in one reply. `fetch_url` hands a document over
+10,000 characters at a time, and a pass that asks for one page, reads it and asks for the next sends
+everything before it again each time. How much of a document to read is left to the pass:
+`read_whole_sources` is the setting that asks for more reading. With both on, Pass 1 is given both.
+
+The one model it was tried on, an inexpensive one at low effort, did as it was told about half the time,
+almost all of it in Pass 1, and asked for more pages of a document than runs without it had gone on to
+read. So it saves replies, and it is not shown to save tokens.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown what it does to a run (§115).
+`docs/STUDIES.md` says how to run a study; its `with-pages-at-once` arm sends exactly what this does, and
+is refused while this is on. The study's results set the arm's tokens beside its pipeline run's on the
+same passes, which is the measurement this one is missing.
+
+### `recheck_conclusions`
+
+ROADMAP_v3 §111 (DG3, DG11-DG14). Whether a conclusion that rests on a weak claim is revised once more.
+Pass 2 records which claims each claim uses as premises. With this on, once the 6a/6b loop is over, every
+`synthesis` or `speculative` claim still above LOW that names a LOW or UNVERIFIED claim as a premise goes
+back through Passes 6a and 6b, told which premise, how it reads now and what limited it. 6a is asked to say
+what is left of the claim if the premise is false: to state the condition it depends on, or put that on the
+part that needs it. A claim that does not use the premise is to come back unchanged.
+
+**It never lowers a tier for a premise.** The links are a model's: measured on one inexpensive model, about
+four in five of a conclusion's name something it draws on, and about half something it needs. That is
+enough to have the claim looked at again and not to score it. 6b's critic does score the conclusion, as it
+does any revised claim, so a tier can fall for what the critic finds.
+
+It happens once a run and costs one more round of the two passes, in a run that has such a conclusion. The
+trace says which claims went back and why, or that none did, and `02_claims.json` gives each claim's
+`rechecked_for`.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown a report is better for it (§115).
+Its study arm is `with-rechecked-conclusions`, which sends exactly what this does, starts where its pipeline
+run's loop ended, and is refused while this is on.
 
 ## Spend cap (batch 27, #4)
 
@@ -649,7 +764,7 @@ It is new data at rest, so it has a switch and PRIVACY.md says what it
 holds. Turning it off costs the audit trail, not the scores: the corpus
 still exists in memory for the run that computes them.
 
-## The report (ROADMAP_v3 §110, AD2)
+## The report (ROADMAP_v3 §110, AD2, AD4)
 
 ### `report_style`
 
@@ -675,6 +790,29 @@ default (batch 285).
 A cosmetic key, and not an authority key: it changes which of two files a
 run already wrote is called the report, and nothing the harness may call
 or run.
+
+### `synthesis_outline`
+
+ROADMAP_v3 §110 (AD3, AD4). Whether final synthesis is given the outline of
+the draft its claims were taken from: the draft's headings in order, and
+under each the ids of the claims made there. It is told to follow the
+argument the draft made rather than arrange the claims afresh. Without it
+the synthesis sees the claims as a flat list and never the draft, which is
+how a report comes to lose the order a reader needs to reject one step and
+know what falls with it.
+
+OFF BY DEFAULT, and not because of what it costs: an outline is a line for
+each heading and an id for each claim. It changes the text of every report,
+and no study has shown the reports are better for it. The rule for such a
+change is §115's: a graded study first. The owner chose a setting over
+waiting for one (batch 365), so the study decides the default and a reader
+who wants the draft's order can have it now. `docs/STUDIES.md` says how to
+run one; its `with-outline` arm sends exactly what this does, and is refused
+while this is on, since every run would then be that arm.
+
+It changes the synthesis only. `01_annotated_draft.md`, `report_style` and
+the claims are what they were. The run's settings record says when it was
+on.
 
 ## Scholarly authority: OpenAlex (ROADMAP_v2 §45, SQ5/SQ9)
 
@@ -768,6 +906,108 @@ renormalise, rather than being scored as low impact.
 
 A retracted paper is not evidence, whatever its venue or citation count
 -- and a heavily cited retraction is the most dangerous shape there is.
+
+## The lineage of a run's papers (ROADMAP_v3 §112)
+
+Read only while `scholar_lookup` is on: the Lineage stage after Pass 1
+asks OpenAlex through the run's own lookup, so each of these bounds
+requests the run spends of the same budget Pass 3a's scoring spends.
+Measured keyless (2026-12-20): a seed's record costs no credit, a list
+request one, and five seeds at these numbers took about six of the
+1,000 a day. Run settings record them all, because two runs that
+differ in them list different works or groups.
+
+### `lineage_max_seeds`
+
+How many of the papers the run read or cited become seeds, the most
+cited kept (LG9, the owner's choice). Each seed costs one request for
+its citers and its share of the references' requests.
+
+### `lineage_citers_per_seed`
+
+How many of a seed's citing works are kept, the best of its 200 most
+cited by OpenAlex's own percentile or else citations per year (LG8).
+Twenty because the measured order changed four or five of the best
+twenty against the raw count, and the kept citers' references are
+the next request: 4.6 kB a row.
+
+### `lineage_field_works`
+
+How many works the report lists that the kept citers cite and no seed
+does. 0 lists none and still writes `lineage.json`.
+
+### `lineage_field_min_citers`
+
+How many of the kept citers must cite a work before it is listed. At
+three, five seeds' 58 citers left 433 candidates; the list is the
+most cited of them, so this is a floor, not the cut.
+
+### `lineage_group_min_share` and `lineage_group_min_works`
+
+When two of the run's papers count as one literature (LG11): the works
+around them -- a paper, its references, its kept citers and what those
+cite -- share at least `lineage_group_min_works`, and at least
+`lineage_group_min_share` of the smaller set. Both must hold. The check
+for one work that holds a group together (LG15) uses the same two.
+
+**Change them only to experiment** (LG14, the owner's choice: keys, with
+this said). They are measured values rather than preferences, and no
+others are supported. Over 24 topics of six papers each, how many
+topics stayed in one group, and how many of 132 pairs of topics stayed
+apart when put together:
+
+| share | 1 work | 3 works | 5 works | 10 works | 20 works |
+|---|---|---|---|---|---|
+| 0 | 23, 35 | 23, 92 | 23, 101 | 23, 113 | 18, 126 |
+| 0.01 | 23, 112 | 23, 118 | 23, 119 | 23, 121 | 18, 127 |
+| 0.015 | 22, 115 | 22, 123 | 22, 125 | 22, 126 | 16, 128 |
+| **0.02** | 22, 120 | 22, 125 | **22, 129** | 22, 129 | 16, 129 |
+| 0.03 | 22, 124 | 22, 127 | 22, 130 | 22, 130 | 16, 130 |
+| 0.05 | 20, 128 | 20, 129 | 20, 131 | 20, 131 | 16, 131 |
+| 0.1 | 15, 131 | 15, 131 | 15, 131 | 15, 131 | 13, 131 |
+
+So from 0.015 to 0.03 with 3 to 10 works the groups hardly change, and
+outside that they stop being reliable, in a known direction: lower,
+unrelated fields run together; at 0.05, or at 20 works, one subject
+breaks into pieces. Groups from two runs with different values cannot
+be compared. `lineage.json` records both, and every pair's overlap, so
+a reader can see how near a pair was to the line.
+
+### `lineage_nearby_groups`
+
+How many lines of work the report lists around the run's papers (LG18,
+the owner's choice of one key): groups of all the works the stage asked
+about that cite the same literature and hold still when a fifth of the
+works is left out. Twelve because the owner asked for every group and no
+topic measured had more; past it the report counts the rest, and
+`lineage.json` has them all. 0 turns the grouping off, and the
+references are then asked for without their own reference lists. On, it
+adds no request: only longer answers, about 4.6 kB a reference, and a
+second or so of work where a run's papers have hundreds of works around
+them.
+
+The rule's own numbers are not here (LG20). They were measured together
+over 24 topics, no others were, and `lineage.json` records them.
+
+### `completeness_lineage`
+
+ROADMAP_v3 §112 (LG4, LG21). Whether Pass 3c, which asks what a complete
+answer would need, is given the lineage and asked what is missing from it: a
+line of work the run read nothing in, a work the field cites and these papers
+do not, or a literature that is not there at all, which it is told to search
+for. What it names becomes a coverage gap, which the assumption audit reads
+and the report discloses. It still sees nothing of the answer itself.
+
+It does nothing while `scholar_lookup` is off, because a run then has no
+lineage, and the trace and `/doctor` say so. A run whose papers OpenAlex does
+not know has none either: the pass is asked all the same to look for
+literature that is missing, and the trace says it was given no lineage.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule. No graded study has shown the
+report is better for it (§115). `docs/STUDIES.md` says how to run one; its
+`with-lineage` arm sends exactly what this does, and is refused while this is
+on. It spends no OpenAlex request: the lineage is already built. Nothing in it
+is scored (LG3), whatever this says.
 
 ## Reasoning effort (ROADMAP_v2 §16; default changed batch 25, #139)
 
@@ -1329,13 +1569,33 @@ name: a project's settings beat the user's, and a cloned repository naming
 
 auto-detect if empty
 
+### `allow_host_backend`
+
+Permits a native shell running as the user with full file and network access. Frozen at launch.
+Required for all native execution, including reads, sessions and fallback. Private hosted
+sessions permit only fallback and shared deployments refuse the shell tools.
+
 ### `allow_insecure_sandbox_fallback`
 
-explicitly enable subprocess fallback
+Requires host access. Only an omitted backend can fall back when no runtime answers.
+An explicit container request fails closed. A command failure never retries on the host.
 
-### `auto_approve_sandbox_fallback`
+### `auto_approve_host_commands`
 
-auto-approve fallback runs (no per-run prompt)
+Runs ordinary host commands unprompted even under `always`. Without this setting, each
+host command requires a matching approval and is refused under `never`. Root checks, protected
+paths, Git hooks and stricter agent policies retain their effect.
+
+### `allow_unisolated_host_commands`
+
+Host commands inherit PATH and environment variables that may include credentials, except
+for harness control variables. Unix CPU, memory and file-size limits are removed. Windows
+executable lookup protection, wall-clock timeout, process cleanup and disk monitoring remain.
+
+### `auto_approve_wsl_commands`
+
+Independent WSL opt-in for ordinary commands under `tiered`, `contained` and `classified`.
+WSL still requires `allow_wsl_backend`. Root commands still ask in these modes.
 
 ### `allow_wsl_backend`
 
@@ -1551,7 +1811,7 @@ is SS38's GnuWin32 `cat` on a third route.
 ROADMAP_v2 §28 (G3). WHICH shell commands need a human to say yes.
 
 ```text
-  "always"     every command is asked about, whatever it does.
+  "always"     every command asks except opted-in host auto-approval.
   "tiered"     the classifier decides -- see security/capability.py for
                the one rule, and security/sandbox.py:classify_command for
                how a command is measured against it. Since §48 (CE1) only
@@ -1568,10 +1828,8 @@ ROADMAP_v2 §28 (G3). WHICH shell commands need a human to say yes.
   "never"      nothing is ever asked about.
 ```
 
-`auto_approve_sandbox_fallback` is honoured under "tiered" and
-"contained" (§48, CE5) -- the one written exception to "code asks" under
-"tiered" -- and never under "always", whose check returns before the
-opt-in is read (CE6).
+The host and WSL auto-approval settings above are the backend-specific exceptions.
+No approval mode enables a backend.
 
 There is no list of interpreters behind "tiered", deliberately. `python
 -c` is the obvious case, but `pytest` runs a conftest.py, `make` runs a
@@ -1587,12 +1845,7 @@ flags, so the whole thing was a pass-through for one boolean and the
 harness had exactly two settings: ask about everything, or ask about
 nothing. "tiered" is the rung that docstring already claimed existed.
 
-"never" is that second setting, preserved deliberately and now NAMED.
-It is the pre-§28 `ToolApprovals.shell = False` behaviour exactly: an
-inert command runs on the HOST with unrestricted arguments, so `cat
-~/.aws/credentials` returns your keys to the model. You reach that by
-writing "never", not by switching off a field that reads like "stop
-nagging me" -- which is the actual fix for audit #157.
+Under "never", native commands require explicit host auto-approval.
 The legal set lives with the code that ENFORCES it --
 security/capability.APPROVAL_MODES, which validate_mode() reads. A second
 copy here was read by nothing but a test asserting its literal, so the two
@@ -1881,10 +2134,8 @@ WARNING: a word added here is a promise that the program neither writes
 nor runs code -- under `tiered` it is the ONLY tier that runs unasked
 (§48, CE1), so an entry that can execute its arguments or a file (`find
 -exec`, `sort --compress-program`, `tar --to-command`) is an unprompted
-code path. An inert command runs in the container when Docker or Podman is up and
-on the host when it is not (§46, EP5); one whose argument reaches outside
-the workspace is HOST_READ, runs on the host, and always asks. The risk of
-the host path is information disclosure, not modification.
+code path. INERT and HOST_READ use an argument list in the container. Neither tier
+selects a destination. Host commands always use the native shell.
 
 ### `max_granted_tool_calls`
 
@@ -2441,6 +2692,13 @@ the tool was added. Allowed by default, matching web_search -- it is
 already constrained by policy_enforcement's blocked-domain list and
 its output goes through secret redaction like every other tool's.
 
+#### `tool_permissions.citations`  -- ships `true`
+
+ROADMAP_v3 §112 (LG1, the owner's choice): like `arxiv_search`. It
+asks OpenAlex for a paper's references or citers, sending the work the
+model names, and whatever `scholar_lookup` says: that switch decides
+whether a RUN looks papers up by itself.
+
 #### `tool_permissions.shell_background` / `shell_monitor`  -- ship `false`
 
 ROADMAP_v3 §49 (SS11). The two tools that START a background session,
@@ -2664,6 +2922,12 @@ from `remember`. A todo list is thread-scoped and reversible, and
 rewriting it costs some prompt budget inside a conversation the user
 can see. Gating it would also make it invisible in every research pass
 (§13), which is where a checklist across ten passes helps most.
+
+#### `tool_approvals.citations`  -- ships `false`
+
+ROADMAP_v3 §112 (LG1): UNGATED, as `arxiv_search` is. A gated tool is
+hidden from the research passes, which cannot ask (§13), and they are
+where following a citation matters.
 
 #### `tool_approvals.read_source`  -- ships `false`
 

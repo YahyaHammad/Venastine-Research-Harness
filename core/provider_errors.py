@@ -434,6 +434,62 @@ def explain_route_miss(exc: BaseException) -> BaseException:
     return exc
 
 
+#: The words `explain_missing_reasoning` adds, and how it knows they are there
+#: already (ROUTE_MISS_MARK's reason).
+MISSING_REASONING_MARK = "needs each turn's reasoning sent back"
+
+
+def _refusal_words(exc: BaseException) -> str:
+    """What a refusal says, lower-cased: its message and its error object,
+    because the openai SDK's `str()` does not always quote the body."""
+    body = getattr(exc, "body", None)
+    words = str(exc)
+    if isinstance(body, (dict, list)):
+        words += " " + json.dumps(body, default=str)
+    elif isinstance(body, str):
+        words += " " + body
+    return words.lower()
+
+
+def wants_reasoning(exc: BaseException) -> bool:
+    """Whether a refusal MIGHT be about an earlier turn sent without its
+    reasoning (ROADMAP_v3 §152, RP3).
+
+    A 400 or 422 that names `reasoning_content`, the one field the harness
+    sends reasoning in on this wire. Two wordings of it were found, one of
+    them measured; both name the field and agree on little else, so the
+    field's name is the whole test. A refusal of the opposite kind, from a
+    server that will not be SENT the field, names it too, and
+    `refuses_effort`'s rule is what makes that safe: the caller believes the
+    answer only if a request with the turns filled in is accepted.
+    """
+    return (_as_status(getattr(exc, "status_code", None)) in (400, 422)
+            and "reasoning_content" in _refusal_words(exc))
+
+
+def explain_missing_reasoning(exc: BaseException,
+                              provider_name: str) -> BaseException:
+    """Add the way out to a refusal of a turn sent without its reasoning, in
+    place, and return it (ROADMAP_v3 §152, RP5).
+
+    For a provider whose `echoes_reasoning` is off, where no turn carries any
+    reasoning: the refusal names a field no setting of the harness is called
+    after. On the exception, and in place, for `explain_route_miss`'s reasons.
+    """
+    if not wants_reasoning(exc) or MISSING_REASONING_MARK in str(exc):
+        return exc
+    # Imported here for `explain_route_miss`'s reason.
+    import credentials
+
+    text = (f"{exc} -- {provider_name} {MISSING_REASONING_MARK}, and the "
+            f"harness does that only where echoes_reasoning is on: "
+            f"{credentials.turn_on('echoes_reasoning', provider_name)}.")
+    exc.args = (text,)
+    if hasattr(exc, "message"):
+        exc.message = text
+    return exc
+
+
 def refuses_effort(exc: BaseException) -> bool:
     """Whether a refusal MIGHT be about the reasoning effort a request
     carried (batch 258).
@@ -449,13 +505,7 @@ def refuses_effort(exc: BaseException) -> bool:
     """
     if _as_status(getattr(exc, "status_code", None)) not in (400, 422):
         return False
-    body = getattr(exc, "body", None)
-    words = str(exc)
-    if isinstance(body, (dict, list)):
-        words += " " + json.dumps(body, default=str)
-    elif isinstance(body, str):
-        words += " " + body
-    words = words.lower()
+    words = _refusal_words(exc)
     return "reasoning" in words or "thinking" in words
 
 
@@ -534,13 +584,7 @@ def lower_ceiling(exc: BaseException,
     """
     if _status(exc, _names(exc)) not in (400, 413, 422):
         return None
-    body = getattr(exc, "body", None)
-    words = str(exc)
-    if isinstance(body, (dict, list)):
-        words += " " + json.dumps(body, default=str)
-    elif isinstance(body, str):
-        words += " " + body
-    words = words.lower()
+    words = _refusal_words(exc)
     if not any(word in words for word in _CEILING_WORDS):
         return None
     answer = None

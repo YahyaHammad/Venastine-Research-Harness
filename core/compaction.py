@@ -230,6 +230,44 @@ def _normalized(model: str) -> str:
     return _DATE_SUFFIX.sub("", name)
 
 
+def describe_context_limit(
+    model: str, provider_name: Optional[str] = None
+) -> tuple[int, str, bool]:
+    """`(tokens, origin, known)` for `model` without logging or mutating
+    `_context_window_warned` (ROADMAP_v3 §109, LC1/LC5).
+
+    Same four-tier precedence as `context_limit()` so `/doctor` and
+    `--doctor` report the exact window and source that compaction uses.
+    """
+    override = model_windows.window_for(provider_name, model)
+    if override:
+        return override, "remembered /window override", True
+
+    if provider_name:
+        # Imported HERE, not at module scope. core/client.py defers its SDK
+        # imports to keep `--help` fast (see its header), and this module is
+        # reached from agents.manager, so a top-level import would both undo
+        # that and add an import cycle. Guarded because a failure to read a
+        # cache must never be the reason a thread cannot compact.
+        try:
+            from core import client as _client
+
+            queried = _client.known_context_window(provider_name, model)
+        except Exception:  # pragma: no cover - defensive
+            queried = None
+        if queried:
+            return queried, "reported by provider (cached)", True
+
+    window = config.MODEL_CONTEXT_WINDOWS.get(_normalized(model))
+    if window is not None:
+        return window, "model_context_windows in config.yaml", True
+    return (
+        config.DEFAULT_CONTEXT_WINDOW,
+        "default_context_window in config.yaml",
+        False,
+    )
+
+
 def context_limit(model: str, provider_name: Optional[str] = None) -> int:
     """The model's context window, for the pipeline backstop (M6).
 
@@ -284,27 +322,8 @@ def context_limit(model: str, provider_name: Optional[str] = None) -> int:
     when every chat compacts. That is why source 0 exists at the user tier
     and why the fallback below still warns.
     """
-    override = model_windows.window_for(provider_name, model)
-    if override:
-        return override
-
-    if provider_name:
-        # Imported HERE, not at module scope. core/client.py defers its SDK
-        # imports to keep `--help` fast (see its header), and this module is
-        # reached from agents.manager, so a top-level import would both undo
-        # that and add an import cycle. Guarded because a failure to read a
-        # cache must never be the reason a thread cannot compact.
-        try:
-            from core import client as _client
-
-            queried = _client.known_context_window(provider_name, model)
-        except Exception:  # pragma: no cover - defensive
-            queried = None
-        if queried:
-            return queried
-
-    window = config.MODEL_CONTEXT_WINDOWS.get(_normalized(model))
-    if window is None:
+    tokens, _origin, known = describe_context_limit(model, provider_name)
+    if not known:
         if model not in _context_window_warned:
             _context_window_warned.add(model)
             logger.warning(
@@ -314,9 +333,8 @@ def context_limit(model: str, provider_name: Optional[str] = None) -> int:
                 "research backstop and the summarizer's input budget all "
                 "fire against this number.", model,
                 f" on {provider_name}" if provider_name else "",
-                config.DEFAULT_CONTEXT_WINDOW)
-        return config.DEFAULT_CONTEXT_WINDOW
-    return window
+                tokens)
+    return tokens
 
 
 def headroom_for(window: int) -> int:

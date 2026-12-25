@@ -25,6 +25,203 @@ other name.
 | **`plugin_store.on_disk()` flags NTFS junctions/reparse surrogates, opens with `O_NOFOLLOW`, and verifies `fstat` inode parity** | `test_on_disk_flags_ntfs_junction_as_link`, `test_on_disk_flags_junction_root_as_link`, `test_on_disk_uses_o_nofollow_and_reports_eloop_as_link`, `test_on_disk_flags_inode_swap_between_lstat_and_open`, `test_on_disk_flags_reparse_surrogate_on_any_platform` | PN50. A fake `os.open` or `os.lstat` in a test that mocks `on_disk()`'s I/O must accept `O_NOFOLLOW` and preserve `(st_dev, st_ino)` across `lstat` and `fstat`. |
 | **`plugin_scan.py` flags `providers.db`, `secrets.json`, and `chatgpt_auth.json` as high-severity credential targets** | `test_code_reading_venastine_secret_files_is_high`, `test_skill_naming_or_exfiltrating_venastine_secret_files_is_high` | PN51. Added to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS` alongside `providers.json` and `.env`. |
 
+## A devlog entry for every pull request (`docs/devlog/YahyaHammad/devlog-per-pr.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The comment quotes a path, a title or a line of the pull request** | `test_nothing_the_pull_request_says_is_repeated` | Say it in the script's own words. The comment is posted by a token that can write, under the bot's name |
+| **`devlog.yml` checks out the pull request, names a secret, or gets another permission** | `test_the_token_writes_to_pull_requests_and_nothing_else`, `test_it_checks_out_one_file_of_main_and_never_the_pull_request` | Undo it. The event runs for anyone who opens a pull request. Loosening it is the owner's decision |
+| **An agent's app is added to `EXEMPT`** | `test_an_agents_app_is_not_exempt` | The person who asked for the change answers for it. Only a bot that decides nothing is exempt |
+| **The template changes in one place** | `test_contributing_shows_the_same_template` | `docs/CONTRIBUTING.md` and `scripts/devlog_comment.py` show the same one |
+| **The template's hints stop being HTML comments** | `test_the_template_handed_in_as_it_is_is_too_thin` | Copied unfilled, it would pass |
+| **`docs/devlog/` is counted among the readable documents** | `test_the_documented_doc_read_bound_is_not_understated` | Every pull request would then edit the number in `AGENTS.md`. Its bytes do count |
+| **15433 tests** | `test_the_documented_count_is_the_real_one` | The 50 of `test_devlog_comment.py`, and `devlog.yml` in `test_no_expression_is_pasted_into_a_shell_line` |
+
+## http for an https address asks, and a request goes to the address checked (batch number set at merge, ROADMAP_v3 §148)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`url_supply.composed` and `registry.composed_url`** | ~~`test_an_address_the_person_gave_is_not_composed`'s http line~~ → `test_it_is_asked_about` | UP7. `url_supply.question` and `registry.url_question` return a `Question` (notice and hint) or `None`. A fixture that stubs the registry's half stubs `url_question` |
+| **`_denial_reason(composed=)`** | `test_headless_it_is_refused_and_told_to_use_https` | `asked=`, the `Question` |
+| **`fetch_url` and `_robots` ask `permitted_addresses`** | `test_the_address_checked_is_the_address_used`, `test_robots_txt_goes_to_the_address_it_checked` | UP8. It returns `(refusal, addresses)`. A test that stubs the check stubs that name; `fetch_url.is_url_permitted` still guards a held page and the link filter |
+| **Real httpx stubbed at `httpx.stream`** | `test_real_httpx_reports_the_url_that_answered`, `test_real_httpx_a_503_robots_txt_refuses_and_a_404_allows` | A pinned request opens a client of its own. Replace `HTTPTransport.handle_request`, and read the site from the Host header: the URL there names the address |
+| **15382 tests** | `test_the_documented_count_is_the_real_one` | 44 more: `test_pinned_address.py`'s 27 and 17 in `test_url_supply.py` |
+
+## Ten findings from a review, checked and fixed (batch number set at merge)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A branch starts with an empty corpus** | `test_it_holds_the_pages_its_parent_read_before_the_boundary`, `test_a_page_read_after_the_boundary_is_not_carried` | ME6. A branch and a resume share one block in the orchestrator; what a branch reads back is what its parent read before the boundary |
+| **`_restore_supplied` looks in the run's own folder only** | `test_a_branch_reads_them_from_the_run_they_were_given_to` | ME6. `folder_of` names the parent for a branch |
+| **The trust prompt printed as it comes** | `test_the_trust_prompt_shows_every_character_a_file_holds`, `test_an_ordinary_project_gets_no_warning` | Through `_print_project_content`. Characters are shown as `<U+...>`, not removed |
+| **A project file read whole for that prompt** | `test_no_file_is_read_whole_to_show_its_first_lines`, `test_a_limit_reads_that_much_and_no_more` | `_prompt_lines` and `_parse_md_file(limit=)`. A test that stubs `read_regular_text` takes `limit` |
+| **`main._apply_preset`** | `test_nor_does_a_launch_a_folder_check_refuses`, `test_nor_does_a_mode_the_launch_refuses` | CP9. `_stage_preset` returns `(proposal, fields)` and writes nothing. Arguments a mode refuses are refused in `_check_mode_args`, before the log, the database and the trust prompt |
+| **A flag carried through a `/config` restart** | `test_what_the_first_launch_settled_is_not_asked_again` | `relaunch_argv` drops `--preset` and `--trust-project`, however they were spelled |
+| **The targets file at the umask's mode** | `test_only_its_owner_may_read_or_change_it` | 0600, as the stores beside it |
+| **A `/` or a port in an SSH target's host** | `test_a_host_is_a_host_and_nothing_else`, `test_what_ssh_takes_there_still_passes` | A saved target with one is reported as unreadable, with why |
+| **`save_form` and `delete_with_secrets` with the store locked** | `test_a_locked_store_refuses_a_save_it_would_be_part_of`, `test_a_locked_store_refuses_a_delete_it_would_be_part_of` | Both shells open it first; a caller that does not is refused |
+| **MCP servers registered by name alone** | `test_whatever_the_alphabet_says` | The user's own first, then by name |
+| **A severity outside 0 to 1** | `test_outside_0_to_1_is_refused`, `test_it_scores_as_the_nearest_end`, `test_a_severity_that_is_no_number_scores_as_the_harshest` | NF1. ~~`test_a_nan_severity_is_the_best_score_there_is`~~ and ~~`test_a_long_severity_raises_in_pass_5`~~ pinned what the scorer did without the boundary; it no longer does |
+| **`confidence.authority_full_credit: 0`** | `test_full_credit_is_never_zero` | Falls back to the default with a warning, as any value out of range does |
+| **One sign-off for a blocking and a background spawn** | `test_a_yes_to_one_kind_of_spawn_is_not_a_yes_to_the_other` | The payload's `subject` differs; `label` is what the reuse notice says |
+| **A name-level grant of a sign-off-only tool with nobody there** | `test_a_SIGNOFF_ONLY_tool_in_a_HEADLESS_grant_is_not_covered` | R13. Enforcement agrees with what is advertised |
+| **404 counts as private anywhere** | `test_not_found_is_private_only_at_the_platforms_own_address`, `test_the_answer_from_before_the_app_listens_is_not_kept` | HD7. A gate built in a test takes `not_found_is_private=True` for a Space's 404 |
+| **The hosted pages framed by any site** | `test_only_the_platforms_own_site_may_frame_it` | The landing page, the terminal's and the notices say `frame-ancestors` and `no-store`, as the sign-in page does |
+| **15338 tests** | `test_the_documented_count_is_the_real_one` | 79 more, in the files above and in `test_installers.py`, `test_scholar.py`, `test_config_update.py` and `test_mcp_client.py` |
+
+## An equation is read, and an empty cell keeps its place (batch number set at merge, ROADMAP_v3 §92)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`math` goes back in `_DROP_TAGS`** | `test_the_sentence_it_was_found_in`, `test_a_number_written_as_maths_is_in_its_column` | PT11. A page's numbers can be written as maths |
+| **An equation read from its annotation or an attribute** | `test_the_tex_beside_it_is_not_read`, `test_no_attribute_is_read` | PT11. What is displayed is what is read, on every site |
+| **Runs of empty cells joined** | `test_an_empty_cell_between_two`, `test_an_empty_corner_in_a_table_with_headings` | PT12. A test that expects a row with an empty cell sees `a \|  \| b` |
+| **The separator written as a `|` before the prose is tidied** | `test_a_page_s_own_bars_are_text`, `test_the_marks_are_never_left_in_a_page` | PT12. An absolute value's bars are text |
+| **15256 tests** | `test_the_documented_count_is_the_real_one` | The 102 of `test_page_equations.py` |
+
+## A paper's pages held apart (batch number set at merge, ROADMAP_v3 §106)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`copy_at` serves an arXiv paper by its key alone** | `test_another_page_is_not_held`, `test_the_pdf_is_fetched_after_the_abstract_page` | SO9. The key says which paper; `arxiv_page` says which text. A PDF asked for after the abstract page is fetched |
+| **A key for each page** | `test_every_page_is_one_entry_with_every_text`, `test_a_claim_citing_two_pages_waits_on_one_paper` | SO9. A paper is one source, whichever of its pages a claim cites |
+| **A fetched abstract page counts as the paper** | `test_the_abstract_page_alone_is_an_abstract`, `test_a_paper_is_a_seed_once_it_is_read_and_not_before` | SO9. A test that wants a paper read in full fetches its `/pdf/` or `/html/` address, not `/abs/` |
+| **`SourceCorpus.aliases` holds a key** | `test_a_redirect_to_the_abstract_page_is_found_by_what_was_asked` | SO9. It holds the address that answered, which names the page |
+| **15154 tests** | `test_the_documented_count_is_the_real_one` | The 74 of `test_paper_pages.py` |
+
+## A conclusion on a weak premise is checked again (batch 374, ROADMAP_v3 §111)
+
+| Change | Test | Fix |
+|---|---|---|
+| **More claims go back: a factual one, or one whose floor is weak only further down** | `test_not_a_factual_claim`, `test_only_the_premises_it_names_itself` | DG13. Each limit was measured: half the links on a factual claim were no premise, and each step down a chain multiplies the wrong ones. Widen one only with a new measurement |
+| **Conclusions are picked at gate D1** | `test_a_premise_the_loop_repaired_sends_nothing_back` | DG12. The loop repairs most weak factual claims |
+| **A weak premise lowers a tier** | `test_its_tier_is_not_lowered_for_the_premise` | DG11: route, never cap |
+| **The run looks again after the round** | `test_the_run_looks_once` | DG12. `run.rechecked` is what remembers, and without it the loop never ends |
+| **The words of `recheck_conclusions` are in Pass 6a from the start** | `test_up_to_that_round_the_run_is_what_it_was` | DG14. They wait for `run.rechecked`, in the orchestrator's `additions()` |
+| **`rechecked` becomes a field of `Claim`** | `test_up_to_that_round_the_run_is_what_it_was`, `test_off_sends_nothing_back_and_records_nothing` | Every claim field rides into every later pass through `vars(c)`, so it would change what a run with the setting off sends |
+| **A stage is added to or taken from `knockout.BRANCH_STAGES`** | `test_the_other_arms_start_where_they_did`, `test_a_run_keeps_a_point_at_every_branch_stage_it_reaches` | Pass 6b's point is kept when the loop ends and is `with-rechecked-conclusions`'s alone |
+| **210 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `recheck_conclusions` |
+| **14802 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_rechecked_conclusions.py`, and the sixth arm in `test_trial_arms.py` |
+
+## A turn without its reasoning (batch 373, ROADMAP_v3 §152)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A request that is accepted carries a blank** | `test_a_request_that_is_accepted_is_not_changed`, `test_it_is_off_unless_it_is_asked_for` | RP3. The owner's rule: only a request the model refused is changed. `echoes_reasoning` being on does not say that a provider needs it |
+| **The blank becomes an empty string** | `test_a_turn_with_nothing_this_model_may_be_sent`, and every test against `Provider`, whose `_no_reasoning` reads the field for truth | RP2 |
+| **Another model's reasoning goes in the gap** | `test_no_other_model_s_reasoning_is_sent` | RP1, and §44's WS4 |
+| **A request made with `client.chat.completions.create` beside the others** | `test_the_effort_as_well`, `test_the_output_ceiling_as_well` | RP3. Make it through `create` in `call_model_stream`, or a model that refuses that and the reasoning is stuck |
+| **The provider's wording changes and no longer names `reasoning_content`** | none | `provider_errors.wants_reasoning`. Widen it with care: a match costs one more request, and `refuses_effort` reads "reasoning" and "thinking" as the effort's |
+| **How `echoes_reasoning` is turned on** | `test_the_error_says_which_flag_and_where`, `test_in_the_store_it_names_the_command`, `test_the_echo_hint_names_the_store_and_the_command` | `credentials.turn_on`, the one wording for both messages |
+| **14744 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_missing_reasoning.py` |
+
+## Asking for pages together as a setting (batch 372, ROADMAP_v3 §106)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url`'s page length, or the field that says how long a document is** | `test_the_words_page_a_document_as_the_tool_does` | SO8. `prompts/reading_pages_together.md` states both to the model, with an example's offsets, as `initial_generation_whole_sources.md` does. Change both with the tool |
+| **An arm with a setting that changes another pass done in batches or rounds** | `test_every_pass_an_arm_with_a_setting_changes_in_parts_is_known` | SO8. Add the pass to `study_run._IN_PARTS`, or a run given the setting for some of its parts is compared as one that never had it |
+| **`study_run._settings_for` returns a list** | `test_a_run_with_no_recorded_attempts_had_no_setting` | SO8. One entry for each attempt that may have run some of the pass. For a pass done in one call that is one attempt, as before |
+| **`prompts/trials/` is gone** | `test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm` | SO8. Every arm reads a setting's files now. An arm added without a setting makes the folder again, with one file in it |
+| **14688 tests** | `test_the_documented_count_is_the_real_one` | The 36 of `test_pages_together.py` |
+| **209 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `read_pages_together` |
+
+## The ask after a draft (batch 371, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **What a page result holds: `url`, `offset`, `content`, `chars_available`, `total_chars`** | `test_one_page_of_five_leaves_the_other_four`, `test_a_file_the_person_supplied_is_a_document_too` | QA6. `unread_pages.PAGED` names the length field of each paged tool. A renamed field makes every document look unopened and the ask is never sent, with nothing failing in a run |
+| **A new tool that pages a document** | none | Add it to `unread_pages.PAGED`, or what a pass left unread through it is not counted |
+| **How a pass's answer is read back from its thread** | `test_the_draft_the_run_went_on_with_is_read_back` | Through `unread_pages.standing`. The last reply can be "Nothing more to read." |
+| **The ask's row losing its harness record** | `test_it_goes_into_the_draft_s_own_thread_as_the_harness_s`, `test_one_stopped_while_it_read_on_is_not_asked_again` | `stream_deep_research_mode(follow_up_record=)`. Without it a resume asks again and takes the wrong draft |
+| **The phrase the ask offers when nothing needs reading** | `test_the_way_out_it_offers_leaves_the_draft_standing` | Any phrase does while it is far shorter than a draft |
+| **14652 tests** | `test_the_documented_count_is_the_real_one` | The 66 of `test_unread_pages.py` |
+
+## Reading whole sources as a setting (batch 370, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url`'s page length, or the field that says how long a document is** | `test_the_words_page_a_document_as_the_tool_does` | QA5. `prompts/initial_generation_whole_sources.md` states both to the model, with an example's offsets. Change the words with the tool |
+| **The setting and the `with-whole-sources` arm drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_an_arm_with_a_setting_has_the_setting_s_words` | QA3. One file, through `system_prompts.SETTING_FILES`, as for LG21 below |
+| **Two settings change Pass 1** | `test_it_follows_the_plan_s_searches_in_the_draft_s_prompt`, `test_every_setting_at_once` | QA3. A test that keys what settings add by pass keeps one text of two: key it by setting |
+| **`read_whole_sources` turned on in the shipped config** | `test_it_ships_off_and_config_offers_it`, `test_an_arm_with_a_setting_has_the_setting_s_words` | QA3. The default waits on a graded study (§115) |
+| **14586 tests** | `test_the_documented_count_is_the_real_one` | The 25 of `test_whole_sources.py` |
+| **208 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `read_whole_sources` |
+
+## 250 steps and pages of 10,000 characters (batch 369, ROADMAP_v3 §127)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`max_iterations` ships at 250** | `test_the_step_ceiling_ships_at_250`, `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC13. As for OC9 below: tests that copy the shipped `config.yaml` pin its figures |
+| **`MAX_ENTRIES` is 512** | `test_the_cap_is_above_what_one_pass_can_reach`, `test_the_fetch_cache_still_holds_one_pass`, `test_a_body_cache_of_capped_pages_stays_bounded` | OC13. Above twice the step ceiling. The last is held against `HELD_CHARS`, which is what bounds an entry since batch 240 |
+| **`fetch_url.MAX_CONTENT_CHARS` is 10,000** | `test_a_page_is_ten_thousand_characters`, `test_a_supplied_file_is_paged_by_the_same_length`, and every test that pages through `fetch_url` in `test_paging.py`, `test_redact_before_cut.py` and `test_source_read_once.py` | OC14. They take their sizes from the constant. Do not write the number into a test: one that puts something at the end of page 1 goes on passing inside it when the page grows |
+| **A page lists 60 links** | `test_a_page_lists_as_many_of_its_links_as_two_old_ones_did` | OC14. In step with the page's length |
+| **14561 tests** | `test_the_documented_count_is_the_real_one` | 3 more in `test_paging.py` |
+
+## The two halves of LG4 as settings (batch 368, ROADMAP_v3 §112)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A setting and its trial arm drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_an_arm_with_a_setting_has_the_setting_s_words` | LG21. `system_prompts.TRIAL_FILES` names the same object `SETTING_FILES` does, and `lineage.completeness_input` makes the block for both. A study of the arm is evidence about the setting only while they send the same bytes |
+| **`Trial.text` is gone** | `test_words_two_changes_give_one_pass_are_joined_in_order`, `test_the_digest_reads_every_pass_s_words_and_shared_ones_once` | LG22. An arm's passes can have words of their own now, so ask `trial.additions[pass_id]`. `passes` is read from them. An arm whose passes share one text keeps the digest its stored runs recorded |
+| **What a run adds to a pass is assigned, not joined** | `test_an_arm_that_changes_the_same_pass_keeps_its_words_after_them` | LG21. Pass 1 is changed by `plan_wider_queries` and by two arms, and `pass_additions` holds one text a pass |
+| **Pass 1 told of searches its plan does not hold** | `test_a_resume_tells_pass_1_of_searches_its_plan_holds_and_only_those`, `test_a_run_with_no_plan_is_told_of_no_searches` | LG22 |
+| **Which attempt's settings say what a pipeline run was given** | `test_one_whose_pass_ran_without_it_is_a_fair_comparison`, `test_a_pipeline_run_that_had_it_leaves_the_arm_nothing_to_change` | LG21. The last attempt to start before the pass was done, not the run's last: a resume after it records a setting the pass never saw |
+| **A gap that talks about the lineage** | `test_the_gaps_are_asked_for_without_a_word_of_the_lineage` | LG23. The report discloses gaps. Measure on a live model before rewording |
+| **Either setting turned on in the shipped config** | `test_each_ships_off_and_config_offers_it`, `test_an_arm_with_a_setting_has_the_setting_s_words` | LG21. The defaults wait on a graded study (§115) |
+| **14558 tests** | `test_the_documented_count_is_the_real_one` | 55 of `test_out_of_network.py`, 4 more in `test_trial_arms.py`, one fewer in `test_synthesis_outline.py` |
+| **207 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `plan_wider_queries` and `completeness_lineage` |
+
+## The draft's outline as a setting (batch 365, ROADMAP_v3 §110)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new place that starts final synthesis** | `test_the_re_synthesis_is_given_what_the_first_was` | AD4. The words reach every call of the pass through `RunAuthorization.pass_additions`, but the block is added where the input is built, through `_with_outline(run, text, outlined)`. A site without it tells the model to follow an outline it was not given |
+| **The `with-outline` arm and `synthesis_outline` drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_it_is_recorded_with_a_digest_of_its_words` | AD4. Both read `system_prompts.SETTING_FILES` (batch 368; `SYNTHESIS_OUTLINE_FILE` before it) and `annotated_draft.outline_input`. A change to either is a change to both, or a study measures something the setting does not send |
+| ~~**A second trial arm that changes final synthesis**~~ | ~~`test_only_the_outline_arm_adds_to_the_synthesis`~~ | Gone since batch 368, which joins what a setting and an arm add to one pass (`trial_arms.joined`); `test_an_arm_that_changes_the_same_pass_keeps_its_words_after_them` holds it |
+| **`with-outline`'s words are not in `prompts/trials/`** | `test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm` (~~`test_every_arm_has_one_prompt_file_and_every_file_an_arm`~~ until batch 368) | AD4. That folder holds what no ordinary run can be given |
+| **`synthesis_outline` turned on in the shipped config** | `test_it_ships_off`, `test_off_says_and_sends_nothing`, `test_what_is_not_refused` | AD4. The default waits on a graded study (§115) |
+| **14500 tests** | `test_the_documented_count_is_the_real_one` | The 27 of `test_synthesis_outline.py` |
+| **205 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `synthesis_outline` |
+
+## A study's trial arms (batch 364, ROADMAP_v3 §115)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A pass's prompt built without the run's bundle** | `test_its_text_reaches_its_passes_and_nothing_else_changes`, `test_a_corrective_retry_is_given_it_too`, `test_every_batch_of_a_pass_is_given_it`, `test_every_ensemble_candidate_is_given_it` | ME11. A trial arm's words are on `RunAuthorization.pass_additions`, and `stream_deep_research_mode` hands them to `pass_prompt(addition=)`. A second place that builds a pass's prompt must pass them too, or a trial run loses its change there without a word |
+| **A new input to a pass, or one reworded** | `test_its_text_reaches_its_passes_and_nothing_else_changes`, `test_it_ends_as_a_fresh_run_of_the_arm_running_only_what_follows` | ME10. These compare whole inputs between two runs, so an input that differs from run to run (a time, a random id, an unsorted set) fails here first. That is a defect in the input, which also breaks a branch's claim to be the same run up to its boundary |
+| **A proposal shipped while its arm stays** | `test_no_arm_s_text_is_in_an_ordinary_prompt` | ME10. Move the words into the pass's own prompt file and take the arm out in the same change |
+| **`BRANCH_STAGES` gained Pass 0** | `test_a_run_keeps_a_point_at_every_branch_stage_it_reaches`, `test_where_it_branches_and_that_it_reruns_nothing_it_shares` | ME12. A pipeline cell keeps seven points, not six |
+| **The model table and the sweep count "one pass removed or one change added"** | `test_a_knock_out_run_is_in_no_row_and_is_counted`, `test_the_model_table_counts_it_out` | ME10. One count for both kinds of arm. Ask `trial_arms.study_arm`, which reads both |
+| **`study_run._knockout_cell` is now `_arm_cell`** | `test_it_waits_for_its_pipeline_run` | Batch 364. One runner for both kinds of arm |
+| **14473 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 90 of `test_trial_arms.py`, which has its own line in ARCHITECTURE.md's tree, 12 in `test_annotated_draft.py`, 12 in `test_lineage.py`, and the 27 of `test_zotero_config.py`, which main had first |
+
+## A study's knock-out arms (batch 353, ROADMAP_v3 §115)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new model pass, or a new site that hands a pass its input** | `test_a_pass_after_the_removed_one_is_told_and_none_before`, `test_it_makes_no_call_and_every_later_pass_is_told` | ME7. Every model pass after a removed one ends its input with the arm's line through `told(pass_id, text)` in the orchestrator. A pass or call site added without it tells a knock-out run nothing there. The tests' scripted model answers by the pass id their patched `pass_prompt` returns, so a pass it has no answer for fails loudly (`no scripted answer`) rather than passing |
+| **A save point handed on by reference** | `test_each_point_is_the_run_as_it_stood_at_its_boundary` | ME6. `snapshot` holds each claim's own `vars()`, the live dict, so a point kept by reference changes as later passes change the claims. `keep` hands `keep_points` a JSON copy taken at the boundary |
+| **A branch that carries its parent past the point** | `test_its_record_starts_with_the_parent_s_trace_and_says_so` | ME6. `resume.branch` cuts the parent's trace and its pass threads at the point. Batch 353's revert pass found the first form of this test blind to both cuts: the parent's prefix still matched, and the branch's own line still followed it |
+| **A stage inserted before a removable pass** | `test_every_branch_stage_is_a_stage_a_resume_point_names`, `test_every_arm_but_the_plan_has_a_boundary_right_before_its_pass` | ME6. `knockout.BRANCH_STAGES` names the last boundary before each removable pass. A stage that moves that boundary adds its own entry, or the arm branches from a point before the new stage and runs it again |
+| **A resume point the suite builds from a MagicMock** | `test_a_stand_in_s_attribute_names_no_arm`, and `TestResumingAScout` in `test_wanted_sources.py` | ME8. A stand-in point answers `knock_out` with a truthy MagicMock. The orchestrator reads only a string as an arm, as it reads only True as a scout; a check written as `point.knock_out is not None` refuses every such resume as an arm this build does not have, which failed 13 tests in batch 353's first full run |
+| **Replacing `write_text_atomic` under `file_ops`'s name** | `test_file_link_escape.py`, `test_tool_failure_lines.py` | Batch 352. `file_ops` calls `json_store.write_text_atomic` through the module (one import form per module), so a test replaces it on `json_store`; `file_ops` has no such name to patch |
+
+## Native host shell (§151)
+
+| Change | Test | Fix |
+|---|---|---|
+| Read classifications no longer select the host | `test_host_disabled_is_a_runner_boundary` | Set host permission explicitly when testing a native process. Keep omitted backends distinct from explicit container calls. |
+| Approval covers a particular route | `test_approval_cannot_change_between_fallback_and_selection` | Pass the original approval prompt through dispatch. Never synthesize a host approval from a generic yes. |
+| Host auto-approval can override always | `test_explicit_host_consent` | Set both host access and host auto-approval to exercise this case. WSL auto-approval has its own switch. |
+
+## Host fallback approval (PR #350)
+
+| Change | Test | Fix |
+|---|---|---|
+| The loop passes `approval_prompt` to `registry.dispatch` | `test_host_prompt_authorizes_only_this_call`, `test_container_prompt_cannot_authorize_fallback` | Expect `None` for an unprompted call. For a prompted call, the registry passes the original prompt to handlers declaring `approved_prompt` only after the approval callback accepts. Test the real registry and stub the process launch. |
+| The shell tools keep execution facts alongside the text shown to the user | `test_a_failed_notice_cannot_become_host_consent` | Use `registry.approval_notice` for display and `registry.approval_prompt` to retain the scope of a decision. An absent notice cannot authorize a host fallback. |
+
 ## NUL is not a terminal (batch 345, ROADMAP_v3 §150)
 
 | Change | Test | Fix |
@@ -66,7 +263,7 @@ other name.
 | Change | Test | Fix |
 |---|---|---|
 | **`max_tokens` ships at 32000, on line 55** | `test_a_one_line_change_is_one_line`, `test_a_write_is_visible_to_the_next_catalogue`, `test_the_second_edit_reports_the_first_as_its_before`, `test_changes_accumulate_across_keys`, `test_a_write_invalidates_it`, `test_an_edit_from_outside_is_picked_up`, `test_setting_a_value_to_what_it_already_is_changes_no_lines` and three more in `test_config_edit.py` | OC9. Tests that copy the shipped `config.yaml` pin its figures. Four comment lines above the key say what a model that refuses it is sent, so the key moved from line 51 to 55 |
-| **`max_iterations` ships at 100** | `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC9. The fixture asserts the shipped figures before it simulates a release that moves `max_iterations` to 55; those assertions read 32000 and 100 |
+| **`max_iterations` ships at 100** (250 since batch 369) | `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC9. The fixture asserts the shipped figures before it simulates a release that moves `max_iterations` to 55; those assertions read 32000 and 100 |
 | **The `/config` panel offers 32000 for `max_tokens`** | `test_a_free_form_value_is_offered_only_into_an_empty_slot`, `test_one_argument_explains_that_key`, `test_an_untouched_copy_still_answers`, `test_an_ordinary_key_is_written_without_a_modal`, `test_a_value_that_is_already_set_writes_nothing` | OC9. The half-typed probe is `3` now, which `32000` starts with; `1` would pass without testing anything |
 | **`core.client._output_ceilings` is a process memo** | `test_every_memo_in_production_is_reset_or_exempt` | OC8. `clear_client_cache` resets it with the effort cache, and `RESET_ELSEWHERE` names it |
 
@@ -104,7 +301,7 @@ other name.
 | **`_SHELL_METACHARACTERS` holds `\n` and `\r`, and `_is_inert` refuses every other whitespace but space and tab** | none changed | SB1. A command with a line break inside it, or a vertical tab, form feed or Unicode space anywhere, is not INERT. A line break at either end still is |
 | **`check_workspace` refuses a workspace that contains the user config directory** | none changed | SB2. A test whose workspace is a folder above its `~/.config/venastine` -- `HOME` redirected to a subfolder of the workspace's parent, say -- gets the refusal; point the workspace beside the directory |
 | **`check_input_policy` refuses a metadata service or a link-local address in an `mcp__` tool's arguments** | none changed | SB3. A test that hands an MCP tool `169.254.x.x`, `fe80::` or a metadata name expects the refusal; built-in tools are as they were |
-| **The shell routes' `nosec B603` comments name their shell** | `test_only_the_argv_route_says_there_is_no_shell`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
+| **The shell routes' `nosec B603` comments name their shell** | ~~`test_only_the_argv_route_says_there_is_no_shell`~~ superseded by `test_no_bare_host_argv_route_remains`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
 
 ## The container's own flags (batch 307, ROADMAP_v3 §132)
 
@@ -153,10 +350,18 @@ other name.
 | **The npm doctor says a launch-folder file is not imported** | ~~`test_a_local_file_is_said_to_be_imported`~~ → `test_a_local_file_is_said_not_to_be_imported` | LI2 |
 | **13000 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 9 of `TestTheLaunchFoldersFileIsNamedNotImported` |
 
-## A program named without a folder is never found in the current folder (batch 334, ROADMAP_v3 §146)
+## A program named without a folder is never found in the current folder (batches 334, 358 and 359, ROADMAP_v3 §146)
 
 | Change | Test | Fix |
 |---|---|---|
+| **Importing `main.py`, and the installer's `main`, rewrite this process's PATH** | none changed | Batch 359 (BN10). Only entries that are not full paths go. A test that puts a relative one there to be found calls no `keep_current_folder_out()` after it, or uses a full path. One that pretends to be Windows on POSIX has no full path by that rule, so the installer writes nothing then |
+| **Three copies of one rule for PATH** | `test_the_rule`, `test_the_installer_holds_the_same_rule`, `test_the_npm_launcher_holds_path_to_the_same_rule` | Batch 359 (BN10). A change to one is a change to all three and to the tables they are read against |
+| **On Windows before Python 3.13 the suite's event loops read `time.perf_counter()`** | `test_a_pause_is_not_cut_short_on_a_busy_loop` | Batch 359. `conftest.py` replaces `BaseEventLoop.time` and the loop's clock resolution there, and nowhere else. A test that compares `loop.time()` with `time.monotonic()` reads two clocks on that platform |
+| **14332 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 15 batch 359 adds to `test_program_lookup.py`, 1 to `test_pilot_wait.py`, and the 2 of batch 360, which main had first |
+| **On Windows with Python 3.11, importing `main.py` replaces `shutil.which`** | none changed | Batch 358 (BN6). It answers as before while the variable is unset. A test that calls `keep_current_folder_out()` itself records `shutil.which` through monkeypatch first, as `_unset` in `test_program_lookup.py` does, or leaves the replacement for every later test |
+| **On Windows an MCP server's `env` is never empty** | none changed | Batch 358 (BN7). `StdioServerParameters` carries `NoDefaultCurrentDirectoryInExePath` beside the entry's own names. A test comparing the whole of it allows for that, and does not patch `os.name` for longer than the call |
+| **The installer looks programs up through `find_program`** | `test_windows_installer_disables_cwd_executable_search`, `test_main_hands_over_the_uv_on_path_unless_told_not_to` | Batch 358 (BN8). It passes `path=` to `shutil.which`, so a stand-in for that takes it |
+| **14314 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 29 batch 358 adds to `test_program_lookup.py` |
 | **Importing `main.py` sets `NoDefaultCurrentDirectoryInExePath` on Windows** | none changed | BN1. A test that imports `main.py` on Windows has the variable in its process afterwards; a test that needs the current folder searched unsets it, as `test_a_git_planted_in_the_current_folder_is_never_run` does |
 | **12991 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 6 of `test_program_lookup.py` |
 
@@ -1018,7 +1223,7 @@ registers a command of its own into a shell's registry declares it in
 
 | Change | Test | Fix |
 |---|---|---|
-| Spawn a one-shot without `stdin=` | `test_the_inert_route_is_given_no_console`, `test_the_container_one_shot_is_given_no_console` | `stdin=subprocess.DEVNULL` on every one-shot (#203). Do not test it with a real stdin-reading child under xdist: the inherited stdin there is the worker's own channel |
+| Spawn a one-shot without `stdin=` | ~~`test_the_inert_route_is_given_no_console`~~ superseded by `test_the_child_is_given_no_console`, `test_the_container_one_shot_is_given_no_console` | `stdin=subprocess.DEVNULL` on every one-shot (#203). Do not test it with a real stdin-reading child under xdist: the inherited stdin there is the worker's own channel |
 | Truncate a fold's input without recomputing its target | `test_a_truncated_fold_is_targeted_at_the_length_it_kept` | Recompute `target` with `original`, as the forced-chain branch does (#216) |
 | Let a second `connect_all()` rebind a live manager, or keep `_closed` across a disconnect | `test_a_second_connect_all_on_a_live_client_raises`, `test_each_cycle_names_its_own_stragglers` | Raise until `disconnect_all()`; clear the set in place, since `_TrackClose` holds it (#219) |
 | Let an `OSError` leave `generate()`'s walks, or narrow the CLI's handler back to `InitError` | `TestAnUnlistableProjectEndsInALine` | Convert the walks' errors to `InitError`, and catch `OSError` in `run_init_command` -- not `Exception` (#255) |
@@ -5602,7 +5807,7 @@ says, so a stale copy would size them from a string that no longer exists.
 | Put the override above the protected-segment check | `test_a_literal_protected_segment_still_asks` | Step 4 sits below step 2 |
 | Let the override cover an unmeasured call, or the host fallback | `test_an_unmeasured_call_is_not_argued_through`, `test_the_host_fallback_is_not_the_container` | `profile.measured` and `containment == CONTAINED` |
 | Restrict the fallback opt-in to one mode | `test_code_on_the_host_fallback[tiered-False]` | CE5: honoured under `tiered` and `contained` |
-| Report "host shell, no ask" under `always` | `test_under_always_the_fallback_pair_is_not_no_ask`, `test_the_badge_says_no_ask_exactly_when_the_gate_does_not_ask` | CE6: the badge follows the gate |
+| Report the host override under `always` | ~~`test_under_always_the_fallback_pair_is_not_no_ask`~~ superseded by `test_the_badge_discloses_the_host_override_in_every_mode`, `test_the_badge_says_no_ask_exactly_when_the_gate_does_not_ask` | CE6: the badge follows the gate |
 | Leave `contained` off the badge | `test_contained_is_reported_and_says_what_still_asks` | CE4 |
 | Drop `contained` from the vocabulary | `test_the_shipped_default_is_tiered`, `test_a_closed_vocabulary_lists_its_words` | All three spellings of the set move together |
 
@@ -6950,3 +7155,38 @@ the only reason it lands now is that the review happened now.
 | **`PipelineRun.confidence_weights`** | `test_the_run_keeps_the_weights_it_was_scored_with` | Batch 285 (AD1). Set where the pipeline resolves `effective_confidence`; a test patching that function sees its return value kept on the run |
 | ~~`test_critic_routing_sends_3a_3b_6c_to_critic_model`~~ | `test_critic_routing_sends_3a_3b_6b_to_critic_model` | Batch 285. Renamed for the passes it asserts: the critic runs 3a, 3b and 6b, and 6c makes no model call |
 | **The fake `models` endpoint records its options** | `test_a_window_retrieve`, `test_an_anthropic_effort_retrieve` | Batch 284 (MW2). `retrieve` and `list` take `**options` and `get` takes `config`; each call appends `(method, options)` to `.options` |
+| **`SHIPPED_TOOL_PERMISSIONS` or `SHIPPED_TOOL_APPROVALS` drifting from `config.yaml`** | `test_shipped_tool_permissions_match_config_yaml`, `test_shipped_tool_approvals_match_config_yaml` | Batch 348 (ROADMAP_v3 §109, LC1). `core/doctor.py` compares live tool permissions and approvals against shipped defaults; update `_SHIPPED_DISABLED_TOOLS` / `_SHIPPED_APPROVED_TOOLS` in `config_schema.py` whenever `config.yaml`'s shipped tool tables change |
+| **`/doctor` added to `core/commands.py` (sorts before `/effort`)** | `TestTheWindowSlidesOverTheMatches` in `tests/test_tui.py` | Batch 348 (ROADMAP_v3 §109, LC1). Bare-slash panel tests walk by ordinal, so inserting `/doctor` before `/effort` shifted the window step count by one (`10 -> 11` downs, `9 -> 10` ups) |
+| **`--doctor` added to `main.build_parser()`** | `test_every_flag_has_exactly_one_answer` and `test_the_tui_path_leaves_the_provider_check_to_the_app` in `tests/test_cli.py`, `TestDoctorCli` in `tests/test_doctor.py` | Batch 348 (ROADMAP_v3 §109, LC1/LC6). Placed in `_DATA_COMMANDS` (refused under `--tui` naming `/doctor`); `test_cli.py`'s `startup` fixture stubs `run_doctor_command`. Both `main.run_chat` and `tui.app.run` / `VenastineApp.__init__` gain optional `provider_origin`, `model_origin` and `effort_origin` kwargs (`""` / `None` defaults) so launch provenance travels from `main()` |
+| **195 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 350 (ROADMAP_v3 §104, OC2): `research_claims_per_call` |
+| **A JSON pass over more claims than `research_claims_per_call` makes one call per batch** | `tests/test_claim_batches.py` | Batch 350 (OC2). Passes 3a, 3b, 4, 6a and 6b, at 20 shipped. A test that scripts ONE answer for a pass over more than 20 claims sets `config.RESEARCH_CLAIMS_PER_CALL` to 0, or answers for the claims each call names (`asked()` in that file reads them from the input) |
+| **A stand-in resume point answers `answered` and `pending_batch`** | `TestResumingAScout`, `TestOncePerPoint` and `TestTheWiring` in `test_wanted_sources.py` | Batch 350 (OC11). A `MagicMock` point returns a truthy mock for both, which unpacks to nothing; set `answered.return_value = ([], 0)` and `pending_batch.return_value = None` beside `take_thread.return_value = None` |
+| **The resume point is version 2 and carries `in_progress`** | `TestTheResumePoint` in `test_claim_batches.py` | Batch 350 (OC11). A test comparing a whole `snapshot()` sees the new key, `None` outside a batched pass; a point built by hand with version 1 is still read, and the refusal names "versions 1 and 2" |
+| **A reply that spent the ceiling with no text raises `CutOffAnswer`** | `test_the_cut_with_no_text_is_a_cut_off_answer` | Batch 350 (OC2). Still a `ValueError` with the same words; only a test asserting the exact class sees the subclass |
+| **A batched pass's thread entries carry `claims`, and a half's `halved`** | `test_a_batch_s_thread_names_its_claims`, `test_the_halves_answer_and_the_run_ends_as_an_uncut_one` | Batch 350 (OC11). Only when the pass was batched or halved; within the limit an entry is `{pass, thread_id}` as before, which `TestWithinTheLimitNothingChanges` holds |
+| **`_run_pass_with_json_retry(..., cut_is_handled=False)`** | the cut tests in `test_claim_batches.py` | Batch 350 (OC2). True only from `batched` for a batch it will halve: the `CutOffAnswer` still propagates, with no `pass_failed` event and a pass line saying it `was cut off` |
+| **201 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 351 (ROADMAP_v3 §112, LG1, LG9): the four `lineage_*` keys, and `citations` in each tool table |
+| **33 registered tools: `citations` is in both tool tables** | `test_the_two_tool_tables_are_expanded_AND_listed`, `test_the_authority_rows_are_the_authority_keys` (62 leaves), `test_a_table_is_found_and_explained` ("33 tools"), `test_architecture_states_the_real_registry_counts` (16 of 33 advertised, 14 headless), `test_shipped_tool_permissions_match_config_yaml` | Batch 351 (LG1). Shipped on and ungated, like `arxiv_search`. A test document built by hand needs `citations` in both tables, or validation names the missing key |
+| **`resume.STAGES_BEFORE_LOOP` has `Lineage` between Pass 1 and Pass 2, and `snapshot()` carries `lineage`** | `test_lineage_is_between_pass_1_and_pass_2`, `test_the_record_is_saved_and_restored`, `test_a_point_an_older_build_saved_has_none` | Batch 351 (LG5, LG7). A test that indexes the stage list sees every later stage one further on; a test comparing a whole `snapshot()` sees the new key, `{}` unless the stage ran. A point without it is read as `{}`, so the stage is not run again on resume |
+| **With `scholar_lookup` on, a run asks OpenAlex for lists after Pass 1** | `test_after_pass_1_while_the_lookup_is_on`, `test_nothing_while_the_lookup_is_off`, `test_a_resume_past_it_asks_openalex_nothing` | Batch 351 (LG6). The stage goes through the run's own `ScholarLookup`, so a stand-in `fetch` that counts requests, or refuses a path it does not know, sees `works/{id}` and `works?filter=cites:...` too. It emits a `Lineage` stage event and may end the report with `lineage.HEADING` |
+| **203 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 355 (ROADMAP_v3 §112, LG14): `lineage_group_min_share` and `lineage_group_min_works` |
+| **`lineage.build` takes `group_min_share` and `group_min_works`, and its record is version 2 with `literatures`** | `_build` in `test_lineage.py`, `test_the_caps_come_from_config` | Batch 355 (LG11, LG14). Both are required keywords. A test comparing `record["caps"]` whole sees three more entries, `group_min_surroundings` among them; `literatures` is `None` for a run with no seed |
+| **`literatures` has `bridges`, and the caps have `group_min_side`** | `test_the_caps_come_from_config`, `test_the_stage_records_it_and_asks_nothing_for_it` | Batch 356 (ROADMAP_v3 §112, LG15). A test comparing `record["caps"]` or `record["literatures"]` whole sees them. One group that hangs on a work no longer reads `one connected literature**` in the report, and its trace line does not end at `literature.` |
+| **`lineage.section` is two sections, and is written whenever a run had a seed** | `test_the_section`, `test_it_comes_before_what_the_field_cites`, `test_one_says_what_it_cannot_show` | Batch 355 (LG13). It opens with `LITERATURE_HEADING`; `field_section` is what `section` used to be. A run with `scholar_lookup` on and one known paper now has a section where an empty field list had none |
+| **204 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 357 (ROADMAP_v3 §112, LG18): `lineage_nearby_groups` |
+| **`lineage.build` takes `nearby_groups`, and its record is version 3 with `nearby`** | `_build` in `test_lineage.py`, `test_the_caps_come_from_config`, `test_the_run_settings_record_the_caps` | Batch 357 (LG16, LG18, LG20). A required keyword. A test comparing `record["caps"]` whole sees five more entries, all named `nearby_*`; `nearby` is `None` for a run with no seed or with the key at 0 |
+| **The Lineage stage asks for the references with `SEED_SELECT`, and `SEED_SELECT` and `REFS_SELECT` name `primary_topic`** | `_World` in `test_lineage.py`, `test_it_takes_no_request_of_its_own` | Batch 357 (LG16, LG17). The requests are the same in number and order. A stand-in OpenAlex should answer only the fields `select` names, as `_World` now does, or it hides a field the code forgot to ask for. The `citations` tool asks for its paper with `SEED_SELECT` too |
+| **`lineage.section` is three sections, and `lineage.HEADINGS` names them** | `TestTheLinesInTheReport`, `test_it_sits_between_the_other_two`, `test_no_lineage_section_can_be_missed` | Batch 357 (LG18). `Lines of work around these sources` comes between the other two. `study_grading.APPENDED_HEADINGS` includes all three, so `blind()` cuts a report at the first of them |
+| **A small PDF that unpacks to a large one is refused, or read in proportion** | `TestAPdfTakesMemoryInProportion` | Batch 360 (ROADMAP_v3 §92, PT4): pypdf 7.4.2. Both tests fail on 6.21.4 and one on 7.3.1, so a pin moved back shows there. They bound the peak `tracemalloc` sees at 8 times the unpacked size; 7.4.2 takes 3.4 and 6.21.4 took 24 |
+| **14287 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 2 batch 360 adds to `test_page_text.py` |
+| **What a default research run sends, or how it scores** | `test_a_default_run_is_what_was_recorded` | Batch 375 (ROADMAP_v3 §115, ME4). The failure names the parts that moved. Meant: a `docs/changes/` entry and `scripts/change_ledger.py ship`, with evidence or the owner's exception. Not meant: a side effect to undo. Never edit the recorded value |
+| **A new key in `run_settings.capture`'s limits or source policy** | `test_a_default_run_is_what_was_recorded`, `test_every_setting_a_run_records_is_a_part_or_is_said_not_to_be` | Batch 375 (ME16). It is a part unless `NOT_A_PART` in `test_shipped_run.py` names it, with why at the top of that set |
+| **A file in `docs/changes/` that is not a `<slug>.jsonl` entry** | `test_the_repository_ledger_is_valid` | Batch 375 (ME15). Every file there is read as one, so a note about the folder goes in `docs/CONTRIBUTING.md` |
+| **14914 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 112 batch 375 adds, in `test_change_ledger.py` and `test_shipped_run.py` |
+| **A `measured` line of kind `study` says `graded_by`, and no other kind may** | `test_a_study_says_who_graded_it`, `test_nothing_but_a_study_says_who_graded_it`, `test_the_repository_ledger_is_valid` | Batch 376 (ROADMAP_v3 §115, ME22). `person`, `model` or `both`. A `shipped` line behind a study needs one above it that a person graded some of |
+| **`study.ACTIONS` has `judge`, and `study.SENDS` names the two that make model calls** | `test_what_it_cannot_be_given_with`, `test_what_makes_model_calls_is_not_done_as_the_records_reading` | Batch 376 (ME18). A shell that asks `== "run"` sends `judge` to `study.act`, which refuses it |
+| **`_study_arguments` returns three things, and `_start_study` takes an action and `held_out`** | `TestTheTui` in `test_study.py` | Batch 376 (ME21). The third is `--sample`: `None` when it is not given, and 0, which is refused, when it is not a whole number |
+| **A study's record has `judged`** | `test_a_record_from_before_there_was_a_judge_is_read` | Batch 376 (ME20). A record without it is read as having none, and `STATE_VERSION` is still 1, because an older harness keeps a key it does not know |
+| **`study.save_part` for an action that takes long, `save_state` for one that does not** | `test_a_packet_made_meanwhile_is_kept`, `test_a_packet_made_while_it_grades_is_kept` | Batch 376 (ME20). `run` saves its `cells` and `judge` its `judged` over the record as it is then. Saving all of the record they began with drops a packet made in the meantime, and its key is nowhere else |
+| **`pass_prompt` takes `context`** | `test_it_has_no_tools_and_is_told_of_none` | Batch 376 (ME19). `stream_deep_research_mode` passes one on only when it was given one, so a stand-in for `pass_prompt` sees the arguments it always did |
+| **15080 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 166 batch 376 adds, in `test_study_judge.py`, `test_study.py`, `test_change_ledger.py` and `test_cli.py` |

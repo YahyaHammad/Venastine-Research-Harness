@@ -525,7 +525,7 @@ class TestTheRouteAndTheContainment:
         assert sandbox._route(_profile(), True, BACKEND_CONTAINER) == \
             sandbox.ROUTE_CONTAINER
         assert sandbox._route(_profile(HOST_READ), True, BACKEND_CONTAINER) \
-            == sandbox.ROUTE_HOST_READ
+            == sandbox.ROUTE_CONTAINER
 
     def test_the_unavailable_message_answers_about_ssh_only(self, ssh_off):
         """SS37. Offering the container's install instructions to a call
@@ -565,12 +565,12 @@ class TestNothingIsAutoApproved:
 
     def test_it_still_asks_when_the_fallback_auto_approval_is_on(
             self, ssh_on, monkeypatch):
-        """The hole this step exists above. `auto_approve_fallback` answers
+        """The hole this step exists above. `auto_approve_host_commands` answers
         BEFORE the capability rule, so a synthesized profile tuned to fail
         the last test would still have walked through this one."""
         set_posture(monkeypatch, allow_ssh_backend=True,
                     shell_approval_mode="tiered",
-                    allow_insecure_fallback=True, auto_approve_fallback=True)
+                    allow_host_backend=True, allow_insecure_fallback=True, auto_approve_host_commands=True)
         assert self._asks("pytest -x") is True
         assert self._asks("ls") is True
 
@@ -684,7 +684,7 @@ class TestTheCoercionIsStrict:
         assert declared_backend({"backend": value}) == BACKEND_CONTAINER
 
     def test_an_absent_field_is_the_container(self):
-        assert declared_backend({}) == BACKEND_CONTAINER
+        assert declared_backend({}) is None
 
     def test_a_non_dict_is_the_container(self):
         assert declared_backend(None) == BACKEND_CONTAINER
@@ -969,15 +969,17 @@ class TestTheDeclarationsThatDoNotApply:
         plain = sandbox._ssh_argv("curl https://x")
         assert "--network" not in " ".join(plain)
 
-    def test_the_tool_description_says_so(self):
-        description = shell.ShellParams.model_fields["backend"].description
+    def test_the_tool_description_says_so(self, ssh_on):
+        description = shell.advertised_schema(shell.TOOL_SCHEMA)[
+            "input_schema"]["properties"]["backend"]["description"]
         assert "requires_network" in description
         assert "DIFFERENT MACHINE" in description
 
-    def test_the_tool_description_warns_about_the_local_write(self):
+    def test_the_tool_description_warns_about_the_local_write(self, ssh_on):
         """The trap a model walks into: `write` saves here, the shell runs
         there."""
-        description = shell.ShellParams.model_fields["backend"].description
+        description = shell.advertised_schema(shell.TOOL_SCHEMA)[
+            "input_schema"]["properties"]["backend"]["description"]
         assert "LOCALLY" in description
 
 
@@ -1357,6 +1359,37 @@ class TestAFixInSshLiftsTheQuarantine:
     def _refuse_the_login(self):
         sandbox._note_ssh_auth_failure("Permission denied", True)
         assert sandbox._ssh_auth_rejected
+
+    @pytest.mark.parametrize("answer, old", [
+        (dict(login="a-new-login-password"), HOST),
+        (dict(login=""), HOST), (dict(name="renamed"), HOST)],
+        ids=["typed", "cleared", "renamed"])
+    def test_a_locked_store_refuses_a_save_it_would_be_part_of(
+            self, ssh_on, ssh_secrets, answer, old):
+        """Both shells open it first. A caller that did not would have had
+        the record saved and the secret dropped, or left under a name the
+        next target could take."""
+        import ssh_targets
+
+        before = ssh_targets.load()
+        ssh_secrets.lock()
+        with pytest.raises(ssh_targets.FormRefused, match="is locked"):
+            self._save(self._answer(**answer), old)
+        assert ssh_targets.load().targets == before.targets
+
+    def test_a_locked_store_refuses_a_delete_it_would_be_part_of(
+            self, ssh_on, ssh_secrets):
+        import ssh_targets
+
+        ssh_secrets.lock()
+        with pytest.raises(ssh_targets.TargetsError, match="is locked"):
+            ssh_targets.delete_with_secrets(HOST)
+        assert ssh_targets.load().get(HOST) is not None
+
+    def test_a_save_that_changes_no_secret_needs_no_open_store(
+            self, ssh_on, ssh_secrets):
+        ssh_secrets.lock()
+        assert self._save(self._answer()).name == HOST
 
     def test_replacing_the_login_password_lifts_it(self, ssh_on, ssh_secrets):
         self._refuse_the_login()

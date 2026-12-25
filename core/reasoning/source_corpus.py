@@ -47,6 +47,9 @@ tool results, which the producer-side fix does close.
 THIS MODULE OWNS URL IDENTITY for the pipeline. Two spellings of one arXiv
 paper are one source, and a model that cites `/abs/2005.14165v3` after
 fetching `/abs/2005.14165` must not be told its own citation has no text.
+One source is not one text, though: `arxiv_page` keeps a paper's abstract
+page, PDF and HTML apart for READING, so a run that asks for the PDF is not
+handed the abstract page it read before (ROADMAP_v3 §106, SO9).
 `scholar.py` resolves the same URLs and imports `arxiv_id_from_url` from
 here rather than re-deriving it -- a second copy of "what counts as the
 same paper" is how the corpus and the scholarly lookup come to disagree
@@ -75,7 +78,7 @@ logger = logging.getLogger(__name__)
 #
 # MAX_DOCUMENT_CHARS is what one VERSION of a document may hold, and it is
 # fetch_url's HELD_CHARS, pinned equal by a test (ROADMAP_v3 §106, SO1). It
-# was 20,000, "deliberately well above" a 5,000-character page, against "a
+# was 20,000, "deliberately well above" a page (5,000 characters then), against "a
 # future tool that returns more". §51's paging and §92's whole PDFs were
 # that tool, and the cap bit in normal operation: measured in batch 324, a
 # paper read page by page to its end was held to its first 20,000 of 80,000
@@ -115,11 +118,14 @@ _ARXIV_HOSTS = {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}
 # whose archive prefix contains a SLASH, which is why the id group cannot
 # simply exclude one. A path with any further segment is not an arXiv id.
 _ARXIV_PATH_RE = re.compile(
-    r"^/(?:abs|pdf)/"
+    r"^/(?P<page>abs|pdf|html)/"
     r"(?P<id>(?:[a-z-]+(?:\.[A-Za-z]{2})?/)?[^/?#]+?)"
-    r"(?:v\d+)?(?:\.pdf)?$",
+    r"(?P<version>v\d+)?(?:\.pdf|(?<!\.pdf)/)?$",
     re.IGNORECASE,
 )
+
+#: The page of an arXiv paper that holds its abstract and not the paper.
+_ABSTRACT_PAGE = "abs"
 
 
 @dataclass
@@ -141,6 +147,11 @@ class _Version:
     then read `quote_verified: false`. A model that goes back to a page it
     skipped is reading a paper, not misbehaving.
 
+    `url` is the address this text ANSWERED at, and `pages` the pages of an
+    arXiv paper it is the text of (`arxiv_page`), empty for every other
+    source: one paper is one document, and its abstract page, its PDF and
+    its HTML are different texts of it (SO9).
+
     `whole` is for text that is not paged (a search snippet, an abstract, a
     supplied file): whether it is all of the source. None for a paged
     version, whose spans and `total` answer that.
@@ -156,6 +167,14 @@ class _Version:
     # that answered, the kind, the link list, a PDF's page count. Owned by
     # fetch_url and only carried here.
     meta: dict = field(default_factory=dict)
+    url: str = ""
+    pages: set = field(default_factory=set)
+
+    @property
+    def abstract(self) -> bool:
+        """Whether this is an arXiv paper's abstract page, which is not the
+        paper. By the address that answered, not the one asked for."""
+        return arxiv_page(self.url).startswith(_ABSTRACT_PAGE)
 
     @property
     def held(self) -> int:
@@ -282,7 +301,7 @@ class SourceDocument:
     at.
 
     ROADMAP_v3 §106. `text`, `next_offset`, `total` and `complete` describe
-    the NEWEST version, and are refreshed from `versions` by the corpus
+    the version `main` names, and are refreshed from `versions` by the corpus
     after every change. `versions` holds every version this run read and
     still holds, oldest first; `lost` says one was read and is no longer
     held (more than MAX_VERSIONS, or a corpus bound), so the run does not
@@ -317,13 +336,24 @@ class SourceDocument:
             return [self.text]
         return [version.text() for version in self.versions]
 
+    def main(self) -> _Version:
+        """The version this document's own figures describe: the newest, but
+        never an arXiv abstract page while the paper itself is held (SO9)."""
+        papers = [v for v in self.versions if not v.abstract]
+        return (papers or self.versions)[-1]
+
+    def abstract_only(self) -> bool:
+        """Whether all this run fetched of an arXiv paper is its abstract
+        page (SO9)."""
+        return bool(self.versions) and all(v.abstract for v in self.versions)
+
     def whole(self) -> bool:
         """Whether this run holds ALL of every version of this source it
         read -- the condition for a quote not found in it to mean
         anything (§106, the owner's choice). A search snippet, an
-        abstract, a page cut by a bound, a part never fetched, or a version
-        no longer held is not."""
-        if self.lost or not self.versions:
+        abstract, an arXiv paper's abstract page alone, a page cut by a
+        bound, a part never fetched, or a version no longer held is not."""
+        if self.lost or not self.versions or self.abstract_only():
             return False
         return all(version.complete() for version in self.versions)
 
@@ -341,16 +371,18 @@ class SourceDocument:
         if self.total:
             entry["total_chars"] = self.total
         if len(self.versions) > 1:
-            # §106 (SO3): a page that changed during the run. Each earlier
-            # version is evidence a claim may have been grounded in, so it
-            # is written like the newest one.
+            # §106 (SO3): a page that changed during the run, or another
+            # page of one arXiv paper (SO9). Each other version is evidence
+            # a claim may have been grounded in, so it is written like the
+            # one above.
+            main = self.main()
             entry["earlier_versions"] = [
                 {"sha256": hashlib.sha256(
                     version.text().encode("utf-8")).hexdigest(),
                  "chars": len(version.text()),
                  "retrieved_at": version.retrieved_at,
                  "text": version.text()}
-                for version in self.versions[:-1]]
+                for version in self.versions if version is not main]
         if self.lost:
             entry["versions_not_held"] = True
         return entry
@@ -367,8 +399,10 @@ def arxiv_id_from_url(url: str) -> str | None:
     purpose this pipeline has: the corpus keys on it, and OpenAlex's DOI
     for `2005.14165v3` is `10.48550/arXiv.2005.14165`.
     """
+    if not isinstance(url, str):
+        return None
     try:
-        parts = urlsplit(url)
+        parts = urlsplit(url.strip())
     except ValueError:
         return None
     if parts.hostname is None or parts.hostname.lower() not in _ARXIV_HOSTS:
@@ -377,12 +411,38 @@ def arxiv_id_from_url(url: str) -> str | None:
     return match.group("id") if match else None
 
 
+def arxiv_page(url: str) -> str:
+    """Which page of an arXiv paper `url` names, with the version it asks
+    for (`abs`, `pdfv3`, `html`), or "" when it is not an arXiv paper.
+
+    `normalize_url` says which PAPER an address names, and that is what a
+    citation needs. This says which TEXT, and that is what a reader needs:
+    the abstract page is not the PDF, and v1 is not v3 (ROADMAP_v3 §106,
+    SO9). An address with no version is the newest one's, which nothing
+    here knows the number of, so it is a page of its own."""
+    if not isinstance(url, str) or not arxiv_id_from_url(url):
+        return ""
+    match = _ARXIV_PATH_RE.match(urlsplit(url.strip()).path)
+    return (match.group("page") + (match.group("version") or "")).lower()
+
+
+def paper_url(url: str) -> str:
+    """The address of the paper itself, for an arXiv abstract page: its PDF,
+    in the same version. Any other address as it is."""
+    page = arxiv_page(url)
+    if not page.startswith(_ABSTRACT_PAGE):
+        return url
+    version = page[len(_ABSTRACT_PAGE):]
+    return f"https://arxiv.org/pdf/{arxiv_id_from_url(url)}{version}"
+
+
 def normalize_url(url: str) -> str:
     """The key two spellings of one source have to share.
 
     Case-folds the scheme and host, drops the fragment, drops a default
-    port, drops a bare trailing slash, and collapses every arXiv `abs`/`pdf`
-    spelling onto one canonical `abs` URL. The QUERY IS KEPT: `?id=7` is a
+    port, drops a bare trailing slash, and collapses every arXiv `abs`, `pdf`
+    and `html` spelling onto one canonical `abs` URL. Which of those pages a
+    text came from is `arxiv_page`'s to say. The QUERY IS KEPT: `?id=7` is a
     different page on most sites, and dropping it would merge sources that
     say different things.
 
@@ -474,9 +534,9 @@ class SourceCorpus:
     # when scoring looks one up, and the writing calls that make a file the
     # run's own. The orchestrator sets its `started_at`.
     workspace: WorkspaceFiles = field(default_factory=WorkspaceFiles)
-    # ROADMAP_v3 §106 (SO3). The URL a fetch was asked for -> the key its
-    # text is held under, when a redirect made them differ, so the run's
-    # copy is found by either spelling, as fetch_url's own cache is.
+    # ROADMAP_v3 §106 (SO3). The URL a fetch was asked for -> the URL that
+    # answered, when a redirect made their keys differ, so the run's copy is
+    # found by either spelling, as fetch_url's own cache is.
     aliases: dict = field(default_factory=dict)
     _lock: threading.RLock = field(default_factory=threading.RLock,
                                    repr=False, compare=False)
@@ -557,17 +617,18 @@ class SourceCorpus:
         or a bound). fetch_url says the third in the page it returns."""
         _added, state = self._absorb(
             url=url, start=start, text=text, total=total, more=more,
-            digest=digest, title=title, meta=meta)
+            digest=digest, title=title, meta=meta, requested=requested)
         key = normalize_url(url) if isinstance(url, str) else ""
         asked = normalize_url(requested) if isinstance(requested, str) else ""
         if state and asked and key and asked != key:
             with self._lock:
-                self.aliases[asked] = key
+                self.aliases[asked] = url
         return state
 
     def _absorb(self, url, start: int, text, total: int = 0,
                 more: bool = False, digest: str = "", title: str = "",
-                meta: dict | None = None, retrieved_at=None) -> tuple:
+                meta: dict | None = None, retrieved_at=None,
+                requested: str | None = None) -> tuple:
         """Hold `text` at `start` of `url`'s document: (added, state).
 
         Redacted on entry, as everything this module stores is, though
@@ -578,6 +639,12 @@ class SourceCorpus:
         key = normalize_url(url)
         if not key or not text.strip():
             return 0, ""
+        # SO9: the pages of the paper this text is, by the address that
+        # answered and by the one asked for. Empty when it is not one.
+        pages = {arxiv_page(url)}
+        if requested and normalize_url(requested) == key:
+            pages.add(arxiv_page(requested))
+        pages.discard("")
         clean = redact_output_text(text)
         stamp = retrieved_at or _now()
         with self._lock:
@@ -598,7 +665,8 @@ class SourceCorpus:
                     self.dropped += 1
                     return 0, ""
                 version = _Version(total=total, more=more, digest=digest,
-                                   retrieved_at=stamp, meta=dict(meta or {}))
+                                   retrieved_at=stamp, meta=dict(meta or {}),
+                                   url=url, pages=pages)
                 added = version.add(start, clean, self._room(version))
                 if not added:
                     self.dropped += 1
@@ -613,17 +681,25 @@ class SourceCorpus:
                 return 1, "first"
 
             document = existing
-            version = self._version_for(document, start, clean, digest)
+            # SO9: the versions of the page this text is, not of the paper's
+            # other pages. A PDF read after the abstract page is the first
+            # of its page, and says nothing about whether either changed.
+            before = [held for held in document.versions
+                      if not pages or held.pages & pages]
+            version = self._version_for(document.versions, before, start,
+                                        clean, digest)
             state = "same"
             if version is None:
-                version = _Version(retrieved_at=stamp)
+                version = _Version(retrieved_at=stamp, url=url)
                 document.versions.append(version)
-                state = "changed"
-                if len(document.versions) > MAX_VERSIONS:
+                state = "changed" if before else "first"
+                if len(before) >= MAX_VERSIONS:
                     # The first version stays, because it is what the
                     # earliest passes grounded on; the one after it goes.
-                    del document.versions[1]
+                    document.versions = [held for held in document.versions
+                                         if held is not before[1]]
                     document.lost = True
+            version.pages |= pages
             wanted = len(clean) - sum(
                 len(text) for text in _held_within(version, start,
                                                    start + len(clean)))
@@ -645,18 +721,24 @@ class SourceCorpus:
             self._refresh(document)
             return (1 if added else 0), state
 
-    def _version_for(self, document, start: int, text: str, digest: str):
+    @staticmethod
+    def _version_for(held: list, before: list, start: int, text: str,
+                     digest: str):
         """The held version `text` at `start` belongs to, or None for a new
-        one: the newest that agrees, then any earlier one that holds part
-        of it and agrees (a page of the first version read by one pass after
-        another fetched the second)."""
-        newest = document.versions[-1]
-        if newest.agrees(start, text, digest):
-            return newest
+        one. Of `before`, the versions of the same page: the newest that
+        agrees, then any earlier one that holds part of it and agrees (a page
+        of the first version read by one pass after another fetched the
+        second). Then any version of `held` with the same whole-document
+        digest: `/pdf/X` and `/pdf/Xv2` are one text while v2 is the newest."""
+        if before and before[-1].agrees(start, text, digest):
+            return before[-1]
         end = start + len(text)
-        for version in reversed(document.versions[:-1]):
+        for version in reversed(before[:-1]):
             if _held_within(version, start, end) and version.agrees(
                     start, text, digest):
+                return version
+        for version in reversed(held):
+            if digest and version.digest == digest:
                 return version
         return None
 
@@ -669,12 +751,12 @@ class SourceCorpus:
 
     @staticmethod
     def _refresh(document) -> None:
-        """The newest version's figures, onto the document."""
-        newest = document.versions[-1]
-        document.text = newest.text()
-        document.next_offset = newest.end
-        document.total = newest.total
-        document.complete = newest.complete()
+        """The figures of the version `main` names, onto the document."""
+        main = document.main()
+        document.text = main.text()
+        document.next_offset = main.end
+        document.total = main.total
+        document.complete = main.complete()
 
     def copy_at(self, url: str, offset: int):
         """ROADMAP_v3 §106 (SO3). The part of this run's copy of `url` that a
@@ -682,16 +764,24 @@ class SourceCorpus:
         no fetched copy of it there -- and fetch_url then fetches.
 
         The NEWEST version: a page that changed was fetched again on
-        purpose, and the copy a later pass reads is what it found. Past the
+        purpose, and the copy a later pass reads is what it found. Of an
+        arXiv paper, the newest of the page `url` names (SO9): asking for
+        the PDF after the abstract page is not asking for it again. Past the
         end of a document whose length is known, the answer is known too,
         and the copy says so with no text."""
         key = normalize_url(url) if isinstance(url, str) else ""
         with self._lock:
-            document = self.documents.get(key) or self.documents.get(
-                self.aliases.get(key, ""))
+            document = self.documents.get(key)
+            if document is None and key in self.aliases:
+                url = self.aliases[key]
+                document = self.documents.get(normalize_url(url))
             if document is None or document.tool != "fetch_url":
                 return None
-            version = document.versions[-1]
+            page = arxiv_page(url)
+            version = next((held for held in reversed(document.versions)
+                            if not page or page in held.pages), None)
+            if version is None:
+                return None
             part = version.covering(offset)
             if part is None:
                 if not (version.total and offset >= version.total
@@ -699,7 +789,7 @@ class SourceCorpus:
                     return None
                 part = (offset, "")
             return HeldCopy(
-                url=version.meta.get("url") or document.url,
+                url=version.meta.get("url") or version.url or document.url,
                 start=part[0], text=part[1],
                 total=version.total or version.end, more=version.more,
                 digest=version.digest, title=document.title,
@@ -814,7 +904,8 @@ class SourceCorpus:
             return
         url = params.get("url")
         key = normalize_url(url) if isinstance(url, str) else ""
-        if key:
+        # SO9: an arXiv abstract page that answered is not the paper.
+        if key and not arxiv_page(url).startswith(_ABSTRACT_PAGE):
             self.resolved.add(key)
 
     def add_supplied(self, name: str, text: str,
@@ -825,8 +916,8 @@ class SourceCorpus:
 
         `url` is the address the file was matched to (WT8): the same text is
         held under it too, so a claim citing that address is checked against
-        the user's copy, replacing a search snippet or an abstract but never
-        a page a fetch read.
+        the user's copy, replacing a search snippet, an abstract or an arXiv
+        paper's abstract page but never a source a fetch read.
 
         `whole` (§106): the harness held all of the file, so a quote not
         found in it means what it means for a whole fetched page."""
@@ -839,8 +930,9 @@ class SourceCorpus:
             return added
         with self._lock:
             current = self.documents.get(key)
-            if current is not None and current.tool not in (
-                    "web_search", "arxiv_search"):
+            if (current is not None
+                    and current.tool not in ("web_search", "arxiv_search")
+                    and not current.abstract_only()):
                 return added
             if current is None and len(self.documents) >= MAX_DOCUMENTS:
                 self.dropped += 1
@@ -856,13 +948,42 @@ class SourceCorpus:
 
     def reading(self, url: str) -> str:
         """How much of `url` this run read: "full", "snippet" (a search
-        result's), "abstract" (arXiv's), or "none"."""
+        result's), "abstract" (arXiv's, from its search or from a paper's
+        abstract page), or "none"."""
         key = normalize_url(url) if isinstance(url, str) else ""
         document = self.documents.get(key)
         if document is None:
+            # Asked for here and answered at another address.
+            document = self.documents.get(
+                normalize_url(self.aliases.get(key, "")))
+        if document is None:
             return "full" if key in self.resolved else "none"
+        if document.abstract_only():
+            return "abstract"
         return {"web_search": "snippet",
                 "arxiv_search": "abstract"}.get(document.tool, "full")
+
+    def retry_url(self, url: str) -> str:
+        """The address to fetch on a retry of `url` (SO9): its PDF when
+        `url` is an arXiv abstract page, or when an earlier fetch of `url`
+        (e.g. a DOI or `/html/` link) answered with an arXiv abstract page."""
+        target = paper_url(url)
+        if target != url:
+            return target
+        key = normalize_url(url) if isinstance(url, str) else ""
+        with self._lock:
+            alias = self.aliases.get(key)
+            if alias:
+                resolved = paper_url(alias)
+                if resolved != alias:
+                    return resolved
+            document = self.documents.get(key)
+            if document is not None and document.abstract_only():
+                answered = document.main().url
+                resolved = paper_url(answered)
+                if resolved != answered:
+                    return resolved
+        return url
 
     # -- read ------------------------------------------------------------
 

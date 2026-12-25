@@ -109,7 +109,7 @@ class TestTheCatalogueCoversTheFile:
 
         names = set(rows)
         tools = list(config_schema.ToolPermissionsModel.model_fields)
-        assert len(tools) == 32
+        assert len(tools) == 33
         for tool in tools:
             assert f"tool_permissions.{tool}" in names
             if tool in APPROVAL_BY_SHELL_MODE:
@@ -139,8 +139,8 @@ class TestTheCatalogueCoversTheFile:
         marked = {row.name for row in config_edit.catalogue() if row.authority}
         expected = set(config_schema.HARNESS_AUTHORITY_KEYS)
         leaves = {name for name in marked if "." in name}
-        assert len(leaves) == 60, (
-            "tool_permissions holds all 32 tools and tool_approvals holds "
+        assert len(leaves) == 62, (
+            "tool_permissions holds all 33 tools and tool_approvals holds "
             "all but the four whose approval lives solely in "
             "shell_approval_mode")
         assert marked - leaves == expected
@@ -336,10 +336,20 @@ class TestTheRoundTripIsLossless:
         # §107, OA2). 188 since batch 327: `preset` (ROADMAP_v3 §141, CP3).
         # 190 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 191 since batch 331:
-        # `file_hook_write` (ROADMAP_v3 §143, HK2).
-        # 194 with ROADMAP_v4 §166's `plugins_enabled`, `plugin_marketplace`
+        # `file_hook_write` (ROADMAP_v3 §143, HK2). 192:
+        # `allow_unisolated_host_commands`. 201 since batch 351: ROADMAP_v3
+        # §112's four `lineage_*` keys and `citations` in each tool table.
+        # 203 since batch 355: `lineage_group_min_share` and
+        # `lineage_group_min_works` (§112, LG14). 204 since batch 357:
+        # `lineage_nearby_groups` (§112, LG18). 205 since batch 365:
+        # `synthesis_outline` (§110, AD4). 207 since batch 368:
+        # `plan_wider_queries` and `completeness_lineage` (§112, LG21). 208
+        # since batch 370: `read_whole_sources` (§116, QA3). 209 since batch
+        # 372: `read_pages_together` (§106, SO8). 210 since batch 374:
+        # `recheck_conclusions` (§111, DG11).
+        # 213 with ROADMAP_v4 §166's `plugins_enabled`, `plugin_marketplace`
         # and `plugin_tool_isolation` (PN10, PN11, PN25).
-        assert touched == 194, f"{touched} settable scalars, expected 194"
+        assert touched == 213, f"{touched} settable scalars, expected 213"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -370,7 +380,7 @@ class TestTheRoundTripIsLossless:
         target = _copy_config(tmp_path, monkeypatch)
         text = _read(target)
         open(target, "w", encoding="utf-8", newline="").write(
-            text.replace("\n", "\r\n"))
+            text.replace("\r\n", "\n").replace("\n", "\r\n"))
 
         proposal = config_edit.propose("max_tokens", 18000)
         assert proposal.newline == "\r\n"
@@ -456,7 +466,7 @@ class TestTheTablesCanBeAskedAbout:
     def test_a_table_is_found_and_explained(self):
         row = config_edit.find("tool_permissions")
         assert row is not None
-        assert "32 tools" in row.values
+        assert "33 tools" in row.values
         lines = " ".join(config_edit.explain("tool_permissions"))
         assert "not a key" not in lines
         assert "AUTHORITY" in lines
@@ -532,7 +542,7 @@ class TestAChangeIsValidatedBeforeItIsWritten:
         target = _copy_config(tmp_path, monkeypatch)
         text = _read(target)
         open(target, "w", encoding="utf-8", newline="").write(
-            text.replace("max_iterations: 100", "max_iterations: 0"))
+            text.replace("max_iterations: 250", "max_iterations: 0"))
         with pytest.raises(ValueError, match="max_iterations"):
             config_edit.propose("max_tokens", 18000)
 
@@ -696,7 +706,7 @@ class TestTheFileAndTheSessionAreTwoThings:
                    for row in config_edit.pending_changes()}
         assert pending == {
             "max_tokens": (32000, 18000),
-            "max_iterations": (100, 60),
+            "max_iterations": (250, 60),
             "tool_approvals.read": (False, True)}
         # And the document still validates as a whole, which is what makes
         # one restart at the end safe rather than hopeful.
@@ -1105,6 +1115,29 @@ class TestTheRelaunch:
             self._request(thread_id="t"),
             ["main.py", "--tui", "--ref", "a", "--ref=b", "--effort", "low"])[2:]
         assert rest == ["--tui", "--effort", "low", "--thread", "t"]
+
+    @pytest.mark.parametrize("typed", [
+        ["--preset", "permissive"], ["--preset=permissive"],
+        ["--pres", "permissive"], ["--trust-project"], ["--trust"],
+        ["--preset", "permissive", "--trust-project"]],
+        ids=" ".join)
+    def test_what_the_first_launch_settled_is_not_asked_again(self, typed):
+        """The preset is in config.yaml, which the restart is there to read
+        again, and the grant is in the trust store. Both spellings argparse
+        takes: `--flag=value`, and a flag cut short."""
+        rest = main.relaunch_argv(
+            self._request(thread_id="t"),
+            ["main.py", "--tui", *typed, "--effort", "low"])[2:]
+        assert rest == ["--tui", "--effort", "low", "--thread", "t"]
+
+    def test_a_value_or_a_longer_flag_is_not_taken_for_one(self):
+        """`--project-config` shares a beginning with nothing dropped, and
+        `--p` is no flag argparse would take."""
+        rest = main.relaunch_argv(
+            self._request(), ["main.py", "--tui", "--effort", "high"])[2:]
+        assert rest == ["--tui", "--effort", "high"]
+        assert main._drop_flag(["--p", "x", "--project-config"],
+                               "--preset") == ["--p", "x", "--project-config"]
 
     def test_windows_waits_rather_than_orphaning_the_terminal(self,
                                                               mocker):

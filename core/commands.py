@@ -101,6 +101,10 @@ _SPECS = (
                 absent={CLI: _IN_THE_TUI}),
     CommandSpec("disconnect", "remove a provider's key, or sign out of one",
                 "[name [--forget]]", absent={CLI: _IN_THE_TUI}),
+    # ROADMAP_v3 §109 (LC1): both shells, read-only view of the resolved
+    # launch, posture, provider flags, tool permissions and sandbox. 47
+    # characters with its name, inside the slash panel's 50 at 80x24.
+    CommandSpec("doctor", "show resolved launch, posture and tools"),
     CommandSpec("effort", "switch reasoning effort", "[level|auto]"),
     CommandSpec("embedder", "choose the model that scores source similarity",
                 "[[PROVIDER] name|off]", absent={CLI: _IN_THE_TUI}),
@@ -156,8 +160,8 @@ _SPECS = (
                 "<run-id> <run-id> [...]|--settings <run-id>"
                 "|--sweep [run-id ...]|--models"
                 # ROADMAP_v3 §115 (ME3).
-                "|--study <run|status|packet|grades|results> <case-file> "
-                "[grades.csv] [--held-out]|--help",
+                "|--study <run|status|judge|packet|grades|results> <case-file> "
+                "[grades.csv] [--held-out] [--sample N]|--help",
                 absent={CLI: 'not yet; run venastine --mode research '
                              '"<query>".'}),
     CommandSpec("resume", "resume a thread by id, even an old one",

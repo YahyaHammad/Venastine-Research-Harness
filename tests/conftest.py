@@ -9,6 +9,8 @@ This file provides helpers and per-test isolation, not import-time
 behavior.
 """
 
+import asyncio
+import functools
 import ipaddress
 import itertools
 import json
@@ -55,6 +57,43 @@ def linux_plugin_runtime() -> str:
         if live.name != sandbox.DOCKER or not live.linux:
             pytest.skip("needs a Docker daemon running Linux containers")
     return runtime
+
+# ---------------------------------------------------------------------------
+# ---- An event loop that does not run its timers early (batch 359) --------
+# ---------------------------------------------------------------------------
+
+def _give_event_loops_a_fine_clock() -> None:
+    """Where the event loop's clock is coarse, use the one 3.13 uses.
+
+    asyncio runs a timer that is due within one step of its clock, and
+    before Python 3.13 that clock is `time.monotonic()`, which steps in
+    15.6 ms on Windows. So on a loop with work to do, a 20 ms sleep lasted
+    6 to 17 ms on 3.11 (100 of 100 were short) and 20 on 3.13. `pilot.pause()`
+    IS a 20 ms sleep, so on Windows with 3.11 it could end before the layout or
+    the scroll a test went on to read. Three tests failed in about one run in
+    eight, on main as well, and in none of 27 with this and nothing else
+    changed.
+
+    The product is not given this: a timer 15 ms early harms nothing there.
+    It does nothing on Linux, macOS or 3.13. DELETE IT when the oldest
+    Python supported is 3.13.
+    """
+    if time.get_clock_info("monotonic").resolution < 0.001:
+        return
+    loop, clock = asyncio.BaseEventLoop, time.perf_counter
+    original = loop.__init__
+
+    @functools.wraps(original)
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self._clock_resolution = time.get_clock_info("perf_counter").resolution
+
+    loop.__init__ = init
+    loop.time = lambda self: clock()
+
+
+_give_event_loops_a_fine_clock()
+
 
 # ---------------------------------------------------------------------------
 # ---- Generator draining (ROADMAP_v2 §22) ---------------------------------
@@ -599,6 +638,7 @@ def clear_client_cache():
     core.client._effort_levels_cache.clear()
     core.client._effort_drops_said.clear()
     core.client._output_ceilings.clear()
+    core.client._wants_every_reasoning.clear()
     # §21's session overrides are module state too, and the order
     # dependency they would otherwise create is the same one
     # _context_window_warned's fixture exists for: a test that sets a
@@ -620,6 +660,7 @@ def clear_client_cache():
     core.client._effort_levels_cache.clear()
     core.client._effort_drops_said.clear()
     core.client._output_ceilings.clear()
+    core.client._wants_every_reasoning.clear()
     core.session.clear()
     credentials.clear_session_providers()
 

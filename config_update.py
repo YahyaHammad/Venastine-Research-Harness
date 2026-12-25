@@ -262,6 +262,17 @@ class Report:
             out.append(f"  dropped : {len(self.dropped)}")
             for name, value, why in self.dropped:
                 out.append(f"    {name} = {_short(value)}   ({why})")
+        # Earlier releases authorized only fallback. Never copy a former
+        # auto-approval or environment permission into a broader grant.
+        if (any(name in ("auto_approve_sandbox_fallback",
+                         "allow_unisolated_sandbox_fallback") for name, _, _ in self.dropped)
+                or ("allow_host_backend" in self.added and
+                    "allow_insecure_sandbox_fallback" in authority)):
+            out.append("  Host commands can access your files and network. "
+                       "Review allow_host_backend, auto_approve_host_commands "
+                       "and allow_unisolated_host_commands in config.yaml. "
+                       "Old fallback permissions do not grant these settings. "
+                       "WSL auto-approval now requires auto_approve_wsl_commands.")
         if self.preset_filled:
             out.append(f"  preset  : {len(self.preset_filled)} new "
                        f"setting(s) set as the {self.preset_base} preset "
@@ -753,7 +764,7 @@ def _merge_into(state: str, live: str, was: str, now: str,
     #     whole or not at all.
     # Batch 86's rule stands inside this one: nothing is recorded until the
     # write it describes has happened.
-    if kept:
+    if kept or preset_filled:
         import config_edit
         config_edit.write(text, newline, expected=base)
 

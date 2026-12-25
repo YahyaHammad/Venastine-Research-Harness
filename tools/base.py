@@ -152,6 +152,15 @@ def invalid_params(tool_name: str, model, params) -> Optional[str]:
     return None
 
 
+@dataclass(frozen=True)
+class ApprovalPrompt:
+    """Only text goes to the UI. A tool can retain the facts behind that
+    text for its handler to verify after the person answers."""
+
+    text: str | None
+    scope: object = None
+
+
 @dataclass
 class ToolSpec:
     name: str  # Tool name
@@ -239,12 +248,12 @@ class ToolSpec:
     # reaching it unprepared meets the tool's own refusal instead.
     prepare: Optional[Callable[[dict, object, object], Optional[str]]] = None
     # Optional extra text shown in the approval prompt, above the params.
-    # Signature: (params, context) -> str. Lets a tool explain what
+    # Signature: (params, context) -> str or ApprovalPrompt. Lets a tool explain what
     # approving actually authorises when the params alone don't say --
     # spawn_subagent uses it to list the tools the subagent would then be
     # able to run without asking again. Keeps that knowledge in the tool
     # instead of teaching the TUI about agents.
-    approval_notice: Optional[Callable[[dict, object], str]] = None
+    approval_notice: Optional[Callable[[dict, object], str | ApprovalPrompt]] = None
     # ROADMAP_v2 §25 (R13). One of GRANT_ANYWHERE / GRANT_SIGNOFF_ONLY /
     # GRANT_NEVER, above.
     #

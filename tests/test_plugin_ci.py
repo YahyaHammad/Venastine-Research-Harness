@@ -1408,10 +1408,10 @@ class TestWhereTheReviewRuns:
             "utf-8")
         pins = [line for line in lock.splitlines()
                 if line and not line.startswith((" ", "#"))]
-        assert pins == ["pyyaml==6.0.3 \\"]
+        assert pins == ["pyyaml==6.0.5 \\"]
         assert lock.count("--hash=sha256:") >= 1
         core = (ROOT / "requirements.txt").read_text("utf-8").lower()
-        assert "pyyaml==6.0.3" in core
+        assert "pyyaml==6.0.5" in core
 
 
 class TestTheReleaseLooksSinceTheLastOne:

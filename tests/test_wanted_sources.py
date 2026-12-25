@@ -1017,6 +1017,8 @@ class TestOncePerPoint:
         point.pass1_threads = []
         point.notes = []
         point.take_thread.return_value = None
+        point.answered.return_value = ([], 0)
+        point.pending_batch.return_value = None
         mocker.patch("core.reasoning.resume.prepare", return_value=point)
         mocker.patch("core.reasoning.resume.rebuild_corpus", return_value=(0, 0))
         mocker.patch("core.reasoning.resume.describe", return_value="Resuming.")
@@ -1056,7 +1058,7 @@ class TestTheResumePoint:
              "content": str({"url": "https://pub.example/b",
                              "content": "the text of b " * 4})},
         ]
-        mocker.patch.object(resume, "_rows", return_value=rows)
+        mocker.patch.object(resume, "thread_rows", return_value=rows)
         mocker.patch("storage.tool_result_times", return_value={})
         corpus = SourceCorpus()
         resume.rebuild_corpus(corpus, [{"pass": "Pass 1", "thread_id": str(thread)}])
@@ -1086,6 +1088,22 @@ class TestTheResumePoint:
         assert corpus.reading("supplied/kept.txt") == "full"
         assert any("edited.txt in supplied/ changed or went missing" in line
                    for line in run.trace)
+
+    def test_a_branch_reads_them_from_the_run_they_were_given_to(
+            self, tmp_path, monkeypatch):
+        from core.reasoning import orchestrator
+        monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+        parent, run = uuid4(), PipelineRun(user_query="q")
+        run.run_id = uuid4()
+        folder = ws.prepare_folder(parent)
+        with open(os.path.join(folder, "kept.txt"), "w") as handle:
+            handle.write("this one is left unchanged")
+        found, _ = ws.load_supplied(folder, {})
+        run.source_asks = [{"point": "Pass 1",
+                            "supplied": [d.artifact() for d in found]}]
+        authorization = orchestrator._restore_supplied(
+            run, SourceCorpus(), None, folder_of=str(parent))
+        assert list(authorization.supplied) == ["kept.txt"]
 
     def test_nothing_recorded_nothing_restored(self):
         from core.reasoning import orchestrator
@@ -1460,6 +1478,8 @@ class TestTheWiring:
         point.pass1_threads = []
         point.notes = []
         point.take_thread.return_value = None
+        point.answered.return_value = ([], 0)
+        point.pending_batch.return_value = None
         mocker.patch("core.reasoning.resume.prepare", return_value=point)
         mocker.patch("core.reasoning.resume.rebuild_corpus", return_value=(0, 0))
         mocker.patch("core.reasoning.resume.describe", return_value="Resuming.")
@@ -1490,6 +1510,8 @@ class TestTheWiring:
         point.pass1_threads = []
         point.notes = []
         point.take_thread.return_value = None
+        point.answered.return_value = ([], 0)
+        point.pending_batch.return_value = None
         mocker.patch("core.reasoning.resume.prepare", return_value=point)
         mocker.patch("core.reasoning.resume.rebuild_corpus", return_value=(0, 0))
         mocker.patch("core.reasoning.resume.describe", return_value="Resuming.")
@@ -1528,7 +1550,7 @@ class TestTheWiring:
              "content": str({"url": "https://pub.example/article",
                              "content": "the article's text " * 4})},
         ]
-        mocker.patch.object(resume, "_rows", return_value=rows)
+        mocker.patch.object(resume, "thread_rows", return_value=rows)
         mocker.patch("storage.tool_result_times", return_value={})
         corpus = SourceCorpus()
         resume.rebuild_corpus(corpus, [{"pass": "Pass 1",
@@ -2225,6 +2247,8 @@ class TestResumingAScout:
         point.pass1_threads = []
         point.notes = []
         point.take_thread.return_value = None
+        point.answered.return_value = ([], 0)
+        point.pending_batch.return_value = None
         mocker.patch("core.reasoning.resume.prepare", return_value=point)
 
         def rebuild(corpus, threads):

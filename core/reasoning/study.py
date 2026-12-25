@@ -3,9 +3,10 @@ core/reasoning/study.py
 
 A study (ROADMAP_v3 §115, ME3): a case set the user writes, each case run
 under named arms and graded blind by an expert. This module is the case
-file and the study's own record. `study_run` runs the cells and
+file and the study's own record. `study_run` runs the cells,
 `study_grading` makes the grading packet, reads the grades back and
-reports.
+reports, and `study_judge` has a model the case file names grade the
+answers too (ME18-ME21).
 
 THE CASE FILE IS THE USER'S, kept outside the repository (the owner's
 choice): the researcher's questions and a referee's criteria are theirs.
@@ -23,6 +24,21 @@ stored like any other; `agent` is one agent loop with the same model,
 effort and research tools, capped at the tokens that case's pipeline run
 spent; `agent-pushed`, off unless a case file names it, is asked to check
 and improve its answer until the next round would not fit in that budget.
+
+THE KNOCK-OUT ARMS (ME5-ME9), each off unless a case file names it, are the
+pipeline with one model pass removed: a stored research run too, branched
+from the case's pipeline run where that run kept a save point before the
+pass (core/reasoning/knockout.py). A pipeline cell keeps those points in
+`<stem>.study/points/<case>.json`, whatever arms the file names, so an arm
+added to the case file later can still branch.
+
+THE TRIAL ARMS (ME10-ME14), off the same way, are the pipeline with one proposed
+change added (core/reasoning/trial_arms.py), run and branched as a knock-out
+is. Two of them can have nothing to change in a case: `with-lineage` where the
+pipeline run has no citation lineage, and `with-rechecked-conclusions` where no
+conclusion of the run rests on a weak claim (§111 DG14). The cell is then
+`not_applicable` (ME14), which is an outcome and not a gap: the case is graded
+without that arm rather than waiting for a cell that can never run.
 """
 
 from __future__ import annotations
@@ -39,12 +55,20 @@ from pathlib import Path
 
 import yaml
 
+from core.reasoning import knockout, trial_arms
+
 PIPELINE = "pipeline"
 AGENT = "agent"
 AGENT_PUSHED = "agent-pushed"
 #: Every arm, in the order a case's cells run: the pipeline first, because
-#: the agent arms are matched to its spend.
-ARMS = (PIPELINE, AGENT, AGENT_PUSHED)
+#: the agent arms are matched to its spend and the knock-out and trial arms
+#: branch from its run (ROADMAP_v3 §115, ME5, ME6, ME10).
+ARMS = (PIPELINE, AGENT, AGENT_PUSHED) + knockout.ARMS + trial_arms.ARMS
+#: The arms whose cell is a stored research run, read back for its report
+#: and its spend; every other arm's cell holds its own answer.
+RUN_ARMS = (PIPELINE,) + knockout.ARMS + trial_arms.ARMS
+#: A cell's status when its arm has nothing to change in that case (ME14).
+NOT_APPLICABLE = "not_applicable"
 #: The arms a case file that names none runs (the owner: pushed-to-spend
 #: is available and off by default).
 DEFAULT_ARMS = (PIPELINE, AGENT)
@@ -59,7 +83,8 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 #: The grades file's own columns, which a rubric question cannot be named.
 RESERVED_COLUMNS = ("code", "case", "note")
 
-_TOP_KEYS = ("name", "arms", "rubric", "cases")
+_TOP_KEYS = ("name", "arms", "rubric", "judge", "cases")
+_JUDGE_KEYS = ("provider", "model", "effort")
 _CASE_KEYS = ("id", "question", "criteria", "held_out")
 _RUBRIC_KEYS = ("id", "question", "scale")
 
@@ -112,12 +137,27 @@ class Case:
 
 
 @dataclass(frozen=True)
+class Judge:
+    """The model a case file names to grade its answers (ME18). `effort`
+    None sends none, and the model's own default applies."""
+
+    provider: str
+    model: str
+    effort: str | None = None
+
+    def __str__(self) -> str:
+        return (f"{self.provider} {self.model}"
+                + (f", effort {self.effort}" if self.effort else ""))
+
+
+@dataclass(frozen=True)
 class Study:
     path: Path
     name: str
     arms: tuple
     rubric: tuple
     cases: tuple
+    judge: Judge | None = None
 
     @property
     def folder(self) -> Path:
@@ -163,7 +203,8 @@ def load(path) -> Study:
     return Study(path=path.resolve(), name=name.strip(),
                  arms=_arms(data.get("arms")),
                  rubric=_rubric(data.get("rubric")),
-                 cases=_cases(data.get("cases")))
+                 cases=_cases(data.get("cases")),
+                 judge=_judge(data.get("judge")))
 
 
 def _known_keys(data: dict, allowed, where: str) -> None:
@@ -187,8 +228,9 @@ def _arms(value) -> tuple:
         raise StudyError("`arms` names an arm twice.")
     if PIPELINE not in value:
         raise StudyError(
-            "The agent arms are matched to the tokens the case's pipeline "
-            "run spent, so `arms` must include pipeline.")
+            "Every other arm is matched to the case's pipeline run -- an agent "
+            "arm to the tokens it spent, a knock-out or trial arm to the run "
+            "it branches from -- so `arms` must include pipeline.")
     return tuple(arm for arm in ARMS if arm in value)
 
 
@@ -217,6 +259,26 @@ def _rubric(value) -> tuple:
         items.append(RubricItem(item_id, question.strip(),
                                 _scale(entry.get("scale"), f"{where} ({item_id})")))
     return tuple(items)
+
+
+def _judge(value) -> Judge | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise StudyError("`judge` must be a mapping with provider and model.")
+    _known_keys(value, _JUDGE_KEYS, "`judge`")
+    given = {}
+    for key in _JUDGE_KEYS:
+        text = value.get(key)
+        if text is None and key == "effort":
+            continue
+        if not isinstance(text, str) or not text.strip():
+            raise StudyError(f"`judge` needs a `{key}`, as some text.")
+        given[key] = text.strip()
+    if given.get("effort") == "auto":
+        # What --effort calls it too: send none.
+        del given["effort"]
+    return Judge(**given)
 
 
 def _scale(value, where: str) -> tuple:
@@ -315,7 +377,7 @@ def state_path(study: Study) -> Path:
 
 def empty_state() -> dict:
     return {"version": STATE_VERSION, "cells": {}, "packets": [],
-            "held_out_shown": []}
+            "judged": {}, "held_out_shown": []}
 
 
 def cell_key(case_id: str, arm: str) -> str:
@@ -348,6 +410,9 @@ def load_state(study: Study) -> dict:
         raise StudyError(
             f"The study record {path} was written by another version of the "
             "harness, and is left as it is.")
+    # A record from before there was a judge has no grades by one (ME20). An
+    # older harness keeps the key as it finds it, so the number stands.
+    data.setdefault("judged", {})
     for key, empty in empty_state().items():
         if not isinstance(data.get(key), type(empty)):
             raise StudyError(f"The study record {path} has no readable {key!r}.")
@@ -382,6 +447,75 @@ def save_state(study: Study, state: dict) -> None:
         raise
 
 
+def save_part(study: Study, state: dict, part: str) -> None:
+    """Save `state`'s `part` over the record as it is now, for the actions
+    that take hours: `run` changes the cells and `judge` its grades, and a
+    packet made or grades read in the meantime are in the record and not in
+    `state`. Saving all of it would drop them, and with a packet the only key
+    from its codes to the arms. `state` takes the rest from the record, so it
+    is as current as what was saved."""
+    now = load_state(study)
+    now[part] = state[part]
+    save_state(study, now)
+    state.update(now)
+
+
+def points_path(study: Study, case_id: str) -> Path:
+    """Where a case's pipeline cell keeps its save points (ME6). A case id
+    is already a safe name for a file: `_ID` admits nothing else."""
+    return study.folder / "points" / f"{case_id}.json"
+
+
+def keep_point(study: Study, case_id: str, stage: str, point: dict) -> None:
+    """Keep the save point a case's pipeline run reached `stage` with
+    (ROADMAP_v3 §115, ME6), for a study's arm to branch from. The file
+    holds one run's points: a point from another run -- the cell started
+    again -- replaces them. Written whole, as the record is."""
+    path = points_path(study, case_id)
+    run_id = str(point.get("run_id") or "")
+    kept = _read_points(path)
+    if kept.get("run_id") != run_id:
+        kept = {"run_id": run_id, "points": {}}
+    kept["points"][stage] = point
+    _write_whole(path, kept)
+
+
+def kept_points(study: Study, case_id: str, run_id) -> dict:
+    """{stage: point} the case's pipeline run `run_id` kept, or {} --
+    none kept, or kept by another run."""
+    kept = _read_points(points_path(study, case_id))
+    if kept.get("run_id") != str(run_id):
+        return {}
+    return kept["points"]
+
+
+def _read_points(path: Path) -> dict:
+    """A points file, or an empty one when it is missing or unreadable:
+    an arm without a point is a fresh run, which says so."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if (not isinstance(data, dict) or not isinstance(data.get("run_id"), str)
+            or not isinstance(data.get("points"), dict)):
+        return {}
+    return data
+
+
+def _write_whole(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(
+        "w", dir=path.parent, prefix=f"{path.stem}.", suffix=".tmp",
+        delete=False, encoding="utf-8")
+    try:
+        with handle:
+            json.dump(data, handle, ensure_ascii=False)
+        os.replace(handle.name, path)
+    except BaseException:
+        Path(handle.name).unlink(missing_ok=True)
+        raise
+
+
 def cell(state: dict, case_id: str, arm: str) -> dict | None:
     found = state["cells"].get(cell_key(case_id, arm))
     return found if isinstance(found, dict) else None
@@ -392,11 +526,27 @@ def is_complete(state: dict, case_id: str, arm: str) -> bool:
     return found is not None and found.get("status") == "complete"
 
 
+def not_applicable(state: dict, case_id: str, arm: str) -> bool:
+    """Whether `arm` was found to have nothing to change in this case (ME14):
+    a fact about the pipeline run it is matched to, so it is asked again
+    when that case has another one."""
+    found = cell(state, case_id, arm)
+    parent = cell(state, case_id, PIPELINE) or {}
+    return (found is not None and found.get("status") == NOT_APPLICABLE
+            and found.get("pipeline_run") == parent.get("run_id"))
+
+
+def is_settled(state: dict, case_id: str, arm: str) -> bool:
+    """Whether a cell has nothing left to run: complete, or not applicable."""
+    return (is_complete(state, case_id, arm)
+            or not_applicable(state, case_id, arm))
+
+
 def missing_cells(study: Study, state: dict) -> list:
-    """[(case, arm)] not yet complete, case by case, each case's pipeline
-    first."""
+    """[(case, arm)] with something left to run, case by case, each case's
+    pipeline first."""
     return [(case, arm) for case in study.cases for arm in study.arms
-            if not is_complete(state, case.id, arm)]
+            if not is_settled(state, case.id, arm)]
 
 
 def spent(usage) -> tuple:
@@ -427,56 +577,82 @@ def status(study: Study) -> str:
     state = load_state(study)
     held = sum(1 for case in study.cases if case.held_out)
     total = len(study.cases) * len(study.arms)
-    done = total - len(missing_cells(study, state))
+    apart = sum(not_applicable(state, case.id, arm)
+                for case in study.cases for arm in study.arms)
+    done = total - len(missing_cells(study, state)) - apart
     lines = [
         f"Study {study.name} ({study.path}): {len(study.cases)} case(s), "
         f"{held} held out; arms: {', '.join(study.arms)}.",
-        f"Cells complete: {done} of {total}.",
+        f"Cells complete: {done} of {total}"
+        + (f"; {apart} not applicable." if apart else "."),
     ]
     for case in study.cases:
         parts = [_cell_status(cell(state, case.id, arm), arm)
                  for arm in study.arms]
         mark = " (held out)" if case.held_out else ""
         lines.append(f"  {case.id}{mark}: {'; '.join(parts)}")
+    if study.judge is not None or state["judged"]:
+        from core.reasoning import study_judge
+        lines.append(study_judge.status_line(study, state))
     packets = state["packets"]
     if packets:
         graded = sum(1 for packet in packets if packet.get("grades"))
         lines.append(f"Packets: {len(packets)} made, {graded} with grades read.")
-    elif done == total:
+    elif done + apart == total:
         lines.append("Every cell has run: --study packet makes the grading packet.")
     return "\n".join(lines)
 
 
 #: What `--study` and `/research --study` take, and the arguments each
-#: action needs after it. `run` makes model calls (`study_run`); the other
-#: four read and write the study's record only.
+#: action needs after it.
 ACTIONS = {
     "run": ("<case-file>",),
     "status": ("<case-file>",),
+    "judge": ("<case-file>",),
     "packet": ("<case-file>",),
     "grades": ("<case-file>", "<grades.csv>"),
     "results": ("<case-file>",),
 }
+#: The actions that make model calls (`study_run`, `study_judge`), which a
+#: shell runs as it runs research; the others read and write the study's
+#: record only, and `act` is theirs.
+SENDS = ("run", "judge")
 
 
-def act(arguments, held_out: bool = False, load_run=None) -> str:
-    """One of the four actions that send nothing, from `[action, case-file,
+def wrong_options(action: str, held_out: bool = False,
+                  sample: int | None = None) -> str | None:
+    """What is wrong with the options given with `action`, or None. One copy
+    of the rule and its words for both shells and `act`."""
+    if held_out and action not in ("judge", "packet", "results"):
+        return "--held-out goes with judge, packet or results."
+    if sample is not None and action != "packet":
+        return "--sample goes with packet."
+    if sample is not None and sample < 1:
+        return "--sample takes how many questions to choose, 1 or more."
+    return None
+
+
+def act(arguments, held_out: bool = False, load_run=None,
+        sample: int | None = None) -> str:
+    """One of the actions that send nothing, from `[action, case-file,
     ...]` as both shells hold them. `load_run` reads a stored run, for a
     test's stand-in. Raises StudyError."""
     from core.reasoning import study_grading
 
     action, rest = arguments[0], list(arguments[1:])
-    if action not in ACTIONS or action == "run" or len(rest) != len(ACTIONS[action]):
+    if action not in ACTIONS or action in SENDS or len(rest) != len(ACTIONS[action]):
         raise StudyError("takes " + " | ".join(
             f"{name} {' '.join(args)}" for name, args in ACTIONS.items()
-            if name != "run"))
-    if held_out and action not in ("packet", "results"):
-        raise StudyError("--held-out goes with packet or results.")
+            if name not in SENDS))
+    problem = wrong_options(action, held_out, sample)
+    if problem:
+        raise StudyError(problem)
     st = load(rest[0])
     if action == "status":
         return status(st)
     if action == "packet":
-        return study_grading.make_packet(st, held_out=held_out, load=load_run)
+        return study_grading.make_packet(st, held_out=held_out, load=load_run,
+                                         sample=sample)
     if action == "grades":
         return study_grading.read_grades(st, rest[1])
     return study_grading.results(st, held_out=held_out, load=load_run)
@@ -486,11 +662,20 @@ def _cell_status(found: dict | None, arm: str) -> str:
     if found is None:
         return f"{arm} not run"
     state = found.get("status")
-    if arm == PIPELINE:
+    if state == NOT_APPLICABLE:
+        return f"{arm} not applicable ({found.get('reason')})"
+    if arm in RUN_ARMS:
         run = str(found.get("run_id") or "")[:8]
+        how = ""
+        if arm != PIPELINE:
+            # ROADMAP_v3 §115 (ME6): branched or fresh, as the run began.
+            parent = str(found.get("branched_from") or "")[:8]
+            how = (f", branched from {parent} after {found.get('after_stage')}"
+                   if parent else ", a fresh run")
         if state == "complete":
-            return f"{arm} complete (run {run})"
-        return f"{arm} started (run {run}, not finished; --study run resumes it)"
+            return f"{arm} complete (run {run}{how})"
+        return (f"{arm} started (run {run}{how}, not finished; --study run "
+                "resumes it)")
     if state == "complete":
         return (f"{arm} complete ({found.get('spent', 0):,} of "
                 f"{found.get('budget', 0):,} tokens, {found.get('stop')})")
@@ -499,8 +684,11 @@ def _cell_status(found: dict | None, arm: str) -> str:
 
 __all__ = [
     "ACTIONS", "AGENT", "AGENT_PUSHED", "ARMS", "Case", "DEFAULT_ARMS", "DEFAULT_RUBRIC",
-    "PIPELINE", "RESERVED_COLUMNS", "RubricItem", "STATE_VERSION", "Study",
-    "StudyError", "act", "cell", "cell_key", "empty_state", "is_complete", "load",
-    "load_state", "missing_cells", "now", "question_digest", "save_state",
-    "spent", "state_path", "status",
+    "Judge", "NOT_APPLICABLE", "PIPELINE", "RESERVED_COLUMNS", "RUN_ARMS", "RubricItem",
+    "SENDS", "STATE_VERSION",
+    "Study", "StudyError", "act", "cell", "cell_key", "empty_state", "is_complete",
+    "is_settled", "keep_point", "kept_points", "load", "load_state",
+    "missing_cells", "not_applicable", "now",
+    "points_path", "question_digest", "save_part", "save_state", "spent", "state_path",
+    "status", "wrong_options",
 ]

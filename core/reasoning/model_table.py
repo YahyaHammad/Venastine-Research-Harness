@@ -27,7 +27,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from core import usage_view
-from core.reasoning import pipeline_storage
+from core.reasoning import pipeline_storage, trial_arms
 from core.reasoning.json_retry import CORRECTIVE_TAIL
 
 #: How an effort of `auto`, which sends no level, is shown: the level that
@@ -182,6 +182,11 @@ def table(runs=None) -> str:
             left["unfinished"] += 1
             continue
         history = run.get("settings_history") or []
+        if trial_arms.study_arm(history) is not None:
+            # ROADMAP_v3 §115 (ME8, ME10): the pipeline with a pass removed,
+            # or a change on trial, is not how that setup runs.
+            left["study_arm"] += 1
+            continue
         setups = {setup_of(attempt) for attempt in history}
         if not history or None in setups:
             left["unrecorded"] += 1
@@ -201,10 +206,10 @@ def table(runs=None) -> str:
                for attempt in history for item in attempt.get("adjustments") or ()):
             row.effort_adjusted += 1
 
-    lines = ["Research runs by setup, from this machine's run store. Nothing "
-             "was sent.",
-             "Each row is the setup a run started with; every figure is a "
-             "whole-run figure."]
+    lines = [("Research runs by setup, from this machine's run store. "
+              "Nothing was sent."),
+             ("Each row is the setup a run started with; every figure is a "
+              "whole-run figure.")]
     if not rows:
         lines.append("No stored run can be placed under a setup yet.")
     for setup, row in sorted(rows.items(),
@@ -219,6 +224,8 @@ def table(runs=None) -> str:
         (left["unfinished"], "still marked running: in progress, or ended "
                              "without recording how"),
         (left["scout"], "scouted and waiting to be resumed"),
+        (left["study_arm"], "made by a study with one pass removed or one "
+                            "change added"),
     ]
     named = [f"{_plural(count, 'run')} {why}" for count, why in reasons if count]
     if named:

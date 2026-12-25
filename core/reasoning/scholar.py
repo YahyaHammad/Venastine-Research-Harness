@@ -63,7 +63,16 @@ THE KEY GOES IN A HEADER, AND ONLY TO OPENALEX (OA1). `OPENALEX_API_KEY`,
 through `env_secrets`, is sent as `Authorization: Bearer` and never as a
 query parameter, so it is in no URL -- not one a model chose, and not the
 one an error message quotes -- and only when `scholar_api_url` names
-https://api.openalex.org.
+https://api.openalex.org. OpenAlex reads the header: a key it does not know
+is HTTP 401 there exactly as in `api_key=` (measured 2026-12-20).
+
+REFERENCES AND CITERS (ROADMAP_v3 §112, LG1 and LG6). `record`, `works` and
+`citers` are the lists the lineage stage (`core/reasoning/lineage.py`) and
+the `citations` tool read, through `_get`, so a list is cached, paced and
+answered by status as a count is. What they cost, measured keyless on
+2026-12-20: a lookup by id or DOI no credit, a list request one, a search
+ten, of the 1,000 a day OpenAlex gives a network's address without a key,
+shared with everyone on it; a free key is its own $1 a day, ten times that.
 """
 
 from __future__ import annotations
@@ -73,7 +82,7 @@ import math
 import re
 from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import config
 from core import provider_errors
@@ -442,6 +451,10 @@ class ScholarLookup:
         answer; `failed_reason` is set only when the lookups are over."""
         if not self.usable:
             return None
+        if {".", ".."} & set(unquote(path).split("/")):
+            # A DOI from a page's address is part of `path`, and the client
+            # would resolve these to another record's address.
+            return None
         key = f"{path}|{sorted(params.items())}"
         hit = _cache.get(key)
         if hit is _NO_RECORD:
@@ -596,6 +609,60 @@ class ScholarLookup:
         return author_standing(
             indexes, self.knobs.get("h_saturation", config.SCHOLAR_H_SATURATION))
 
+    # -- lists: references and citers (ROADMAP_v3 §112) -------------------
+
+    def record(self, ref: str, select: str):
+        """The work `ref` names -- an OpenAlex id (`W...`) or a DOI -- with
+        the fields `select` names, or None. One request, which OpenAlex does
+        not charge for (measured 2026-12-20: a lookup by id costs no
+        credit, a list request one)."""
+        if not isinstance(ref, str) or not ref.strip() or not self.usable:
+            return None
+        key = openalex_id(ref)
+        path = f"works/{key}" if key else f"works/doi:{ref.strip()}"
+        payload = self._get(path, {"select": select})
+        if not isinstance(payload, dict) or not payload.get("id"):
+            return None
+        return payload
+
+    def works(self, ids, select: str) -> dict:
+        """{short id: record} for the OpenAlex works `ids` name, OR_LIMIT
+        to a request, which is OpenAlex's own ceiling (a 101st value is
+        HTTP 400, measured). A work OpenAlex does not return is absent; a
+        request that gets no answer leaves its works absent and the rest
+        are still asked, until the lookups are over -- `_get` then sends
+        nothing, so a spent budget costs no further request."""
+        wanted = list(dict.fromkeys(i for i in (openalex_id(x) for x in ids or ())
+                                    if i))
+        found: dict = {}
+        for start in range(0, len(wanted), OR_LIMIT):
+            chunk = wanted[start:start + OR_LIMIT]
+            payload = self._get("works", {
+                "filter": "openalex_id:" + "|".join(chunk),
+                "per_page": OR_LIMIT, "select": select})
+            for row in _results(payload):
+                key = openalex_id(row.get("id"))
+                if key:
+                    found[key] = row
+        return found
+
+    def citers(self, work, select: str, limit: int | None = None):
+        """(rows, total): up to `limit` (PAGE_LIMIT when None) of the works
+        that cite `work`, the most cited first, and how many there are in
+        all. ([], None) with no answer. One request: a second, newest-first
+        list was measured and added nothing to the best twenty of three
+        seeds."""
+        key = openalex_id(work)
+        if not key or not self.usable:
+            return [], None
+        limit = PAGE_LIMIT if limit is None else limit
+        payload = self._get("works", {
+            "filter": f"cites:{key}", "sort": "cited_by_count:desc",
+            "per_page": max(1, min(int(limit), PAGE_LIMIT)), "select": select})
+        total = _obj(_obj(payload).get("meta")).get("count")
+        return _results(payload), (total if isinstance(total, int)
+                                   and not isinstance(total, bool) else None)
+
     # -- the whole answer -------------------------------------------------
 
     def authority_for(self, url: str, today: date | None = None):
@@ -642,6 +709,31 @@ _WORK_SELECT = ("id,doi,type,publication_date,cited_by_count,is_retracted,"
 # Enough to find the strongest name on a paper without turning a
 # hyperauthorship record into a 3000-id query string.
 _MAX_AUTHORS = 25
+
+#: The most values one OpenAlex filter takes ORed together: 100 answered
+#: and 101 was HTTP 400 "Maximum number of values exceeded" (ROADMAP_v3
+#: §112, measured 2026-12-20; the proposal had guessed 50).
+OR_LIMIT = 100
+
+#: The most rows one list request returns: OpenAlex's `per_page` ceiling.
+PAGE_LIMIT = 200
+
+_OPENALEX_ID_RE = re.compile(r"(?:^|/)(W\d{1,12})$", re.IGNORECASE)
+
+
+def openalex_id(value) -> str | None:
+    """The short id (`W2919115771`) of an OpenAlex work id or its URL, or
+    None for anything else."""
+    if not isinstance(value, str):
+        return None
+    match = _OPENALEX_ID_RE.search(value.strip())
+    return match.group(1).upper() if match else None
+
+
+def _results(payload) -> list:
+    """A list response's rows that are objects; [] for anything else."""
+    rows = _obj(payload).get("results")
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
 def _cohort_subjects(field, domain):

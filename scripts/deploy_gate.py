@@ -27,8 +27,9 @@ THE VERDICTS, in the order they are decided:
     check run ended in anything but success or skipped. COUNTED means every
     check run on the commit except the deploy workflow's own and GitHub's
     `dynamic` runs (Dependabot's version updates), which check nothing about
-    the code. So a job a workflow lets fail (compat's py313-info) refuses,
-    and so does a scheduled run that failed on the same commit.
+    the code. So a job a workflow lets fail (compat's py313-info and
+    py314-info) refuses, and so does a scheduled run that failed on the
+    same commit.
   * refuse -- code scanning has an open alert on `main` of security
     severity high or critical (batch 170, the owner's choice). CodeQL on a
     push uploads its alerts and fails nothing -- the `CodeQL` check is

@@ -240,6 +240,28 @@ class PipelineRun:
     # ROADMAP_v3 §113 (WT2): a scout that stopped after Pass 1 on that
     # record. Its report is the list, and it ends 'scouted', to be resumed.
     scouted: bool = False
+    # ROADMAP_v3 §112 (LG5-LG8): the papers the run read, what they cite
+    # and what cites them -- `lineage.build`'s record, which lineage.json
+    # holds. Built after Pass 1 while scholar_lookup is on, saved in every
+    # later resume point, and read by no pass but 3c, while
+    # completeness_lineage is on. `{}` is a run that built none.
+    lineage: dict = field(default_factory=dict)
+    # ROADMAP_v3 §111 (DG11, DG12). The conclusions sent through the 6a/6b
+    # loop once more for a weak premise, {claim id: [premise ids]}
+    # (claim_graph.to_recheck); {} when the run looked and found none; None
+    # when it never looked, which is every run with recheck_conclusions off.
+    # On the run and not on Claim, whose every field each later pass is sent
+    # (vars(c)): a run with the setting off sends what it did before there was
+    # one. Saved in every resume point, so a run looks once.
+    rechecked: Optional[dict] = None
+    # ROADMAP_v3 §115 (ME5). The study's knock-out arm this run is, by name
+    # (core/reasoning/knockout.py), or None for the whole pipeline. Not a
+    # column: the settings and every resume point carry it (ME8); the
+    # output writer and the shown report read it here.
+    knock_out: Optional[str] = None
+    # (ME10) And the trial arm it is (core/reasoning/trial_arms.py), or None
+    # for the pipeline as it ships.
+    trial: Optional[str] = None
     final_report: str = ""
     # ROADMAP_v3 §108 (PW5): the run's calls, tokens and wall time, by pass
     # and then by model -- `usage_view.RunUsage.to_dict`'s form, refreshed

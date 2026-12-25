@@ -495,7 +495,7 @@ class TestUvBuildsTheRuntime:
     def test_main_hands_over_the_uv_on_path_unless_told_not_to(self, monkeypatch):
         seen = []
         monkeypatch.setattr(install, "install", lambda ref, root, bin_dir, modify_path, uv: seen.append(uv))
-        monkeypatch.setattr(install.shutil, "which", lambda name: f"/found/{name}")
+        monkeypatch.setattr(install.shutil, "which", lambda name, path=None: f"/found/{name}")
         monkeypatch.delenv(install.NO_UV, raising=False)
         install.main([])
         install.main(["--no-uv"])
@@ -1083,7 +1083,7 @@ class TestInstallerHardening:
         monkeypatch.setattr(install, "_is_windows", lambda: True)
         monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
 
-        def fake_which(name):
+        def fake_which(name, path=None):
             observed_before_which.append(
                 os.environ.get("NoDefaultCurrentDirectoryInExePath")
             )
@@ -1103,3 +1103,15 @@ class TestInstallerHardening:
         monkeypatch.setattr(install.subprocess, "run", fake_subprocess_run)
         install.run(["python", "--version"])
         assert captured["env"].get("NoDefaultCurrentDirectoryInExePath") == "1"
+
+
+def test_the_npm_launcher_looks_for_every_python_the_installer_does():
+    """Two lists of the same versions, one in shell and one in JavaScript:
+    a version one of them learns is a machine the other says has no Python."""
+    root = Path(install.__file__).resolve().parent.parent
+    shell = (root / "install.sh").read_text(encoding="utf-8")
+    launcher = (root / "bin" / "venastine.mjs").read_text(encoding="utf-8")
+    wanted = set(re.findall(r"python(3\.\d+)", shell))
+    assert "3.14" in wanted
+    assert set(re.findall(r"cmd: 'python(3\.\d+)'", launcher)) == wanted
+    assert set(re.findall(r"args: \['-(3\.\d+)'\]", launcher)) == wanted

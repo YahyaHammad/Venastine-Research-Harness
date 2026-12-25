@@ -335,14 +335,18 @@ class PipelineEventMessage(Message):
 
 
 class StudyFinished(Message):
-    """`/research --study run` ended (ROADMAP_v3 §115, ME3): every cell
-    ran, or one failed (`error`), or the user quit (`abandoned`). No run
+    """`/research --study run` or `judge` ended (ROADMAP_v3 §115, ME3,
+    ME18): every cell ran or was graded, or one failed (`error`), or the
+    user quit (`abandoned`). `command` is what goes on from there. No run
     rides on it: a study's cells are many runs, each stored, and their
     reports are graded from a packet rather than read here."""
 
     def __init__(self, case_file: str, error: BaseException | None = None,
-                 abandoned: bool = False) -> None:
+                 abandoned: bool = False, action: str = "run",
+                 held_out: bool = False) -> None:
         self.case_file = case_file
+        self.action = action
+        self.command = _study_command(action, case_file, held_out)
         self.error = error
         self.abandoned = abandoned
         super().__init__()
@@ -1038,6 +1042,13 @@ class VenastineApp(App):
     # reachable precisely so the user can stop what is running there --
     # a second key meaning something adjacent would make neither clear.
     _cancel = None
+    # ROADMAP_v3 §109 (LC1). Launch and in-session provenance for provider,
+    # model and effort, updated on restore, /model, /effort and effort
+    # validation fallback so `/doctor` stays truthful without guessing from
+    # combined launch flags.
+    _provider_origin: str | None = None
+    _model_origin: str | None = None
+    _effort_origin: str | None = None
 
     def __init__(self, provider_name: str = DEFAULT_PROVIDER,
                  model: str = None, settings: dict | None = None,
@@ -1045,7 +1056,10 @@ class VenastineApp(App):
                  startup_notices: "list[str] | None" = None,
                  effort: str | None = None, effort_pinned: bool = False,
                  launch_thread: UUID | None = None,
-                 launch_refs: "list[str] | None" = None):
+                 launch_refs: "list[str] | None" = None,
+                 provider_origin: str | None = None,
+                 model_origin: str | None = None,
+                 effort_origin: str | None = None):
         super().__init__()
         # ROADMAP_v3 §101. What this launch's command line asked for beyond
         # the pair: the conversation to open (LF2) and the threads to
@@ -1079,8 +1093,13 @@ class VenastineApp(App):
         # about which pair the session is on. Sets _model_restored, which
         # the banner reads so a restored pair is stated rather than
         # guessed at (#138's rule).
+        self._provider_origin = provider_origin
+        self._model_origin = model_origin
         self._model_restored = False
         self.provider_name, self.model = self._startup_model()
+        if self._model_restored:
+            self._provider_origin = "remembered /model"
+            self._model_origin = "remembered /model"
         # #138, corrected in batch 44. Launch-time provider findings for
         # the pair this session will ACTUALLY use.
         #
@@ -1099,9 +1118,10 @@ class VenastineApp(App):
         # TranscriptLogHandler attaches only at mount, so on_mount is still
         # the one route that reaches a user. Empty list is the healthy case
         # and stays silent.
-        from credentials import provider_startup_issues
+        import credentials
 
-        self._startup_warnings = provider_startup_issues(self.provider_name)
+        self._startup_warnings = credentials.provider_startup_issues(
+            self.provider_name)
         # §79. A hosted session starts with nothing connected BY DESIGN,
         # and its remedy is a command rather than a file, so the file-shaped
         # warnings give way to the banner `_hosted_banner` writes.
@@ -1142,6 +1162,11 @@ class VenastineApp(App):
         # `effort` is main.resolve_effort's answer, so "auto" has already
         # become None there and means off here exactly as in the CLI.
         self._effort_pinned = effort_pinned
+        self._effort_origin = (
+            effort_origin
+            if effort_origin is not None
+            else ("--effort flag" if effort_pinned else None)
+        )
         if effort_pinned:
             self.effort = effort
         else:
@@ -1700,12 +1725,12 @@ class VenastineApp(App):
         if (remembered["settings_provider"] != self._settings.get("default_provider")
                 or remembered["settings_model"] != self._settings.get("default_model")):
             return self.provider_name, self.model
-        from credentials import load_provider_data, location
+        import credentials
 
-        if remembered["provider"] not in load_provider_data():
+        if remembered["provider"] not in credentials.load_provider_data():
             logger.warning(
                 "Remembered provider %r is not in %s; starting on %s | %s "
-                "instead.", remembered["provider"], location(),
+                "instead.", remembered["provider"], credentials.location(),
                 self.provider_name, self.model)
             return self.provider_name, self.model
         self._model_restored = True
@@ -2339,6 +2364,7 @@ class VenastineApp(App):
             f"{origin} {self.effort!r} is not usable: {detail}. "
             "Falling back to auto.")
         self.effort = None
+        self._effort_origin = "auto (previous level unsupported by model)"
         self.query_one("#effort-raven", EffortRaven).effort = None
 
     def _apply_effort_command(self, message: EffortLevelsReady) -> None:
@@ -2354,6 +2380,8 @@ class VenastineApp(App):
             self._transcript.write_error(line)
             return
         self.effort = effort
+        if message.requested:
+            self._effort_origin = "session /effort"
         self.query_one("#effort-raven", EffortRaven).effort = self.effort
         self._transcript.write_system(line)
 
@@ -5877,18 +5905,27 @@ class VenastineApp(App):
         self._raven.state = ravens.IDLE
         self._research_progress.run_ended()
         self._sync_sidebar_timer()
-        again = f"/research --study run {_quoted(message.case_file)}"
+        again = message.command
+        judged = message.action == "judge"
         if message.abandoned:
+            kept = "Answers graded" if judged else "Finished cells"
             self._transcript.write_system(
-                f"[study stopped -- quit requested. Finished cells are kept; "
+                f"[study stopped -- quit requested. {kept} are kept; "
                 f"{again} goes on.]")
         elif isinstance(message.error, study.StudyError):
             self._transcript.write_error(f"[study: {message.error}]")
         elif message.error is not None:
             self._write_failure(message.error, "study stopped")
             self._transcript.write_system(
+                f"Answers graded are kept, and the rest go on with: {again}"
+                if judged else
                 "Finished cells are kept, and a stopped pipeline cell resumes "
                 f"where it stopped: {again}")
+        elif judged:
+            self._transcript.write_system(
+                "[study: the judge has graded what it could -- /research "
+                f"--study results {_quoted(message.case_file)} shows its "
+                "grades beside a person's.]")
         else:
             self._transcript.write_system(
                 "[study: its cells have run as far as they can -- /research "
@@ -6327,14 +6364,14 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     running worker would leave the transcript claiming one model and the
     thread recording another.
     """
-    from credentials import load_provider_data
+    import credentials
 
     if not args:
         app._transcript.write_system(
             f"Provider: {app.provider_name} | model: {app.model}")
         app._transcript.write_system(
             "Providers with a key: "
-            f"{model_connect.configured_providers(load_provider_data())}")
+            f"{model_connect.configured_providers(credentials.load_provider_data())}")
         app._transcript.write_system(model_connect.MODEL_USAGE)
         return
 
@@ -6352,6 +6389,8 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
 
     app.provider_name = provider
     app.model = model
+    app._provider_origin = "session /model"
+    app._model_origin = "session /model"
     # §43 (RM3). The banner's marker describes the LAUNCH -- "this pair
     # came back from the store rather than from a config file". A pair
     # chosen a moment ago in this session is not that, whatever the
@@ -6381,9 +6420,10 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     # auth, and finding that out one turn later is the worse trade. The
     # ChatGPT plan has no key at all and is asked about its sign-in
     # instead (§83, batch 189).
-    from credentials import missing_credential_message
+    import credentials
 
-    missing = missing_credential_message(provider, providers[provider])
+    missing = credentials.missing_credential_message(
+        provider, providers[provider])
     if missing:
         app._transcript.write_error(missing)
 
@@ -6890,14 +6930,25 @@ def _forwarding(app: "VenastineApp", events, outcome: dict):
 
 
 def _study_arguments(text: str) -> tuple:
-    """([action, case-file, ...], held_out) from what follows `/research
-    --study` (ROADMAP_v3 §115, ME3). A path in double quotes is one
-    argument, so a folder with a space in its name can be named; no
-    backslash is special, so a Windows path is typed as it is."""
-    words = [quoted or bare for quoted, bare in
-             re.findall(r'"([^"]*)"|(\S+)', text)]
-    held_out = "--held-out" in words
-    return [word for word in words if word != "--held-out"], held_out
+    """([action, case-file, ...], held_out, sample) from what follows
+    `/research --study` (ROADMAP_v3 §115, ME3). A path in double quotes is
+    one argument, so a folder with a space in its name can be named; no
+    backslash is special, so a Windows path is typed as it is. `sample` is
+    None without `--sample`, and 0, which is refused, when what follows it
+    is not a whole number."""
+    words, held_out, sample = [], False, None
+    given = iter([quoted or bare for quoted, bare in
+                  re.findall(r'"([^"]*)"|(\S+)', text)])
+    for word in given:
+        name, _equals, value = word.partition("=")
+        if word == "--held-out":
+            held_out = True
+        elif name == "--sample":
+            value = value or next(given, "")
+            sample = int(value) if value.isdecimal() else 0
+        else:
+            words.append(word)
+    return words, held_out, sample
 
 
 def _quoted(path) -> str:
@@ -6906,44 +6957,54 @@ def _quoted(path) -> str:
     return f'"{text}"' if any(c.isspace() for c in text) else text
 
 
+def _study_command(action: str, case_file, held_out: bool = False) -> str:
+    """The command that runs a study's `action`, as it is typed."""
+    return (f"/research --study {action} {_quoted(case_file)}"
+            + (" --held-out" if held_out else ""))
+
+
 def _research_study(app: VenastineApp, text: str) -> None:
     """`/research --study <action> <case-file> ...` (ROADMAP_v3 §115, ME3).
-    `run` runs the study's cells as research runs; the other four read and
-    write its record off the UI thread and send nothing."""
+    `run` runs the study's cells as research runs and `judge` has a model
+    grade their answers; the other four read and write its record off the UI
+    thread and send nothing."""
     from core.reasoning import study
 
     usage = ("Usage: /research --study "
              + " | ".join(f"{name} {' '.join(args)}"
                           for name, args in study.ACTIONS.items())
-             + " [--held-out with packet or results]")
+             + " [--held-out with judge, packet or results]"
+               " [--sample N with packet]")
     if hosted.is_shared():
         app._transcript.write_error(
             "Studies are off in this shared demo: a study reads a case file "
             "and writes its record on this machine. They work in a local "
             "install and in a private single-user deployment.")
         return
-    words, held_out = _study_arguments(text)
+    words, held_out, sample = _study_arguments(text)
     if not words or words[0] not in study.ACTIONS \
             or len(words) - 1 != len(study.ACTIONS[words[0]]):
         app._transcript.write_error(usage)
         return
-    if held_out and words[0] not in ("packet", "results"):
-        app._transcript.write_error("--held-out goes with packet or results.")
+    problem = study.wrong_options(words[0], held_out, sample)
+    if problem:
+        app._transcript.write_error(problem)
         return
-    if words[0] == "run":
-        if app.refuse_if_occupied("run a study"):
+    if words[0] in study.SENDS:
+        if app.refuse_if_occupied("run a study" if words[0] == "run"
+                                  else "grade a study"):
             return
         try:
             st = study.load(words[1])
         except study.StudyError as e:
             app._transcript.write_error(f"[study: {e}]")
             return
-        _start_study(app, st, words[1])
+        _start_study(app, st, words[1], words[0], held_out)
         return
 
     def work() -> None:
         try:
-            report = study.act(words, held_out=held_out)
+            report = study.act(words, held_out=held_out, sample=sample)
         except study.StudyError as e:
             app.call_from_thread(app._transcript.write_error, f"[study: {e}]")
         else:
@@ -6952,46 +7013,53 @@ def _research_study(app: VenastineApp, text: str) -> None:
     app.run_worker(work, thread=True, exit_on_error=False, name="study-record")
 
 
-def _start_study(app: VenastineApp, st, case_file: str) -> None:
-    """Run every cell of `st` not yet complete, drawn as research runs are:
-    each cell's events reach the panel and the transcript through
-    `_forwarding`, and quitting stops at the next event, leaving a pipeline
-    cell's run resumable as §22 leaves any run."""
+def _start_study(app: VenastineApp, st, case_file: str, action: str = "run",
+                 held_out: bool = False) -> None:
+    """Run every cell of `st` not yet complete, or have its judge grade the
+    answers (ROADMAP_v3 §115, ME18), drawn as research runs are: each cell's
+    events reach the panel and the transcript through `_forwarding`, and
+    quitting stops at the next event, leaving a pipeline cell's run resumable
+    as §22 leaves any run."""
     app._busy = True
     app._research_run_id = None
-    app._transcript.write_user(f"/research --study run {_quoted(case_file)}")
+    app._transcript.write_user(_study_command(action, case_file, held_out))
     app._transcript.write_system(
         f"Running study {st.name}: every cell not yet complete, each case's "
-        "pipeline first. This takes a long while.")
+        "pipeline first. This takes a long while." if action == "run" else
+        f"Grading study {st.name}: every answer its judge has not graded, one "
+        "call each.")
     app._raven.state = ravens.THINKING
     app._research_progress.start_run()
 
     def work() -> None:
-        from core.reasoning import study, study_run
-        error = None
+        from core.reasoning import study, study_judge, study_run
+
+        def finished(**how) -> StudyFinished:
+            return StudyFinished(case_file, action=action, held_out=held_out, **how)
+
+        activity = getattr(app, "_activity", None)
         try:
-            events = study_run.run(
-                st, provider_name=app.provider_name, model=app.model,
-                effort=app.effort,
-                ensemble_mode=app._settings.get("ensemble_mode"),
-                ensemble_n=app._settings.get("ensemble_n"),
-                activity=getattr(app, "_activity", None))
+            events = (
+                study_judge.run(st, held_out=held_out, activity=activity)
+                if action == "judge" else study_run.run(
+                    st, provider_name=app.provider_name, model=app.model,
+                    effort=app.effort,
+                    ensemble_mode=app._settings.get("ensemble_mode"),
+                    ensemble_n=app._settings.get("ensemble_n"),
+                    activity=activity))
             outcome = {}
             for _event in _forwarding(app, events, outcome):
                 pass
-            app.post_message(StudyFinished(
-                case_file, abandoned=bool(outcome.get("abandoned"))))
+            app.post_message(finished(abandoned=bool(outcome.get("abandoned"))))
         except study.StudyError as refused:
             # An answer about the study's record (a question changed since
             # its cells ran), not a worker failure: reported once, as
             # §98's refused resume is, and not re-raised to be logged and
             # toasted again.
-            app.post_message(StudyFinished(case_file, error=refused))
+            app.post_message(finished(error=refused))
         except BaseException as e:  # noqa: BLE001 -- reported, then re-raised
-            error = e
-            app.post_message(StudyFinished(case_file, error=e))
-        if error is not None:
-            raise error
+            app.post_message(finished(error=e))
+            raise
 
     app.run_worker(work, thread=True, exit_on_error=False, name="study")
 
@@ -7435,6 +7503,83 @@ def _plugin_rows(argument: str) -> list:
 
     return [SlashCommand(line, note, _cmd_plugin)
             for line, note in plugin_commands.completions(argument)]
+
+
+def _cmd_doctor(app: VenastineApp, args: str) -> None:
+    """ROADMAP_v3 §109 (LC1, LC3, LC5, LC7): read-only launch, posture,
+    provider flags, tool permissions and sandbox report.
+
+    Runs in a background worker thread so local Docker/Podman or WSL probes
+    never freeze the UI thread, and writes directly into the transcript so
+    the output stays selectable and copyable with `/copy`.
+    """
+    if args.strip():
+        app._transcript.write_error("Usage: /doctor (takes no arguments).")
+        return
+    from core import config_loader, doctor, workspace_trust
+
+    settings = app._settings or config_loader.get_settings()
+    tui_effort = (settings.get("tui") or {}).get("effort")
+    project_path = config_loader.get_project_path()
+    has_content = (
+        bool(workspace_trust.content_files(project_path))
+        if project_path else False
+    )
+    trusted = workspace_trust.is_trusted(project_path) if project_path else None
+    provider_origin = (
+        app._provider_origin
+        or doctor.describe_provider_origin(
+            None,
+            settings,
+            remembered=bool(app._model_restored),
+        )
+    )
+    model_origin = (
+        app._model_origin
+        or doctor.describe_model_origin(
+            None,
+            settings,
+            remembered=bool(app._model_restored),
+        )
+    )
+    effort_origin = (
+        app._effort_origin
+        or doctor.describe_effort_origin(
+            "--effort" if app._effort_pinned else None,
+            settings,
+            tui_effort=tui_effort,
+        )
+    )
+    ctx = doctor.DoctorContext(
+        surface="tui",
+        mode="chat",
+        provider=app.provider_name,
+        provider_origin=provider_origin,
+        model=app.model,
+        model_origin=model_origin,
+        effort=app.effort,
+        effort_origin=effort_origin,
+        project_path=project_path,
+        project_trusted=trusted,
+        has_project_content=has_content,
+        active_agent=(app.active_agent.name
+                      if app.active_agent is not None else None),
+        active_skills=tuple(app.active_skills),
+        mcp_connected=True,
+    )
+
+    def show(lines: list) -> None:
+        for line in lines:
+            app._transcript.write_system(line)
+
+    def work() -> None:
+        try:
+            lines = doctor.report_lines(ctx)
+        except Exception as exc:  # noqa: BLE001 -- reported to the user
+            lines = [f"/doctor failed: {exc}"]
+        app.call_from_thread(show, lines)
+
+    app.run_worker(work, thread=True, exit_on_error=False, name="doctor")
 
 
 def _cmd_network(app: VenastineApp, args: str) -> None:
@@ -7937,7 +8082,7 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
     api_initialization would raise the same ValueError on the next run, a
     long way from the typo that caused it.
     """
-    from credentials import load_provider_data
+    import credentials
 
     parts = args.split()
     if len(parts) == 1:
@@ -7950,7 +8095,7 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
             f"or /{command} off.")
         return None
 
-    providers = load_provider_data()
+    providers = credentials.load_provider_data()
     if provider not in providers:
         app._transcript.write_error(
             f"Unknown provider {provider!r}. Configured: "
@@ -7959,9 +8104,10 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
     # WARN, don't refuse -- _cmd_model's rule, through its one test. An
     # OpenAI-compatible endpoint running locally legitimately takes no key,
     # and the ChatGPT plan has none at all (§83, batch 189).
-    from credentials import missing_credential_message
+    import credentials
 
-    missing = missing_credential_message(provider, providers[provider])
+    missing = credentials.missing_credential_message(
+        provider, providers[provider])
     if missing:
         app._transcript.write_error(missing)
     return provider, model
@@ -9716,12 +9862,12 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
             app.run_worker(work, thread=True, exit_on_error=False,
                            name="disconnect")
             return
+        import credentials
         import provider_store
         from core.client import forget_client
-        from credentials import forget_key
 
         try:
-            kept = forget_key(provider)
+            kept = credentials.forget_key(provider)
         except provider_store.StoreError as exc:
             err(f"Could not remove {provider}'s key: {exc}")
             return
@@ -9796,13 +9942,13 @@ def _provider_row(name: str, entry: dict, session_only: bool) -> str:
     Never the key. `has_key` is what a store that is not open this session
     says instead of a key (§124, KS5).
     """
-    from provider_store import KEY_UNREADABLE
+    import provider_store
 
     if session_only:
         held = "this session only"
     elif entry.get("API_KEY") or entry.get("has_key"):
         held = "key held"
-    elif entry.get(KEY_UNREADABLE):
+    elif entry.get(provider_store.KEY_UNREADABLE):
         # ROADMAP_v3 §130 (PL1).
         held = "key does not decrypt"
     elif name == "CHATGPT":
@@ -10357,6 +10503,7 @@ def register_builtin_commands() -> None:
         bind("window", _cmd_window),
         bind("trigger", _cmd_trigger),
         bind("network", _cmd_network),
+        bind("doctor", _cmd_doctor),
         bind("usage", _cmd_usage),
         bind("classifier", _cmd_classifier),
         bind("plugin", _cmd_plugin, complete=_plugin_rows),
@@ -10384,7 +10531,9 @@ register_init_commands()  # §24: /init
 def run(provider_name: str, model: str, settings: dict | None = None,
         cli_pinned: bool = False, startup_notices: "list[str] | None" = None,
         effort: str | None = None, effort_pinned: bool = False,
-        thread_id: UUID | None = None, refs: "list[str] | None" = None):
+        thread_id: UUID | None = None, refs: "list[str] | None" = None,
+        provider_origin: str | None = None, model_origin: str | None = None,
+        effort_origin: str | None = None):
     """Entry point used by main.py --tui.
 
     `cli_pinned` says whether --provider/--model named this launch's
@@ -10417,4 +10566,7 @@ def run(provider_name: str, model: str, settings: dict | None = None,
                         startup_notices=startup_notices,
                         effort=effort, effort_pinned=effort_pinned,
                         launch_thread=thread_id,
-                        launch_refs=refs).run()
+                        launch_refs=refs,
+                        provider_origin=provider_origin,
+                        model_origin=model_origin,
+                        effort_origin=effort_origin).run()

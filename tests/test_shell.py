@@ -41,7 +41,6 @@ from security.sandbox import (
     _is_inert,
     _needs_network,
     _run_docker,
-    _run_inert,
     _run_subprocess_fallback,
     _scrubbed_env,
     _venastine_hidden_mount,
@@ -621,40 +620,6 @@ class _FallbackProc:
 
 class TestBackendInternals:
 
-    def test_run_inert_timeout(self):
-        with patch("security.sandbox.subprocess.run") as mock_run:
-            mock_run.side_effect = subprocess.TimeoutExpired(cmd="ls", timeout=60)
-            result = _run_inert("ls", "/tmp/ws")  # nosec B108 - fixture path string, as above
-        assert result["return_code"] == -1
-        assert "timed out" in result["stderr"]
-
-    def test_run_inert_file_not_found(self):
-        with patch("security.sandbox.subprocess.run") as mock_run:
-            mock_run.side_effect = FileNotFoundError("no such file")
-            result = _run_inert("nonexistent", "/tmp/ws")  # nosec B108 - fixture path string, as above
-        assert result["return_code"] == -1
-        assert "not found" in result["stderr"].lower()
-
-    def test_run_inert_truncates_output(self, monkeypatch):
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 10)
-        with patch("security.sandbox.subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(
-                stdout="A" * 100, stderr="B" * 100, returncode=0,
-            )
-            result = _run_inert("ls", "/tmp/ws")  # nosec B108 - fixture path string, as above
-        assert len(result["stdout"]) == 10
-        assert len(result["stderr"]) == 10
-
-    def test_the_inert_route_is_given_no_console(self):
-        """#203, batch 213. `cat` with no file is INERT and auto-approved;
-        with the console inherited it read what the user typed for the
-        next prompt, or waited out the whole timeout for an EOF."""
-        with patch("security.sandbox.subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(stdout="", stderr="",
-                                              returncode=0)
-            _run_inert("cat", "/tmp/ws")  # nosec B108 - fixture path string, as above
-        assert mock_run.call_args.kwargs["stdin"] == subprocess.DEVNULL
-
     def test_the_container_one_shot_is_given_no_console(self):
         """#203. No `-i`, so it never read the handle it held; DEVNULL
         all the same, so only a session's own PIPE reaches a child."""
@@ -803,35 +768,10 @@ class TestRunSandboxedRouting:
         assert result["ran_on"] == "container"
         assert result["tier"] == INERT
 
-    def test_inert_falls_back_to_the_light_path_without_docker(
-            self, monkeypatch, ws):
-        """And SAYS so. The approval answer is the same either way (see
-        containment_for), so the fallback is not a gate change -- but
-        the model is told, because "host" is what it must not assume."""
-        monkeypatch.setattr(config, "INERT_COMMANDS", ["ls", "cat"])
-        with patch("security.sandbox._run_inert") as mock_inert:
-            mock_inert.return_value = {"stdout": "ok", "stderr": "",
-                                       "return_code": 0}
-            result = run_sandboxed("ls -la", ws, docker_available=False)
-        mock_inert.assert_called_once()
-        assert result["stdout"] == "ok"
-        assert result["ran_on"] == "host"
-        assert result["tier"] == INERT
-
-    def test_a_host_read_always_takes_the_light_path(self, monkeypatch, ws):
-        """It names a file outside the workspace, so there is nothing
-        else it could take -- Docker being up is irrelevant."""
-        monkeypatch.setattr(config, "INERT_COMMANDS", ["ls", "cat"])
-        with patch("security.sandbox._run_inert") as mock_inert, \
-             patch("security.sandbox._run_docker") as mock_docker:
-            mock_inert.return_value = {"stdout": "ok", "stderr": "",
-                                       "return_code": 0}
-            result = run_sandboxed("cat /etc/shadow", ws,
-                                   docker_available=True)
-        mock_inert.assert_called_once()
-        mock_docker.assert_not_called()
-        assert result["ran_on"] == "host"
-        assert result["tier"] == HOST_READ
+    @pytest.mark.parametrize("command", ["ls -la", "cat /etc/shadow"])
+    def test_read_only_commands_need_a_backend(self, command, ws):
+        with pytest.raises(SandboxUnavailable):
+            run_sandboxed(command, ws, docker_available=False)
 
     def test_non_inert_docker_available(self, monkeypatch, ws):
         monkeypatch.setattr(config, "INERT_COMMANDS", ["ls"])
@@ -844,7 +784,7 @@ class TestRunSandboxedRouting:
 
     def test_non_inert_no_docker_fallback_enabled(self, monkeypatch, ws):
         monkeypatch.setattr(config, "INERT_COMMANDS", ["ls"])
-        set_posture(monkeypatch, allow_insecure_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
         with patch("security.sandbox.is_docker_available", return_value=False), \
              patch("security.sandbox._run_subprocess_fallback") as mock_fb:
             mock_fb.return_value = {"stdout": "fb", "stderr": "", "return_code": 0}
@@ -919,15 +859,15 @@ class TestShellApprovalCheck:
 
     def test_fallback_no_auto_approve_requires_approval(self, monkeypatch):
         monkeypatch.setattr(config, "INERT_COMMANDS", ["ls"])
-        set_posture(monkeypatch, allow_insecure_fallback=True)
-        set_posture(monkeypatch, auto_approve_fallback=False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        set_posture(monkeypatch, auto_approve_host_commands=False)
         with patch("tools.builtin.shell.is_docker_available", return_value=False):
             assert _shell_approval_check("shell", {"command": "python x.py"}) is True
 
     def test_fallback_auto_approve_no_approval(self, monkeypatch):
         monkeypatch.setattr(config, "INERT_COMMANDS", ["ls"])
-        set_posture(monkeypatch, allow_insecure_fallback=True)
-        set_posture(monkeypatch, auto_approve_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        set_posture(monkeypatch, auto_approve_host_commands=True)
         with patch("tools.builtin.shell.is_docker_available", return_value=False):
             assert _shell_approval_check("shell", {"command": "python x.py"}) is False
 
@@ -1183,13 +1123,13 @@ class TestTheFallbackFlagsStillMeanWhatTheyMeant:
 
     def test_fallback_without_auto_approve_still_asks(self, _tiered,
                                                       monkeypatch):
-        set_posture(monkeypatch, allow_insecure_fallback=True)
-        set_posture(monkeypatch, auto_approve_fallback=False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        set_posture(monkeypatch, auto_approve_host_commands=False)
         assert _asks("python x.py", docker=False) is True
 
     def test_fallback_with_auto_approve_does_not(self, _tiered, monkeypatch):
-        set_posture(monkeypatch, allow_insecure_fallback=True)
-        set_posture(monkeypatch, auto_approve_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        set_posture(monkeypatch, auto_approve_host_commands=True)
         assert _asks("python x.py", docker=False) is False
 
     def test_no_backend_at_all_does_not_ask(self, _tiered, monkeypatch):
@@ -1341,8 +1281,8 @@ class TestContainedModeIsTodaysRule:
         """The override is for what a container CONFINES. With Docker down
         and the fallback on but not auto-approved, code runs on the host,
         and that asks in this mode as it does in every other."""
-        set_posture(monkeypatch, allow_insecure_fallback=True,
-                    auto_approve_fallback=False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    auto_approve_host_commands=False)
         assert _asks("python x.py", docker=False) is True
 
 
@@ -1351,12 +1291,12 @@ class TestTheFallbackOptInFollowsTheMode:
     and `always` returns before it does."""
 
     @pytest.mark.parametrize("mode,asks", [
-        ("always", True), ("tiered", False), ("contained", False),
+        ("always", False), ("tiered", False), ("contained", False),
         ("never", False)])
     def test_code_on_the_host_fallback(self, mode, asks, _tiered,
                                        monkeypatch):
         set_posture(monkeypatch, shell_approval_mode=mode,
-                    allow_insecure_fallback=True, auto_approve_fallback=True)
+                    allow_host_backend=True, allow_insecure_fallback=True, auto_approve_host_commands=True)
         assert _asks("python x.py", docker=False) is asks
 
     @pytest.mark.parametrize("mode", ["always", "tiered", "contained",
@@ -1368,7 +1308,7 @@ class TestTheFallbackOptInFollowsTheMode:
         gate asked about every command."""
         from security import posture
         set_posture(monkeypatch, shell_approval_mode=mode,
-                    allow_insecure_fallback=True, auto_approve_fallback=True)
+                    allow_host_backend=True, allow_insecure_fallback=True, auto_approve_host_commands=True)
         labels = [label for label, _ in posture.current().unsafe_reasons()]
         assert ("host shell, no ask" in labels) is (
             not _asks("python x.py", docker=False))
@@ -1404,23 +1344,10 @@ class TestRunsCodeIsItsOwnDimension:
             CommandProfile(tier=INERT, measured=True, escapes_workspace=False,
                            writes=False, network=False, reason="")
 
-    def test_a_host_read_never_probes_docker(self, _tiered):
-        """An ordering the pre-§28 ladder had: its inert step returned
-        before its Docker step, so a light-path command never paid for a
-        `docker info` that costs up to its 10s timeout against a wedged
-        daemon.
-
-        HOST_READ keeps it, and keeps it for a REASON rather than as an
-        optimisation: it names a file outside the workspace, so no
-        container could show it and the probe's answer cannot change the
-        containment. INERT lost it in §46 (EP5) -- it runs in the
-        container now, so its containment genuinely depends on whether
-        there is one. The cost is bounded by `is_docker_available` being
-        lru_cached for the process, not by skipping the call.
-        """
-        with patch("tools.builtin.shell.is_docker_available") as probe:
+    def test_outside_reads_now_probe_the_container(self, _tiered):
+        with patch("tools.builtin.shell.is_docker_available", return_value=True) as probe:
             _shell_approval_check("shell", {"command": "cat /etc/shadow"})
-        probe.assert_not_called()
+        probe.assert_called_once()
 
     def test_an_inert_command_now_asks_docker_where_it_will_run(self,
                                                                 _tiered):
@@ -1456,23 +1383,19 @@ class TestOneClassificationTwoConsumers:
         passed = sandboxed.call_args[1]["profile"]
         assert passed.tier == SANDBOXED_NET and passed.network is True
 
-    def test_the_router_sends_a_host_read_down_the_inert_path(self, _tiered):
-        """An APPROVED host read must still read the host. `read` outside
-        the workspace asks and then reads the real file; routing an
-        approved `cat /etc/passwd` into a container would answer a
-        different question than the one that was consented to."""
-        with patch("security.sandbox._run_inert") as inert:
-            inert.return_value = {"stdout": "", "stderr": "",
-                                  "return_code": 0}
+    def test_outside_reads_use_the_container_argv(self, _tiered):
+        with patch("security.sandbox._run_docker", return_value={}) as docker, \
+             patch("security.sandbox._log_image_identity"):
             run_sandboxed("cat /etc/shadow", _tiered, docker_available=True)
-        inert.assert_called_once()
+        assert docker.call_args.kwargs["argv"] is True
 
 
 class TestTheApprovalNoticeSaysWhereItRuns:
 
-    def test_it_names_the_host_for_an_inert_read(self, _tiered):
-        notice = _shell_approval_notice({"command": "cat /etc/shadow"})
-        assert "HOST_READ" in notice and "HOST" in notice
+    def test_it_names_the_container_for_an_outside_read(self, _tiered):
+        with patch("tools.builtin.shell.is_docker_available", return_value=True):
+            notice = _shell_approval_notice({"command": "cat /etc/shadow"})
+        assert "HOST_READ" in notice and "container" in notice
 
     def test_it_names_the_container_for_a_sandboxed_command(self, _tiered):
         with patch("tools.builtin.shell.is_docker_available",
@@ -1562,10 +1485,9 @@ class TestTheWorkspaceIsCreated:
     def test_run_sandboxed_creates_a_missing_workspace(self, tmp_path):
         workspace = tmp_path / "does-not-exist-yet"
         assert not workspace.exists()
-        with patch("security.sandbox._run_inert") as inert:
-            inert.return_value = {"stdout": "", "stderr": "",
-                                  "return_code": 0}
-            run_sandboxed("ls", str(workspace))
+        with patch("security.sandbox._run_docker", return_value={}), \
+             patch("security.sandbox._log_image_identity"):
+            run_sandboxed("ls", str(workspace), docker_available=True)
         assert workspace.is_dir()
 
     def test_a_bad_cwd_is_a_result_not_an_escaping_exception(self, tmp_path):
@@ -1577,10 +1499,9 @@ class TestTheWorkspaceIsCreated:
 
         `ls` exists and the directory does not, in both backends."""
         missing = str(tmp_path / "nope")
-        for result in (_run_inert("ls", missing),
-                       _run_subprocess_fallback("ls", missing, "bash")):
-            assert result["return_code"] == -1
-            assert isinstance(result["stderr"], str) and result["stderr"]
+        result = _run_subprocess_fallback("ls", missing, "bash")
+        assert result["return_code"] == -1
+        assert isinstance(result["stderr"], str) and result["stderr"]
 
 
 class TestTheResultSaysWhereItRan:
@@ -1619,22 +1540,18 @@ class TestTheResultSaysWhereItRan:
         assert result["ran_on"] == "container"
         assert result["tier"] == SANDBOXED
 
-    def test_a_host_read_says_host_and_names_the_tier(self, monkeypatch, ws):
-        """Two fields, not one. "host" alone under-explains: HOST_READ on
-        the host is the design working, while INERT on the host means
-        Docker was down."""
-        monkeypatch.setattr(config, "INERT_COMMANDS", ["cat"])
-        with patch("security.sandbox._run_inert") as inert:
-            inert.return_value = {"stdout": "root:x:0:0", "stderr": "",
-                                  "return_code": 0}
-            result = run_sandboxed("cat /etc/passwd", ws,
+    def test_explicit_host_says_host_and_names_the_tier(self, monkeypatch, ws):
+        set_posture(monkeypatch, allow_host_backend=True)
+        with patch("security.sandbox._run_subprocess_fallback", return_value={}) as host:
+            result = run_sandboxed("cat /etc/passwd", ws, backend="host",
                                    docker_available=True)
+        host.assert_called_once()
         assert result["ran_on"] == "host"
         assert result["tier"] == HOST_READ
 
     def test_the_insecure_fallback_says_host_too(self, monkeypatch, ws):
         monkeypatch.setattr(config, "INERT_COMMANDS", ["ls"])
-        set_posture(monkeypatch, allow_insecure_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
         with patch("security.sandbox._run_subprocess_fallback") as fallback:
             fallback.return_value = {"stdout": "", "stderr": "",
                                      "return_code": 0}
@@ -1646,7 +1563,7 @@ class TestTheResultSaysWhereItRan:
         defect this class exists for, so the assertion is over ROUTES
         rather than over the three spelled out above."""
         monkeypatch.setattr(config, "INERT_COMMANDS", ["ls", "cat"])
-        set_posture(monkeypatch, allow_insecure_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
         blank = {"stdout": "", "stderr": "", "return_code": 0}
         routes = [
             ("ls -la", True), ("ls -la", False),
@@ -1655,7 +1572,6 @@ class TestTheResultSaysWhereItRan:
         ]
         for command, docker in routes:
             with patch("security.sandbox._run_docker", return_value=dict(blank)), \
-                 patch("security.sandbox._run_inert", return_value=dict(blank)), \
                  patch("security.sandbox._run_subprocess_fallback",
                        return_value=dict(blank)), \
                  patch("security.sandbox._log_image_identity"):
@@ -1676,34 +1592,11 @@ class TestTheResultSaysWhereItRan:
         assert "outside the workspace" in text
         assert "ran_on" in text
 
-    def test_the_notice_names_the_binary_a_host_read_will_execute(self,
-                                                                  _tiered):
-        """§46 (EP8). "Runs on the host" understates it on Windows,
-        where ls/cat/grep have no native binary and the inert path takes
-        whatever is first on PATH -- on the machine where this was
-        found, another product's bundled cat.exe."""
-        import shutil as _shutil
-        with patch.object(_shutil, "which",
-                          return_value=r"C:\other\product\cat.exe"):
-            notice = _shell_approval_notice({"command": "cat /etc/passwd"})
-        assert r"C:\other\product\cat.exe" in notice
-        assert "HOST" in notice
-
-    def test_the_notice_says_nothing_about_a_binary_it_cannot_resolve(
-            self, _tiered):
-        import shutil as _shutil
-        with patch.object(_shutil, "which", return_value=None):
-            notice = _shell_approval_notice({"command": "cat /etc/passwd"})
-        assert "resolves to" not in notice
-
-    def test_resolving_the_binary_is_total(self, _tiered):
-        """Same requirement classify_command has, one layer down: this
-        runs inside registry.approval_needed(), which is handed the
-        model's tool input verbatim, and shutil.which raises on a
-        non-string."""
-        for command in ([], {"a": 1}, None, 42, "", "   "):
-            assert isinstance(_shell_approval_notice({"command": command}),
-                              str)
+    def test_the_notice_names_the_native_shell(self, _tiered, monkeypatch):
+        from tools.builtin import shell
+        set_posture(monkeypatch, allow_host_backend=True)
+        notice = _shell_approval_notice({"command": "cat /etc/passwd", "backend": "host"})
+        assert shell._SHELL_DISPLAY in notice and "on the HOST" in notice
 
 
 class TestOurContainersAreIdentifiable:
@@ -1770,28 +1663,11 @@ class TestTheTierVocabularyStaysCoherent:
             "ls", "cat /etc/shadow", "python x.py", "curl https://x", "")}
         assert seen == {INERT, HOST_READ, SANDBOXED, SANDBOXED_NET, UNKNOWN}
 
-    def test_a_host_read_is_uncontained_however_healthy_docker_is(
-            self, tmp_path):
-        """Naming a tier "inert" never made it contained, and #157 was
-        reading it as though it did.
-
-        HOST_READ is the half of that which cannot be fixed by routing:
-        its defining property is an argument outside the workspace, so
-        the container has nothing to show it and UNCONTAINED is the
-        truth rather than a shortfall.
-        """
-        profile = classify_command("cat /etc/shadow", str(tmp_path))
-        assert containment_for(profile, docker_available=True) == UNCONTAINED
-        assert containment_for(profile, docker_available=False) == UNCONTAINED
-
-    def test_an_inert_command_is_contained_when_there_is_a_container(
-            self, tmp_path):
-        """§46 (EP5). Every argument is inside the workspace and the
-        workspace is what the container mounts, so the tier the gate
-        auto-approves is the tier that can run in a pinned image."""
-        profile = classify_command("ls -la", str(tmp_path))
+    @pytest.mark.parametrize("command", ["cat /etc/shadow", "ls -la"])
+    def test_reads_are_contained_or_unavailable_by_default(self, tmp_path, command):
+        profile = classify_command(command, str(tmp_path))
         assert containment_for(profile, docker_available=True) == CONTAINED
-        assert containment_for(profile, docker_available=False) == UNCONTAINED
+        assert containment_for(profile, docker_available=False) == UNAVAILABLE
 
     def test_moving_inert_into_the_container_did_not_move_the_gate(
             self, tmp_path):
@@ -1859,7 +1735,7 @@ class TestShellApprovalModeIsRejectedBySettingsJson:
 class TestQuotingCannotHideAnEscape:
     """This module tokenises a command TWICE, in two different ways.
 
-    `_escapes_workspace` reads raw `.split()` tokens; `_run_inert` execs
+    `_escapes_workspace` reads raw `.split()` tokens; `_inert_argv` produces
     `shlex.split()` tokens, and shlex STRIPS quotes. While quotes were
     accepted, `cat "/etc/passwd"` was ONE token that joined onto the
     workspace root and read as inside it -- classified INERT, silently
@@ -1890,8 +1766,8 @@ class TestQuotingCannotHideAnEscape:
         because with the fallback OFF the same call returns False for the
         opposite reason: nothing can run it, so there is nothing to
         approve."""
-        set_posture(monkeypatch, allow_insecure_fallback=True)
-        set_posture(monkeypatch, auto_approve_fallback=False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        set_posture(monkeypatch, auto_approve_host_commands=False)
         profile = classify_command(command, _tiered)
         assert containment_for(profile, docker_available=False) == UNCONTAINED
         assert _asks(command, docker=False) is True
@@ -1930,7 +1806,7 @@ class TestQuotingCannotHideAnEscape:
         Anything the classifier is willing to call INERT must still be
         inside the workspace AFTER the executor has done its own
         tokenisation. `posix=True` deliberately, on every platform: it is
-        what `_run_inert` uses on Linux and macOS, and it is the stricter
+        what `_inert_argv` uses on Linux and macOS, and it is the stricter
         of the two, so the property holds everywhere rather than only
         where the test happens to run.
         """
@@ -2169,7 +2045,7 @@ class TestEveryBackendRefusesARefusedWorkspace:
             run_sandboxed(command, protected_paths.harness_root())
 
     def test_the_fallback_refuses_it_too(self, monkeypatch):
-        set_posture(monkeypatch, allow_insecure_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
         with pytest.raises(SandboxUnavailable, match="AGENT_WORKSPACE"):
             run_sandboxed("python evil.py",
                           protected_paths.harness_root(),
@@ -2289,7 +2165,7 @@ class TestBackslashCannotHideAnEscape:
     """Q1. Batch 37 closed the same hole for quotes and left one character
     open.
 
-    `_escapes_workspace` reads raw `.split()` tokens; `_run_inert` execs
+    `_escapes_workspace` reads raw `.split()` tokens; `_inert_argv` produces
     `shlex.split()` tokens, and in POSIX mode shlex consumes the backslash
     exactly as it consumes quotes. So `cat \\/etc\\/passwd` was ONE token
     that joined onto the workspace root and read as inside it -- classified
@@ -2325,8 +2201,8 @@ class TestBackslashCannotHideAnEscape:
         because with the fallback OFF the same call returns False for the
         opposite reason: nothing can run it, so there is nothing to
         approve."""
-        set_posture(monkeypatch, allow_insecure_fallback=True)
-        set_posture(monkeypatch, auto_approve_fallback=False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        set_posture(monkeypatch, auto_approve_host_commands=False)
         profile = classify_command(command, _tiered)
         assert containment_for(profile, docker_available=False) == UNCONTAINED
         assert _asks(command, docker=False) is True
@@ -2435,7 +2311,7 @@ class TestTheTwoTokenisersCannotDisagree:
         executor has finished with it.
 
         `posix=True` deliberately, on every platform -- it is what
-        `_run_inert` uses on Linux and macOS, and it is the stricter of the
+        `_inert_argv` uses on Linux and macOS, and it is the stricter of the
         two, so the property holds everywhere rather than only where the
         test happens to run. Batch 37 wrote that line and an enumerated
         corpus underneath it; this is the generative half it was missing.
@@ -2763,9 +2639,12 @@ class TestProtectedSegmentsAlwaysAsk:
         One opt-in must not answer for the directory the ro-mount exists
         to keep commands out of."""
         set_posture(monkeypatch, shell_approval_mode="tiered",
-                    allow_insecure_fallback=True, auto_approve_fallback=True)
+                    allow_host_backend=True, allow_insecure_fallback=True, auto_approve_host_commands=True)
         monkeypatch.setattr(config, "WORKSPACE_DIR", str(tmp_path))
-        assert _asks("touch .venastine/notes.txt", docker=False) is True
+        from tools.builtin import shell
+        monkeypatch.setattr(shell, "is_docker_available", lambda: False)
+        assert _asks("touch .venastine/notes.txt", docker=False) is False
+        assert "refused" in shell.run({"command": "touch .venastine/notes.txt"})["error"]
         # The control: the same opt-in still covers an ordinary write.
         assert _asks("touch notes.txt", docker=False) is False
 
@@ -3275,3 +3154,397 @@ class TestTheNetworkListIsNotSpelledTwice:
         the one thing the normalisation must not widen."""
         assert _needs_network("grep curl notes.txt", True) is False
         assert _needs_network("cat curl.exe", True) is False
+
+
+# ===========================================================================
+# ---- allow_unisolated_host_commands ------------------------------------
+# ===========================================================================
+
+
+class TestUnisolatedSandboxFallback:
+    """`allow_unisolated_host_commands` disables env scrubbing and Unix
+    rlimits on ROUTE_FALLBACK ONLY, and ONLY when
+    `allow_insecure_sandbox_fallback` is also enabled."""
+
+    def test_unisolated_alone_never_enables_fallback_routing_or_containment(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        set_posture(monkeypatch, allow_insecure_fallback=False,
+                    allow_unisolated_host_commands=True)
+        profile = classify_command("python x.py", ws)
+        assert containment_for(profile, docker_available=False) == UNAVAILABLE
+        assert sandbox._route(profile, False) == sandbox.ROUTE_UNAVAILABLE
+        with pytest.raises(SandboxUnavailable, match="No container runtime"):
+            run_sandboxed("python x.py", ws, docker_available=False)
+
+    def test_unisolated_alone_keeps_fallback_helper_scrubbed_and_rlimited(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sandbox.platform, "system", lambda: "Linux")
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setenv("CUSTOM_USER_VAR", "user-value")
+        set_posture(monkeypatch, allow_insecure_fallback=False,
+                    allow_unisolated_host_commands=True)
+        def fake_limit():
+            return None
+        with patch("security.sandbox._unix_resource_limits",
+                   return_value=fake_limit) as limits, \
+             patch("security.sandbox.subprocess.Popen") as popen:
+            popen.return_value = _FallbackProc()
+            _run_subprocess_fallback("echo hi", ws, "bash")
+        limits.assert_called_once_with()
+        kwargs = popen.call_args.kwargs
+        assert kwargs["preexec_fn"] is fake_limit
+        assert kwargs["env"] == _scrubbed_env()
+        assert "CUSTOM_USER_VAR" not in kwargs["env"]
+
+    def test_unisolated_fallback_inherits_host_env_and_skips_rlimits(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setenv("CUSTOM_TOOLCHAIN", "/opt/mytool/bin")
+        monkeypatch.setenv("PATH", "/opt/mytool/bin:/usr/local/bin:/usr/bin")
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    allow_unisolated_host_commands=True)
+        with patch("security.sandbox.platform.system", return_value="Linux"), \
+             patch("security.sandbox._unix_resource_limits") as limits, \
+             patch("security.sandbox.subprocess.Popen") as popen:
+            popen.return_value = _FallbackProc()
+            result = run_sandboxed("python x.py", ws, docker_available=False)
+        assert result["ran_on"] == "host"
+        limits.assert_not_called()
+        kwargs = popen.call_args.kwargs
+        assert kwargs["preexec_fn"] is None
+        assert kwargs["env"]["CUSTOM_TOOLCHAIN"] == "/opt/mytool/bin"
+        assert kwargs["env"]["PATH"] == "/opt/mytool/bin:/usr/local/bin:/usr/bin"
+        assert kwargs["stdin"] is subprocess.DEVNULL
+        assert kwargs["start_new_session"] is True
+
+    @pytest.mark.parametrize("system", ["Linux", "Windows"])
+    def test_unisolated_fallback_strips_harness_vars_case_insensitively(
+            self, monkeypatch, system):
+        fake_env = {
+            "PATH": "/opt/custom/bin:/usr/bin",
+            "VIRTUAL_ENV": "/home/u/.venv",
+            "VENASTINE_HOSTED": "shared",
+            "venastine_redact_off": "1",
+            "VENASTINE_MODELSCOPE_CLIENT_SECRET": "topsecret",
+            "AGENT_PROVIDERS_FILE": "/etc/providers.json",
+            "agent_secrets_file": "/etc/secrets.json",
+            "VEN_ASKPASS_TOKEN": "tok-abc",
+            "ven_askpass_port": "5555",
+            "APP_DB_PATH": "/var/app.db",
+            "app_db_path": "/var/app2.db",
+        }
+        monkeypatch.setattr(sandbox.platform, "system", lambda: system)
+        monkeypatch.setattr(sandbox.os, "environ", fake_env)
+        env = sandbox._unisolated_fallback_env()
+        assert env["PATH"] == "/opt/custom/bin:/usr/bin"
+        assert env["VIRTUAL_ENV"] == "/home/u/.venv"
+        for key in env:
+            upper = key.upper()
+            assert not upper.startswith(("VENASTINE_", "AGENT_", "VEN_ASKPASS_")), key
+            assert upper != "APP_DB_PATH"
+
+    def test_unisolated_fallback_preserves_windows_cwd_guard_without_duplicates(
+            self, monkeypatch):
+        fake_env = {
+            "PATH": r"C:\Python313;C:\Windows\System32",
+            "NODEFAULTCURRENTDIRECTORYINEXEPATH": "",
+            "nodefaultcurrentdirectoryinexepath": "0",
+            "CUSTOM_VAR": "kept",
+        }
+        monkeypatch.setattr(sandbox.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(sandbox.os, "environ", fake_env)
+        env = sandbox._unisolated_fallback_env()
+        matches = [(k, v) for k, v in env.items()
+                   if k.lower() == "nodefaultcurrentdirectoryinexepath"]
+        assert matches == [("NoDefaultCurrentDirectoryInExePath", "1")]
+        assert env["CUSTOM_VAR"] == "kept"
+
+    def test_fallback_tolerates_a_variable_removed_during_enumeration(
+            self, monkeypatch):
+        # os.environ.copy() reads keys first and values later. Simulate
+        # another thread unsetting a variable between those two steps.
+        from collections import UserDict
+
+        class ChangingEnvironment(UserDict):
+            def __iter__(self):
+                keys = tuple(self.data)
+                self.data.pop("GONE", None)
+                return iter(keys)
+
+            def copy(self):
+                return dict(self)
+
+        source = ChangingEnvironment(
+            GONE="gone", EMPTY="", PRESENT="keep", AGENT_INTERNAL="private")
+        monkeypatch.setattr(sandbox.os, "environ", source)
+        result = sandbox._unisolated_fallback_env()
+        assert "GONE" not in source.data
+        assert "GONE" not in result
+        assert "AGENT_INTERNAL" not in result
+        assert result["EMPTY"] == ""
+        assert result["PRESENT"] == "keep"
+
+    def test_unisolated_fallback_keeps_disk_guard_and_timeout_reclaim(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    allow_unisolated_host_commands=True)
+        sent = []
+        monkeypatch.setattr(sandbox.platform, "system", lambda: "Linux")
+        monkeypatch.setattr(sandbox.os, "getpgid", lambda pid: pid,
+                            raising=False)
+        monkeypatch.setattr(sandbox.os, "killpg",
+                            lambda pgid, sig: sent.append((pgid, sig)),
+                            raising=False)
+        with patch("security.sandbox.disk_guard.start",
+                   wraps=sandbox.disk_guard.start) as dg_start, \
+             patch("security.sandbox.subprocess.Popen") as popen:
+            popen.return_value = _FallbackProc(timeouts=1)
+            result = _run_subprocess_fallback("sleep 999", ws, "bash")
+        dg_start.assert_called_once_with(ws)
+        assert sent == [(4242, signal.SIGTERM)]
+        assert result["return_code"] == -1
+        assert "process group were killed" in result["stderr"]
+
+    def test_wsl_and_ssh_remain_scrubbed_when_unisolated_is_on(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setenv("WSLENV", "SECRET/u")
+        monkeypatch.setenv("CUSTOM_USER_VAR", "must-not-leak")
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    allow_unisolated_host_commands=True,
+                    allow_wsl_backend=True,
+                    allow_ssh_backend=True)
+        ssh_env = sandbox._ssh_env()
+        assert "WSLENV" not in ssh_env
+        assert "CUSTOM_USER_VAR" not in ssh_env
+        with patch("security.sandbox._wsl_workspace", return_value="/mnt/c/ws"), \
+             patch("security.sandbox.wsl_available", return_value=True), \
+             patch("security.sandbox.wsl_distro", return_value="Ubuntu"), \
+             patch("security.sandbox.subprocess.Popen") as popen:
+            wsl_proc = MagicMock(returncode=0)
+            wsl_proc.communicate.return_value = ("ok", "")
+            popen.return_value = wsl_proc
+            run_sandboxed("echo hi", ws, docker_available=False,
+                          backend=sandbox.BACKEND_WSL)
+        wsl_env = popen.call_args.kwargs["env"]
+        assert "WSLENV" not in wsl_env
+        assert "CUSTOM_USER_VAR" not in wsl_env
+
+    def test_compute_tool_isolation_unaffected_by_unisolated_fallback(
+            self, monkeypatch):
+        from tools import isolation
+
+        monkeypatch.setenv("CUSTOM_USER_VAR", "must-not-leak")
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    allow_unisolated_host_commands=True)
+        child_env = isolation._child_env()
+        assert "CUSTOM_USER_VAR" not in child_env
+
+    @pytest.mark.parametrize("mode", ["always", "tiered", "classified",
+                                      "contained"])
+    def test_unisolated_fallback_never_bypasses_approval(
+            self, tmp_path, monkeypatch, mode):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setattr(config, "WORKSPACE_DIR", ws)
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: False)
+        set_posture(monkeypatch, shell_approval_mode=mode,
+                    allow_host_backend=True, allow_insecure_fallback=True,
+                    auto_approve_host_commands=False,
+                    allow_unisolated_host_commands=True)
+        assert _shell_approval_check("shell", {"command": "python x.py"}) is True
+
+    def test_unisolated_with_auto_approve_still_guards_protected_hooks_and_root(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setattr(config, "WORKSPACE_DIR", ws)
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: False)
+        set_posture(monkeypatch, shell_approval_mode="tiered",
+                    allow_host_backend=True, allow_insecure_fallback=True,
+                    auto_approve_host_commands=True,
+                    allow_unisolated_host_commands=True)
+        from tools.builtin import shell as shell_tool
+        for command in ("cat .venastine/settings.json", "cat .git/config",
+                        "echo x > .husky/pre-commit"):
+            assert _shell_approval_check("shell", {"command": command}) is False
+            assert "refused" in shell_tool.run({"command": command})["error"]
+        assert _shell_approval_check(
+            "shell", {"command": "sudo whoami"}) is True
+        # needs_root on host fallback is still refused outright.
+        assert shell_tool.uncontained_refusal(
+            "whoami", sandbox.BACKEND_CONTAINER, needs_root=True) is not None
+
+    def test_unisolated_fallback_preserves_docker_down_toctou_refusal(
+            self, monkeypatch):
+        from tools.builtin import shell
+        monkeypatch.setattr(shell, "is_docker_available", lambda: False)
+
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    auto_approve_host_commands=False,
+                    allow_unisolated_host_commands=True)
+        refusal = shell.run({"command": "python x.py"})["error"]
+        assert refusal is not None
+        assert "Docker became unavailable" in refusal
+
+    def test_approval_notice_discloses_unisolated_only_on_fallback_route(
+            self, tmp_path, monkeypatch):
+        ws = str(tmp_path / "ws")
+        os.makedirs(ws)
+        monkeypatch.setattr(config, "WORKSPACE_DIR", ws)
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    allow_unisolated_host_commands=True)
+        fallback_notice = _shell_approval_notice({"command": "python x.py"})
+        assert "allow_unisolated_host_commands" in fallback_notice
+        assert "host environment and PATH" in fallback_notice
+        assert "rlimits" in fallback_notice
+
+        # Both read tiers use the same shell as other host commands.
+        host_read_notice = _shell_approval_notice({"command": "cat /etc/hosts"})
+        assert "allow_unisolated_host_commands" in host_read_notice
+        inert_notice = _shell_approval_notice({"command": "ls"})
+        assert "allow_unisolated_host_commands" in inert_notice
+
+        # Container route (Docker up) must NOT claim unisolated.
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: True)
+        monkeypatch.setattr("tools.builtin.shell.known_runtime",
+                            lambda: "docker")
+        container_notice = _shell_approval_notice({"command": "python x.py"})
+        assert "allow_unisolated_host_commands" not in container_notice
+
+        # When allow_unisolated_host_commands is off, fallback notice stays standard.
+        monkeypatch.setattr("tools.builtin.shell.is_docker_available",
+                            lambda: False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    allow_unisolated_host_commands=False)
+        standard_notice = _shell_approval_notice({"command": "python x.py"})
+        assert "allow_unisolated_host_commands" not in standard_notice
+        assert "on the HOST" in standard_notice
+
+    def test_run_settings_records_allow_unisolated_host_commands(
+            self, monkeypatch):
+        from core.reasoning import run_settings
+        from security import posture
+
+        strict = posture._from_config()
+        monkeypatch.setattr(
+            run_settings, "current_posture",
+            lambda: posture.Posture(
+                shell_approval_mode=strict.shell_approval_mode,
+                allow_host_backend=True, allow_insecure_fallback=True,
+                auto_approve_host_commands=False,
+                allow_wsl_backend=False,
+                allow_ssh_backend=False,
+                allow_git_writes=False,
+                redact_tool_outputs=True,
+                redact_off_env=False,
+                allow_unisolated_host_commands=True,
+            ),
+        )
+        captured = run_settings.capture(
+            model="m", provider="p", critic=("p", "m"), effort=None,
+            roster=[], scorer=None, source_scoring={}, confidence={},
+            scholar_enabled=False, authorization=None, review_enabled=False,
+            review=None, ask=None, unattended=True, scout=False,
+            resume_point=None, max_rounds=1, json_retries=1,
+        )
+        assert captured["settings"]["tools"][
+            "allow_unisolated_host_commands"] is True
+
+class TestNativeHost:
+    @pytest.mark.parametrize("backend", ["host", None])
+    def test_redacts_before_truncating_host_output(self, monkeypatch, _tiered, backend):
+        from tools.builtin import shell
+
+        token = "ghp_" + "a1B2" * 9
+        monkeypatch.setattr(config, "MAX_READ_CHARS", 22)
+        monkeypatch.setattr(shell, "is_docker_available", lambda: False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    auto_approve_host_commands=True, allow_unisolated_host_commands=True)
+        params = {"command": "echo example"}
+        if backend:
+            params["backend"] = backend
+        with patch.object(sandbox, "_run_subprocess_fallback",
+                          return_value={"stdout": token, "stderr": token, "return_code": 0}):
+            result = shell.run(params)
+        assert result["ran_on"] == "host"
+        for stream in ("stdout", "stderr"):
+            assert token[:12] not in result[stream]
+            assert "REDACTED" in result[stream]
+
+    @pytest.mark.parametrize("backend", ["host", None])
+    @pytest.mark.parametrize("command", ["cat .venastine/settings.json", "cat .git/config",
+                                         'cat ".git/config"', "cat '.venastine/file'",
+                                         "echo text > .husky/pre-commit"])
+    def test_protected_paths_refused_even_under_never(self, _tiered, monkeypatch, backend, command):
+        from tools.builtin import shell
+
+        monkeypatch.setattr(shell, "is_docker_available", lambda: False)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    auto_approve_host_commands=True, shell_approval_mode="never")
+        params = {"command": command}
+        if backend:
+            params["backend"] = backend
+        with patch.object(shell, "run_sandboxed") as launch:
+            assert "refused" in shell.run(params)["error"]
+        launch.assert_not_called()
+
+    @pytest.mark.parametrize("backend", [True, None, {}, [], "HOST", "host ", "default"])
+    def test_bad_backend_never_means_fallback(self, monkeypatch, _tiered, backend):
+        from pydantic import ValidationError
+
+        from tools.builtin import shell
+
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    auto_approve_host_commands=True)
+        params = {"command": "ls", "backend": backend}
+        assert sandbox.declared_backend(params) == "container"
+        with pytest.raises(ValidationError):
+            shell.run(params)
+
+    def test_explicit_container_cannot_fall_back(self, _tiered, monkeypatch):
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        with patch.object(sandbox, "_run_subprocess_fallback") as spawn:
+            with pytest.raises(SandboxUnavailable):
+                run_sandboxed("ls", _tiered, backend="container", docker_available=False)
+        spawn.assert_not_called()
+
+    @pytest.mark.parametrize("command", ["sudo id", "sudo.exe id", "doas id"])
+    def test_root_text_still_asks_and_no_host_password_is_supplied(self, command, monkeypatch):
+        from tools.builtin import shell
+
+        set_posture(monkeypatch, allow_host_backend=True, auto_approve_host_commands=True,
+                    shell_approval_mode="always")
+        params = {"backend": "host", "command": command}
+        assert shell._shell_approval_check("shell", params)
+        with patch.object(shell, "run_sandboxed") as launch:
+            assert "error" in shell.run(dict(params, needs_root=True))
+            assert "error" in shell.run(params)
+        launch.assert_not_called()
+
+    @pytest.mark.parametrize("tier", [INERT, HOST_READ, SANDBOXED, SANDBOXED_NET, UNKNOWN])
+    @pytest.mark.parametrize("runtime", [False, True])
+    def test_host_disabled_is_a_runner_boundary(self, _tiered, monkeypatch, tier, runtime):
+        set_posture(monkeypatch, allow_host_backend=False, allow_insecure_fallback=True,
+                    auto_approve_host_commands=True, allow_unisolated_host_commands=True)
+        profile = CommandProfile(tier=tier, measured=True, escapes_workspace=False,
+                                 writes=False, runs_code=False, network=False, reason="")
+        args = dict(profile=profile, backend="host", docker_available=runtime)
+        with patch.object(sandbox.subprocess, "Popen") as spawn:
+            with pytest.raises(SandboxUnavailable, match="allow_host_backend"):
+                sandbox.run_sandboxed("ls", _tiered, **args)
+            with pytest.raises(SandboxUnavailable, match="allow_host_backend"):
+                sandbox.start_sandboxed("ls", _tiered, timeout_s=15, **args)
+        spawn.assert_not_called()
