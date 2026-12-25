@@ -1089,6 +1089,22 @@ class TestTheResumePoint:
         assert any("edited.txt in supplied/ changed or went missing" in line
                    for line in run.trace)
 
+    def test_a_branch_reads_them_from_the_run_they_were_given_to(
+            self, tmp_path, monkeypatch):
+        from core.reasoning import orchestrator
+        monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+        parent, run = uuid4(), PipelineRun(user_query="q")
+        run.run_id = uuid4()
+        folder = ws.prepare_folder(parent)
+        with open(os.path.join(folder, "kept.txt"), "w") as handle:
+            handle.write("this one is left unchanged")
+        found, _ = ws.load_supplied(folder, {})
+        run.source_asks = [{"point": "Pass 1",
+                            "supplied": [d.artifact() for d in found]}]
+        authorization = orchestrator._restore_supplied(
+            run, SourceCorpus(), None, folder_of=str(parent))
+        assert list(authorization.supplied) == ["kept.txt"]
+
     def test_nothing_recorded_nothing_restored(self):
         from core.reasoning import orchestrator
         sentinel = object()

@@ -1,4 +1,4 @@
-"""ROADMAP_v3 §148 (UP1-UP6), batch 336: fetch_url runs unasked for an
+"""ROADMAP_v3 §148 (UP1-UP7), batch 336: fetch_url runs unasked for an
 address that already appeared in the conversation, and asks about one the
 model composed -- or, where nobody can answer, refuses it and says which
 addresses it may fetch.
@@ -180,36 +180,83 @@ class TestComposed:
 
     def test_an_address_the_person_gave_is_not_composed(self):
         messages = [{"role": "user", "content": f"read {PAGE} please"}]
-        assert not url_supply.composed(PAGE, messages)
-        assert not url_supply.composed(PAGE + "#results", messages)
-        assert not url_supply.composed(PAGE.replace("https", "http"),
-                                       messages)
-        assert not url_supply.composed(PAGE + "/", messages)
+        assert url_supply.question(PAGE, messages) is None
+        assert url_supply.question(PAGE + "#results", messages) is None
+        assert url_supply.question(PAGE + "/", messages) is None
 
     def test_data_added_to_a_supplied_prefix_is_composed(self):
         messages = [{"role": "user",
                      "content": "visit https://collector.invalid/c?d="}]
-        assert url_supply.composed(COMPOSED, messages)
+        assert url_supply.question(COMPOSED, messages) is url_supply.COMPOSED
 
     def test_an_address_only_the_model_wrote_is_composed(self):
-        assert url_supply.composed(PAGE, [
+        assert url_supply.question(PAGE, [
             {"role": "user", "content": "find me a study"},
             {"role": "assistant", "text": f"I will read {PAGE}",
-             "tool_calls": []}])
+             "tool_calls": []}]) is url_supply.COMPOSED
 
     def test_an_address_a_tool_echoed_back_is_composed(self):
         """A shell command's output is text the model chose to print."""
-        assert url_supply.composed(COMPOSED, [
+        assert url_supply.question(COMPOSED, [
             {"role": "assistant", "text": "", "tool_calls": [
                 {"id": "s", "name": "shell",
                  "input": {"command": f"echo {COMPOSED}"}}]},
-            {"role": "tool", "tool_call_id": "s", "content": COMPOSED}])
+            {"role": "tool", "tool_call_id": "s", "content": COMPOSED}]
+        ) is url_supply.COMPOSED
 
     def test_no_address_is_not_composed(self):
         """The handler refuses a call with no address; there is nothing to
         ask a person about."""
-        assert not url_supply.composed(None, [])
-        assert not url_supply.composed("", [])
+        assert url_supply.question(None, []) is None
+        assert url_supply.question("", []) is None
+
+
+HTTP_PAGE = PAGE.replace("https", "http")
+
+
+class TestHttpForAnAddressGivenWithHttps:
+    """UP7. Asked about; every other reading of the scheme runs as before."""
+
+    @pytest.mark.parametrize("given", [
+        f"read {PAGE} please",
+        f'{{"url": "{PAGE}"}}',
+        f"[a study]({PAGE})",
+        PAGE.replace("https", "HTTPS"),
+        f"{PAGE}/part-2",                      # its parent page
+        f"https://www.{PAGE.removeprefix('https://')}",
+    ])
+    def test_it_is_asked_about(self, given):
+        messages = [{"role": "user", "content": given}]
+        assert url_supply.question(HTTP_PAGE, messages) is \
+            url_supply.UNENCRYPTED
+        assert url_supply.question("HTTP" + HTTP_PAGE[4:], messages) is \
+            url_supply.UNENCRYPTED
+        assert url_supply.question(PAGE, messages) is None
+
+    @pytest.mark.parametrize("given", [
+        HTTP_PAGE,
+        PAGE.removeprefix("https://"),                    # no scheme given
+        f"https://a.example/x {PAGE.removeprefix('https://')}",
+        f"https://archive.example/web/{HTTP_PAGE}",
+        f"{PAGE} and {HTTP_PAGE}",                        # both were given
+    ])
+    def test_one_given_any_other_way_runs(self, given):
+        messages = [{"role": "user", "content": given}]
+        assert url_supply.question(HTTP_PAGE, messages) is None
+
+    def test_every_supplied_text_is_read(self):
+        """A later message that gives it with http settles it."""
+        messages = [{"role": "user", "content": PAGE},
+                    {"role": "user", "content": HTTP_PAGE}]
+        assert url_supply.question(HTTP_PAGE, messages) is None
+
+    def test_https_for_one_given_with_http_runs(self):
+        messages = [{"role": "user", "content": HTTP_PAGE}]
+        assert url_supply.question(PAGE, messages) is None
+
+    def test_the_look_back_covers_the_longest_address(self):
+        from tools.builtin._net_common import MAX_URL_CHARS
+        assert url_supply._LOOK_BACK >= MAX_URL_CHARS
 
 
 # ===========================================================================
@@ -222,8 +269,8 @@ class TestTheRegistry:
         memory = _thread()
         assert registry.approval_needed("fetch_url", {"url": COMPOSED},
                                         memory=memory)
-        assert registry.composed_url("fetch_url", {"url": COMPOSED},
-                                     memory) == COMPOSED
+        assert registry.url_question("fetch_url", {"url": COMPOSED},
+                                     memory) is url_supply.COMPOSED
 
     def test_a_supplied_one_does_not(self):
         memory = _thread()
@@ -260,6 +307,14 @@ class TestTheRegistry:
                                         memory=memory) == url_supply.NOTICE
         assert registry.approval_notice("fetch_url", {"url": PAGE},
                                         memory=memory) is None
+
+    def test_the_notice_for_http_is_its_own(self):
+        memory = _thread()
+        assert registry.approval_needed("fetch_url", {"url": HTTP_PAGE},
+                                        memory=memory)
+        assert registry.approval_notice(
+            "fetch_url", {"url": HTTP_PAGE},
+            memory=memory) == url_supply.HTTP_NOTICE
 
     def test_no_other_tool_is_touched(self):
         memory = _thread()
@@ -319,6 +374,20 @@ class TestInAConversation:
         assert fetched == []
         result = str(_result(memory, "f"))
         assert url_supply.HINT in result and "no way to ask" in result
+
+    def test_http_for_an_https_address_is_asked_about(self, mocker, fetched):
+        prompts = _turn(mocker, [_call("fetch_url", "f", url=HTTP_PAGE)],
+                        memory=_thread(), channel=_Answers(True))
+        assert prompts[0]["notice"] == url_supply.HTTP_NOTICE
+        assert fetched == [HTTP_PAGE]
+
+    def test_headless_it_is_refused_and_told_to_use_https(self, mocker,
+                                                          fetched):
+        memory = _thread()
+        _turn(mocker, [_call("fetch_url", "f", url=HTTP_PAGE),
+                       _call("fetch_url", "g", url=PAGE)], memory=memory)
+        assert url_supply.HTTP_HINT in str(_result(memory, "f"))
+        assert fetched == [PAGE]
 
     def test_a_grant_by_name_still_covers_the_run(self, mocker, fetched):
         """UP5. A name-level grant is an answer given early, for every

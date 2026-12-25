@@ -403,10 +403,11 @@ class ToolRegistry:
             and not self.is_advertised(name, context, False, granted, False)
         ]
 
-    def composed_url(self, tool_name: str, params: dict,
-                     memory=None) -> Optional[str]:
-        """The address this call would reach, when the model composed it
-        (ROADMAP_v3 §148, UP1), or None.
+    def url_question(self, tool_name: str, params: dict,
+                     memory=None) -> Optional[url_supply.Question]:
+        """Why the address this call would reach must be asked about: the
+        model composed it, or asks for http where https was given
+        (ROADMAP_v3 §148, UP1 and UP7). None when it need not be.
 
         None also with no `memory`: a call with no conversation behind it is
         the harness's own -- `_retry_fetches` re-reading the run's record --
@@ -423,8 +424,9 @@ class ToolRegistry:
         except Exception:  # noqa: BLE001 - asking is the fail-closed answer
             logger.warning("no messages to check %s's address against",
                            tool_name, exc_info=True)
-            return url if isinstance(url, str) and url.strip() else None
-        return url if url_supply.composed(url, messages) else None
+            return (url_supply.COMPOSED
+                    if isinstance(url, str) and url.strip() else None)
+        return url_supply.question(url, messages)
 
     def approval_needed(
         self, tool_name: str, params: dict,
@@ -462,7 +464,7 @@ class ToolRegistry:
         )
         return (tool_level
                 or requires_approval(tool_name, params, context)
-                or self.composed_url(tool_name, params, memory) is not None)
+                or self.url_question(tool_name, params, memory) is not None)
 
     def refusal_reason(
         self, tool_name: str, params: dict,
@@ -833,17 +835,16 @@ class ToolRegistry:
         approvable, because the alternative is a prompt that cannot be
         rendered and therefore a call that can never be allowed.
 
-        A composed address (§148, UP3) is said first, in
-        `url_supply.NOTICE`, before anything the tool adds.
+        Why an address is asked about (§148, UP3) is said first, in
+        `url_supply`'s sentence, before anything the tool adds.
         """
         spec = self._tools.get(tool_name)
         if spec is None:
             return ApprovalPrompt(None)
-        composed = (url_supply.NOTICE
-                    if self.composed_url(tool_name, params, memory) is not None
-                    else None)
+        asked = self.url_question(tool_name, params, memory)
+        why = asked.notice if asked is not None else None
         if spec.approval_notice is None:
-            return ApprovalPrompt(composed)
+            return ApprovalPrompt(why)
         try:
             own = spec.approval_notice(params, context)
         except Exception:  # noqa: BLE001 - a broken notice must not block
@@ -851,7 +852,7 @@ class ToolRegistry:
                            exc_info=True)
             own = None
         prompt = own if isinstance(own, ApprovalPrompt) else ApprovalPrompt(own)
-        text = "\n\n".join(part for part in (composed, prompt.text) if part)
+        text = "\n\n".join(part for part in (why, prompt.text) if part)
         return ApprovalPrompt(text or None, prompt.scope)
 
     def dispatch(

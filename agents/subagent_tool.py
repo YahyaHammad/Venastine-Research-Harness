@@ -268,7 +268,14 @@ def request_payload(params: dict, context=None) -> dict:
     if agent is None:
         return {}
     child = manager.child_context(agent, context or ToolContext())
-    return {"subject": agent.name, "agent": agent.name,
+    # A BACKGROUND SPAWN IS ITS OWN SUBJECT. Its notice asks about the whole
+    # of the child's run and a blocking spawn's about the rest of this turn,
+    # so a yes to one is not an answer to the other. `label` is how the
+    # reuse notice names it.
+    subject, label = agent.name, agent.name
+    if params.get("background") is True:
+        subject, label = (agent.name, "background"), f"{agent.name} in the background"
+    return {"subject": subject, "label": label, "agent": agent.name,
             "candidates": manager.candidate_approvals(child)}
 
 

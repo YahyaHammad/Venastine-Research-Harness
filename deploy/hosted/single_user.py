@@ -37,6 +37,7 @@ import os
 import time
 from collections.abc import Callable
 from typing import Optional
+from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,12 @@ CACHE_S = 60.0
 # evidence that anonymous access is denied -- a redirect included (batch
 # 194): neither platform answers privacy with one, and Hugging Face sends
 # its 301 to https before it checks.
-_PRIVATE_STATUSES = frozenset({401, 403, 404})
+#
+# 404 IS HUGGING FACE'S ANSWER AND NOBODY ELSE'S. A private Space answers an
+# anonymous visitor 404 (batch 194, measured), and so does any address that
+# is simply wrong. So it counts only for the host the platform itself says
+# this app is on (`SPACE_HOST`): there it cannot be a typing mistake.
+_PRIVATE_STATUSES = frozenset({401, 403})
 
 # What single-user mode turns on. Interactive sessions are not in it: they
 # need Docker or Podman, which no Space has, and there is no fallback for
@@ -97,6 +103,19 @@ def public_url(env=None) -> Optional[str]:
     return f"https://{host}" if host else None
 
 
+def not_found_is_private(url: Optional[str], env=None) -> bool:
+    """Whether *url* is the address Hugging Face gives this Space, where a
+    404 means private rather than absent."""
+    env = os.environ if env is None else env
+    host = env.get("SPACE_HOST", "").strip().lower()
+    if not url or not host:
+        return False
+    try:
+        return (urlsplit(url).hostname or "") == host
+    except ValueError:
+        return False
+
+
 def _anonymous_get(url: str) -> tuple[int, str]:
     import httpx
 
@@ -110,9 +129,12 @@ class ReachabilityGate:
     run. `allowed()` is the only question; `reason` says why not."""
 
     def __init__(self, url: Optional[str], *,
+                 not_found_is_private: bool = False,
                  get: Callable[[str], tuple[int, str]] = _anonymous_get,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.url = url
+        self._private = _PRIVATE_STATUSES | (
+            {404} if not_found_is_private else set())
         self._get = get
         self._clock = clock
         self._checked_at: Optional[float] = None
@@ -134,12 +156,18 @@ class ReachabilityGate:
             self.reason = ("it answers anyone who asks: make the Space or "
                            "Studio private, or remove VENASTINE_SINGLE_USER")
             return False
-        if status not in _PRIVATE_STATUSES:
+        if status not in self._private:
             self.reason = ("could not tell whether it is private "
                            f"(anonymous health check answered HTTP {status})")
             return False
         self.reason = ""
         return True
+
+    def forget(self) -> None:
+        """Ask again at the next `allowed()`. For the answer taken before
+        this app listens: it describes a deployment with nothing behind its
+        address yet, which is not the one visitors reach."""
+        self._checked_at = None
 
     def allowed(self) -> bool:
         now = self._clock()

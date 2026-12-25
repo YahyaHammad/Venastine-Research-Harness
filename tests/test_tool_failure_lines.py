@@ -53,7 +53,8 @@ def _fetch_url(monkeypatch, tmp_path):
         yield  # pragma: no cover -- a generator, never reached
 
     monkeypatch.setattr(_net_common, "stream", refused)
-    monkeypatch.setattr(fetch_url, "is_url_permitted", lambda _u: None)
+    monkeypatch.setattr(fetch_url, "permitted_addresses",
+                        lambda _u: (None, ()))
     return fetch_url.run({"url": "https://example.com/paper.pdf"})
 
 

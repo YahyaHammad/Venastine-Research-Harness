@@ -91,7 +91,8 @@ same kind of answer, because a bidi mark is legitimate content in Arabic
 and Hebrew text while a control character is never legitimate content at
 all. TECHNICAL_DEBT 104 carried it, and batch 160 answered it where the
 answer is different: `reveal_invisible_counted` shows them as `<U+202E>`
-in the two approval prompts, and nowhere else.
+in the two approval prompts and the workspace trust prompt, where a person is
+authorising what they read, and nowhere else.
 """
 
 from __future__ import annotations
@@ -290,6 +291,37 @@ def reveal_invisible_counted(text) -> tuple[str, int]:
     if not count:
         return text, 0
     return text.translate(_REVEALED), count
+
+
+_REVEALED_CONTROLS = {ord(ch): f"<U+{ord(ch):04X}>"
+                      for ch in _NOT_PRINTABLE | _C1}
+
+
+def reveal_controls_counted(text) -> tuple[str, int]:
+    """*text* with each control character shown as `<U+XXXX>` rather than
+    acted on or removed, and how many there were. Newline and tab stay.
+
+    FOR A PROMPT THAT SHOWS FILES TO BE JUDGED, which is the workspace trust
+    prompt. `for_display` removes a sequence whole, body included, and where
+    the text IS the thing being judged a removed part is a part the reader
+    never sees. Shown one character at a time, nothing reaches the terminal
+    that it would act on and nothing the file says is missing.
+    """
+    text = str(text)
+    count = sum(1 for ch in text if ord(ch) in _REVEALED_CONTROLS)
+    if not count:
+        return text, 0
+    return text.translate(_REVEALED_CONTROLS), count
+
+
+def controls_revealed_line(count: int) -> str:
+    """What the trust prompt says when *count* control characters were shown
+    as `<U+...>`, or "" for none."""
+    if not count:
+        return ""
+    plural = "" if count == 1 else "s"
+    return (f"{count} terminal control character{plural} shown as <U+...> in "
+            f"the text above: these files could have redrawn this prompt")
 
 
 def controls_removed_line(count: int) -> str:

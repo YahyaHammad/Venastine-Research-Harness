@@ -1153,6 +1153,18 @@ def load(path: Optional[str] = None, force: bool = False) -> HarnessConfig:
     return _cached
 
 
+def stage(text: str) -> HarnessConfig:
+    """Validate and cache the document *text* as the one this process runs
+    on, before it is written. `main.py`'s `--preset` is the only caller: the
+    file it is about to write decides whether the launch is refused, and a
+    refused launch writes nothing. Raises ValueError and caches nothing."""
+    global _cached
+    data = _reader().load(text)
+    _cached = validate(_overlay_env(data), overridden=_overridden(),
+                       source=CONFIG_PATH)
+    return _cached
+
+
 def current() -> HarnessConfig:
     """The validated document this process is running on."""
     return load()

@@ -100,6 +100,17 @@ class TestSavingAndReading:
         assert set(record) == {"host", "user", "port", "identity_file",
                                "remote_workspace", "host_key", "stored"}
 
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+    def test_only_its_owner_may_read_or_change_it(self):
+        """As the stores beside it, and whatever the umask: it says which
+        host a saved secret goes to."""
+        old = os.umask(0o002)
+        try:
+            _target()
+        finally:
+            os.umask(old)
+        assert os.stat(_file()).st_mode & 0o777 == 0o600
+
     def test_a_record_without_stored_reads_as_not_yet_checked(self):
         """ST13: the reading that asks rather than the one that guesses."""
         _write_raw({"version": 1, "active": HOST,
@@ -180,6 +191,28 @@ class TestWhatARecordMayHold:
         for host in (HOST, "192.0.2.7", "fe80::1%eth0", "[::1]"):
             assert ssh_targets.name_problem(host) == ""
         assert "space" in ssh_targets.name_problem("my box")
+
+    @pytest.mark.parametrize("host, why", [
+        ("ssh://box.example.invalid", "`/`"), ("box/x", "`/`"),
+        ("box.example.invalid:2222", "port has a field"),
+        ("192.0.2.7:22", "port has a field"), ("[::1]:22", "port has a field")])
+    def test_a_host_is_a_host_and_nothing_else(self, host, why):
+        assert why in ssh_targets.field_problem("host", host)
+        with pytest.raises(ssh_targets.TargetsError, match=why):
+            ssh_targets.target_from_record("t", {"host": host, "user": "u"})
+
+    def test_an_address_in_the_users_place_is_refused(self):
+        assert "read as an address" in ssh_targets.field_problem(
+            "user", "ssh://agent")
+
+    @pytest.mark.parametrize("host, user", [
+        (HOST, "agent"), ("192.0.2.7", "DOMAIN\\agent"), ("::1", "agent"),
+        ("[2001:db8::1]", "agent"), ("fe80::1%eth0", "agent"),
+        ("gateway.example.invalid", "agent:box"),
+        ("gateway.example.invalid", "agent/box")])
+    def test_what_ssh_takes_there_still_passes(self, host, user):
+        assert ssh_targets.field_problem("host", host) == ""
+        assert ssh_targets.field_problem("user", user) == ""
 
     def test_one_bad_record_does_not_take_the_rest_with_it(self):
         _write_raw({"version": 1, "active": "good", "targets": {

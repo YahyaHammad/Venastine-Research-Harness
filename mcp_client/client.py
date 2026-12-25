@@ -244,7 +244,7 @@ def _detail(structured) -> str:
     rendered = " ".join(rendered.split())
     if len(rendered) <= MAX_ERROR_DETAIL_CHARS:
         return rendered
-    return rendered[:MAX_ERROR_DETAIL_CHARS - 1].rstrip() + "\u2026"
+    return _cut(rendered, MAX_ERROR_DETAIL_CHARS - 1).rstrip() + "\u2026"
 
 
 def _cut(text: str, limit: int) -> str:
