@@ -2729,7 +2729,7 @@ def test_the_gate_judges_only_a_push_to_main_from_this_repository():
 
 
 @pytest.mark.parametrize("name", ["deploy-demo.yml", "copyright-year.yml",
-                                  "release.yml", "publish.yml"])
+                                  "release.yml", "publish.yml", "devlog.yml"])
 def test_no_expression_is_pasted_into_a_shell_line(name):
     """A branch name is chosen by whoever pushed it, and a label by whoever
     can triage (release.yml reads the pull request's, ROADMAP_v3 §91).
@@ -3603,6 +3603,7 @@ _DOC_BOUND_MAX_DEPTH = 3
 
 def _readable_docs_on_a_clean_checkout():
     """(count, bytes) for what `read_project_doc` would admit, TRACKED ONLY.
+    The bytes are of all of it; the count leaves out `docs/devlog/`.
 
     Tracked only, and that is the deliberate narrowing. This worktree holds
     untracked `output/`, `.qwen/reviews/` and `.ipynb_checkpoints/` files that
@@ -3644,7 +3645,10 @@ def _readable_docs_on_a_clean_checkout():
         full = os.path.join(root, rel.replace("/", os.sep))
         if not os.path.exists(full):  # pragma: no cover -- deleted but staged
             continue
-        count += 1
+        # A devlog entry weighs what it weighs and is not counted: every pull
+        # request adds one, so the count would be in every diff.
+        if not rel.startswith("docs/devlog/"):
+            count += 1
         total += os.path.getsize(full)
     return count, total
 

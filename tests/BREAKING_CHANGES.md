@@ -15,6 +15,18 @@ other name.
 
 ---
 
+## A devlog entry for every pull request (`docs/devlog/YahyaHammad/devlog-per-pr.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The comment quotes a path, a title or a line of the pull request** | `test_nothing_the_pull_request_says_is_repeated` | Say it in the script's own words. The comment is posted by a token that can write, under the bot's name |
+| **`devlog.yml` checks out the pull request, names a secret, or gets another permission** | `test_the_token_writes_to_pull_requests_and_nothing_else`, `test_it_checks_out_one_file_of_main_and_never_the_pull_request` | Undo it. The event runs for anyone who opens a pull request. Loosening it is the owner's decision |
+| **An agent's app is added to `EXEMPT`** | `test_an_agents_app_is_not_exempt` | The person who asked for the change answers for it. Only a bot that decides nothing is exempt |
+| **The template changes in one place** | `test_contributing_shows_the_same_template` | `docs/CONTRIBUTING.md` and `scripts/devlog_comment.py` show the same one |
+| **The template's hints stop being HTML comments** | `test_the_template_handed_in_as_it_is_is_too_thin` | Copied unfilled, it would pass |
+| **`docs/devlog/` is counted among the readable documents** | `test_the_documented_doc_read_bound_is_not_understated` | Every pull request would then edit the number in `AGENTS.md`. Its bytes do count |
+| **15310 tests** | `test_the_documented_count_is_the_real_one` | The 50 of `test_devlog_comment.py`, and `devlog.yml` in `test_no_expression_is_pasted_into_a_shell_line` |
+
 ## An equation is read, and an empty cell keeps its place (batch number set at merge, ROADMAP_v3 §92)
 
 | Change | Test | Fix |

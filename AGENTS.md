@@ -97,7 +97,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 15259 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 15310 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -508,7 +508,8 @@ for seven weeks after its fix had shipped. Say what the code does and cite the
 issue for why; `test_no_production_comment_says_an_issue_is_open` refuses "tracked
 in #N", "#N is still open" and "when #N closes" in the `.py` and `.mjs` files.
 - **CONFIG_ARCHITECTURE.md** — why every value in `config.yaml` is what it is. `config.py`'s 788 lines of rationale, carried over verbatim when the values moved into YAML, keyed by the YAML's own names. Read the entry for a key before changing it; several of these numbers have already been "corrected" back to a value they were deliberately moved away from.
-- **docs/DEVLOG.md** — per-section implementation notes: what was followed verbatim, what was deviated from (every deviation was an explicit user decision — do not silently override).
+- **docs/devlog/** — why each change was made: what was decided, what was rejected and why, one file per pull request in a folder named by the GitHub username that opened it. **Every pull request opened after #394 adds one**, `docs/devlog/<username>/<short-name>.md`; `docs/CONTRIBUTING.md` § *The devlog entry* has the format. The folder is the person's, never an agent's: whoever opens a pull request answers for it, whatever wrote it. An entry carries no batch number and is cited by its path. Every deviation from a roadmap was an explicit user decision — do not silently override.
+- **docs/DEVLOG.md** — the same record up to #394, kept whole and **closed**. "DEVLOG batch N", in this file or a comment, means an entry in it. Do not append to it from a pull request opened after #394.
 - **docs/TECHNICAL_DEBT.md** — the register: what a review found and what was deliberately left, each item open or closed with the batch that closed it. Cite an item as `TECHNICAL_DEBT 42`, bare — one form, since three were in use. An entry is evidence, not instruction: batches 126 and 127 each found the ENTRY itself wrong about where its own defect came from, so measure the claim before building the fix it proposes.
 - **docs/REVIEW_MARATHON.md** — the pre-merge review marathon: 19 independent review scopes covering every production module, the finding format every report uses, and the rules of engagement for a read-only reviewer. **Open while it is open** — the run log at the bottom says which scopes have been reviewed. The per-scope reports are NOT in the repository: they go to a gitignored `review/`, because a tracked `.md` moves the gated readable-doc count and because `read_project_doc` would advertise a list of open defects to every run.
 - **tests/BREAKING_CHANGES.md** — what breaks each test when production code changes, the symptom, and the fix. A test that no longer exists is struck through, ~~`test_old`~~, with what replaced it; every other test name there must exist, and `test_every_test_name_the_guard_log_cites_exists` checks (#256).
@@ -3494,7 +3495,11 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
   named build files, which on a clean checkout of this repository is **80 files
   and under 8 MB at depths 0-3**, including every agent and skill body under
-  `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. The 61st is
+  `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. **The
+  devlog entries in `docs/devlog/` are on top of the 80 and inside the
+  8 MB**: every pull request adds one, so counting them here would make
+  every pull request edit this number and conflict with the next. Each is
+  prose a reviewer read, in a folder that holds nothing else. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it
   governs are deliberately NOT tracked, so they do not move this figure at
   all -- that decision is recorded there and this is the number it was taken
@@ -3712,7 +3717,7 @@ outside `with_catalogs`, so research passes and internal tasks do not inherit it
 
 **Ask before implementing.** Every built ROADMAP section followed the same cycle: read referenced files → verify claims against actual code → surface ambiguities as explicit questions with options and a recommendation *before* writing code → lock decisions → implement. New sections follow it too.
 
-**Closing a `docs/TECHNICAL_DEBT.md` item is a DEVLOG entry and NOT a new ROADMAP section.** Batches 115–121, 126 and 127 are the precedent, and the reason is mechanical rather than stylistic: a section needs a decision family in this file's map, an index row and a `(BUILT)` status marker, and all three are gated — `test_the_map_names_every_family_the_record_defines`, `test_the_roadmap_v3_index_covers_every_section` and `test_an_index_status_marker_agrees_with_its_own_section`. So a closure that adds no config key and moves no documented threshold is an APPLICATION of ids that already resolve, and inventing a family for it would put three gated claims in the record to describe a fix that needed none. **The register entry is evidence and not instruction**: batch 126 found the entry naming the wrong field, and 127 found one naming a route that was already covered and a fix shape that could not bound the function. Measure the entry's claim before building what it proposes, and correct the entry in the same batch.
+**Closing a `docs/TECHNICAL_DEBT.md` item is a devlog entry and NOT a new ROADMAP section.** Batches 115–121, 126 and 127 are the precedent, and the reason is mechanical rather than stylistic: a section needs a decision family in this file's map, an index row and a `(BUILT)` status marker, and all three are gated — `test_the_map_names_every_family_the_record_defines`, `test_the_roadmap_v3_index_covers_every_section` and `test_an_index_status_marker_agrees_with_its_own_section`. So a closure that adds no config key and moves no documented threshold is an APPLICATION of ids that already resolve, and inventing a family for it would put three gated claims in the record to describe a fix that needed none. **The register entry is evidence and not instruction**: batch 126 found the entry naming the wrong field, and 127 found one naming a route that was already covered and a fix shape that could not bound the function. Measure the entry's claim before building what it proposes, and correct the entry in the same batch.
 
 **A change to what a default research run sends or how it scores needs something behind it** (ROADMAP_v3 §115, ME4 and ME15-ME17, batch 375). A comparison, a sweep or a study, or the OWNER'S exception. A study only a MODEL graded is recorded and is not enough: its `measured` line says `graded_by`, and a person must have graded at least a sample (ME22, batch 376). `tests/test_shipped_run.py` drives the real pipeline with a scripted model and works out 93 named parts: each pass's prompt and inputs, each tool's description, the settings a run records, and Pass 5's verdict on a grid of claims. `tests/shipped_run.json` says which change in `docs/changes/` each part rests on, and a part that is not what its change shipped fails the suite. **When it fails and you meant it, do not make the values agree by hand**: write the change's `predicted` line, then `python scripts/change_ledger.py ship <slug> --behind ...`. **An exception is the owner's to give, so ask first**, and say what moved. When you did not mean it, it found a side effect: a refactor sends the same text and moves nothing. A setting that ships off moves nothing either, which is why an unmeasured idea ships as one. A `measured` line COUNTS its models and names none. The check's scripted model is its own on purpose, so an edit to another file's script cannot read as a change to every run. It does not see chat's prompt, what a tool returns, or anything that ships off.
 
@@ -3772,4 +3777,5 @@ All tests run offline: zero network, zero real API keys. The **root** `conftest.
 - Did you trace the fix against the real module, not the fake?
 - Does the new test fail if the fix is reverted, asserting the field/shape that was actually wrong?
 - Did a part of a default run move (`tests/test_shipped_run.py`)? Then it needs its `docs/changes/` entry, and an exception needs the owner's word.
-- Did anything surface a design decision not already settled in ARCHITECTURE.md / ROADMAP*.md / DEVLOG.md? Ask, don't assume.
+- Did anything surface a design decision not already settled in ARCHITECTURE.md / ROADMAP*.md / DEVLOG.md / devlog/? Ask, don't assume.
+- Does the pull request add its entry, `docs/devlog/<username>/<short-name>.md`, with what was rejected and why?

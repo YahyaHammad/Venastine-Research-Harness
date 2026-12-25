@@ -35,8 +35,8 @@ A minimal reproduction is not required, but it makes triage much faster.
 * **Fix and disclosure** under **coordinated disclosure with a 90-day window**:
   * We will develop and test a fix on a private branch.
   * We will ship the fix to `main` and tag a release as soon as it is ready — often well before day 90.
-  * Public disclosure (advisory + `DEVLOG.md` entry + `tests/BREAKING_CHANGES.md` row) happens **7 days after a fix ships to main** (to allow users time to update), or **90 days after your initial report**, whichever comes first, unless extended by mutual agreement.
-  * If you prefer, you will be credited in the advisory and `DEVLOG.md`; if not, you will remain anonymous.
+  * Public disclosure (advisory + devlog entry + `tests/BREAKING_CHANGES.md` row) happens **7 days after a fix ships to main** (to allow users time to update), or **90 days after your initial report**, whichever comes first, unless extended by mutual agreement.
+  * If you prefer, you will be credited in the advisory and the devlog; if not, you will remain anonymous.
 
 We will keep the private thread updated at least every 14 days until resolution.
 
