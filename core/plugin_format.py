@@ -131,7 +131,7 @@ MAX_PERSON_CHARS = 100
 
 _FIELDS = ("format", "name", "version", "description", "authors",
            "maintainers", "license", "min_harness", "settings", "tools",
-           "access")
+           "access", "contacts")
 _REQUIRED = ("format", "name", "version", "description", "authors",
              "license")
 
@@ -528,15 +528,11 @@ class ToolDef:
 
 @dataclass(frozen=True)
 class Access:
-    """What a plugin's tools ask to touch (PN21). A ceiling: the grant
-    made per project may be less, never more."""
+    """What a plugin's tools ask to touch on this computer (PN21). A
+    ceiling: the grant made per project may be less, never more. What they
+    reach outside it is `Manifest.contacts` (PN53)."""
 
     workspace: str = "none"
-    network: bool = False
-
-    @property
-    def asks(self) -> bool:
-        return self.workspace != "none" or self.network
 
 
 def _layout_only(text: str) -> bool:
@@ -666,8 +662,12 @@ def _schema_problem(schema) -> Optional[str]:
 
 def _parse_access(raw, problems: list) -> Access:
     if not isinstance(raw, dict):
-        problems.append("access: a mapping with workspace and network")
+        problems.append("access: a mapping with workspace")
         return Access()
+    if "network" in raw:
+        problems.append("access.network: list each host under contacts "
+                        "instead, with why and which tools use it; a plugin "
+                        "with no contacts has no network")
     unknown = sorted(str(k) for k in raw if k not in ("workspace", "network"))
     if unknown:
         problems.append(f"access: {', '.join(unknown)} "
@@ -677,11 +677,7 @@ def _parse_access(raw, problems: list) -> Access:
     if workspace not in WORKSPACE_ACCESS:
         problems.append("access.workspace: none, read or write")
         workspace = "none"
-    network = raw.get("network", False)
-    if not isinstance(network, bool):
-        problems.append("access.network: true or false")
-        network = False
-    return Access(workspace=workspace, network=network)
+    return Access(workspace=workspace)
 
 
 # ---- requirements.txt (slice 2) ------------------------------------------
@@ -805,6 +801,9 @@ _ENV_KEY = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 #: than what it is told: a plugin's `env` may hold neither.
 _HARNESS_ENV = frozenset({"PATH", "HOME", "TMPDIR", "TEMP", "TMP", "PWD"})
 _HARNESS_ENV_PREFIXES = ("PYTHON", "LD_", "DYLD_", "VENASTINE_")
+#: PN56. How an `env` value names a credential of the plugin's contacts.
+#: The value itself is never in the file.
+CREDENTIAL_REFERENCE = re.compile(r"\$\{([a-z][a-z0-9_]{0,39})\}")
 _MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 #: MCP's own Tool fields, as a server's tools/list answer spells them, so a
 #: listing pastes in unchanged (PN28). The model reads the first four.
@@ -858,6 +857,23 @@ class McpServer:
     args: tuple = ()
     env: tuple = ()          # ((name, value), ...)
     tools: tuple = ()
+
+    @property
+    def credentials(self) -> frozenset:
+        """The credentials its `env` asks for, as `${name}` (PN56)."""
+        return frozenset(name for _, value in self.env
+                         for name in CREDENTIAL_REFERENCE.findall(value))
+
+    def environment(self, values: dict) -> dict:
+        """Its `env` with each `${name}` replaced from `values`. A variable
+        that names a credential `values` lacks is left out, so the server
+        sees it unset rather than holding the placeholder."""
+        out = {}
+        for key, value in self.env:
+            if all(n in values for n in CREDENTIAL_REFERENCE.findall(value)):
+                out[key] = CREDENTIAL_REFERENCE.sub(
+                    lambda m: values[m.group(1)], value)
+        return out
 
     @property
     def command_line(self) -> str:
@@ -994,6 +1010,10 @@ def _parse_server(plugin: str, name: str, spec, problems: list):
                   or _invisible(value)):
                 problems.append(f"{where}.env.{key}: text of at most "
                                 f"{MAX_ARG_CHARS} characters on one line")
+            elif "${" in CREDENTIAL_REFERENCE.sub("", value):
+                problems.append(f"{where}.env.{key}: ${{name}} stands for a "
+                                f"credential the plugin's contacts declare, "
+                                f"and this is not one's name")
             else:
                 env.append((key, value))
     tools = []
@@ -1092,6 +1112,7 @@ class Manifest:
     settings: tuple = ()
     tools: tuple = ()
     access: Access = Access()
+    contacts: tuple = ()
     requirements: tuple = ()
     servers: tuple = ()
 
@@ -1300,13 +1321,21 @@ def _parse_manifest(text: str, name: Optional[str]) -> Manifest:
         # since an MCP server, which mcp.json declares, uses it too.
         access = _parse_access(data["access"], problems)
 
+    contacts = ()
+    if "contacts" in data:
+        # Imported here: it uses this module's own helpers.
+        from core import plugin_contacts
+
+        contacts = plugin_contacts.parse(data["contacts"], tuple(settings),
+                                         problems)
+
     if problems:
         raise PluginFormatError(problems)
     return Manifest(name=data["name"], version=version,
                     description=description, authors=authors,
                     license=license_id, maintainers=maintainers,
                     min_harness=min_harness, settings=tuple(settings),
-                    tools=tools, access=access)
+                    tools=tools, access=access, contacts=contacts)
 
 
 def _line_person(value) -> bool:
@@ -1549,10 +1578,17 @@ def _code_files(manifest: Manifest, files, servers: tuple) -> list:
         problems.append(f"{REQUIREMENTS}: dependencies are for a plugin's "
                         f"tools and MCP servers, and this plugin declares "
                         f"none")
-    if manifest.access.asks and not anything:
-        problems.append("access: is what a plugin's tools and MCP servers "
-                        "may touch, and this plugin declares no tools and "
-                        "no MCP servers")
+    for field_name, asks in (
+            ("access", manifest.access.workspace != "none"),
+            ("contacts", manifest.contacts)):
+        if asks and not anything:
+            problems.append(f"{field_name}: is what a plugin's tools and MCP "
+                            f"servers may touch, and this plugin declares no "
+                            f"tools and no MCP servers")
+    if anything:
+        from core import plugin_contacts
+
+        problems.extend(plugin_contacts.check_tools(manifest, servers))
     # PN28: one namespace. Slice 2's tools are lowercase and already
     # unique among themselves; a server's may be camelCase, and two names
     # one letter's case apart are one name to a reader.

@@ -97,17 +97,35 @@ def write_plugin(parent: Path, name: str, files: dict) -> Path:
     return folder
 
 
-class Rec:
-    """A shell for `/plugin`: what it said, and what it asked."""
+#: The host `contacts` declares, as the harness writes it.
+HOST = "api.example.org:443"
 
-    def __init__(self, answer=False):
+
+def contacts(*tools, level="read", name="web", more="") -> str:
+    """A `contacts` block with one contact, used by `tools`."""
+    return (f"contacts:\n  - name: {name}\n    hosts: [api.example.org]\n"
+            f"    reason: What the test looks up.\n    tools: {{"
+            + ", ".join(f"{t}: {level}" for t in tools) + "}\n" + more)
+
+
+class Rec:
+    """A shell for `/plugin`: what it said, and what it asked. `typed`
+    answers its masked questions in order, then with nothing."""
+
+    def __init__(self, answer=False, typed=()):
         self.lines, self.errors, self.asked = [], [], []
         self.answer = answer
+        self.typed, self.secret_asks = list(typed), []
 
     def shell(self):
         return plugin_commands.Shell(out=self.lines.append,
                                      error=self.errors.append,
-                                     confirm=self._confirm)
+                                     confirm=self._confirm,
+                                     ask_secret=self._secret)
+
+    def _secret(self, title, body):
+        self.secret_asks.append((title, body))
+        return self.typed.pop(0) if self.typed else None
 
     def _confirm(self, title, body):
         self.asked.append((title, body))
@@ -118,8 +136,8 @@ class Rec:
         return "\n".join(self.lines + self.errors)
 
 
-def run(args: str, answer=False) -> Rec:
-    rec = Rec(answer)
+def run(args: str, answer=False, typed=()) -> Rec:
+    rec = Rec(answer, typed)
     plugin_commands.run(args, rec.shell())
     return rec
 
@@ -1406,10 +1424,11 @@ class TestTheOtherSubcommands:
     def test_an_unknown_subcommand_is_named(self, home):
         assert "/plugin nope: not a subcommand" in run("nope").text
 
-    def test_only_list_info_and_install_need_the_network(self):
+    def test_what_waits_on_the_network_or_a_person_runs_in_a_worker(self):
         assert [w for w in ("list", "info x", "install x", "uninstall x",
-                            "config x", "disable x", "")
-                if plugin_commands.needs_network(w)] == ["list", "info x", "install x"]
+                            "config x", "disable x", "key x", "")
+                if plugin_commands.needs_worker(w)] == [
+                    "list", "info x", "install x", "key x"]
 
 
 class TestTheRefusals:
@@ -1544,7 +1563,6 @@ TOOLED = """tools:
     input_schema: {schema}
 access:
   workspace: none
-  network: false
 """
 RUN = b"def run(params, context):\n    return {}\n"
 
@@ -1937,7 +1955,7 @@ class TestTheOnlyCommandThatAsks:
     the network on its UI thread with a confirm that always said no; one
     that started asking would have been refused without a word."""
 
-    def test_only_install_asks_and_install_runs_in_a_worker(self):
+    def test_only_install_and_key_ask_and_both_run_in_a_worker(self):
         import ast
         import inspect
 
@@ -1947,17 +1965,17 @@ class TestTheOnlyCommandThatAsks:
             if isinstance(node, ast.FunctionDef):
                 for inner in ast.walk(node):
                     if (isinstance(inner, ast.Attribute)
-                            and inner.attr == "confirm"
+                            and inner.attr in ("confirm", "ask_secret")
                             and isinstance(inner.value, ast.Name)
                             and inner.value.id == "shell"):
                         asking.add(node.name)
-        assert asking == {"_install"}
-        assert "install" in plugin_commands._NETWORK
+        assert asking == {"_install", "_key", "ask"}  # `ask` is _key's own
+        assert {"install", "key"} <= set(plugin_commands._WORKER)
 
     def test_the_ui_threads_confirm_fails_by_name(self):
         from tui import app
 
-        with pytest.raises(RuntimeError, match="_NETWORK"):
+        with pytest.raises(RuntimeError, match="_WORKER"):
             app._plugin_confirm_on_the_ui_thread("Install demo?", "body")
 
     def test_the_tui_lends_it_to_a_command_without_the_network(self,
@@ -1972,6 +1990,7 @@ class TestTheOnlyCommandThatAsks:
         app._cmd_plugin(types.SimpleNamespace(_transcript=transcript),
                         "disable demo")
         assert lent["lent_shell"].confirm is app._plugin_confirm_on_the_ui_thread
+        assert lent["lent_shell"].ask_secret is app._plugin_confirm_on_the_ui_thread
 
 
 class TestAVersionThisInstallCannotRead:

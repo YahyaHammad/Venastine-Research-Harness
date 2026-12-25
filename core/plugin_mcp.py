@@ -44,7 +44,14 @@ from typing import Optional
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 import config
-from core import plugin_format, plugin_store, plugin_tools
+from core import (
+    plugin_contacts,
+    plugin_credentials,
+    plugin_format,
+    plugin_relay,
+    plugin_store,
+    plugin_tools,
+)
 from core.plugin_format import PluginFormatError
 from mcp_client.client import MCPClient
 from mcp_client.config import ServerConfig
@@ -101,15 +108,16 @@ class _PluginClient(MCPClient):
             env=cfg.env or None, cwd=cfg.cwd), errlog=self._errlog)
 
 
-def _settings_digest(settings: dict) -> str:
-    return hashlib.sha256(json.dumps(settings, sort_keys=True,
+def _digest(values: dict) -> str:
+    return hashlib.sha256(json.dumps(values, sort_keys=True,
                                      default=str).encode()).hexdigest()
 
 
 class Server:
     """One of a plugin's MCP servers, running for this session."""
 
-    def __init__(self, record, manifest, server, grant: dict, settings: dict):
+    def __init__(self, record, manifest, server, grant: dict, settings: dict,
+                 credentials: Optional[dict] = None):
         self.record = record
         self.manifest = manifest
         self.server = server
@@ -117,7 +125,14 @@ class Server:
         self.settings = dict(settings)
         self.workspace = config.WORKSPACE_DIR
         self.isolation = plugin_tools.isolation()
-        self.key = _key(record, grant, self.workspace, settings)
+        # PN56: the variables that name a key, which go down the pipe, and
+        # the rest, which the spec holds.
+        values = server.environment(credentials or {})
+        self.keyed = {k: values.pop(k) for k, v in server.env if k in values
+                      and plugin_format.CREDENTIAL_REFERENCE.search(v)}
+        self.plain = values
+        self.key = _key(record, grant, self.workspace, settings,
+                        credentials or {})
         self.label = f"{record.name}/{server.name}"
         self.tmp = None
         self.scratch = None
@@ -140,7 +155,8 @@ class Server:
             deps = plugin_tools.DEPS_INSIDE if inside else record.deps_root
         return {
             "protocol": 1, "module": self.server.module,
-            "args": list(self.server.args), "env": dict(self.server.env),
+            "args": list(self.server.args), "env": self.plain,
+            "credentials": bool(self.keyed),
             "settings": self.settings,
             "plugin_dir": plugin_tools.PLUGIN_INSIDE if inside else record.root,
             "deps_dir": deps, "workspace": workspace,
@@ -211,6 +227,8 @@ class Server:
             with open(spec_path, "w", encoding="utf-8") as handle:
                 json.dump(spec, handle)
             argv, cwd, env = self._launch(spec_path)
+            if self.keyed:
+                env = {**env, plugin_relay.CREDENTIALS: json.dumps(self.keyed)}
             self.errlog = open(os.path.join(self.tmp, "stderr.log"), "w+",
                                encoding="utf-8", errors="replace")
             cfg = ServerConfig(name=self.label, tier="plugin",
@@ -325,20 +343,32 @@ class Server:
         return result, self.label in self.client.broken
 
 
-def _key(record, grant: dict, workspace: str, settings: dict) -> tuple:
+def _key(record, grant: dict, workspace: str, settings: dict,
+         credentials: dict) -> tuple:
     """What a running server was started with. A change to any of it --
-    the isolation, the grant, the workspace, the install or a setting --
-    is a server started again, since a server reads its settings once."""
-    return (plugin_tools.isolation(), grant["workspace"], grant["network"],
-            workspace, record.installed_at, _settings_digest(settings))
+    the isolation, the grant, the workspace, the install, a setting or a
+    key -- is a server started again, since a server reads those once."""
+    return (plugin_tools.isolation(), grant["workspace"],
+            tuple(grant["hosts"]), workspace, record.installed_at,
+            _digest(settings), _digest(credentials))
 
 
 _servers: dict = {}       # (plugin name, server name) -> Server
 _lock = threading.RLock()
 
 
-def _server(record, manifest, server, grant: dict, settings: dict) -> Server:
-    key = _key(record, grant, config.WORKSPACE_DIR, settings)
+def scoped(manifest, server, grant: dict, settings: dict) -> dict:
+    """The grant as this server gets it: the hosts and keys of the contacts
+    its own tools use, so one that contacts nothing has no network whatever
+    the plugin's others have."""
+    contacts = plugin_contacts.for_tools(manifest,
+                                         [t.name for t in server.tools])
+    return plugin_tools.narrowed(grant, contacts, settings)
+
+
+def _server(record, manifest, server, grant: dict, settings: dict,
+            credentials: dict) -> Server:
+    key = _key(record, grant, config.WORKSPACE_DIR, settings, credentials)
     slot = (record.name, server.name)
     with _lock:
         running = _servers.get(slot)
@@ -352,7 +382,8 @@ def _server(record, manifest, server, grant: dict, settings: dict) -> Server:
                 raise ServerError(f"it cannot run: {problem}. "
                                   f"{plugin_tools.reinstall_command(record)} "
                                   f"builds them again")
-            running = Server(record, manifest, server, grant, settings)
+            running = Server(record, manifest, server, grant, settings,
+                             credentials)
             running.start()
             _servers[slot] = running
         return running
@@ -413,12 +444,15 @@ def call(plugin_name: str, server_name: str, tool: str, params: dict, *,
     from core import config_loader
     project = config_loader.get_project_path()
     try:
-        grant = plugin_tools._grant(record, manifest, project,
-                                    response_channel)
         settings, _ = plugin_store.effective_settings(plugin_name, manifest)
-        live = _server(record, manifest, server, grant, settings)
+        grant = scoped(manifest, server, plugin_tools._grant(
+            record, manifest, project, response_channel, settings), settings)
+        credentials = plugin_tools.credentials_for(
+            record, manifest, [t.name for t in server.tools], grant,
+            response_channel)
+        live = _server(record, manifest, server, grant, settings, credentials)
         result, broken = live.call(tool, params, cancel)
-    except ServerError as exc:
+    except (ServerError, plugin_credentials.Refused) as exc:
         return {"error": f"{record.id}: {exc}"}
     except Exception as exc:  # noqa: BLE001 -- the machine's failure is the call's result
         logger.exception("Plugin MCP tool %s__%s failed outside its server",

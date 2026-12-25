@@ -81,6 +81,8 @@ class ChatSession:
     active_skills: list = field(default_factory=list)
     authorization: object = None
     ask: Callable[[str], str] = _ask_nothing
+    # What was typed, unseen, or None. ROADMAP_v4 §166 (PN56).
+    ask_masked: Callable[[str], Optional[str]] = lambda prompt: None
     replay: Callable[[UUID], None] = lambda thread_id: None
     show: Callable[[str, str], None] = lambda role, text: print(text)
     # Left for run_chat by /quit and /grill-me.
@@ -789,8 +791,17 @@ def _cmd_plugin(session: ChatSession, args: str) -> None:
             answer = ""
         return answer in ("y", "yes")
 
+    def ask_secret(title: str, body: str):
+        _out(title)
+        for line in body.splitlines():
+            _out(line)
+        try:
+            return session.ask_masked("  (not shown as you type): ")
+        except (EOFError, KeyboardInterrupt):
+            return None
+
     plugin_commands.run(args, plugin_commands.Shell(
-        out=_out, error=_out, confirm=confirm))
+        out=_out, error=_out, confirm=confirm, ask_secret=ask_secret))
 
 
 def _cmd_network(session: ChatSession, args: str) -> None:

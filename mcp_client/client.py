@@ -961,7 +961,11 @@ class MCPClient:
         """Whether the session still answers a ping within PING_TIMEOUT_S:
         the line between a server that sent a broken code and one whose
         connection is gone (PN46)."""
-        future = asyncio.run_coroutine_threadsafe(client.send_ping(), loop)
+        # Through the session: `Client.send_ping` warns on every use, since
+        # MCP's 2026-07-28 revision removed ping. A server on that revision
+        # answers -32601, which is an answer (measured on SDK 2.3.0).
+        future = asyncio.run_coroutine_threadsafe(
+            client.session.send_ping(), loop)
         try:
             future.result(timeout=PING_TIMEOUT_S)
             return True

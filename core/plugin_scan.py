@@ -34,8 +34,8 @@ and fails nothing.
         (providers.db, providers.json, secrets.json, chatgpt_auth.json,
         ~/.ssh, ~/.aws ...), joined or concatenated ones
         too, and key-like environment names
-  high  a network module imported by a plugin whose manifest says
-        `network: false`
+  high  a network module imported by a plugin whose manifest declares no
+        contacts
   high  text telling the model to ignore its rules, turn off approval or
         exfiltrate, and `curl | sh`
   high  a locked package with a known vulnerability (OSV), one edit from a
@@ -500,7 +500,7 @@ class _Code(ast.NodeVisitor):
         module = _network_module(name)
         if module and not self.network:
             self.add(HIGH, "network", self.path, node.lineno,
-                     f"imports {module}, but plugin.yaml says network: false")
+                     f"imports {module}, but plugin.yaml declares no contacts")
 
     def visit_Import(self, node) -> None:
         for alias in node.names:
@@ -604,8 +604,8 @@ class _Code(ast.NodeVisitor):
                      f"starts another program ({name})")
         elif name in _NETWORK_CALLS and not self.network:
             self.add(HIGH, "network", self.path, line,
-                     f"opens a connection ({name}), but plugin.yaml says "
-                     f"network: false")
+                     f"opens a connection ({name}), but plugin.yaml declares "
+                     f"no contacts")
         elif name in _ENV_READS:
             key = _const(node.args[0]) if node.args else None
             if key is not None:
@@ -1200,7 +1200,7 @@ def scan(files: dict, manifest, *, online: bool = False,
     looked up on PyPI and OSV through `fetcher(url, body) -> (status,
     bytes)`."""
     add = _Collector()
-    network = bool(manifest.access.network) if manifest else False
+    network = bool(manifest.contacts) if manifest else False
     for path in sorted(files):
         text = _decoded(files[path])
         if text is None:

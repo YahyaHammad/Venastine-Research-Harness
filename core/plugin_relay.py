@@ -12,7 +12,11 @@ This passes the server's JSON-RPC lines through unchanged and stops the
 server at a line longer than `max_line` bytes. It drops a line that is not
 a JSON object or array, naming the first few on stderr (the server's log,
 which a refusal is read back from), and stops the server once `max_dropped`
-of them have come. Your stdin goes to the server as it arrives.
+of them have come. Your stdin goes to the server as it arrives, after one
+line of its own: what CREDENTIALS holds, when the harness set it (PN56). That
+variable is taken out of the environment the server starts with, so a key is
+in no argument list and no container's configuration. This process's own
+environment held it at its start, which only your account can read.
 
     python -I -S -B plugin_relay.py <max_line> <max_dropped> -- <command> [args...]
 
@@ -30,6 +34,8 @@ import threading
 
 #: Dropped lines named on stderr; the rest are counted.
 SHOWN = 3
+#: A JSON object of the server's environment variables that hold a key.
+CREDENTIALS = "VENASTINE_RELAY_CREDENTIALS"
 
 
 def _say(text: str) -> None:
@@ -40,11 +46,14 @@ def _say(text: str) -> None:
         pass  # nothing is reading the log any more
 
 
-def _pump_in(child) -> None:
+def _pump_in(child, first: bytes = b"") -> None:
     """The SDK's requests to the server, as they arrive; the server's stdin
     closes when ours does."""
     source = sys.stdin.buffer
     try:
+        if first:
+            child.stdin.write(first)
+            child.stdin.flush()
         while True:
             chunk = source.read1(65536)
             if not chunk:
@@ -80,9 +89,12 @@ def _stop(child, code: int) -> int:
 
 
 def relay(max_line: int, max_dropped: int, argv: list) -> int:
+    first = os.environ.pop(CREDENTIALS, "")
     child = subprocess.Popen(argv, stdin=subprocess.PIPE,  # nosec B603 - the harness's argv for this server, no shell
                              stdout=subprocess.PIPE)
-    threading.Thread(target=_pump_in, args=(child,), daemon=True).start()
+    threading.Thread(target=_pump_in,
+                     args=(child, f"{first}\n".encode() if first else b""),
+                     daemon=True).start()
     out = sys.stdout.buffer
     dropped = 0
     try:

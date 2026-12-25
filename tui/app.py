@@ -7446,30 +7446,32 @@ def _cmd_classifier(app: VenastineApp, args: str) -> None:
 def _plugin_confirm_on_the_ui_thread(title: str, body: str) -> bool:
     """A `/plugin` command run on the UI thread has no modal to ask with:
     `ask_confirm_blocking` there would wait on the thread that draws it.
-    Only `install` asks today, and it is in `plugin_commands._NETWORK`, so
-    it runs in a worker. A command that starts asking without joining it
+    Only `install` and `key` ask today, and both are in
+    `plugin_commands._WORKER`, so they run in a worker. A command that starts asking without joining it
     fails here by name, where `lambda: False` refused it silently (batch
     273, from the outside review of the plugin pull request)."""
     raise RuntimeError(
         f"/plugin asked {title!r} on the UI thread, where no modal can "
         f"answer; a /plugin command that asks belongs in "
-        f"plugin_commands._NETWORK, which runs in a worker")
+        f"plugin_commands._WORKER, which runs in a worker")
 
 
 def _cmd_plugin(app: VenastineApp, args: str) -> None:
     """ROADMAP_v4 §166: install and manage plugins. `core.plugin_commands`
     owns the logic and every word, which the CLI prints too; this lends it
-    the transcript and ConfirmScreen. `list`, `info` and `install` can
-    reach GitHub, so they run in a worker, and the trust modal is asked
-    from there with `ask_confirm_blocking` -- whose timeout and shutdown
-    release both answer no, so nothing is written without a yes."""
+    the transcript, ConfirmScreen and SecretScreen. `list`, `info` and
+    `install` can reach GitHub and `key` waits for one to be typed, so they
+    run in a worker, and the trust modal is asked from there with
+    `ask_confirm_blocking` -- whose timeout and shutdown release both answer
+    no, so nothing is written without a yes."""
     from core import plugin_commands
 
-    if not plugin_commands.needs_network(args):
+    if not plugin_commands.needs_worker(args):
         plugin_commands.run(args, plugin_commands.Shell(
             out=app._transcript.write_system,
             error=app._transcript.write_error,
-            confirm=_plugin_confirm_on_the_ui_thread))
+            confirm=_plugin_confirm_on_the_ui_thread,
+            ask_secret=_plugin_confirm_on_the_ui_thread))
         return
 
     def confirm(title: str, body: str) -> bool:
@@ -7482,7 +7484,9 @@ def _cmd_plugin(app: VenastineApp, args: str) -> None:
                 app._transcript.write_system, line),
             error=lambda line: app.call_from_thread(
                 app._transcript.write_error, line),
-            confirm=confirm)
+            confirm=confirm,
+            ask_secret=lambda title, body: app.ask_secret_blocking(
+                title, body, "Continue"))
         try:
             plugin_commands.run(args, shell)
         except Exception:  # noqa: BLE001 - reported, the session survives

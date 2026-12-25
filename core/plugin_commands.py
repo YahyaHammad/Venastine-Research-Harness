@@ -2,9 +2,9 @@
 core/plugin_commands.py
 
 ROADMAP_v4 §166 (PN15-PN19). `/plugin`, as both shells run it. The TUI and
-the CLI each supply three callables -- a line of answer, an error, and a
-yes/no over a block of text -- and everything else is here, so the trust
-modal says the same thing in a terminal as in the app.
+the CLI each supply four callables -- a line of answer, an error, a yes/no
+over a block of text and a masked question -- and everything else is here,
+so the trust modal says the same thing in a terminal as in the app.
 
     /plugin                              what is installed
     /plugin list [category]              the marketplace, a level at a time
@@ -15,6 +15,7 @@ modal says the same thing in a terminal as in the app.
     /plugin config <id> [<key> [<value> | --reset]]
     /plugin access <id> [none|read|write | network on|off]   in this project
     /plugin approval <id> [ask|auto]     whether its tool calls ask first
+    /plugin key <id> [<name> [--forget]] the keys its contacts sign in with
 
 THE MODAL DESCRIBES WHAT WILL LOAD (PN15). Its skills and agents are read
 from the staged copy by the loader's own parser, under the names they will
@@ -40,6 +41,8 @@ import config
 from core import (
     ansi,
     config_loader,
+    plugin_contacts,
+    plugin_credentials,
     plugin_format,
     plugin_scan,
     plugin_source,
@@ -55,7 +58,7 @@ USAGE = ("/plugin [list [category] | info <id> | install <id> | "
          f"install {FROM_USAGE} | uninstall <id> [--purge] | "
          "disable <id> | enable <id> | config <id> [<key> [<value>|--reset]] | "
          "access <id> [none|read|write | network on|off] | "
-         "approval <id> [ask|auto]]")
+         "approval <id> [ask|auto] | key <id> [<name> [--forget]]]")
 
 #: The subcommands, with what the panel shows beside each.
 SUBCOMMANDS = {
@@ -68,10 +71,11 @@ SUBCOMMANDS = {
     "config": "a plugin's own settings",
     "access": "what its tools may touch in this project",
     "approval": "whether its tool calls ask you first",
+    "key": "the keys its tools sign in with",
 }
-_NETWORK = ("list", "info", "install")
+_WORKER = ("list", "info", "install", "key")
 _ON_INSTALLED = ("info", "uninstall", "disable", "enable", "config",
-                 "access", "approval")
+                 "access", "approval", "key")
 _ACCESS_WORDS = ("none", "read", "write", "network on", "network off")
 _APPROVAL_WORDS = ("ask", "auto")
 
@@ -92,12 +96,14 @@ class Shell:
     out: Callable[[str], None]
     error: Callable[[str], None]
     confirm: Callable[[str, str], bool]  # (title, body) -> yes
+    #: (title, body) -> what was typed, unseen, or None for no answer.
+    ask_secret: plugin_credentials.Ask
 
 
-def needs_network(args: str) -> bool:
-    """Whether `args` may use the network, so a shell runs it off its UI
-    thread."""
-    return args.strip().partition(" ")[0] in _NETWORK
+def needs_worker(args: str) -> bool:
+    """Whether `args` may use the network or wait for a key to be typed, so
+    a shell runs it off its UI thread."""
+    return args.strip().partition(" ")[0] in _WORKER
 
 
 def _clean(text) -> str:
@@ -149,6 +155,8 @@ def run(args: str, shell: Shell) -> None:
         _access(rest, shell)
     elif word == "approval":
         _approval(rest, shell)
+    elif word == "key":
+        _key(rest, shell)
     else:
         _config(rest, shell)
 
@@ -485,15 +493,25 @@ def _tool_lines(plugin_id: str, manifest, files=()) -> list:
                  f"{_shown_description(t.model_description)}"
                  for t in server.tools],
                 MAX_LISTED_DEFINITIONS, "tools")
-    lines.append(f"  Each call asks you first. /plugin approval {plugin_id} "
-                 f"auto turns that off for this plugin.")
-    declared = manifest.access
+    covered, hazardous = plugin_tools.auto_scope(manifest)
+    lines.append("  Each call asks you first" + (
+        f". /plugin approval {plugin_id} auto turns that off for this "
+        f"plugin" if covered else "")
+        + (f"{', but never' if covered else ', always'} for "
+           f"{_names(hazardous)}, marked hazardous"
+           if hazardous else "") + ".")
+    settings = {s.key: s.default for s in manifest.settings}
+    declared = plugin_tools.declared_grant(manifest, settings)
     what = ("Its tools and servers" if manifest.tools and manifest.servers
             else "Its servers" if manifest.servers else "Its tools")
-    if declared.asks:
+    if manifest.contacts:
+        lines.append(f"  {what} contact:")
+        lines += _contact_lines(manifest, settings, "    ")
+        lines.append(f"  {plugin_tools.HOSTS_NOT_ENFORCED}")
+    if declared["workspace"] != "none" or manifest.contacts:
         lines.append(
             f"  {what} ask for "
-            f"{plugin_tools.access_phrase(declared.workspace, declared.network)}"
+            f"{plugin_tools.access_phrase(declared['workspace'], declared['hosts'])}"
             f". Each project is asked the first time one of its tools runs "
             f"there, and /plugin access {plugin_id} changes the answer.")
     else:
@@ -511,6 +529,21 @@ def _tool_lines(plugin_id: str, manifest, files=()) -> list:
         lines += _bounded([f"    {r.pin}" for r in manifest.requirements],
                           MAX_LISTED_DEFINITIONS, "packages")
     return lines
+
+
+def _names(tools: list, most: int = 12) -> str:
+    """Tool names in a sentence, bounded, since a plugin decides how many
+    it has."""
+    shown = tools if len(tools) <= most else tools[:most]
+    more = len(tools) - len(shown)
+    return ", ".join(_one_line(t) for t in shown) + (
+        f" and {more} more" if more else "")
+
+
+def _contact_lines(manifest, settings: dict, indent: str) -> list:
+    return _bounded([indent + _clean(line) for line in
+                     plugin_tools.contact_lines(manifest.contacts, settings)],
+                    MAX_LISTED_DEFINITIONS, "lines")
 
 
 def _agent_flags(agent) -> str:
@@ -649,25 +682,33 @@ def _tools_here(record, manifest, project, shell: Shell) -> None:
             shell.out(f"  MCP server {server.name}: "
                       f"{_clean(server.command_line)} ({state}).")
     orig = plugin_store.origin(record)
-    shell.out("  Each call runs without asking (/plugin approval "
-              f"{record.id} ask)."
-              if plugin_store.auto_approved(record.name, record.id, origin=orig)
-              else f"  Each call asks you first (/plugin approval {record.id} "
-                   f"auto stops that).")
+    shell.out(f"  {_asking(record, manifest)}")
+    settings, _ = plugin_store.effective_settings(record.name, manifest)
+    if manifest.contacts:
+        shell.out("  They contact:")
+        for line in _contact_lines(manifest, settings, "    "):
+            shell.out(line)
+        shell.out(f"  {plugin_tools.HOSTS_NOT_ENFORCED}")
+        if plugin_contacts.credentials(manifest.contacts):
+            _key_lines(record, manifest, shell)
     granted = (plugin_store.grant(project, record.id, origin=orig)
                if project else None)
-    declared = manifest.access
-    if not declared.asks:
+    declared = plugin_tools.declared_grant(manifest, settings)
+    if declared["workspace"] == "none" and not declared["hosts"]:
         shell.out("  They ask for no workspace and no network.")
     elif granted is None:
         shell.out(f"  They ask for "
-                  f"{plugin_tools.access_phrase(declared.workspace, declared.network)}"
+                  f"{plugin_tools.access_phrase(declared['workspace'], declared['hosts'])}"
                   f"; this project is asked the first time one runs.")
     else:
+        new = plugin_tools.unasked(granted, declared)
         granted = plugin_tools.capped(granted, declared)
         shell.out(f"  Granted here: "
-                  f"{plugin_tools.access_phrase(granted['workspace'], granted['network'])}"
+                  f"{plugin_tools.access_phrase(granted['workspace'], granted['hosts'])}"
                   f" (/plugin access {record.id} changes it).")
+        if new:
+            shell.out(f"  Not asked about here yet: {', '.join(new)}. The "
+                      f"next call asks.")
     problem = plugin_tools.deps_problem(record, manifest)
     if problem:
         shell.out(f"  Cannot run: {problem}. Install it again.")
@@ -697,15 +738,16 @@ def _access(rest: str, shell: Shell) -> None:
         shell.error("No project is open, so there is nowhere to grant it "
                     "anything.")
         return
-    declared = manifest.access
+    settings, _ = plugin_store.effective_settings(record.name, manifest)
+    declared = plugin_tools.declared_grant(manifest, settings)
     orig = plugin_store.origin(record)
     stored = plugin_store.grant(project, record.id, origin=orig)
     current = plugin_tools.capped(stored, declared) if stored else None
     if len(words) == 1:
         shell.out(f"{record.id} asks for "
-                  f"{plugin_tools.access_phrase(declared.workspace, declared.network)}.")
+                  f"{plugin_tools.access_phrase(declared['workspace'], declared['hosts'])}.")
         shell.out("In this project: " + (
-            plugin_tools.access_phrase(current["workspace"], current["network"])
+            plugin_tools.access_phrase(current["workspace"], current["hosts"])
             if current else "not asked yet; it is asked the first time one "
                             "of its tools runs here") + ".")
         return
@@ -713,26 +755,66 @@ def _access(rest: str, shell: Shell) -> None:
     if len(words) == 2 and words[1] in plugin_store.WORKSPACE_LEVELS:
         new["workspace"] = words[1]
     elif len(words) == 3 and words[1] == "network" and words[2] in ("on", "off"):
-        new["network"] = words[2] == "on"
+        on = words[2] == "on"
+        if on and not declared["hosts"]:
+            shell.error(_no_hosts(record, manifest))
+            return
+        new["hosts"] = declared["hosts"] if on else []
+        new["credentials"] = declared["credentials"] if on else []
     else:
         shell.error("/plugin access <id> [none|read|write | network on|off]")
         return
     levels = plugin_store.WORKSPACE_LEVELS
-    if levels.index(new["workspace"]) > levels.index(declared.workspace):
-        shell.error(f"{record.id} declares {declared.workspace} workspace "
+    if levels.index(new["workspace"]) > levels.index(declared["workspace"]):
+        shell.error(f"{record.id} declares {declared['workspace']} workspace "
                     f"access at most, so it cannot be granted "
                     f"{new['workspace']}.")
         return
-    if new["network"] and not declared.network:
-        shell.error(f"{record.id} does not declare the network, so it cannot "
-                    f"be granted it.")
-        return
-    plugin_store.set_grant(project, record.id, new["workspace"],
-                           new["network"], origin=orig)
+    # What it asks for was on this screen or the last one, so all of it has
+    # been answered about, by the word just typed.
+    plugin_store.set_grant(
+        project, record.id, new["workspace"], hosts=new["hosts"],
+        credentials=new["credentials"],
+        asked=[*(stored["asked"] if stored else ()), *declared["hosts"],
+               *declared["credentials"]], origin=orig)
     plugin_tools.stop(record.name)
     shell.out(f"{record.id} in {project}: "
-              f"{plugin_tools.access_phrase(new['workspace'], new['network'])}"
-              f". Its next call runs with that.")
+              f"{plugin_tools.access_phrase(new['workspace'], new['hosts'])}"
+              f". Its next call runs with that."
+              + (f" {plugin_tools.HOSTS_NOT_ENFORCED}" if new["hosts"]
+                 else ""))
+
+
+def _no_hosts(record, manifest) -> str:
+    unset = [c.host_setting for c in manifest.contacts if c.host_setting]
+    if unset:
+        return (f"{record.id} reaches nothing until you set "
+                f"{_names(unset)} with /plugin config {record.id}.")
+    return (f"{record.id} declares no contacts, so it cannot be granted the "
+            f"network.")
+
+
+def _asking(record, manifest) -> str:
+    """Whether its calls ask, as `/plugin info` and `/plugin approval` say
+    it: `auto` answers for the tools it covered and no others (PN55)."""
+    auto = plugin_store.auto_tools(record.name, record.id,
+                                   origin=plugin_store.origin(record))
+    may, hazardous = plugin_tools.auto_scope(manifest)
+    if not auto:
+        return ("Each call asks you first" + (
+            f" (/plugin approval {record.id} auto stops that"
+            + (f", but not for {_names(hazardous)}, which "
+               f"{'is' if len(hazardous) == 1 else 'are'} hazardous"
+               if hazardous else "") + ")" if may else "") + ".")
+    changed = sorted(t for t, level in may.items()
+                     if t not in auto or auto[t] != level)
+    said = f"Calls run without asking (/plugin approval {record.id} ask)"
+    if hazardous:
+        said += f", but {_names(hazardous)} always asks: hazardous"
+    if changed:
+        said += (f". {_names(changed)} asks too, new or changed since you "
+                 f"said so; run it again to cover it")
+    return said + "."
 
 
 def _approval(rest: str, shell: Shell) -> None:
@@ -747,24 +829,88 @@ def _approval(rest: str, shell: Shell) -> None:
     if record is None:
         shell.error(f"{words[0]} is not installed. /plugin lists what is.")
         return
-    orig = plugin_store.origin(record)
+    manifest = _installed_manifest(record, shell)
+    if manifest is None:
+        return
     if len(words) == 1:
-        shell.out(f"{record.id}'s tool calls "
-                  + ("run without asking." if plugin_store.auto_approved(
-                      record.name, record.id, origin=orig) else "ask you first."))
+        shell.out(f"{record.id}: {_asking(record, manifest)}")
         return
     if words[1] not in _APPROVAL_WORDS:
         shell.error("/plugin approval <id> [ask|auto]")
         return
     auto = words[1] == "auto"
-    plugin_tools.set_auto_approve(
-        record.name, auto, plugin_id=record.id, origin=orig)
+    covered, hazardous = plugin_tools.auto_scope(manifest)
+    if auto and not covered:
+        shell.error(f"{record.id} has no tool this can cover"
+                    + (f": {_names(hazardous)} "
+                       f"{'is' if len(hazardous) == 1 else 'are'} hazardous, "
+                       f"and always asks." if hazardous else "."))
+        return
+    plugin_tools.set_auto_approve(record, manifest, auto)
     if auto:
-        shell.out(f"{record.id}'s tools now run without asking, in every "
-                  f"project. What they may touch is still each project's "
-                  f"grant. /plugin approval {record.id} ask undoes it.")
+        shell.out(f"{record.id}: {_names(sorted(covered))} now "
+                  f"{'runs' if len(covered) == 1 else 'run'} without asking, "
+                  f"in every project."
+                  + (f" {_names(hazardous)} still "
+                     f"{'asks' if len(hazardous) == 1 else 'ask'} each time: "
+                     f"hazardous." if hazardous else "")
+                  + f" What they may touch is still each project's grant. A "
+                    f"tool an update adds, or gives another level, asks until "
+                    f"you run this again. /plugin approval {record.id} ask "
+                    f"undoes it.")
     else:
         shell.out(f"{record.id}'s tool calls ask you first again.")
+
+
+def _key_lines(record, manifest, shell: Shell) -> None:
+    given = plugin_store.stored_credentials(
+        record.name, record.id, origin=plugin_store.origin(record))
+    for credential in plugin_contacts.credentials(manifest.contacts):
+        state = ("given" if credential.name in given
+                 else "not given, and its tools need it" if credential.required
+                 else "not given; optional")
+        shell.out(f"  Key {credential.name}: {state}. "
+                  f"{_one_line(credential.description)}")
+
+
+def _key(rest: str, shell: Shell) -> None:
+    """PN56. Give a plugin a key, or take one back. The value is typed at a
+    masked prompt and never on this line, where it would reach the
+    transcript and the input history."""
+    words = rest.split()
+    forget = words[2:] == ["--forget"]
+    if not words or len(words) > 2 and not forget:
+        shell.error("/plugin key <id> [<name> [--forget]]. The key itself is "
+                    "asked for, never typed here.")
+        return
+    record = plugin_store.find(words[0])
+    if record is None:
+        shell.error(f"{words[0]} is not installed. /plugin lists what is.")
+        return
+    manifest = _installed_manifest(record, shell)
+    if manifest is None:
+        return
+    declared = plugin_contacts.credentials(manifest.contacts)
+    if not declared:
+        shell.out(f"{record.id} uses no keys.")
+        return
+    if len(words) == 1:
+        _key_lines(record, manifest, shell)
+        return
+    credential = next((c for c in declared if c.name == words[1]), None)
+    if credential is None:
+        shell.error(f"{record.id} uses no key called {_one_line(words[1])}. "
+                    f"Its keys: {_names([c.name for c in declared])}.")
+        return
+    def ask(title: str, body: str):
+        return shell.ask_secret(_clean(title), _clean(body))
+
+    try:
+        shell.out(plugin_credentials.forget(record, credential.name, ask)
+                  if forget
+                  else plugin_credentials.give(record, credential, ask))
+    except plugin_credentials.Refused as exc:
+        shell.error(str(exc))
 
 
 def _install(rest: str, shell: Shell) -> None:
@@ -860,16 +1006,22 @@ def _uninstall(rest: str, shell: Shell) -> None:
         shell.error(f"{words[0]} is not installed. /plugin lists what is.")
         return
     plugin_tools.stop(record.name)
+    keys = plugin_store.stored_credentials(
+        record.name, record.id, origin=plugin_store.origin(record))
     plugin_store.remove(record.name, purge=purge, plugin_id=record.id)
     _refresh()
     if purge:
+        for entry in plugin_credentials.purge(record, keys):
+            shell.out(f"Its key {entry} is still in the secrets store, which "
+                      f"is locked. /secrets delete {entry} removes it, or "
+                      f"--secrets delete {entry} from a terminal.")
         shell.out(f"Uninstalled {record.id}, with its settings, whether its "
                   f"tools asked first, and what each project granted them "
                   f"or turned off.")
     else:
-        shell.out(f"Uninstalled {record.id}. Its settings, whether its tools "
-                  f"asked first, and what each project granted or turned off "
-                  f"are kept for a reinstall; --purge removes them. A skill "
+        shell.out(f"Uninstalled {record.id}. Its settings, its keys, whether "
+                  f"its tools asked first, and what each project granted or "
+                  f"turned off are kept for a reinstall; --purge removes them. A skill "
                   f"or agent of it already active in this session stays "
                   f"until you switch away.")
 
@@ -966,6 +1118,10 @@ def _config(rest: str, shell: Shell) -> None:
     except ValueError as exc:
         shell.error(f"{record.id}: {exc}.")
         return
+    why = plugin_contacts.setting_problem(manifest, setting.key, value)
+    if why:
+        shell.error(f"{record.id}: {setting.key} {why}.")
+        return
     stored[setting.key] = value
     plugin_store.write_settings(record.name, stored)
     shell.out(f"{record.id}: {setting.key} = {plugin_format.shown(value)}.")
@@ -998,7 +1154,7 @@ def completions(argument: str) -> list:
         return [(f"plugin {word} {record.id} {offer}", "")
                 for offer in words if offer.startswith(rest)
                 and offer != rest]
-    if word != "config":
+    if word not in ("config", "key"):
         return []
     record = plugin_store.find(target)
     if record is None:
@@ -1010,6 +1166,10 @@ def completions(argument: str) -> list:
     except (OSError, UnicodeDecodeError, PluginFormatError):
         return []
     key, space, value = rest.partition(" ")
+    if word == "key":
+        return [(f"plugin key {record.id} {c.name}", c.description)
+                for c in plugin_contacts.credentials(manifest.contacts)
+                if not space and c.name.startswith(key)]
     if not space:
         return [(f"plugin config {record.id} {s.key}", s.describe())
                 for s in manifest.settings if s.key.startswith(key)]

@@ -37,7 +37,14 @@ from core import (
 )
 from core.plugin_format import PluginFormatError
 from security import confine, permissions, sandbox
-from tests.test_plugins import plugin_files, run, store_path, write_plugin
+from tests.test_plugins import (
+    HOST,
+    contacts,
+    plugin_files,
+    run,
+    store_path,
+    write_plugin,
+)
 from tools.registry import registry
 
 CAN_CONFINE = confine.supported() is None and confine.landlock_abi() >= 1
@@ -49,7 +56,6 @@ unconfined_os = pytest.mark.skipif(
 
 TOOLS = """access:
   workspace: {workspace}
-  network: {network}
 tools:
   - name: probe
     description: Do what the test asks.
@@ -128,10 +134,14 @@ SETTINGS = """settings:
 """
 
 
-def tool_files(name="words", *, workspace="read", network="false",
-               code=CODE, more_tools="", settings=True, more=None) -> dict:
+def tool_files(name="words", *, workspace="read", network=False,
+               code=CODE, more_tools="", settings=True, more=None,
+               reaches=None) -> dict:
+    """`network` gives `probe` one contact; `reaches` is a `contacts` block
+    of the test's own."""
     extra = (SETTINGS if settings else "") + TOOLS.format(
-        workspace=workspace, network=network, more_tools=more_tools)
+        workspace=workspace, more_tools=more_tools) + (
+            reaches or (contacts("probe") if network else ""))
     files = plugin_files(name, extra=extra, skills=(), agents=(),
                          more={"tools/probe.py": code.encode()})
     files.update(more or {})
@@ -217,19 +227,19 @@ class TestTheToolFormat:
 
     def test_a_tool_is_read_without_running_its_code(self):
         manifest = self._manifest(TOOLS.format(workspace="write",
-                                               network="true", more_tools=""))
+                                               more_tools=""))
         tool = manifest.tools[0]
         assert (tool.name, tool.module, tool.path) == (
             "probe", "probe", "tools/probe.py")
         assert tool.input_schema["properties"]["action"] == {"type": "string"}
-        assert manifest.access == plugin_format.Access("write", True)
+        assert manifest.access == plugin_format.Access("write")
 
     def test_access_defaults_to_nothing(self):
         manifest = self._manifest(
             "tools:\n  - name: x\n    description: d\n"
             "    input_schema: {type: object}\n")
-        assert manifest.access == plugin_format.Access("none", False)
-        assert not manifest.access.asks
+        assert manifest.access == plugin_format.Access("none")
+        assert manifest.contacts == ()
 
     def test_a_hyphenated_tool_maps_to_an_underscored_module(self):
         manifest = self._manifest(
@@ -294,7 +304,7 @@ class TestTheToolFormat:
 
     @pytest.mark.parametrize("access, why", [
         ("{workspace: all}", "none, read or write"),
-        ("{network: yes please}", "true or false"),
+        ("{network: true}", "contacts"),
         ("{disk: read}", "not a field"),
         ("read", "mapping"),
     ])
@@ -416,16 +426,18 @@ class TestTheStore:
 
     def test_a_grant_is_none_until_one_is_made(self, home, tmp_path):
         assert plugin_store.grant(str(tmp_path), "words") is None
-        plugin_store.set_grant(str(tmp_path), "words", "read", True)
+        plugin_store.set_grant(str(tmp_path), "words", "read",
+                               hosts=[HOST], credentials=["key"], asked=["b"])
         assert plugin_store.grant(str(tmp_path), "words") == {
-            "workspace": "read", "network": True}
+            "workspace": "read", "hosts": [HOST], "credentials": ["key"],
+            "asked": sorted([HOST, "key", "b"])}
         assert plugin_store.grant(str(tmp_path / "other"), "words") is None
 
     def test_a_bad_level_is_refused_and_a_damaged_row_is_asked_again(
             self, home, tmp_path):
         with pytest.raises(ValueError):
-            plugin_store.set_grant(str(tmp_path), "words", "all", False)
-        plugin_store.set_grant(str(tmp_path), "words", "read", False)
+            plugin_store.set_grant(str(tmp_path), "words", "all")
+        plugin_store.set_grant(str(tmp_path), "words", "read")
         path = store_path(home) / "projects.json"
         data = json.loads(path.read_text())
         key = next(iter(data["grants"]))
@@ -434,7 +446,7 @@ class TestTheStore:
         assert plugin_store.grant(str(tmp_path), "words") is None
 
     def test_turning_a_plugin_off_keeps_the_grants(self, home, tmp_path):
-        plugin_store.set_grant(str(tmp_path), "words", "write", False)
+        plugin_store.set_grant(str(tmp_path), "words", "write")
         plugin_store.set_disabled(str(tmp_path), "other", True)
         assert plugin_store.grant(str(tmp_path), "words")["workspace"] == "write"
         assert plugin_store.disabled_in(str(tmp_path)) == {"other"}
@@ -459,7 +471,7 @@ class TestTheStore:
             files=tool_files())
         first_origin = plugin_store.origin(first)
         plugin_store.set_grant(
-            str(tmp_path), first.id, "write", True, origin=first_origin)
+            str(tmp_path), first.id, "write", hosts=[HOST], origin=first_origin)
         plugin_store.set_auto_approved(
             first.name, first.id, True, origin=first_origin)
         plugin_store.remove("words")
@@ -467,7 +479,8 @@ class TestTheStore:
         # Reinstalling the SAME id and origin keeps both.
         assert plugin_store.grant(
             str(tmp_path), first.id, origin=first_origin) == {
-            "workspace": "write", "network": True}
+            "workspace": "write", "hosts": [HOST], "credentials": [],
+            "asked": [HOST]}
         assert plugin_store.auto_approved(
             first.name, first.id, origin=first_origin) is True
 
@@ -496,7 +509,7 @@ class TestTheStore:
 
         # Even two different Git URLs sharing id == "words" cannot inherit.
         plugin_store.set_grant(
-            str(tmp_path), evil.id, "read", True, origin=evil_origin)
+            str(tmp_path), evil.id, "read", hosts=[HOST], origin=evil_origin)
         plugin_store.set_auto_approved(
             evil.name, evil.id, True, origin=evil_origin)
         plugin_store.remove("words")
@@ -551,7 +564,7 @@ class TestTheStore:
         record = self._commit(home, tool_files(), deps={"six.py": b"x"})
         orig = plugin_store.origin(record)
         plugin_store.set_grant(
-            str(tmp_path), record.id, "read", False, origin=orig)
+            str(tmp_path), record.id, "read", origin=orig)
         plugin_store.set_auto_approved(
             record.name, record.id, True, origin=orig)
         plugin_store.remove("words")
@@ -839,7 +852,8 @@ class TestTheContainerArgv:
         manifest = plugin_format.read_installed(record.root, "words")
         monkeypatch.setattr(config, "PLUGIN_TOOL_ISOLATION", "container")
         runner = plugin_tools.Runner(record, manifest,
-                                     {"workspace": "read", "network": False},
+                                     {**plugin_tools.NO_GRANT,
+                                      "workspace": "read"},
                                      str(tools_env))
         argv = runner._container_argv()
         image = argv.index(config.SANDBOX_DOCKER_IMAGE)
@@ -962,11 +976,11 @@ class TestRegistration:
         store; this session's registered tool used to run anyway."""
         install(tmp_path, tool_files(workspace="none"))
         assert call({"action": "plain"}) == {"result": 42}
-        assert plugin_tools._runners.get("words") is not None
+        assert plugin_tools._runners.get(("words", ())) is not None
         plugin_store.set_disabled(str(project), "words", True)
         result = call({"action": "plain"})
         assert "turned off in this project" in result["error"]
-        assert plugin_tools._runners.get("words") is None
+        assert plugin_tools._runners.get(("words", ())) is None
         plugin_store.set_disabled(str(project), "words", False)
         assert call({"action": "plain"}) == {"result": 42}
 
@@ -993,7 +1007,10 @@ class TestRegistration:
         monkeypatch.setattr(plugin_tools, "deps_problem",
                             lambda record, manifest: "it is stale")
         with pytest.raises(plugin_tools.RunnerError) as caught:
-            plugin_tools._runner(record, None, dict(plugin_tools.NO_GRANT))
+            plugin_tools._runner(record, plugin_format.Manifest(
+                name="words", version="1.0.0", description="d",
+                authors=("A",), license="MIT"), "probe",
+                dict(plugin_tools.NO_GRANT), {})
         assert said + " builds them again" in str(caught.value)
 
 
@@ -1073,7 +1090,7 @@ class TestTheRunner:
 
     def test_teardown_ends_every_runner(self, words):
         call({"action": "echo"})
-        runner = plugin_tools._runners["words"]
+        runner = plugin_tools._runners["words", ()]
         proc = runner.proc
         plugin_tools.teardown()
         assert proc.poll() is not None
@@ -1135,14 +1152,15 @@ class TestTheGrant:
         assert len(asked.requests) == 1
 
     def test_a_no_is_kept_too_and_runs_with_nothing(self, tools_env, tmp_path):
-        install(tmp_path, tool_files(workspace="write", network="true"))
+        install(tmp_path, tool_files(workspace="write", network=True))
         asked = Asked(False)
         result = call({"action": "echo"}, channel=asked.channel)
         assert (result["access"], result["network"]) == ("none", False)
         call({"action": "echo"}, channel=asked.channel)
         assert len(asked.requests) == 1
         assert plugin_store.grant(str(tmp_path / "project"), "words") == {
-            "workspace": "none", "network": False}
+            "workspace": "none", "hosts": [], "credentials": [],
+            "asked": [HOST]}
 
     def test_with_nobody_to_ask_it_runs_with_nothing_and_asks_later(
             self, tools_env, tmp_path):
@@ -1158,17 +1176,17 @@ class TestTheGrant:
         assert asked.requests == []
 
     def test_a_stored_grant_is_capped_by_a_narrower_reinstall(self, tools_env, tmp_path):
-        install(tmp_path, tool_files(workspace="write", network="true"))
+        install(tmp_path, tool_files(workspace="write", network=True))
         record = plugin_store.installed()["words"]
         plugin_store.set_grant(
-            str(tmp_path / "project"), record.id, "write", True,
+            str(tmp_path / "project"), record.id, "write", hosts=[HOST],
             origin=plugin_store.origin(record))
         install(tmp_path, tool_files(workspace="read"))
         result = call({"action": "echo"})
         assert (result["access"], result["network"]) == ("read", False)
 
     def test_access_changes_the_grant_and_restarts_the_runner(self, tools_env, tmp_path):
-        install(tmp_path, tool_files(workspace="write", network="true"))
+        install(tmp_path, tool_files(workspace="write", network=True))
         pid = call({"action": "echo"}, channel=Asked(True).channel)["pid"]
         rec = run("access words read")
         assert "read access to the workspace" in rec.text
@@ -1178,9 +1196,9 @@ class TestTheGrant:
         assert call({"action": "echo"})["network"] is False
 
     def test_access_cannot_pass_the_declaration(self, tools_env, tmp_path):
-        install(tmp_path, tool_files(workspace="read", network="false"))
+        install(tmp_path, tool_files(workspace="read", network=False))
         assert "at most" in run("access words write").text
-        assert "does not declare the network" in run(
+        assert "declares no contacts" in run(
             "access words network on").text
         assert plugin_store.grant(str(tmp_path / "project"), "words") is None
 
@@ -1202,7 +1220,7 @@ class TestTheGrant:
         rec = install(tmp_path, tool_files())
         assert "NOTHING ENFORCES WHAT YOU GRANT" in rec.asked[0][1]
         call({"action": "echo"})
-        runner = plugin_tools._runners["words"]
+        runner = plugin_tools._runners["words", ()]
         assert runner._init()["confine"] is None
 
 
@@ -1214,13 +1232,14 @@ class TestTheModal:
 
     def test_it_lists_the_tools_access_and_lock(self, tools_env, tmp_path):
         folder = write_plugin(tmp_path, "words", tool_files(
-            workspace="write", network="true",
+            workspace="write", network=True,
             more={"requirements.txt": SIX_LOCK.encode()}))
         rec = run(f"install --from {folder}", answer=False)
         body = rec.asked[0][1]
         assert f"{NAME}  Do what the test asks." in body
         assert "Each call asks you first" in body
-        assert "read and write access to the workspace and the network" in body
+        assert (f"read and write access to the workspace, and the network for "
+                f"{HOST}") in body
         assert "1 locked package" in body and "six==1.17.0" in body
         assert "for this computer's Python" in body
         assert plugin_store.installed() == {}
@@ -1439,12 +1458,12 @@ class TestTheWallsHold:
         (tools_env / "in.txt").write_text("workspace text")
         return tools_env, secret
 
-    def _install(self, tmp_path, workspace, network="false"):
+    def _install(self, tmp_path, workspace, network=False):
         install(tmp_path, tool_files(workspace=workspace, network=network))
         record = plugin_store.installed()["words"]
         plugin_store.set_grant(
             str(tmp_path / "project"), record.id, workspace,
-            network == "true", origin=plugin_store.origin(record))
+            hosts=[HOST] if network else [], origin=plugin_store.origin(record))
 
     def test_it_reads_the_workspace_and_nothing_outside_the_grant(self, walled, tmp_path):
         workspace, secret = walled
@@ -1464,7 +1483,7 @@ class TestTheWallsHold:
         install(tmp_path, tool_files(workspace="write"))
         record = plugin_store.installed()["words"]
         plugin_store.set_grant(
-            str(tmp_path / "project"), record.id, "write", False,
+            str(tmp_path / "project"), record.id, "write",
             origin=plugin_store.origin(record))
         assert call({"action": "write", "path": target}) == {"wrote": True}
         assert Path(target).read_text() == "written"
@@ -1475,7 +1494,7 @@ class TestTheWallsHold:
         assert "PermissionError" in call({"action": "unix"})["error"]
 
     def test_the_network_grant_opens_internet_sockets_only(self, walled, tmp_path):
-        self._install(tmp_path, "none", network="true")
+        self._install(tmp_path, "none", network=True)
         assert call({"action": "inet"}) == {"socket": True}
         assert "PermissionError" in call({"action": "unix"})["error"]
 
@@ -1509,7 +1528,7 @@ def test_a_plugin_tool_runs_in_its_own_container(home, tmp_path, monkeypatch,
     (workspace / "in.txt").write_text("container text")
     monkeypatch.setattr(config, "PLUGIN_TOOL_ISOLATION", "container")
     monkeypatch.setattr(config, "WORKSPACE_DIR", str(workspace))
-    files = tool_files(workspace="write", network="false",
+    files = tool_files(workspace="write", network=False,
                        more={"requirements.txt": SIX_LOCK.encode()})
     try:
         install(tmp_path, files)

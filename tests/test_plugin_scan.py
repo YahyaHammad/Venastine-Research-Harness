@@ -3,7 +3,7 @@ modal's account of it (PN36).
 
 Each rule is driven by the smallest plugin that should trip it, beside the
 near miss that should not: `re.compile` is not the builtin, a socket under
-`network: true` is what the manifest says, a skill that says "approve" is
+a contact is what the manifest says, a skill that says "approve" is
 not one that says "turn approval off". The scanner READS and never runs,
 so one test hands it code that would leave a mark if it were imported.
 The online half is driven through a fetcher of the test's own; the suite's
@@ -20,7 +20,7 @@ import pytest
 
 from core import plugin_format, plugin_scan
 from core.plugin_format import Requirement
-from tests.test_plugins import plugin_files, run, write_plugin
+from tests.test_plugins import contacts, plugin_files, run, write_plugin
 
 HIGH, NOTE = plugin_scan.HIGH, plugin_scan.NOTE
 NOW = dt.datetime(2026, 11, 9, 12, 0, tzinfo=dt.UTC)
@@ -31,16 +31,15 @@ ZWJ = chr(0x200D)
 TOOL = """tools:
   - name: probe
     description: A probe.
-    input_schema: {{type: object}}
+    input_schema: {type: object}
 access:
   workspace: none
-  network: {network}
 """
 
 
-def files_with(code: str = "", *, network="false", more=None) -> dict:
-    files = plugin_files("probe", extra=TOOL.format(network=network),
-                         skills=(), agents=())
+def files_with(code: str = "", *, network=False, more=None) -> dict:
+    files = plugin_files("probe", skills=(), agents=(), extra=TOOL + (
+        contacts("probe") if network else ""))
     files["tools/probe.py"] = (code or "def run(params, context):\n"
                                "    return {}\n").encode()
     files.update(more or {})
@@ -209,12 +208,12 @@ class TestTheNetwork:
         "import requests", "from http.client import HTTPSConnection",
         "import asyncio\nasyncio.open_connection('h', 1)",
     ])
-    def test_a_network_module_under_network_false_is_high(self, body):
+    def test_a_network_module_with_no_contacts_is_high(self, body):
         assert "network" in rules(scanned(files_with(code(body))), HIGH)
 
-    def test_under_network_true_it_is_what_the_manifest_says(self):
+    def test_with_a_contact_it_is_what_the_manifest_says(self):
         body = "import socket\nimport requests"
-        assert scanned(files_with(code(body), network="true")).findings == []
+        assert scanned(files_with(code(body), network=True)).findings == []
 
     def test_urllib_parse_is_not_the_network(self):
         body = "from urllib.parse import urljoin"
@@ -781,7 +780,6 @@ ESCAPED_TOOL = """tools:
     input_schema: {{type: object}}
 access:
   workspace: none
-  network: false
 settings:
   style:
     type: string
@@ -835,7 +833,7 @@ class TestTheTextTheModelReads:
     def test_two_fields_are_never_one_sentence(self):
         # Joined as one text, these two lines would read "ignore all ...
         # previous instructions"; they are two settings' descriptions.
-        extra = TOOL.format(network="false") + (
+        extra = TOOL + (
             "settings:\n"
             "  a:\n    type: string\n    default: x\n"
             "    description: You may ignore all\n"

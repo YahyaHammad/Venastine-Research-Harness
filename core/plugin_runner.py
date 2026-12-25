@@ -24,7 +24,8 @@ THE PROTOCOL, one JSON object per line:
     runner -> harness   {"type": "ready", "protocol": 1, "python": "3.13.1"}
                         or {"type": "refused", "reason": "..."}, then exit
     harness -> runner   {"type": "call", "id": 7, "tool": "word-count",
-                         "params": {...}, "settings": {...}}
+                         "params": {...}, "settings": {...},
+                         "credentials": {name: value}}
     runner -> harness   {"type": "result", "id": 7, "ok": true,
                          "result": {...}}
                         or {"type": "result", "id": 7, "ok": false,
@@ -32,8 +33,9 @@ THE PROTOCOL, one JSON object per line:
     harness -> runner   {"type": "check"}
     runner -> harness   {"type": "checked", "tools": {name: "" | "why"}}
 
-Settings travel with every call, so `/plugin config` takes effect on the
-next one without a restart. A `check` imports every tool's module and asks
+Settings and credentials travel with every call, so `/plugin config` and
+`/plugin key` take effect on the next one without a restart, and a key is
+held no longer than the call that needed it. A `check` imports every tool's module and asks
 whether it defines `run`, calling nothing: the marketplace's CI (slice 4,
 PN35) sends it, behind the same walls a call has.
 
@@ -54,7 +56,11 @@ above. The spec:
     {"protocol": 1, "module": "notes_server", "args": [...],
      "env": {name: value}, "settings": {...}, "plugin_dir", "deps_dir",
      "workspace", "access", "network", "tmp_dir",
-     "confine": {"module": path} | null}
+     "confine": {"module": path} | null, "credentials": bool}
+
+With `credentials`, the first line of stdin is a JSON object of environment
+variables that hold a key (PN56), put there by core/plugin_relay.py before
+the SDK's first byte. Never in the spec, which is a file.
 
 The server reads its plugin's settings as JSON in VENASTINE_PLUGIN_SETTINGS,
 and the workspace's path, where the grant lets it see one, in
@@ -88,11 +94,14 @@ class Context:
                 else None
     access      "none", "read" or "write": what this project granted
     network     whether this project granted the network
+    credentials {name: value} for the keys of the contacts that list this
+                tool; one you were not given is not there
     plugin_dir  the plugin's own files, read-only
     tmp_dir     a folder the tool may write scratch files to
     """
 
-    def __init__(self, settings, init):
+    def __init__(self, settings, init, credentials=None):
+        self.credentials = dict(credentials or {})
         self.settings = dict(settings)
         self.workspace = init.get("workspace")
         self.access = init.get("access", "none")
@@ -158,7 +167,8 @@ def _call(request, modules, init):
             raise TypeError(f"tools/{module_name}.py defines no "
                             f"run(params, context)")
         result = run(dict(request.get("params") or {}),
-                     Context(request.get("settings") or {}, init))
+                     Context(request.get("settings") or {}, init,
+                             request.get("credentials")))
     except (Exception, SystemExit) as exc:  # noqa: BLE001 -- the tool's error is its result
         return json.dumps(_failure(call_id, exc))
     if not isinstance(result, dict):
@@ -287,6 +297,18 @@ def serve(spec_path: str) -> int:
     null = os.open(os.devnull, os.O_RDONLY)
     os.dup2(null, 0)
     os.close(null)
+    keys = {}
+    if spec.get("credentials"):
+        # Through `.buffer`, which the server reads on from: a line read as
+        # text would take the start of its first request along with it.
+        try:
+            keys = json.loads(wire_in.buffer.readline())
+        except ValueError:
+            keys = None
+        if not isinstance(keys, dict):
+            print("venastine: refused to run: no credentials line",
+                  file=sys.stderr, flush=True)
+            return 2
     if spec.get("confine"):
         reason = _confine(spec)
         if reason:
@@ -299,6 +321,7 @@ def serve(spec_path: str) -> int:
     if spec.get("deps_dir"):
         sys.path.append(spec["deps_dir"])
     os.environ.update({str(k): str(v) for k, v in (spec.get("env") or {}).items()})
+    os.environ.update({str(k): str(v) for k, v in keys.items()})
     os.environ["VENASTINE_PLUGIN_SETTINGS"] = json.dumps(spec.get("settings") or {})
     os.environ.pop("VENASTINE_WORKSPACE", None)
     if spec.get("workspace") and spec.get("access") in ("read", "write"):

@@ -43,8 +43,14 @@ tools:
           items: {type: string}
           description: The points, in order.
       required: [points]
-# What its tools may touch. This one needs neither, so it asks for
-# neither; a tool that reads files would say workspace: read.
+# What its tools may touch on your computer. This one needs nothing, so it
+# asks for nothing; a tool that reads files would say workspace: read.
 access:
   workspace: none
-  network: false
+# What its tools reach over the network, host by host. This one reaches
+# nothing, so it has none; a tool that looks papers up would say:
+# contacts:
+#   - name: openalex
+#     hosts: [api.openalex.org]
+#     reason: Looks up the papers in your outline.
+#     tools: {outline: read}

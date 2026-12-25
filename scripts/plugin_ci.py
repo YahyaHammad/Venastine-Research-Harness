@@ -89,6 +89,10 @@ MAX_FILES_LISTED = 3000
 MAX_COMMENT_CHARS = 60_000
 MAX_LISTED = 40
 TEST_TIMEOUT_S = 900
+#: What a server that signs in with a key is started with here, where there
+#: is none to give it: it has to start and list its tools without one that
+#: works.
+NOT_A_KEY = "venastine-ci-not-a-key"
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
 
@@ -338,6 +342,7 @@ def check_plugin(folder: str, out=print) -> tuple:
     import config
     from core import (
         config_loader,
+        plugin_contacts,
         plugin_format,
         plugin_mcp,
         plugin_source,
@@ -381,29 +386,37 @@ def check_plugin(folder: str, out=print) -> tuple:
         staging = None
     finally:
         plugin_store.discard(staging)
-    grant = plugin_tools.declared_grant(manifest.access)
+    settings, _ = plugin_store.effective_settings(manifest.name, manifest)
+    grant = plugin_tools.declared_grant(manifest, settings)
     workspace = tempfile.mkdtemp(prefix="venastine-ci-workspace-")
     saved_workspace = config.WORKSPACE_DIR
     config.WORKSPACE_DIR = workspace
     try:
-        if manifest.tools:
-            runner = plugin_tools.Runner(record, manifest, grant, workspace)
+        # As a call gets them: tools that share their contacts in one
+        # container, with no more network than those contacts (PN57).
+        for tools in plugin_tools.groups(manifest).values():
+            runner = plugin_tools.Runner(
+                record, manifest, plugin_tools.narrowed(
+                    grant, plugin_contacts.for_tools(
+                        manifest, [t.name for t in tools]), settings),
+                workspace, tools)
             try:
                 runner.start()
                 for tool, why in sorted(runner.check().items()):
                     if why:
                         problems.append(f"tool {tool}: {why}")
-                if not problems:
-                    notes.append(f"{len(manifest.tools)} tool module(s) "
-                                 f"import and define run")
             except plugin_tools.RunnerError as exc:
                 problems.append(f"its tool runner did not start: {exc}")
             finally:
                 runner.stop()
-        settings, _ = plugin_store.effective_settings(manifest.name, manifest)
+        if manifest.tools and not problems:
+            notes.append(f"{len(manifest.tools)} tool module(s) import and "
+                         f"define run")
         for server in manifest.servers:
-            running = plugin_mcp.Server(record, manifest, server, grant,
-                                        settings)
+            running = plugin_mcp.Server(
+                record, manifest, server,
+                plugin_mcp.scoped(manifest, server, grant, settings), settings,
+                dict.fromkeys(server.credentials, NOT_A_KEY))
             try:
                 running.start()
                 missing, extra, changed = running.drift()

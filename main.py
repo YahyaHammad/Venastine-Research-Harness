@@ -894,6 +894,7 @@ def run_chat(
         # What cli_commands needs from this module, handed over rather
         # than imported: this file runs as __main__ (see its docstring).
         ask=lambda prompt: _stdin_reader().readline(prompt),
+        ask_masked=lambda prompt: _stdin_reader().readline_masked(prompt),
         replay=_print_replay, show=_print_entry,
         provider_origin=provider_origin,
         model_origin=model_origin,

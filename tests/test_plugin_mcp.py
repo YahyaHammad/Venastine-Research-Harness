@@ -33,7 +33,7 @@ from mcp_client import client as client_module
 from mcp_client.client import MCPClient
 from mcp_client.config import ServerConfig
 from security import confine, permissions, sandbox
-from tests.test_plugins import plugin_files, run, write_plugin
+from tests.test_plugins import HOST, contacts, plugin_files, run, write_plugin
 from tools.registry import registry
 
 CAN_CONFINE = confine.supported() is None and confine.landlock_abi() >= 1
@@ -222,10 +222,14 @@ def mcp_json(*, server="notes", module="notes_server", args=("--mode", "test"),
     return {"mcpServers": {server: entry}}
 
 
-def mcp_files(name="notes", *, workspace="read", network="false",
-              servers=None, code=SERVER, settings=True, more=None) -> dict:
+def mcp_files(name="notes", *, workspace="read", network=False,
+              servers=None, code=SERVER, settings=True, more=None,
+              reaches=None) -> dict:
+    """`network` gives every tool of the server one contact, as a server
+    that contacts anything has to; `reaches` is a block of the test's own."""
     extra = (SETTINGS if settings else "") + (
-        f"access:\n  workspace: {workspace}\n  network: {network}\n")
+        f"access:\n  workspace: {workspace}\n") + (
+            reaches or (contacts(*LISTED) if network else ""))
     files = plugin_files(name, extra=extra, skills=(), agents=(), more={
         "mcp.json": json.dumps(servers or mcp_json()).encode(),
         "servers/notes_server.py": code.encode()})
@@ -316,12 +320,10 @@ def echo(**kw) -> dict:
 
 def granted(project, workspace="read", network=False):
     record = plugin_store.installed().get("notes")
-    if record is not None:
-        plugin_store.set_grant(
-            str(project), record.id, workspace, network,
-            origin=plugin_store.origin(record))
-    else:
-        plugin_store.set_grant(str(project), "notes", workspace, network)
+    plugin_store.set_grant(
+        str(project), record.id if record else "notes", workspace,
+        hosts=[HOST] if network else [], asked=[HOST],
+        origin=plugin_store.origin(record) if record else None)
 
 
 # ---------------------------------------------------------------------------
@@ -499,7 +501,7 @@ class TestTheFilesAgree:
         assert [s.name for s in manifest.servers] == ["notes"]
         assert manifest.has_code and not manifest.tools
         assert [t.name for t in manifest.mcp_tools] == LISTED
-        assert manifest.access == plugin_format.Access("read", False)
+        assert manifest.access == plugin_format.Access("read")
 
     def test_a_module_the_plugin_does_not_ship_needs_a_lock(self):
         files = mcp_files(servers=mcp_json(module="mcp_server_fetch"))
@@ -528,7 +530,7 @@ class TestTheFilesAgree:
             + b"\n"})
         del files["servers/notes_server.py"]
         manifest = plugin_format.validate("notes", files)
-        assert manifest.access.asks and manifest.requirements
+        assert manifest.access.workspace == "read" and manifest.requirements
 
     def test_tool_names_are_one_namespace(self):
         """PN28: a server's tool may not take a plugin tool's name, nor one
@@ -744,7 +746,8 @@ class TestTheContainerArgv:
     def test_a_read_grant_mounts_the_workspace_read_only(self, tmp_path,
                                                          monkeypatch):
         argv = self._argv(tmp_path, monkeypatch,
-                          {"workspace": "read", "network": True})
+                          {**plugin_tools.NO_GRANT, "workspace": "read",
+                           "network": True})
         mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
         assert any(m.endswith(":/workspace:ro") for m in mounts), mounts
         assert "--network" not in argv
@@ -773,7 +776,8 @@ class TestTheContainerArgv:
 
     def test_the_spec_names_the_workspace_where_it_is_seen(self, monkeypatch,
                                                            mcp_env):
-        grant = {"workspace": "read", "network": False}
+        grant = {**plugin_tools.NO_GRANT, "workspace": "read",
+                           "network": False}
         inside = self._spec(monkeypatch, "container", grant)
         assert (inside["workspace"], inside["plugin_dir"], inside["tmp_dir"]) == (
             "/workspace", plugin_tools.PLUGIN_INSIDE, "/tmp")  # nosec B108 - the container's own /tmp
@@ -798,7 +802,8 @@ class TestTheContainerArgv:
 
     def test_nothing_of_the_plugin_is_writable(self, tmp_path, monkeypatch):
         argv = self._argv(tmp_path, monkeypatch,
-                          {"workspace": "write", "network": False})
+                          {**plugin_tools.NO_GRANT, "workspace": "write",
+                           "network": False})
         mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
         for inside in (plugin_tools.RUNNER_INSIDE, plugin_tools.PLUGIN_INSIDE,
                        plugin_mcp.SPEC_INSIDE):
@@ -1061,7 +1066,7 @@ class TestTheWallsHold:
 
     def test_no_socket_without_the_network_and_never_a_unix_one(
             self, mcp_env, tmp_path, project):
-        install(tmp_path, mcp_files(network="true"))
+        install(tmp_path, mcp_files(network=True))
         granted(project, "none", network=False)
         assert call("inet") == {"error": "PermissionError"}
         run("access notes network on")

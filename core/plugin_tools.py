@@ -8,16 +8,19 @@ own -- or, under `plugin_tool_isolation: process`, as a process of its own.
 
 WHAT THE OWNER DECIDED, AND WHERE EACH IS HELD
 
-  one container per plugin    `Runner`, one per plugin per session, from
+  a container by contacts     `Runner`, one per plugin per session for the
+                              tools that share their contacts (PN57), from
                               `sandbox_docker_image` through the shell's own
                               `_docker_argv` (PN24). Never an image a plugin
                               names.
-  no workspace by default     `_grant`: the manifest's `access` is a
-                              ceiling; what a project grants is asked the
-                              first time a tool of the plugin runs there,
-                              and `/plugin access` changes it (PN21).
+  no workspace by default     `_grant`: the manifest's `access` and
+                              `contacts` are a ceiling; what a project
+                              grants is asked the first time a tool of the
+                              plugin runs there, and `/plugin access`
+                              changes it (PN21, PN54).
   calls ask first             the base approval default of every tool,
-                              unless `/plugin approval <id> auto` (PN23).
+                              unless `/plugin approval <id> auto` (PN23),
+                              which never covers a hazardous one (PN55).
   the process fallback        `process` isolation; on Linux the runner
                               confines itself or refuses (PN25).
   locked dependencies         `build_deps`, at install, after the yes
@@ -51,10 +54,16 @@ import time
 from typing import Optional
 
 import config
-from core import interaction, plugin_format, plugin_store
+from core import (
+    interaction,
+    plugin_contacts,
+    plugin_credentials,
+    plugin_format,
+    plugin_store,
+)
 from core.plugin_format import PluginFormatError
 from security import permissions, sandbox
-from tools.base import BUDGET_IO, GRANT_ANYWHERE, ToolSpec
+from tools.base import BUDGET_IO, GRANT_ANYWHERE, GRANT_NEVER, ToolSpec
 
 logger = logging.getLogger(__name__)
 
@@ -101,11 +110,40 @@ def confined_here() -> bool:
 
 # ---- what the modal and /plugin info say ---------------------------------
 
-def access_phrase(workspace: str, network: bool) -> str:
+#: PN54. The list is declared, shown and granted, and nothing yet holds a
+#: container to it. Everywhere a person reads the list, they read this.
+HOSTS_NOT_ENFORCED = ("Nothing holds it to this list yet: code that has the "
+                      "network can reach any address.")
+
+
+def access_phrase(workspace: str, hosts) -> str:
     parts = {"none": "no workspace access", "read": "read access to the "
              "workspace", "write": "read and write access to the workspace"}
-    return parts[workspace] + (" and the network" if network
-                               else ", and no network")
+    return parts[workspace] + (f", and the network for {', '.join(hosts)}"
+                               if hosts else ", and no network")
+
+
+def contact_lines(contacts, settings: dict) -> list:
+    """One line for each contact and one for each of its tools' levels, in
+    the words the trust modal, the first-run question and /plugin info use."""
+    lines = []
+    for contact in contacts:
+        reached = contact.reaches(settings)
+        where = ", ".join(
+            host + (" (on your own network)"
+                    if plugin_contacts.is_private(host) else "")
+            for host in reached) or (
+                f"nowhere until you set {contact.host_setting} with /plugin "
+                f"config")
+        kind = "" if contact.kind == "web" else f" [{contact.kind}]"
+        lines.append(f"{contact.name}{kind}: {where}. {contact.reason}")
+        lines.append("  Used by " + ", ".join(
+            f"{tool} ({level})" for tool, level in contact.tools) + ".")
+        if contact.credential:
+            need = "Needs" if contact.credential.required else "Can use"
+            lines.append(f"  {need} your key {contact.credential.name}: "
+                         f"{contact.credential.description}")
+    return lines
 
 
 def where_phrase() -> str:
@@ -127,7 +165,7 @@ def where_phrase() -> str:
 
 # ---- registration --------------------------------------------------------
 
-_registered: dict = {}        # plugin name -> [tool names]
+_registered: dict = {}        # plugin name -> {full name: (tool, level)}
 _lock = threading.RLock()
 
 
@@ -208,6 +246,27 @@ def _notice(plugin_name: str):
     return notice
 
 
+def _always(tool_name: str, params: dict) -> bool:
+    return True
+
+
+def _covered(auto: dict, tool: str, level: Optional[str]) -> bool:
+    """Whether `/plugin approval <id> auto`, which covered `auto`, answers
+    for `tool` at `level` (PN55). Never for a hazardous one, and not for one
+    whose level is no longer what it was when you said so."""
+    return (level != plugin_contacts.LEVELS[-1]
+            and tool in auto and auto[tool] == level)
+
+
+def auto_scope(manifest) -> tuple:
+    """({tool: level} that auto-approval may cover, [hazardous tools])."""
+    levels = {t.name: plugin_contacts.level(manifest, t.name)
+              for t in (*manifest.tools, *manifest.mcp_tools)}
+    top = plugin_contacts.LEVELS[-1]
+    return ({t: v for t, v in levels.items() if v != top},
+            sorted(t for t, v in levels.items() if v == top))
+
+
 def register_all(registry, project_path: Optional[str]) -> list:
     """Register the tools of every plugin that loads in `project_path`.
     Returns the names registered."""
@@ -225,7 +284,7 @@ def register_all(registry, project_path: Optional[str]) -> list:
                 continue
             if not manifest.has_code:
                 continue
-            auto = plugin_store.auto_approved(
+            auto = plugin_store.auto_tools(
                 record.name, record.id, origin=plugin_store.origin(record))
             handlers = [(tool, _handler(record.name, tool.name))
                         for tool in manifest.tools]
@@ -245,7 +304,10 @@ def register_all(registry, project_path: Optional[str]) -> list:
                     continue
                 # The approval default BEFORE the tool exists, so there is
                 # no moment it is callable without one (mcp_client's rule).
-                permissions.set_dynamic_approval_default(name, not auto)
+                level = plugin_contacts.level(manifest, tool.name)
+                hazardous = level == plugin_contacts.LEVELS[-1]
+                permissions.set_dynamic_approval_default(
+                    name, not _covered(auto, tool.name, level))
                 registry.register(ToolSpec(
                     name=name,
                     schema=schema_for(record, tool),
@@ -255,21 +317,28 @@ def register_all(registry, project_path: Optional[str]) -> list:
                     # MCP's two declarations, for MCP's reasons: the tool's
                     # own description is the whole of what a grant can be
                     # informed by, and the call has its own clock.
-                    grant_policy=GRANT_ANYWHERE,
+                    # PN55: a hazardous call is asked about each time, so
+                    # nothing may answer for it ahead of the call, and a
+                    # run with nobody to ask does not make one.
+                    approval_check=_always if hazardous else None,
+                    grant_policy=(GRANT_NEVER if hazardous
+                                  else GRANT_ANYWHERE),
                     budget=BUDGET_IO,
                 ))
-                _registered.setdefault(record.name, []).append(name)
+                _registered.setdefault(record.name, {})[name] = (tool.name,
+                                                                 level)
                 names.append(name)
             if auto:
                 logger.warning("Plugin %s is auto-approved; its tools will "
-                               "not ask before running.", record.id)
+                               "not ask before running, but for any that is "
+                               "hazardous, new or changed level.", record.id)
     return names
 
 
 def unregister_all(registry) -> None:
     with _lock:
         for plugin in list(_registered):
-            for name in _registered.pop(plugin, []):
+            for name in _registered.pop(plugin, {}):
                 registry.unregister(name)
                 permissions.clear_dynamic_approval_defaults(name)
 
@@ -288,19 +357,15 @@ def refresh(registry=None, project_path: Optional[str] = None) -> list:
         return register_all(registry, project_path)
 
 
-def set_auto_approve(plugin_name: str, on: bool, *,
-                     plugin_id: Optional[str] = None,
-                     origin: Optional[str] = None) -> None:
+def set_auto_approve(record, manifest, on: bool) -> None:
     """`/plugin approval`, at once for tools already registered."""
-    record = plugin_store.installed().get(plugin_name)
-    pid = plugin_id if plugin_id is not None else (
-        record.id if record is not None else plugin_name)
-    orig = origin if origin is not None else (
-        plugin_store.origin(record) if record is not None else None)
-    plugin_store.set_auto_approved(plugin_name, pid, on, origin=orig)
+    covered = auto_scope(manifest)[0] if on else {}
+    plugin_store.set_auto_approved(record.name, record.id, on, tools=covered,
+                                   origin=plugin_store.origin(record))
     with _lock:
-        for name in _registered.get(plugin_name, []):
-            permissions.set_dynamic_approval_default(name, not on)
+        for name, (tool, level) in _registered.get(record.name, {}).items():
+            permissions.set_dynamic_approval_default(
+                name, not _covered(covered, tool, level))
 
 
 def registered(plugin_name: str) -> list:
@@ -308,59 +373,134 @@ def registered(plugin_name: str) -> list:
         return list(_registered.get(plugin_name, []))
 
 
-# ---- the grant (PN21) ----------------------------------------------------
+# ---- the grant (PN21, PN54) ------------------------------------------------
 
 _LEVELS = ("none", "read", "write")
 
+NO_GRANT = {"workspace": "none", "network": False, "hosts": [],
+            "credentials": []}
 
-def capped(granted: dict, declared) -> dict:
-    """A grant, never past what the manifest declares."""
-    workspace = min(granted["workspace"], declared.workspace,
+
+def _effective(workspace: str, hosts, credentials) -> dict:
+    """A grant as a runner takes it. `network` is whether its container has
+    one at all, which is all a container can be told until the host list is
+    enforced."""
+    hosts = sorted(hosts)
+    return {"workspace": workspace, "network": bool(hosts), "hosts": hosts,
+            "credentials": sorted(credentials) if hosts else []}
+
+
+def declared_grant(manifest, settings: dict) -> dict:
+    """Everything the plugin asks for, with your settings."""
+    return _effective(
+        manifest.access.workspace,
+        plugin_contacts.hosts(manifest.contacts, settings),
+        [c.name for c in plugin_contacts.credentials(manifest.contacts)])
+
+
+def capped(granted: dict, declared: dict) -> dict:
+    """A stored grant, never past what is declared now. ALL ITS HOSTS OR NO
+    NETWORK: with one of them refused, a container that has the network for
+    the others could reach that one too."""
+    workspace = min(granted["workspace"], declared["workspace"],
                     key=_LEVELS.index)
-    return {"workspace": workspace,
-            "network": bool(granted["network"] and declared.network)}
+    allowed = set(declared["hosts"]) <= set(granted["hosts"])
+    return _effective(workspace, declared["hosts"] if allowed else (),
+                      set(declared["credentials"]) & set(
+                          granted["credentials"]))
 
 
-def declared_grant(declared) -> dict:
-    return {"workspace": declared.workspace, "network": declared.network}
+def narrowed(grant: dict, contacts, settings: dict) -> dict:
+    """`grant` with only what `contacts` reach and sign in with."""
+    return _effective(
+        grant["workspace"],
+        set(grant["hosts"]) & set(plugin_contacts.hosts(contacts, settings)),
+        set(grant["credentials"]) & {
+            c.name for c in plugin_contacts.credentials(contacts)})
 
 
-NO_GRANT = {"workspace": "none", "network": False}
+def unasked(granted: dict, declared: dict) -> list:
+    """The declared hosts and credentials nobody has answered about: an
+    update added them, or a setting changed the host."""
+    return sorted((set(declared["hosts"]) | set(declared["credentials"]))
+                  - set(granted["asked"]))
 
 
-def _grant(record, manifest, project: Optional[str], channel) -> dict:
+def _grant(record, manifest, project: Optional[str], channel,
+           settings: dict) -> dict:
     """What this plugin's tools may touch in `project`, asking the first
-    time. With nobody to ask -- a headless run -- the tool runs with
-    nothing and nothing is stored, so the question waits for a person."""
-    declared = manifest.access
-    if not declared.asks:
+    time and again when it wants a host or a key nobody answered about. With
+    nobody to ask -- a headless run -- the tool runs with what was granted
+    and no network, and nothing is stored, so the question waits for a
+    person."""
+    declared = declared_grant(manifest, settings)
+    if declared["workspace"] == "none" and not declared["hosts"]:
         return dict(NO_GRANT)
     orig = plugin_store.origin(record)
     stored = (plugin_store.grant(project, record.id, origin=orig)
               if project else None)
-    if stored is not None:
+    new = unasked(stored, declared) if stored is not None else []
+    if stored is not None and not new:
         return capped(stored, declared)
+    before = capped({**stored, "hosts": []}, declared) if stored else NO_GRANT
     if channel is None or not project:
-        return dict(NO_GRANT)
-    asked = declared_grant(declared)
-    body = (f"{record.id} is about to run one of its tools in this project "
-            f"for the first time, and asks for "
-            f"{access_phrase(asked['workspace'], asked['network'])}.\n\n"
+        return dict(before)
+    first = stored is None
+    if first:
+        opening = (f"{record.id} is about to run one of its tools in this "
+                   f"project for the first time, and asks for "
+                   f"{access_phrase(declared['workspace'], declared['hosts'])}"
+                   f".")
+        refused = "Don't allow runs it with no workspace and no network."
+        asked = declared
+    else:
+        opening = (f"{record.id} now also asks for {', '.join(new)}, which "
+                   f"this project has not been asked about.")
+        refused = ("Don't allow runs it with no network. Its workspace access "
+                   "stays as it is.")
+        asked = {**declared, "workspace": before["workspace"]}
+    lines = contact_lines(manifest.contacts, settings)
+    reach = ("What it contacts:\n" + "\n".join(f"  {x}" for x in lines)
+             + f"\n\n{HOSTS_NOT_ENFORCED}\n\n") if lines else ""
+    body = (f"{opening}\n\n{reach}"
             f"Project: {project}\nWorkspace: "
             f"{os.path.realpath(config.WORKSPACE_DIR)}\n\n"
             f"Its tools run {where_phrase()}.\n\n"
-            f"Allow gives it what it asks for here. Don't allow runs it with "
-            f"no workspace and no network. Either way /plugin access "
-            f"{record.id} changes it later, and nothing is asked again in "
-            f"this project.")
+            f"Allow gives it what it asks for here. {refused} Either way "
+            f"/plugin access {record.id} changes it later, and this is not "
+            f"asked again in this project unless it asks for more.")
     yes = interaction.ask(channel, interaction.Request(
         kind=interaction.CONFIRM,
         payload={"title": f"What may {record.id} touch here?", "body": body,
                  "confirm_label": "Allow"}))
-    granted = asked if yes is True else dict(NO_GRANT)
-    plugin_store.set_grant(project, record.id, granted["workspace"],
-                           granted["network"], origin=orig)
-    return granted
+    granted = asked if yes is True else dict(before)
+    plugin_store.set_grant(
+        project, record.id, granted["workspace"], hosts=granted["hosts"],
+        credentials=granted["credentials"],
+        asked=[*(stored["asked"] if stored else ()), *declared["hosts"],
+               *declared["credentials"]], origin=orig)
+    return _effective(granted["workspace"], granted["hosts"],
+                      granted["credentials"])
+
+
+def _secret_ask(channel):
+    """The masked question a call may put to a person, or None."""
+    if channel is None:
+        return None
+    return lambda title, body: interaction.ask(channel, interaction.Request(
+        kind=interaction.SECRET, payload={"title": title, "body": body}))
+
+
+def credentials_for(record, manifest, tools, grant: dict, channel) -> dict:
+    """{name: value} of the keys `tools` may be handed under `grant`: those
+    of the contacts that list one of them, and none without the network.
+    plugin_credentials.Refused when a required one cannot be had."""
+    if not grant["network"]:
+        return {}
+    wanted = [c for c in plugin_contacts.credentials(
+        plugin_contacts.for_tools(manifest, tools))
+        if c.name in grant["credentials"]]
+    return plugin_credentials.collect(record, wanted, _secret_ask(channel))
 
 
 # ---- the runner (PN24) ---------------------------------------------------
@@ -370,16 +510,18 @@ class RunnerError(Exception):
 
 
 class Runner:
-    """One plugin's runner process for this session."""
+    """One plugin's runner process for this session, for `tools`: all of its
+    own, or those that share their contacts (PN57)."""
 
-    def __init__(self, record, manifest, grant: dict, workspace: str):
+    def __init__(self, record, manifest, grant: dict, workspace: str,
+                 tools=None):
+        self.tools = tuple(manifest.tools if tools is None else tools)
         self.record = record
         self.manifest = manifest
         self.grant = dict(grant)
         self.workspace = workspace
         self.isolation = isolation()
-        self.key = (self.isolation, grant["workspace"], grant["network"],
-                    workspace, record.installed_at)
+        self.key = _runner_key(record, grant, workspace)
         self.proc = None
         self.container = None
         self.tmp = None
@@ -418,7 +560,7 @@ class Runner:
             deps = DEPS_INSIDE if inside else record.deps_root
         return {
             "type": "init", "protocol": 1,
-            "tools": {t.name: t.module for t in self.manifest.tools},
+            "tools": {t.name: t.module for t in self.tools},
             "plugin_dir": PLUGIN_INSIDE if inside else record.root,
             "deps_dir": deps, "workspace": workspace,
             "access": grant["workspace"], "network": grant["network"],
@@ -591,12 +733,13 @@ class Runner:
             return reply
 
     def call(self, tool: str, params: dict, settings: dict,
-             cancel=None) -> dict:
+             cancel=None, credentials: Optional[dict] = None) -> dict:
         with self._call_lock:
             self._next += 1
             call_id = self._next
             self._send({"type": "call", "id": call_id, "tool": tool,
-                        "params": params, "settings": settings})
+                        "params": params, "settings": settings,
+                        "credentials": credentials or {}})
             while True:
                 reply = self._wait(config.SANDBOX_TIMEOUT_SECONDS, cancel)
                 if reply.get("type") == "result" and reply.get("id") == call_id:
@@ -614,7 +757,7 @@ class Runner:
                             (reply.get("tools") or {}).items()}
 
 
-_runners: dict = {}       # plugin name -> Runner
+_runners: dict = {}       # (plugin name, its tools' contacts) -> Runner
 
 
 def _mcp():
@@ -642,8 +785,9 @@ def stop_all() -> None:
 def stop(plugin_name: str) -> None:
     """One plugin's runner and servers, before its files or grant change."""
     with _lock:
-        runner = _runners.pop(plugin_name, None)
-    if runner is not None:
+        runners = [_runners.pop(slot) for slot in list(_runners)
+                   if slot[0] == plugin_name]
+    for runner in runners:
         runner.stop()
     mcp = _mcp()
     if mcp is not None:
@@ -763,14 +907,40 @@ def _manifest(record):
     return plugin_format.read_installed(record.root, record.name)
 
 
-def _runner(record, manifest, grant: dict) -> Runner:
+def _runner_key(record, grant: dict, workspace: str) -> tuple:
+    """What a runner was started with; a change to any of it is another."""
+    return (isolation(), grant["workspace"], tuple(grant["hosts"]), workspace,
+            record.installed_at)
+
+
+def group(manifest, tool: str) -> tuple:
+    """The names of the contacts `tool` uses. Tools with the same ones share
+    a runner, so a tool that contacts nothing has no network to misuse, and
+    what the trust modal says of each tool is held to by its container
+    (PN57, the owner's choice)."""
+    return tuple(c.name for c in plugin_contacts.for_tools(manifest, [tool]))
+
+
+def groups(manifest) -> dict:
+    """{contacts: [tool, ...]} for the plugin's own tools, one runner each."""
+    out = {}
+    for tool in manifest.tools:
+        out.setdefault(group(manifest, tool.name), []).append(tool)
+    return out
+
+
+def _runner(record, manifest, tool: str, grant: dict,
+            settings: dict) -> Runner:
     workspace = config.WORKSPACE_DIR
-    key = (isolation(), grant["workspace"], grant["network"], workspace,
-           record.installed_at)
+    contacts = plugin_contacts.for_tools(manifest, [tool])
+    grant = narrowed(grant, contacts, settings)
+    shared = group(manifest, tool)
+    slot = (record.name, shared)
+    key = _runner_key(record, grant, workspace)
     with _lock:
-        runner = _runners.get(record.name)
+        runner = _runners.get(slot)
         if runner is not None and (runner.key != key or not runner.alive()):
-            _runners.pop(record.name, None)
+            _runners.pop(slot, None)
             runner.stop()
             runner = None
         if runner is None:
@@ -782,9 +952,10 @@ def _runner(record, manifest, grant: dict) -> Runner:
                 raise RunnerError(f"it cannot run: {problem}. "
                                   f"{reinstall_command(record)} builds them "
                                   f"again")
-            runner = Runner(record, manifest, grant, workspace)
+            runner = Runner(record, manifest, grant, workspace,
+                            groups(manifest)[shared])
             runner.start()
-            _runners[record.name] = runner
+            _runners[slot] = runner
         return runner
 
 
@@ -815,11 +986,13 @@ def run_tool(plugin_name: str, tool: str, params: dict, *,
     from core import config_loader
     project = config_loader.get_project_path()
     try:
-        grant = _grant(record, manifest, project, response_channel)
         settings, _ = plugin_store.effective_settings(plugin_name, manifest)
-        runner = _runner(record, manifest, grant)
-        reply = runner.call(tool, params, settings, cancel)
-    except RunnerError as exc:
+        grant = _grant(record, manifest, project, response_channel, settings)
+        credentials = credentials_for(record, manifest, [tool], grant,
+                                      response_channel)
+        runner = _runner(record, manifest, tool, grant, settings)
+        reply = runner.call(tool, params, settings, cancel, credentials)
+    except (RunnerError, plugin_credentials.Refused) as exc:
         return {"error": f"{record.id}: {exc}"}
     except Exception as exc:  # noqa: BLE001 -- the machine's failure is the call's result
         logger.exception("Plugin tool %s__%s failed outside its code",

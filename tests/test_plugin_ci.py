@@ -297,7 +297,6 @@ tools:
     input_schema: {{type: object}}
 access:
   workspace: none
-  network: false
 """
 CLEAN = b"def run(params, context):\n    return {}\n"
 RISKY = b"def run(params, context):\n    exec(params['x'])\n"
@@ -762,7 +761,6 @@ CHECKED = """tools:
     input_schema: {type: object}
 access:
   workspace: none
-  network: false
 """
 
 

@@ -20,7 +20,10 @@ LAYOUT
   <name>/files/...         the plugin, byte for byte as it was fetched
   <name>/deps/...          its locked dependencies, built at install
   <name>/settings.json     your values for its settings (PN6)
-  <name>/approval.json     whether its tool calls ask first (PN23)
+  <name>/approval.json     whether its tool calls ask first (PN23), and
+                           which tools that covered when you said so (PN55)
+  <name>/credentials.json  the NAMES of the keys you gave it (PN56); the
+                           keys are in the encrypted secrets store
   .staging-<hex>/          an install in progress, removed on every outcome
   .staging-<hex>.lock      held by the process whose install that is
   .lock                    held while anything here is read or changed
@@ -75,6 +78,7 @@ FILES = "files"
 DEPS = "deps"
 SETTINGS = "settings.json"
 APPROVAL = "approval.json"
+CREDENTIALS = "credentials.json"
 LOCK = ".lock"
 _STAGING = ".staging-"
 _OLD = ".old-"
@@ -569,19 +573,19 @@ def _commit(staging, *, name, plugin_id, version, source, files, deps_dir,
             if source_dir:
                 os.rename(source_dir, target)
                 placed.append(target)
-        # PN48: drop a stale approval.json from a DIFFERENT plugin that
-        # previously occupied `<name>/` (moved aside so a failed commit puts
-        # it back atomically with the rest).
-        approval_path = _approval_path(name)
-        if os.path.exists(approval_path):
-            stored = read_versioned(approval_path, STORE_VERSION)
-            expected_origin = origin(source, plugin_id)
+        # PN48: drop a stale approval.json, or credentials.json, from a
+        # DIFFERENT plugin that previously occupied `<name>/` (moved aside
+        # so a failed commit puts it back atomically with the rest).
+        expected_origin = origin(source, plugin_id)
+        for path in (_approval_path(name), _credentials_path(name)):
+            if not os.path.exists(path):
+                continue
+            stored = read_versioned(path, STORE_VERSION)
             if (stored.get("id") != plugin_id
                     or stored.get("origin") != expected_origin):
-                old_approval = os.path.join(
-                    plugin_dir, _OLD + secrets.token_hex(6))
-                os.rename(approval_path, old_approval)
-                aside.append((approval_path, old_approval))
+                old = os.path.join(plugin_dir, _OLD + secrets.token_hex(6))
+                os.rename(path, old)
+                aside.append((path, old))
         record = Record(name=name, id=plugin_id, version=version,
                         source=source,
                         files={path: sha256(data)
@@ -871,30 +875,43 @@ def set_disabled(project_path: str, name: str, off: bool) -> None:
 WORKSPACE_LEVELS = ("none", "read", "write")
 
 
+def _texts(value) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
 def grant(project_path: str, plugin_id: str, *,
           origin: Optional[str] = None) -> Optional[dict]:
-    """{"workspace": none|read|write, "network": bool} granted to plugin
-    `plugin_id`'s tools in `project_path`, or None when nobody has been
-    asked there yet. Keyed by full plugin id (never short name alone), and
+    """{"workspace": none|read|write, "hosts": [...], "credentials": [...],
+    "asked": [...]} for plugin `plugin_id`'s tools in `project_path`, or None
+    when nobody has been asked there yet. `hosts` and `credentials` are what
+    was granted; `asked` is every host and credential a person has answered
+    about, a no included, so one that is not in it is a new question (PN54).
+    Keyed by full plugin id (never short name alone), and
     when `origin` is given the stored row must match it too, so a different
     plugin reusing the name or id never inherits an earlier grant (PN48).
     A damaged row reads as None, so the question is put again rather than
     a grant guessed."""
     row = _projects_data()["grants"].get(_key(project_path), {}).get(plugin_id)
     if (row is None or row.get("workspace") not in WORKSPACE_LEVELS
-            or not isinstance(row.get("network"), bool)):
+            or not all(_texts(row.get(k))
+                       for k in ("hosts", "credentials", "asked"))):
         return None
     if origin is not None and row.get("origin") != origin:
         return None
-    return {"workspace": row["workspace"], "network": row["network"]}
+    return {"workspace": row["workspace"],
+            **{k: list(row[k]) for k in ("hosts", "credentials", "asked")}}
 
 
-def set_grant(project_path: str, plugin_id: str, workspace: str,
-              network: bool, *, origin: Optional[str] = None) -> None:
+def set_grant(project_path: str, plugin_id: str, workspace: str, *,
+              hosts=(), credentials=(), asked=(),
+              origin: Optional[str] = None) -> None:
+    """Keep an answer. What is granted counts as asked about."""
     if workspace not in WORKSPACE_LEVELS:
         raise ValueError(f"workspace access is none, read or write, not "
                          f"{workspace!r}")
-    row = {"workspace": workspace, "network": bool(network)}
+    row = {"workspace": workspace, "hosts": sorted(set(hosts)),
+           "credentials": sorted(set(credentials)),
+           "asked": sorted({*hosts, *credentials, *asked})}
     if origin is not None:
         row["origin"] = origin
     with _locked():
@@ -925,13 +942,65 @@ def auto_approved(name: str, plugin_id: str, *,
     return True
 
 
+def auto_tools(name: str, plugin_id: str, *,
+               origin: Optional[str] = None) -> dict:
+    """{tool: the level it had} for the tools `/plugin approval <id> auto`
+    covered when you ran it (PN55), empty when it is off. A tool an update
+    adds, or gives another level, is not the one you answered about."""
+    if not auto_approved(name, plugin_id, origin=origin):
+        return {}
+    tools = read_versioned(_approval_path(name), STORE_VERSION).get("tools")
+    if not isinstance(tools, dict):
+        return {}
+    return {k: v for k, v in tools.items()
+            if isinstance(k, str) and (v is None or isinstance(v, str))}
+
+
 def set_auto_approved(name: str, plugin_id: str, on: bool, *,
+                      tools: Optional[dict] = None,
                       origin: Optional[str] = None) -> None:
     os.makedirs(os.path.join(store_dir(), name), exist_ok=True)
-    payload = {"version": STORE_VERSION, "id": plugin_id, "auto": bool(on)}
+    payload = {"version": STORE_VERSION, "id": plugin_id, "auto": bool(on),
+               "tools": dict(sorted((tools or {}).items())) if on else {}}
     if origin is not None:
         payload["origin"] = origin
     write_json_atomic(_approval_path(name), payload)
+
+
+# ---- which keys you gave it (PN56) ---------------------------------------
+
+def _credentials_path(name: str) -> str:
+    return os.path.join(store_dir(), name, CREDENTIALS)
+
+
+def stored_credentials(name: str, plugin_id: str, *,
+                       origin: Optional[str] = None) -> set:
+    """The NAMES of the credentials given to this plugin, so a call knows
+    whether to open the secrets store before it has. Empty for a file
+    another plugin of the same name left, so a key given to one is never
+    another's (PN48's rule)."""
+    data = read_versioned(_credentials_path(name), STORE_VERSION)
+    if data.get("id") != plugin_id or not _texts(data.get("stored")):
+        return set()
+    if origin is not None and data.get("origin") != origin:
+        return set()
+    return set(data["stored"])
+
+
+def set_stored_credentials(name: str, plugin_id: str, stored, *,
+                           origin: Optional[str] = None) -> None:
+    os.makedirs(os.path.join(store_dir(), name), exist_ok=True)
+    payload = {"version": STORE_VERSION, "id": plugin_id,
+               "stored": sorted(set(stored))}
+    if origin is not None:
+        payload["origin"] = origin
+    write_json_atomic(_credentials_path(name), payload)
+
+
+def secret_name(plugin_id: str, credential: str) -> str:
+    """The secrets store's entry for one of a plugin's keys, as
+    `/secrets list` shows it."""
+    return f"plugin.{plugin_id}.{credential}"
 
 
 # ---- settings ------------------------------------------------------------
