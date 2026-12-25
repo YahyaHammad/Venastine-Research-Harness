@@ -19,6 +19,10 @@ decided and what was rejected. A bot comments when that looks missing, and block
 - **The bot runs on `pull_request_target`**, so it can answer a fork at once. Its token writes to pull requests only, and
   it checks out one script from `main`. It repeats nothing from the pull request but the opener's username, checked
   against GitHub's rule for one.
+- **No release for this pull request.** The owner's choice: nothing in the harness changes, so it is labelled
+  `release:skip` and carries `main`'s own version. A working branch otherwise keeps a beta version, and the release
+  after the merge replaces it. A skipped merge gets no release, so a beta here would have stayed on `main` until the
+  next one.
 
 **Rejected:**
 

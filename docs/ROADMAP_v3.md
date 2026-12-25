@@ -11915,6 +11915,14 @@ Batch 166 deployed the same bundle to a private Studio,
    - pip-audit finds nothing in that set or in the bridge's;
    - a dry run of each platform built, scanned and audited clean.
 
+   **Amended on 2026-12-24, the owner's call:** the audit has refused every
+   deploy since 2026-12-22, over orjson 3.13.0, which Gradio requires up to
+   6.33.0 and which has no fixed release, and over pillow 13.0.0.
+   `GRADIO_VERSION` moved to 6.33.1, the first release on meteorjson, a
+   maintained fork of orjson, so the first is gone from both sets. pillow's
+   one finding is accepted by its ID on 2026-12-25, for 13.0.0 alone, until
+   the fixed release: nothing the bridge installs calls what it is about.
+
 ### What §79 deliberately does not change
 
 **The credential split.** Provider keys still live in `providers.json` and

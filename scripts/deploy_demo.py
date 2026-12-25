@@ -82,7 +82,7 @@ SINGLE_USER_DESCRIPTION = ("Set to 1 in a PRIVATE duplicate for single-user "
 # until someone triages it. One entry per triage, so each reason says what
 # was read and when.
 #
-# EMPTY since batch 262 (2026-11-15). Four entries had accepted 39 pillow
+# Batch 262 (2026-11-15) emptied it. Four entries had accepted 39 pillow
 # 12.3.0 advisories in the bridge (batches 169, 175, 192 and 210), each read
 # against what the bridge reaches, because Gradio up to 6.31.0 required
 # pillow<13 and 13.0.0 was the first fixed release. Three more refused every
@@ -90,7 +90,22 @@ SINGLE_USER_DESCRIPTION = ("Set to 1 in a PRIVATE duplicate for single-user "
 # Gradio 6.32.0 allows pillow<14, so GRADIO_VERSION moved to it, the bridge
 # resolves pillow 13.0.0, and the entries were removed rather than left to be
 # reported stale on every run.
-ACCEPTED: tuple = ()
+ACCEPTED: tuple = (
+    {"package": "pillow", "version": "13.0.0",
+     # The deploy's audit has refused it since 2026-12-22; accepted on
+     # 2026-12-25, the owner's call. The bridge's set is resolved at each
+     # deploy, so pillow 13.1.0 will leave this entry stale: remove it then.
+     "reason": (
+         "13.0.0 is the latest release, and none has the fix yet. Read on "
+         "2026-12-24 in all 72 wheels bridge.lock pins by hash with Gradio "
+         "6.33.1: the finding is in PIL.ImageMath alone, no wheel calls "
+         "that module, and pillow imports it from nowhere else. The "
+         "bridge's own code imports no pillow, and registers no image "
+         "component. A running bridge was sent a crafted image by Gradio's "
+         "upload, run and queue routes: it opened none and never loaded "
+         "ImageMath. session.lock, which runs the harness, has no pillow."),
+     "ids": ("CVE-2026-137940",)},
+)
 
 
 class DeployError(Exception):

@@ -38998,3 +38998,42 @@ address.
 not ask for. Asking about a site's redirect from https to http would need a question in the middle of a fetch.
 
 **A default research run is unchanged**: `test_shipped_run.py` finds no part moved.
+
+## Batch (number set at merge) -- the demo's Gradio moves to 6.33.1, off orjson (2026-12-24)
+
+**Asked for:** the owner, after hearing that the demo had refused every deploy since 0.3.53 on 2026-12-22: move Gradio,
+and check first whether the other package the audit names can matter to the demo.
+
+**The cause.** The deploy audits what the bridge installs and stops on any finding. It names two packages, orjson 3.13.0
+and pillow 13.0.0, and neither has a fixed release. Gradio requires orjson up to 6.33.0.
+
+**Built.** `GRADIO_VERSION` is 6.33.1, the first release that requires meteorjson in its place: Trail of Bits' fork of
+orjson, under the same license, which they keep until 2027-05-31. The notices, `drop_spaces_flag`'s docstring and §79's
+record say so.
+
+**Considered and not done.** 6.34.0 is two days newer and changes only how Gradio's workflow pages download media, which
+the bridge has none of. 6.33.1 is nine days old, short of the owner's usual two weeks, and is taken early because the
+deploys wait on it. meteorjson 3.13.0 is fifteen.
+
+**pillow, the owner's call (2026-12-25).** The fixed release is planned for January 2, and until something deploys the
+demo keeps the orjson this change removes. So one finding is accepted by its ID, for pillow 13.0.0 alone: `ACCEPTED`'s
+reason says what was read. Nothing the bridge installs calls the part of pillow it is about, and a crafted image sent to a
+running bridge was never opened. The bridge's set is resolved again at each deploy, so the fixed release arrives without a
+change, and the run then calls the entry stale.
+
+**Considered and not done for it.** Waiting kept the older package up for at least nine more days. Pinning pillow back is
+no way out: 12.3.0 has the advisories 13.0.0 fixed.
+
+**Measured**, on Python 3.12 Linux:
+
+- **What installs.** The bridge's set (72 packages) and the Space's own line (112) resolve with 6.33.1 in them. Beside
+  Gradio, only orjson changes, for meteorjson. pip-audit 2.10.1 finds one thing in each, pillow's, and with
+  that accepted both platforms' bundles pass the deploy's own audit.
+- **Gradio's own diff.** `gr.Server` gains one optional argument, `trusted_origins`, and Gradio now drops the cookies of a
+  request another site's page makes. The bridge sets and reads no cookie. The `SYSTEM=spaces` read is unchanged.
+- **The bridge, run on 6.32.0 and on 6.33.1**, launched by `app.build` as a deployment does: 29 paths answered with the same
+  status on both, the `status` endpoint answered, a real session drew the shared demo's screen over `/ws/<ticket>`, and a
+  spent ticket and another site's origin were refused.
+
+**Not done here.** No Space or Studio was touched, and the ModelScope image was not built on the machine that made this;
+the pull request's `integration` job builds it.
