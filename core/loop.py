@@ -540,7 +540,7 @@ def advertisement_facts(authorization=None, response_channel=None,
 
 
 def _denial_reason(tool_name: str, response_channel, context,
-                   composed: bool = False) -> str:
+                   asked: url_supply.Question | None = None) -> str:
     """Why a gated call was refused, in terms the model can act on (#158).
 
     The loop already learned this lesson one branch over -- see the
@@ -567,9 +567,9 @@ def _denial_reason(tool_name: str, response_channel, context,
     putting "try a path inside the workspace" in this file is the thing
     ToolSpec.grant_scope and request_kind exist to prevent.
 
-    ROADMAP_v3 §148 (UP4). `composed` says the gate was an address the model
-    composed; headless, the model is told which address it may fetch
-    instead, in `url_supply.HINT`, because "vary the arguments" does not
+    ROADMAP_v3 §148 (UP4). `asked` says the gate was the address itself, and
+    why; headless, the model is told which address it may fetch instead, in
+    that question's hint, because "vary the arguments" does not
     say that a page's own link is the argument to use.
     """
     if response_channel is not None:
@@ -581,9 +581,9 @@ def _denial_reason(tool_name: str, response_channel, context,
         return (f"{tool_name} requires approval and this run has no way to "
                 f"ask, so it is unavailable however it is called. Do not "
                 f"retry it.")
-    if composed:
+    if asked is not None:
         return (f"{tool_name} requires approval for this address and this "
-                f"run has no way to ask. {url_supply.HINT}")
+                f"run has no way to ask. {asked.hint}")
     return (f"{tool_name} requires approval for these arguments and this "
             f"run has no way to ask. It may not need approval with "
             f"different arguments.")
@@ -1459,8 +1459,8 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
             else:
                 denial = _denial_reason(
                     call.name, response_channel, context,
-                    composed=registry.composed_url(
-                        call.name, call.input, memory) is not None)
+                    asked=registry.url_question(
+                        call.name, call.input, memory))
         elif call.parse_error is not None:
             # §33 W1 (#37). The loop is the only layer that can
             # see this: dispatch() takes (name, params, context)

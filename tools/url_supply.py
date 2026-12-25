@@ -1,7 +1,7 @@
 """
 tools/url_supply.py
 
-ROADMAP_v3 §148 (UP1-UP6). Whether a URL the model asks to fetch already
+ROADMAP_v3 §148 (UP1-UP7). Whether a URL the model asks to fetch already
 appeared in the conversation, or was composed.
 
 `fetch_url` runs unasked, and it is the default install's one way out: a
@@ -29,11 +29,17 @@ A URL is matched as its text, with no scheme, fragment or trailing slash
 inside one supplied text. Nothing is normalised beyond that: a spelling the
 model changed is asked about, which costs a question and never a leak.
 
+One thing about the scheme does count (UP7): an address given only with
+https and asked for with http is asked about, because the request and the
+page would travel unencrypted. The other way round, and an address given
+with no scheme at all, runs as before.
+
 Stdlib only apart from one call-time import, so `tools/registry.py` can
 import it without a cycle.
 """
 
 from collections.abc import Iterable, Iterator
+from typing import NamedTuple, Optional
 
 #: The tools whose results bring addresses in from outside the model: the
 #: two searches, a fetched page with its numbered links, the files the
@@ -53,6 +59,32 @@ HINT = ("This address did not appear in the question, a search result or a "
         "fetched page, so it was composed, and a composed address needs a "
         "person's approval. Fetch an address exactly as a result or a page "
         "gave it.")
+
+
+#: The same two sentences for an address given only with https (UP7).
+HTTP_NOTICE = ("This address was given with https, and the model asks for it "
+               "with http. Without https the address and the page travel "
+               "unencrypted.")
+HTTP_HINT = ("This address was given with https, and fetching it with http "
+             "needs a person's approval. Fetch it with https, exactly as a "
+             "result or a page gave it.")
+
+
+class Question(NamedTuple):
+    """Why an address is asked about: what a person reads above it, and
+    what the model is told where nobody can answer."""
+    notice: str
+    hint: str
+
+
+COMPOSED = Question(NOTICE, HINT)
+UNENCRYPTED = Question(HTTP_NOTICE, HTTP_HINT)
+
+#: What ends an address when reading back from its middle: a space, a quote,
+#: a bracket or a comma.
+_ENDS = frozenset(" \t\r\n\f\v\"'`<>()[]{},|")
+#: How far back that reading goes: the longest address fetch_url accepts.
+_LOOK_BACK = 400
 
 
 def needle(url) -> str:
@@ -94,10 +126,34 @@ def supplied_texts(messages: Iterable[dict]) -> Iterator[str]:
             yield content
 
 
-def composed(url, messages: Iterable[dict]) -> bool:
-    """Whether *url* is an address the model composed (UP1): it names one,
-    and no supplied text in *messages* holds it."""
+def _given_with_https(text: str, at: int) -> bool:
+    """Whether the address that position *at* of *text* is part of was
+    written there with https. False for one written with no scheme."""
+    before = text[max(0, at - _LOOK_BACK):at]
+    for index in range(len(before) - 1, -1, -1):
+        if before[index] in _ENDS:
+            return False
+        if before.startswith("://", index):
+            return before[:index].lower().endswith("https")
+    return False
+
+
+def question(url, messages: Iterable[dict]) -> Optional[Question]:
+    """Why *url* must be asked about, or None when it may run unasked.
+
+    `COMPOSED` when no supplied text in *messages* holds it (UP1), and
+    `UNENCRYPTED` when it asks for http and every place that holds it gave
+    it with https (UP7)."""
     wanted = needle(url)
     if not wanted:
-        return False
-    return not any(wanted in text for text in supplied_texts(messages))
+        return None
+    plain = url.strip().lower().startswith("http://")
+    why = COMPOSED
+    for text in supplied_texts(messages):
+        at = text.find(wanted)
+        while at >= 0:
+            if not (plain and _given_with_https(text, at)):
+                return None
+            why = UNENCRYPTED
+            at = text.find(wanted, at + 1)
+    return why

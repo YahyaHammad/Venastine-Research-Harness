@@ -72,7 +72,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§151. Choosing the native host shell** - **(BUILT in batch 349)** Explicit local opt-in, independent fallback and WSL controls, host approval bound to the command and destination, and no implicit host reads. HS1-HS6.
 - **§150. NUL is not a terminal** - **(BUILT in batch 345)** (found by a live probe on Windows: the C runtime's `isatty()` calls NUL a terminal, so a run with stdin from NUL passed every "is someone there to ask?" check in `main.py`, and each printed its question and read end-of-input as the answer where a pipe is refused up front; IC1-IC3)
 - **§149. SSH targets: saved, switched and unlocked from `/ssh`** - **(BUILT in batches 339-344, designed with the owner in batch 338: the target store, its secret names, the switch and the import of the retired keys -- ST2, ST3's names, ST8's switch, ST9 and ST12-ST15 -- in batch 339; the master passphrase at first use -- ST5, ST13's correction and ST16-ST18 -- in batch 340; `/ssh` in the TUI -- ST1, ST3's fields, ST4, ST8 and ST19-ST26 -- in batch 341; the alias import and the host key's fetch and copy -- ST6, ST7 and ST27-ST33 -- in batch 342; the CLI's `--ssh` and `--ssh-target` -- ST10 and ST34-ST41 -- in batch 343; the words -- ST11 and ST42-ST45 -- in batch 344. Released in 0.3.46, and its wiki page is live)** (the owner's request: setting up the SSH backend meant seven flat `ssh_*` keys in `config.yaml` and `/secrets` entries whose names nothing showed, and whether a key passphrase could be stored or a `~/.ssh/config` alias was read had no written answer. Saved targets move to a `/ssh` menu shaped like `/providers`, their secrets stay under the master passphrase, the person picks the one active target, and the old keys are imported and retired)
-- **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6)
+- **§148. `fetch_url` asks about an address the model composed** - **(BUILT in batch 336)** (found by the same security review: the default install fetched any address unasked, so text from a page or a search result could have the model put what the conversation holds into a query string and fetch it. An address that appeared in the person's messages, a search or arXiv result, a fetched page or a supplied file still runs unasked; one the model composed asks, and is refused with a reason where nobody can answer; UP1-UP6. Since then http for an address given with https asks too, and a request goes to the address that was checked; UP7, UP8)
 - **§147. A providers file in the launch folder is named at launch, and not imported** - **(BUILT in batch 335)** (found by the same security review: every unnamed launch imported a `providers.json` from the launch folder into the encrypted store and moved a `chatgpt_auth.json` from beside it, while the launch folder is the workspace the agent writes. Only `~/.config/venastine`'s file is imported now, and the launch says where to move one from the launch folder; LI1-LI4)
 - **§146. On Windows, a program named without a folder is never found in the current folder** - **(BUILT in batch 334, BN6-BN9 in batch 358 and BN10 in batch 359)** (found by the same security review: on Windows a program started by name alone is looked for in the current folder before PATH, by CreateProcess and by `shutil.which`, and the harness's current folder is the workspace by default. The harness sets `NoDefaultCurrentDirectoryInExePath` before its own imports can start anything, and the npm launcher before it looks for Python; BN1-BN5. Python 3.11's `shutil.which` ignores that variable and an MCP server does not inherit it, so the first is corrected and the second is given it; BN6-BN9. PATH can name the folder too, on any system, so only its full paths are kept; BN10)
 - **§145. A TUI modal draws text from outside the harness without its terminal control sequences** - **(BUILT in batch 333)** (found by the same security review: Textual writes every control character but five to the terminal, and the modals drew a model's, a tool's or a file's text with only markup stopped, so a conceal sequence hid the end of a command on the permission modal. Every outside string now goes through one per-screen `Shown`, which removes the sequences as the CLI does; a modal where a person decides says so above its answers, in the CLI's words; only the permission modal also reveals invisible characters; TM1-TM5)
@@ -3499,7 +3499,7 @@ unasked, in chat and in an unattended research pass. Redaction removes key shape
 the input check refuses a literal key in an argument, but an encoding defeats both, and most private
 text is not key-shaped.
 
-### Decisions (UP1-UP6)
+### Decisions (UP1-UP8)
 
 | # | Decision |
 |---|---|
@@ -3509,6 +3509,8 @@ text is not key-shaped.
 | **UP4** | **Headless, the call is refused and the model is told what it may fetch**: an address exactly as a result or a page gave it (`url_supply.HINT`), not the generic "vary the arguments" |
 | **UP5** | **Not an `approval_check`**, so `fetch_url` stays grantable by name (`ToolSpec.url_param` instead). A name-level grant, possible only where `config.yaml` gates `fetch_url` by name, answers for every address in the run, as it did before |
 | **UP6** | **A call with no conversation behind it is not asked**: the harness's own re-fetch of a run's recorded sources (`_retry_fetches`) passes no memory, and nothing but that record named the address. `read_project_doc`'s scope is unchanged (the owner's choice) |
+| **UP7** | **http for an address given with https is asked about** (2026-12-24, the owner's choice, over leaving UP1 as it was or requiring whole addresses exactly). UP1 drops the scheme before it matches, so an address given with https could be fetched with http, and the request and the page would travel unencrypted. It asks when every supplied text that holds the address gave it with https, with a notice and a headless hint of its own. https for http, and an address given with no scheme, run as before. Requiring exact addresses was declined because an unattended pass could no longer open the page above a link it was given |
+| **UP8** | **A request goes to the address that was checked** (2026-12-24, the owner's choice, over leaving the limit recorded). `permitted_addresses` returns the addresses `is_url_permitted` looked up, and `_net_common.stream` connects to those, so a name is looked up once per hop and not once by the check and again by the HTTP library. For `fetch_url` and robots.txt. Declined when the check was written, because naming the site in a header while connecting to an address was thought to fight the certificate check; httpx documents an extension for the TLS name (`sni_hostname`), so the certificate is checked against the site as before. Not behind a proxy, which does its own lookup and may decide by name |
 
 ### Built (batch 336)
 
@@ -3521,7 +3523,27 @@ text is not key-shaped.
   `_denial_reason` takes `composed` for UP4.
 - **`tests/test_url_supply.py`** (new, 26 tests).
 
+### Built (UP7 and UP8, batch number set at merge)
+
+- **`tools/url_supply.py`**: `question` returns why an address is asked about, `COMPOSED` or
+  `UNENCRYPTED`, each a `Question` with its notice and hint. It replaces `composed`.
+- **`tools/registry.py`**: `url_question` replaces `composed_url`, and `core/loop.py`'s
+  `_denial_reason` takes it as `asked`.
+- **`safety/policy_enforcement.py`**: `permitted_addresses`, beside `is_url_permitted` and through the
+  same check.
+- **`tools/builtin/_pinned.py`** (new): `stream` and `behind_proxy`. `_net_common.stream` takes
+  `addresses`.
+- **`tests/test_pinned_address.py`** (new, 27 tests), over real httpx and a TLS server on the test's
+  own machine; 17 more in `tests/test_url_supply.py`.
+
 ### Gap register (§148)
+
+- **A site's own redirect from https to http is followed** (UP7 reads what the model asks for, and a
+  redirect is the site's answer).
+- **Behind a proxy the address checked and the one the proxy connects to can differ** (UP8). A host in
+  `NO_PROXY` is sent as before while a proxy is set for its scheme.
+- **The search and arXiv requests are not pinned**: their hosts are the harness's own constants, or
+  `ddgs`'s, and no check looks them up.
 
 - **A page that lists many addresses** (one per character, say) can still leak text slowly: each is
   supplied. This rule raises the cost; it does not close the channel.

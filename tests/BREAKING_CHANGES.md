@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## http for an https address asks, and a request goes to the address checked (batch number set at merge, ROADMAP_v3 §148)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`url_supply.composed` and `registry.composed_url`** | ~~`test_an_address_the_person_gave_is_not_composed`'s http line~~ → `test_it_is_asked_about` | UP7. `url_supply.question` and `registry.url_question` return a `Question` (notice and hint) or `None`. A fixture that stubs the registry's half stubs `url_question` |
+| **`_denial_reason(composed=)`** | `test_headless_it_is_refused_and_told_to_use_https` | `asked=`, the `Question` |
+| **`fetch_url` and `_robots` ask `permitted_addresses`** | `test_the_address_checked_is_the_address_used`, `test_robots_txt_goes_to_the_address_it_checked` | UP8. It returns `(refusal, addresses)`. A test that stubs the check stubs that name; `fetch_url.is_url_permitted` still guards a held page and the link filter |
+| **Real httpx stubbed at `httpx.stream`** | `test_real_httpx_reports_the_url_that_answered`, `test_real_httpx_a_503_robots_txt_refuses_and_a_404_allows` | A pinned request opens a client of its own. Replace `HTTPTransport.handle_request`, and read the site from the Host header: the URL there names the address |
+| **15382 tests** | `test_the_documented_count_is_the_real_one` | 44 more: `test_pinned_address.py`'s 27 and 17 in `test_url_supply.py` |
+
 ## Ten findings from a review, checked and fixed (batch number set at merge)
 
 | Change | Test | Fix |

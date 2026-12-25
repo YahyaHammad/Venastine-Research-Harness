@@ -38963,3 +38963,34 @@ login gateways that name the machine behind them there.
 in `test_installers.py`, whose cut-down PATH finds no `rm`, and `test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff,
 bandit with its count check and pip-audit found nothing. The changed tests were run against `main`'s code: every new
 rule has one that fails there.
+
+## Batch (number set at merge) -- http for an https address asks, and a request goes to the address checked (ROADMAP_v3 §148, UP7 and UP8) (2026-12-24)
+
+**Asked for:** the owner, after the batch above put both to them with their alternatives. They took the recommended
+answer to each: ask when the model wants http for an address that was given with https, and connect only to the address
+the URL policy checked, in a pull request of its own.
+
+**UP7.** `needle` drops the scheme before it looks an address up, so http and https matched alike. `question` now reads
+back from each place that holds the address to the scheme it was written with. One place that gave it with http, or with
+no scheme, is enough to run unasked, so a person who types `example.org/a` is not asked about either.
+
+**UP8.** The check looked a name up, and httpx then looked it up again. DEVLOG's table for the URL policy rejected
+connecting to the checked address, because it "fights SNI and certificate verification". That was right for a `Host`
+header alone. httpx documents an extension that names the host for TLS, and httpcore checks the certificate against
+that name, so nothing about the check is the harness's own code. The tests hold it to that with a server on this
+machine: the site's certificate is accepted, another site's is refused, and so is one for the address.
+
+*The rewrite is in the transport.* Put in the URL given to the client, the address would have become the base of a
+relative redirect, the URL in an error and the source a claim is credited to.
+
+*Several addresses* are tried in the resolver's order, and only when a connection fails, as a connection by name does.
+A request that was sent is never sent again.
+
+*Behind a proxy* nothing is pinned. httpx reads the environment's proxies only when it is given no transport, so a
+pinned request would have gone round the person's proxy, and a proxy that decides by name would have been handed an
+address.
+
+**Considered and not done.** Fetching the https address instead of asking would have fetched something the model did
+not ask for. Asking about a site's redirect from https to http would need a question in the middle of a fetch.
+
+**A default research run is unchanged**: `test_shipped_run.py` finds no part moved.
