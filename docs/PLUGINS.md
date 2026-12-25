@@ -21,11 +21,12 @@ to a later version.
 | `/plugin install <id>` | Install one from the marketplace, after the trust modal |
 | `/plugin install --from <folder>` | Install one from a folder on this computer |
 | `/plugin install --from <git-url> [--path <name.plugin>]` | Install one from the default branch of a Git repository |
-| `/plugin uninstall <id> [--purge]` | Remove it; `--purge` removes its settings too |
+| `/plugin uninstall <id> [--purge]` | Remove it; `--purge` removes its settings and keys too |
 | `/plugin disable <id>` / `enable <id>` | Turn it off, or back on, in this project only |
 | `/plugin config <id> [<key> [<value> \| --reset]]` | See or change its settings |
 | `/plugin access <id> [none\|read\|write \| network on\|off]` | What its tools may touch in this project |
 | `/plugin approval <id> [ask\|auto]` | Whether each of its tool calls asks you first |
+| `/plugin key <id> [<name> [--forget]]` | See, give or take back the keys its tools sign in with |
 
 A plugin's **id** is its path in the marketplace: `plugins/design/web-design/javascript-and-typescript.plugin`
 is installed with `/plugin install design/web-design/javascript-and-typescript`. In the TUI,
@@ -33,8 +34,8 @@ typing `/plugin ` offers the subcommands, then your installed plugins, then thei
 and values, the way `/config` does.
 
 **The trust modal** shows where the plugin comes from, whether it came through marketplace
-review, every skill and agent it adds under the name it will have, its settings, its files
-and the start of its README. The install takes effect when you say yes.
+review, every skill and agent it adds under the name it will have, what its tools contact, its
+settings, its files and the start of its README. The install takes effect when you say yes.
 Its skills and agents then load at once, in every project, until `/plugin disable` turns
 the plugin off in one.
 
@@ -42,7 +43,7 @@ the plugin off in one.
 and the modal lists what it found. A HIGH finding is where a reviewer would stop: characters
 that display differently from what the model reads; code that runs code it builds, or loads
 pickled data; a path or environment variable that holds credentials; a network module in a
-plugin that said `network: false`; text telling the model to ignore its rules, turn approval
+plugin that declares no `contacts`; text telling the model to ignore its rules, turn approval
 off or send secrets somewhere; a download piped into a shell. An external plugin's lock is also looked up
 on PyPI and OSV, for a known vulnerability, a release under 14 days old, a package with no
 wheel, or a name one letter from a popular package's. A note (another program started, native
@@ -97,37 +98,62 @@ will read, the packages it installs, and where its code runs.
 
 **Where they run.** `plugin_tool_isolation` in `config.yaml` decides, for every plugin:
 
-- `container`, the default: each plugin in a container of its own, from the same image and
+- `container`, the default: each plugin in containers of its own, from the same image and
   with the same memory, CPU and process limits as the shell's sandbox
   (`sandbox_docker_image`). It needs Docker or Podman; without one, the tools are not offered
-  to the model. A plugin can never choose its own image.
+  to the model. A plugin can never choose its own image. Tools that contact the same things share
+  a container, and a tool that contacts nothing never sits in one that has the network.
 - `process`: each plugin as a process of its own on this computer. On Linux it holds itself
   to what you granted with Landlock and seccomp, and refuses every call if it cannot. **On
   Windows and macOS nothing holds it**: its code can read, write and send anything you can,
   and the trust modal says so in capitals.
 
 **What they may touch.** A plugin declares what its tools need: no workspace, read access or
-write access, and the network or not. Nothing is granted at install. The first time one of its
-tools runs in a project, you are asked: Allow gives it what it declared, there; anything else
-runs it with no workspace and no network. The answer is kept for that project, and
+write access, and each host it contacts with the reason. Nothing is granted at install. The first
+time one of its tools runs in a project, you are asked: Allow gives it what it declared, there;
+anything else runs it with no workspace and no network. The answer is kept for that project, and
 `/plugin access <id> read` (or `none`, `write`, `network on`, `network off`) changes it. A grant
-never exceeds what the plugin declared.
+never exceeds what the plugin declared. If an update contacts another host, or you change the
+setting that holds one, you are asked again, and until you say yes its tools have no network.
+
+**The host list is not enforced yet.** It is what the plugin says and what you agree to. A tool
+that contacts something has the network, and nothing yet stops its code from reaching another
+address. Every place that shows you the list says so. A later version will hold it to the list.
 
 **Asking first.** Every call of a plugin's tool asks you first, like an MCP server's.
 `/plugin approval <id> auto` stops that for one plugin, in every project, and the harness
 warns at each launch that it is auto-approved; `ask` turns it back on. That choice is yours
-and lives in the store, never in anything the plugin ships.
+and lives in the store, never in anything the plugin ships. For each thing a tool contacts, the
+plugin says what a call can do there:
+
+| Level | A call | `auto` covers it |
+|---|---|---|
+| `read` | changes nothing | yes |
+| `costly` | spends something that can be counted, such as money or compute time | yes |
+| `hazardous` | does anything else: sends, changes, deletes, moves a machine | never |
+
+A tool that contacts nothing is covered. A tool an update adds, or gives another level, asks until
+you run `auto` again. A run with nobody to ask does not make a hazardous call.
+
+**Keys.** A plugin can say that it signs in with a key, such as an API key. You give it with
+`/plugin key <id> <name>`, which asks for it at a prompt that shows nothing you type. It is kept
+in the encrypted secrets store, with your SSH passwords, and the harness hands it only to the tools
+that use it. The first call that needs one asks for the store's master passphrase, once a session.
+With nobody there to type it, a tool that needs the key is refused, and one that can do without it
+runs without. **A tool that is given a key can send it wherever it can reach**, so give one only to
+a plugin you trust with it. `--forget` takes it back, and `/plugin info <id>` says which ones it
+has.
 
 **A tool cannot** call the model, call another tool, or ask you anything. It gets its
-parameters, the plugin's settings and what you granted, and returns a result.
+parameters, the plugin's settings, its keys and what you granted, and returns a result.
 
 ### A plugin's MCP servers
 
 A plugin can also run MCP servers. The trust modal lists each one with the command it runs, its
 environment, and every tool of it the model will see, with the description the model will read;
 a tool the server has that the plugin does not list never loads. A server starts the first time
-the model calls one of its tools, and runs where the plugin's tools run, with the same grant, the
-same asking first and the same `/plugin approval`. `/plugin info <id>` says whether each one is
+the model calls one of its tools, and runs where the plugin's tools run, in a container of its own
+with what its own tools contact, the same asking first and the same `/plugin approval`. `/plugin info <id>` says whether each one is
 running. Taking access back with `/plugin access` stops it at once.
 
 Your own MCP servers stay in your `mcp.json`, and work as they always have.
@@ -168,6 +194,7 @@ example.plugin/
   plugin.yaml        the manifest (required)
   README.md          what it is for and how to use it (required; shown in the trust modal)
   LICENSE            optional, if it differs from the manifest's license field
+  DEVLOG.md          optional: your own record of what was decided about it, and why
   skills/            .md files, in folders if you like
   agents/            .md files, no folders
   tools/             .py files: each declared tool's code, and any helpers it imports
@@ -177,7 +204,8 @@ example.plugin/
   tests/             anything; never loaded by the harness
 ```
 
-Nothing else may sit at the top level. Every file name is letters, digits, `.`, `_` and `-`,
+Nothing else may sit at the top level. `adapter.yaml` is kept for a later version, and refused until
+then. Every file name is letters, digits, `.`, `_` and `-`,
 starts with a letter, digit or `_`, and avoids the names Windows reserves (`CON`, `NUL` and
 so on). There are no hidden files, no symbolic links, and no two names that differ only in
 case. A plugin holds at most 300 files, 1 MB each and 5 MB together. Text is UTF-8.
@@ -210,10 +238,11 @@ settings:                     # optional
 | `authors` | yes | A list of 1 to 20 names |
 | `maintainers` | no | GitHub usernames to ask for review |
 | `license` | yes | An SPDX identifier such as `MIT` or `Apache-2.0` |
-| `min_harness` | no | A quoted version; older harnesses refuse the install |
+| `min_harness` | no | A quoted version; older harnesses refuse the install and say to update |
 | `settings` | no | Up to 32 settings, below |
 | `tools` | no | Up to 32 tools, below |
-| `access` | no | What the tools may touch: `workspace` and `network`, below |
+| `access` | no | What the tools may touch on this computer: `workspace`, below |
+| `contacts` | no | What they reach over the network, below |
 
 The manifest is read strictly, so a mistake is an error rather than a line that is quietly
 ignored:
@@ -277,7 +306,6 @@ tools:
       required: [path]
 access:
   workspace: read     # none (the default), read or write
-  network: false      # the default
 ```
 
 - **`name`**: lowercase letters and digits, words joined by single `-` or `_`, starting
@@ -303,7 +331,8 @@ def run(params, context):
 | `settings` | The plugin's settings: your values, or their defaults |
 | `workspace` | The workspace's path, when this project granted read or write; else `None` |
 | `access` | `"none"`, `"read"` or `"write"`: what this project granted |
-| `network` | Whether this project granted the network |
+| `network` | Whether this call has the network: its tool contacts something, and this project granted it |
+| `credentials` | The keys of the contacts that list this tool, as `{name: value}`; an optional one that was not given is not there |
 | `plugin_dir` | Your plugin's own files, read-only |
 | `tmp_dir` | A folder for scratch files |
 
@@ -326,6 +355,55 @@ Every tool you declare needs its file. Other modules under `tools/` are your too
 which they may import: the trust modal names each one, since no tool's name says it is there.
 A `tools/` folder with no declared tool at all is refused. Your Python is UTF-8: a file that
 declares another encoding (`# coding: latin-1`) is refused, so what a reviewer reads is what runs.
+
+### Contacts
+
+A tool has no network unless the manifest says what it contacts. List each thing your code reaches,
+why, and what a call of each tool can do there:
+
+```yaml
+contacts:
+  - name: openalex
+    kind: web                        # the default
+    hosts: [api.openalex.org]
+    reason: Looks up papers and their citations.
+    tools: {search: read, cite: read}
+    credential:                      # optional
+      name: openalex_key
+      description: Your OpenAlex API key, from openalex.org/settings.
+      required: false                # true unless you say so
+  - name: cluster
+    kind: compute
+    host_setting: submit_host        # a setting of yours, instead of hosts
+    reason: Submits jobs to your cluster.
+    tools: {submit: costly}
+```
+
+| Field | Required | What it is |
+|---|---|---|
+| `name` | yes | Lowercase letters and digits, words joined by single `-` or `_` |
+| `kind` | no | `web` (the default), `compute`, `instrument` or `range`, a security-testing range |
+| `hosts` | one of these | Up to 16 host names or addresses, each with a port if it is not 443 |
+| `host_setting` | two | The key of a `string` setting that holds the host, when only the person installing it knows |
+| `reason` | yes | One line of at most 200 characters, shown before anyone says yes |
+| `tools` | yes | Each tool that uses it: `read`, `costly` or `hazardous` |
+| `credential` | no | The key it signs in with: `name`, `description` and `required`. Never the key itself |
+
+- **Name each host in full.** There are no wildcards. If your code follows a redirect or a download
+  link to another host, list that one too. `localhost` and the addresses cloud platforms hand out
+  credentials at are refused; an address on a private network is allowed and marked as one.
+- **Pick the level by the worst a call can do.** `read` changes nothing. `costly` spends something
+  that can be counted. Anything else is `hazardous`, and always asks. On an `instrument` or a
+  `range` a call is `read` or `hazardous`. A tool under two contacts has the higher of its levels.
+- **Leave out a tool that contacts nothing,** so that it runs with no network.
+- **An MCP server is one process,** so if one of its tools contacts something, list every tool of
+  that server, each with its own level.
+- **One key, one contact.** Hosts that take the same key go in one contact. A tool reads its keys
+  from `context.credentials`; a server is given them when it starts, in the environment variables
+  its `mcp.json` names (below).
+
+There is no `access.network`: a plugin written for an earlier draft of this format says it with
+`contacts`.
 
 ### MCP servers
 
@@ -365,7 +443,9 @@ addition: each server lists the tools it serves.
   List only what the model should have: a tool the server serves that is not listed never loads.
   The model calls each one `plugin__<plugin>__<name>`, in one namespace with your plugin's own
   tools and at most 32 of them in all. A server's tool may be named in camelCase; no `__`.
-- **`env`** holds plain values, and the modal shows them. It cannot set `PATH`, `HOME`, the
+- **`env`** holds plain values, and the modal shows them. To hand the server a key, write
+  `${name}` for a credential of a contact its tools use, as in `{"NOTES_KEY": "${notes_key}"}`.
+  A variable whose key was not given is left out. `env` cannot set `PATH`, `HOME`, the
   temporary-folder variables, or anything starting `PYTHON`, `LD_`, `DYLD_` or `VENASTINE_`.
 - **Not a plugin's:** `cwd`, `autoApprove` and `disabled`. The harness picks the working
   directory, and asking first and turning a plugin off are yours (`/plugin approval`,
@@ -426,7 +506,7 @@ packages, which took 53 seconds to build in the sandbox image, measured.
 - **`sys.stdin` and `sys.stdout` are MCP's pipe; descriptors 0 and 1 are not.** A child
   process the server starts gets nothing on its stdin, and a write to descriptor 1 lands in the
   log. A `print()` goes on the pipe and breaks it, as under any MCP host, so log to stderr.
-- **A server keeps running** for the session. A settings change, an access change or a
+- **A server keeps running** for the session. A settings change, an access change, a new key or a
   reinstall starts it again on its next call, and so does a crash or a call past
   `sandbox_timeout_seconds`. An error your tool reports is that call's error and nothing more.
 - **Its results are held to `max_read_chars`,** as your own servers' are.
@@ -483,17 +563,20 @@ the code on this computer instead, without your own tests.
 
 1. Put your plugin in `plugins/`, in the category that fits its subject. Make a new category
    folder if none does.
-2. Open a pull request that changes **only** `plugins/`. A pull request that touches
-   `plugins/` and anything else will be flagged and must be split: a plugin and a change to
-   the harness are reviewed differently.
+2. Open a pull request that changes **one plugin and nothing else**. One that touches `plugins/`
+   and anything else, or two plugins, will be flagged and must be split: a plugin and a change to
+   the harness are reviewed differently, and so are two plugins. Moving a plugin to another
+   category is still one plugin; giving it a new name is a new plugin and a removed one.
 3. Raise `version` in the manifest whenever you change a plugin.
-4. A plugin-only pull request never releases a new version of the harness.
+4. A plugin-only pull request never releases a new version of the harness, and needs no entry in
+   the harness's devlog. If you keep a record of your own, put it in the plugin's `DEVLOG.md`.
 
 **What the pull request runs.**
 
 - `plugin-review` reads your plugin's files from GitHub, without running any of them, and keeps
   one comment on the pull request up to date.
-  - Its `plugin-boundary` check fails a pull request that changes `plugins/` and anything else.
+  - Its `plugin-boundary` check fails a pull request that changes `plugins/` and anything else, or more
+    than one plugin. The comment names them.
   - Its `plugin-scan` check fails a plugin the format refuses, one whose `version` did not go
     up, one whose name another plugin has, a file under `plugins/` that is in no plugin, and
     any HIGH scanner finding.
@@ -506,7 +589,9 @@ the code on this computer instead, without your own tests.
   install builds in: its lock installs, each tool's module imports and defines `run`, each MCP
   server starts and serves exactly the tools its `mcp.json` lists, and pip-audit finds nothing
   in the lock. Your own tests in `tests/` run too if you have any, with pytest, in a container
-  with no workspace, no token and the network only if your manifest asks for it. They are
+  with no workspace, no token and the network only if your manifest declares `contacts`. A server
+  that signs in with a key is started there with one that does not work, so it has to start and
+  list its tools without using it. They are
   optional, and passing them is not the review: they are your code.
 - The harness's own workflows skip a pull request that changes only `plugins/`, and merging one
   releases nothing and leaves the demo alone.

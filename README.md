@@ -994,7 +994,9 @@ so it can never replace a skill or agent of the harness or one you wrote. Plugin
 and stop loading if a file of theirs changes after install. A plugin's tools run in a container of
 their own (or, with `plugin_tool_isolation: process`, as a process that only Linux can confine),
 with no workspace and no network until a project grants them on first use, and every call asks
-first unless `/plugin approval <id> auto`. Their dependencies are a hashed lock, installed after
+first unless `/plugin approval <id> auto`, which never covers a call the plugin marks hazardous. A
+plugin names every host it contacts and why, though nothing holds it to that list yet, and the
+keys it signs in with are in the encrypted secrets store. Their dependencies are a hashed lock, installed after
 the trust modal. A plugin can also run MCP servers written in Python, listed with every tool
 the model will see in its `mcp.json`, each started on its first call where its tools run;
 servers started by `npx` or `uvx`, and remote ones, are deferred to a later version.
@@ -1332,7 +1334,7 @@ Deliberately not settings.json keys: editing these means editing the harness's o
 | `init_read_chars` / `init_max_steps` | 20,000 / 12 | `/init` per-read volume; step-ceiling fallback (the initializer agent's own frontmatter sets 12, which wins) |
 | `init_max_hub_chars` / `init_diff_shown_lines` | 1,000,000 / 2,000 | Largest existing `AGENTS.md` `/init` revises (above it, it stops before any model call); most diff lines it prints before asking |
 | `plugins_enabled` / `plugin_marketplace` | `true` / `YahyaHammad/Venastine-Research-Harness` | Whether installed plugins load (a hosted deployment loads none), and the GitHub repository whose `plugins/` folder `/plugin` reads. Each plugin's own settings are not here: `/plugin config` |
-| `plugin_tool_isolation` | `container` | Where plugins' tools and MCP servers run: `container` (one per plugin, the shell's image and limits; needs Docker or Podman) or `process` (Landlock and seccomp on Linux, nothing elsewhere) |
+| `plugin_tool_isolation` | `container` | Where plugins' tools and MCP servers run: `container` (a plugin's own, the shell's image and limits; needs Docker or Podman) or `process` (Landlock and seccomp on Linux, nothing elsewhere) |
 | `teardown_budget_s` | 10 | Shared wall clock for MCP shutdown, never exceeded; stragglers are named in a WARNING |
 
 #### Environment variables
@@ -1394,7 +1396,7 @@ note that shell approval is governed solely by `shell_approval_mode` -- `tool_ap
 deliberately has no `shell` key, so an old file carrying one is refused at startup
 naming the key — see `tests/BREAKING_CHANGES.md` §24.
 
-Run the test suite with `pytest` — 16604 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Seventeen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, three run the pinned Zotero server against a stand-in for Zotero. The last three run a plugin's tool, a plugin's MCP server and the marketplace's checks of a plugin in a real container (`pytest -m integration`).
+Run the test suite with `pytest` — 16770 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Seventeen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, three run the pinned Zotero server against a stand-in for Zotero. The last three run a plugin's tool, a plugin's MCP server and the marketplace's checks of a plugin in a real container (`pytest -m integration`).
 
 ## Documentation
 

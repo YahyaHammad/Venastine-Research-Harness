@@ -1337,6 +1337,10 @@ PROCESS_MEMOS = (
     # An unlocked store's plaintext, through the one function that zeroes
     # it (SS60's single exit). A test must never inherit an unlocked store.
     ("security.secrets", ("_state",), lambda module: module.lock()),
+    # ROADMAP_v4 §166 (PN56): plugins whose question for the passphrase was
+    # dismissed this session.
+    ("core.plugin_credentials", ("_dismissed",),
+     lambda module: module._dismissed.clear()),
     # ROADMAP_v3 §143 (HK5): git's answer for each repository's hooks
     # folder, held until its configuration changes. Keyed on the file
     # stamps, so a leftover is usually right -- and wrong for two same-size

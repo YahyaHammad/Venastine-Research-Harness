@@ -526,6 +526,11 @@ class TestKeys:
         run("key words api_key", typed=[MASTER, KEY])
         secrets.lock()
         assert call({})["keys"] == {}
+        # Dismissed once, it is not asked about again this session.
+        asked = Asked(None)
+        for _ in range(2):
+            assert call({}, channel=asked.channel)["keys"] == {}
+        assert len(asked.requests) == 1
 
     def test_no_key_goes_to_a_plugin_refused_the_network(self, keyed):
         run("key words api_key", typed=[MASTER, KEY])

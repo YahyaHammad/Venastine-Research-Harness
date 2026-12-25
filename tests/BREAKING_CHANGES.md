@@ -903,8 +903,21 @@ other name.
 | Download a file before the tree is checked, or skip the blob hash | `test_a_link_in_the_tree_is_refused_before_any_download`, `test_a_byte_that_differs_from_the_commit_is_refused` | PN12 |
 | Build the modal from the files rather than the staged parse | `test_the_modal_lists_what_will_load`, `test_a_broken_skill_refuses_the_install` | PN15: `config_loader.preview_plugin` |
 | Write anything before the yes | `test_no_writes_nothing`, `test_an_interrupted_cli_question_is_a_no` | Stage, ask, then commit (PN15) |
-| Add or rename a `/plugin` subcommand | `test_it_offers_subcommands_then_ids_then_keys_then_values`, `test_only_list_info_and_install_need_the_network` | `plugin_commands.SUBCOMMANDS` and `_NETWORK` together |
+| Add or rename a `/plugin` subcommand | `test_it_offers_subcommands_then_ids_then_keys_then_values`, `test_what_waits_on_the_network_or_a_person_runs_in_a_worker` | `plugin_commands.SUBCOMMANDS`, and `_WORKER` for one that uses the network or asks something |
 | Add a key under the Plugins block of `config.yaml` | `test_both_are_authority_keys_with_a_sentence`, `test_the_config_command_gates_every_posture_key` | Mark it `AUTHORITY --`, add it to `HARNESS_AUTHORITY_KEYS` and `AUTHORITY_EFFECT`, and move the counts |
+
+## What a plugin contacts (ROADMAP_v4 §166, PN52-PN59)
+
+| Change | Test | Fix |
+|---|---|---|
+| Write `access.network` in a manifest | `test_the_old_field_says_what_replaced_it` | Declare `contacts` (PN53). `tests/test_plugins.py`'s `contacts()` writes a block |
+| Add a cloud metadata address to `safety/policy_enforcement.py` | `test_the_metadata_lists_are_the_policys` | `plugin_contacts.py` imports nothing of the harness and holds a copy; change both |
+| Show the host list without saying that nothing enforces it | `test_the_question_shows_each_contact_and_that_nothing_holds_it` | Keep `HOSTS_NOT_ENFORCED` until a container is held to its list (PN54) |
+| Let `auto` cover a hazardous tool, or one whose level changed | `TestAutoApproval` | PN55 |
+| Put a key in a spec, an argv or a file | `test_nothing_of_the_key_is_in_the_plugins_store_or_argv`, `test_it_is_in_the_servers_environment_and_nowhere_else` | PN56: the runner's pipe and the server's stdin |
+| Index `plugin_tools._runners` by a plugin's name | `TestTheSplit` | The key is `(plugin, its tools' contact names)`; `()` is the tools that contact nothing (PN57) |
+| A `plugin_commands.Shell` without `ask_secret` | every `/plugin` test | It is the fourth callable; a shell that cannot ask returns None |
+| Two plugins in one pull request | `test_two_plugins_are_two_pull_requests` | PN59; a move is one |
 
 ## The `classified` shell approval mode (batch 248)
 

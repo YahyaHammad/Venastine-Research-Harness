@@ -38,6 +38,10 @@ Ask = Callable[[str, str], Optional[str]]
 #: Held across the prompt, so two calls arriving at once put one question.
 _opening = threading.Lock()
 
+#: Plugins whose question was dismissed this session. One that can do without
+#: its key does, rather than ask again at every call.
+_dismissed: set = set()
+
 
 class Refused(Exception):
     """A key that cannot be had, with the sentence that says why."""
@@ -68,9 +72,12 @@ def collect(record, credentials, ask: Optional[Ask]) -> dict:
     held = [c for c in credentials if c.name in stored]
     if not held:
         return {}
+    required = any(c.required for c in held)
+    if not required and record.name in _dismissed:
+        ask = None
     why = _open(record, held, ask)
     if why:
-        if any(c.required for c in held):
+        if required:
             raise Refused(why)
         return {}
     found, gone = {}, []
@@ -114,6 +121,7 @@ def _open(record, held, ask: Optional[Ask]) -> Optional[str]:
             f"dismiss this to keep it shut.\n\nStored at "
             f"{secrets.store_path()}.")
         if not answer:
+            _dismissed.add(record.name)
             return (f"it needs {_names(held)} from the secrets store, and the "
                     f"master passphrase was not given")
         try:
