@@ -46,6 +46,9 @@ SUFFIX = ".plugin"
 MANIFEST = "plugin.yaml"
 README = "README.md"
 LICENSE = "LICENSE"
+#: PN58. The plugin's own record of what was decided about it. Optional, and
+#: nothing reads it but the scanner.
+DEVLOG = "DEVLOG.md"
 
 #: The manifest format this build reads. A higher number is a plugin
 #: written for a newer harness, refused by name rather than half-read.
@@ -94,7 +97,8 @@ SERVERS = "servers"
 
 #: The top level of a plugin, and nothing else may sit there (PN3). PN5's
 #: list of what later slices run emptied with slice 3, and went with it.
-TOP_LEVEL = frozenset({MANIFEST, README, LICENSE, REQUIREMENTS, MCP_JSON,
+TOP_FILES = (MANIFEST, README, LICENSE, DEVLOG, REQUIREMENTS, MCP_JSON)
+TOP_LEVEL = frozenset({*TOP_FILES,
                        "skills", "agents", "tools", SERVERS, "tests"})
 
 #: PN52. A name kept for the resource adapters a later version reads, so no
@@ -1431,7 +1435,7 @@ def check_files(sizes: dict) -> list:
         elif top not in TOP_LEVEL:
             problems.append(f"{path!r}: {top!r} is not part of the plugin "
                             f"format this harness reads")
-        elif top in (MANIFEST, README, LICENSE, REQUIREMENTS, MCP_JSON):
+        elif top in TOP_FILES:
             if len(parts) > 1:
                 problems.append(f"{path!r}: {top} is a file, not a folder")
         elif len(parts) == 1:

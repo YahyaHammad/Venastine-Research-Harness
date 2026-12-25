@@ -28,7 +28,13 @@ import yaml
 import config
 from core import plugin_mcp, plugin_tools
 from tests.test_plugin_mcp import SERVER
-from tests.test_plugins import TEMPLATE, plugin_files, run, write_plugin
+from tests.test_plugins import (
+    TEMPLATE,
+    contacts,
+    plugin_files,
+    run,
+    write_plugin,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -310,6 +316,11 @@ def probe(version="1.0.0", code=CLEAN, maintainers="") -> dict:
     return _plugin(FOLDER, files)
 
 
+def other_plugin(folder: str) -> dict:
+    name = folder.rsplit("/", 1)[-1].removesuffix(".plugin")
+    return _plugin(folder, plugin_files(name, agents=()))
+
+
 def hub_for(head: dict, base: dict = None, *, changed=None, **kwargs):
     base = {} if base is None else base
     if changed is None:
@@ -354,6 +365,49 @@ class TestTheBoundary:
         hub = hub_for(head, changed=changed)
         assert review(hub)[0].changes.mixed
 
+    def test_two_plugins_are_two_pull_requests(self):
+        """PN59, the owner's rule."""
+        head = {**probe(), **other_plugin("plugins/text/words.plugin")}
+        hub = hub_for(head)
+        result, _ = review(hub)
+        assert not result.boundary_ok and result.scan_ok
+        assert ci.MIXED not in hub.labels
+        body = ci.comment(result, "HEAD")
+        assert "**This pull request changes 2 plugins.**" in body
+        assert (f"- `{FOLDER}`\n- `plugins/text/words.plugin`") in body
+
+    def test_deleting_one_and_changing_another_is_two(self):
+        words = other_plugin("plugins/text/words.plugin")
+        result, _ = review(hub_for(probe("1.0.1"), {**probe(), **words}))
+        assert not result.boundary_ok and len(result.separate) == 2
+
+    def test_a_plugin_moved_to_another_category_is_one(self):
+        base = probe()
+        head = {p.replace("plugins/math/", "plugins/text/"): d
+                for p, d in base.items()}
+        result, _ = review(hub_for(head, base))
+        assert result.boundary_ok and result.scan_ok
+        assert result.separate == [[FOLDER, "plugins/text/probe.plugin"]]
+
+    @pytest.mark.parametrize("before, after, plugins", [
+        (["a/x"], ["a/x"], 1),
+        (["a/x"], [], 1),
+        (["a/x"], ["b/x"], 1),                 # moved
+        (["a/x"], ["a/y"], 2),                 # renamed: another plugin
+        ([], ["a/x", "b/x"], 2),               # one name twice
+        (["a/x", "b/x"], [], 2),
+        (["a/x"], ["b/x", "c/x"], 3),
+        (["a/x", "b/y"], ["b/x", "a/y"], 2),   # two moves
+    ])
+    def test_what_counts_as_one(self, before, after, plugins):
+        assert len(ci.separate(sorted({*before, *after}), set(before),
+                               set(after))) == plugins
+
+    def test_the_marketplace_page_beside_a_plugin_is_fine(self):
+        head = probe()
+        result, _ = review(hub_for(head, changed=[*head, ci.MARKETPLACE_PAGE]))
+        assert result.boundary_ok
+
     def test_a_list_github_cut_short_fails_both(self):
         hub = hub_for(probe(), changed_files=5000)
         result, _ = review(hub)
@@ -389,6 +443,16 @@ class TestTheScan:
         body = ci.comment(result, "HEAD")
         assert "Version 1.0.0, new." in body
         assert "The scanner found nothing to point out." in body
+
+    def test_the_comment_says_what_it_contacts(self):
+        """The list is not enforced yet, so a reviewer reads it."""
+        head = _plugin(FOLDER, {**plugin_files(
+            "probe", skills=(), agents=(),
+            extra=TOOL.format(maintainers="") + contacts("probe")),
+            "tools/probe.py": CLEAN})
+        body = ci.comment(review(hub_for(head))[0], "HEAD")
+        assert ("What it contacts:\n```\nweb: api.example.org:443. What the "
+                "test looks up.\n  Used by probe (read).\n```") in body
 
     def test_a_high_finding_fails(self):
         result, _ = review(hub_for(probe(code=RISKY)))
@@ -1206,7 +1270,7 @@ def test_the_network_is_closed():
         socket.create_connection(("1.1.1.1", 53), timeout=3).close()
     except OSError:
         return
-    raise AssertionError("reached the network under network: false")
+    raise AssertionError("reached the network with no contacts")
 
 
 def test_there_is_no_workspace_and_no_token():

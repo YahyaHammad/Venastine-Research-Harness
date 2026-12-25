@@ -31,7 +31,8 @@ REVIEW (PN34) is plugin-review.yml's one job, on `pull_request_target`. It
 reads the pull request's files through the API and NEVER checks out its
 code: every plugin file it looks at is fetched as data, by blob, and
 checked against the tree's hash. It decides the boundary (a pull request
-touching `plugins/` and anything else is mixed), validates and scans each
+touching `plugins/` and anything else is mixed, and one touching two plugins
+is two pull requests, PN59), validates and scans each
 changed plugin, checks the version was raised and the name is unique, and
 keeps ONE comment on the pull request up to date. The
 `plugin:scan-reviewed` label clears high findings only when someone with
@@ -130,6 +131,26 @@ def plugin_folder(path: str) -> Optional[str]:
 
 def plugin_id(folder: str) -> str:
     return folder[len(MARKETPLACE) + 1:-len(SUFFIX)]
+
+
+def separate(folders, before, after) -> list:
+    """The plugins `folders` are, one group of folders each (PN59). A plugin
+    moved to another category is two folders and one plugin: names are unique
+    across the marketplace, so a name gone from one folder and new in another
+    is the same plugin."""
+    groups = {}
+    for folder in folders:
+        gone, new = folder not in after, folder not in before
+        # Neither moved nor alone: a name in two folders at once is a
+        # collision, which the review reports, and two plugins.
+        name = folder.rsplit("/", 1)[-1] if gone != new else folder
+        groups.setdefault(name, []).append(folder)
+    out = []
+    for group in groups.values():
+        moved = (len(group) == 2
+                 and sum(folder in after for folder in group) == 1)
+        out += [group] if moved else [[folder] for folder in group]
+    return sorted(out)
 
 
 def classify(paths) -> Changes:
@@ -608,6 +629,7 @@ class Plugin:
     version: str = ""
     base_version: str = ""
     maintainers: tuple = ()                         # of record (base)
+    contacts: list = field(default_factory=list)    # what it says it reaches
 
 
 @dataclass
@@ -616,6 +638,8 @@ class Review:
     too_many: bool = False
     plugins: list = field(default_factory=list)
     problems: list = field(default_factory=list)   # across plugins
+    #: Each plugin changed, as the folders it is (PN59).
+    separate: list = field(default_factory=list)
     label_ok: bool = False
     label_note: str = ""
     #: Whether release:skip on the pull request is the bot's own, which it
@@ -639,7 +663,8 @@ class Review:
 
     @property
     def boundary_ok(self) -> bool:
-        return not self.changes.mixed and not self.too_many
+        return (not self.changes.mixed and not self.too_many
+                and len(self.separate) < 2)
 
     @property
     def hard_problems(self) -> list:
@@ -853,7 +878,7 @@ def review(hub, number: int, *, action: str = "", label: str = "",
     person adding it read. A label counts only for that head, so a push
     landing between the label and this run does not inherit it (batch
     275)."""
-    from core import plugin_format, plugin_scan
+    from core import plugin_contacts, plugin_format, plugin_scan
 
     pr = hub.pull(number)
     head, base = pr["head"]["sha"], pr["base"]["sha"]
@@ -876,6 +901,9 @@ def review(hub, number: int, *, action: str = "", label: str = "",
         base_tree = hub.tree(base)
         head_folders = sorted({plugin_folder(p) for p in head_tree
                                if plugin_folder(p)})
+        result.separate = separate(
+            result.changes.folders, {plugin_folder(p) for p in base_tree},
+            set(head_folders))
         for folder in result.changes.folders:
             plugin = Plugin(folder)
             try:
@@ -904,6 +932,9 @@ def review(hub, number: int, *, action: str = "", label: str = "",
                     manifest = None
                 if manifest is not None:
                     plugin.version = manifest.version
+                    plugin.contacts = plugin_contacts.lines(
+                        manifest.contacts,
+                        {s.key: s.default for s in manifest.settings})
                     plugin.report = plugin_scan.scan(
                         files, manifest, online=online, fetcher=fetcher)
                     problem = version_problem(plugin.base_version,
@@ -1047,6 +1078,15 @@ def comment(result: Review, head: str) -> str:
         out += ["", "Under `plugins/`:"]
         out += _fenced(_bounded(ch.plugin))
         out.append("")
+    if len(result.separate) > 1:
+        out += [f"**This pull request changes {len(result.separate)} "
+                f"plugins.** Each one is reviewed, versioned and installed on "
+                f"its own, so each goes in a pull request of its own. Nothing "
+                f"is closed; the `plugin-boundary` check fails until this one "
+                f"changes a single plugin. They are:", ""]
+        out += _bounded([f"- {', '.join(_span(folder) for folder in group)}"
+                         for group in result.separate])
+        out.append("")
     for plugin in result.plugins:
         out.append(f"#### {_span(plugin.folder)}")
         if plugin.removed:
@@ -1059,6 +1099,9 @@ def comment(result: Review, head: str) -> str:
         if plugin.problems:
             out += ["", "Must be fixed:"]
             out += _fenced(_bounded(plugin.problems))
+        if plugin.contacts:
+            out += ["", "What it contacts:"]
+            out += _fenced(_bounded(plugin.contacts))
         report = plugin.report
         if report is not None:
             if report.findings:

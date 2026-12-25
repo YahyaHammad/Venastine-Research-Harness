@@ -123,29 +123,6 @@ def access_phrase(workspace: str, hosts) -> str:
                                if hosts else ", and no network")
 
 
-def contact_lines(contacts, settings: dict) -> list:
-    """One line for each contact and one for each of its tools' levels, in
-    the words the trust modal, the first-run question and /plugin info use."""
-    lines = []
-    for contact in contacts:
-        reached = contact.reaches(settings)
-        where = ", ".join(
-            host + (" (on your own network)"
-                    if plugin_contacts.is_private(host) else "")
-            for host in reached) or (
-                f"nowhere until you set {contact.host_setting} with /plugin "
-                f"config")
-        kind = "" if contact.kind == "web" else f" [{contact.kind}]"
-        lines.append(f"{contact.name}{kind}: {where}. {contact.reason}")
-        lines.append("  Used by " + ", ".join(
-            f"{tool} ({level})" for tool, level in contact.tools) + ".")
-        if contact.credential:
-            need = "Needs" if contact.credential.required else "Can use"
-            lines.append(f"  {need} your key {contact.credential.name}: "
-                         f"{contact.credential.description}")
-    return lines
-
-
 def where_phrase() -> str:
     """Where a plugin's tools run, in the words the modal uses."""
     if isolation() == CONTAINER:
@@ -459,7 +436,7 @@ def _grant(record, manifest, project: Optional[str], channel,
         refused = ("Don't allow runs it with no network. Its workspace access "
                    "stays as it is.")
         asked = {**declared, "workspace": before["workspace"]}
-    lines = contact_lines(manifest.contacts, settings)
+    lines = plugin_contacts.lines(manifest.contacts, settings)
     reach = ("What it contacts:\n" + "\n".join(f"  {x}" for x in lines)
              + f"\n\n{HOSTS_NOT_ENFORCED}\n\n") if lines else ""
     body = (f"{opening}\n\n{reach}"

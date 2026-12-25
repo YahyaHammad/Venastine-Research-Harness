@@ -5,8 +5,10 @@
 # WHAT IT DECIDES (scripts/plugin_ci.py review):
 #   plugin-boundary  fails a pull request that changes plugins/ AND anything
 #                    else, labels it plugin:mixed and says which files are
-#                    on each side. It never closes the pull request; the
-#                    owner decides whether this check is required.
+#                    on each side. It also fails one that changes more than
+#                    one plugin, and names them (PN59). It never closes the
+#                    pull request; the owner decides whether this check is
+#                    required.
 #   plugin-scan      fails on a plugin that is invalid, did not raise its
 #                    version, takes a name another plugin has, or has a high
 #                    scanner finding (core/plugin_scan.py) -- unless someone
@@ -102,7 +104,7 @@ jobs:
           VERDICT: ${{ needs.review.outputs.boundary }}
         run: |
           if [ "$VERDICT" != "pass" ]; then
-            echo "::error title=Mixed pull request::This pull request changes plugins/ and the rest of the repository, or could not be reviewed. The review comment lists the files on each side."
+            echo "::error title=Plugin boundary::This pull request changes plugins/ and the rest of the repository, changes more than one plugin, or could not be reviewed. The review comment says which."
             exit 1
           fi
 

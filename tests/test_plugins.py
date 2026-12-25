@@ -505,7 +505,8 @@ class TestTheFiles:
 
     def test_a_plugin_of_skills_and_agents_passes(self):
         assert plugin_format.check_files(self._sizes(**{
-            "skills/sub/c.md": 1, "tests/test_x.py": 1, "LICENSE": 1})) == []
+            "skills/sub/c.md": 1, "tests/test_x.py": 1, "LICENSE": 1,
+            "DEVLOG.md": 1})) == []
 
     @pytest.mark.parametrize("path", [
         ".hidden", "skills/.secret.md", "CON.md", "skills/nul.md", "skills/a..md.",

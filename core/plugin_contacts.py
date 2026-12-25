@@ -426,6 +426,29 @@ def credentials(contacts) -> list:
     return [c.credential for c in contacts if c.credential]
 
 
+def lines(contacts, settings: dict) -> list:
+    """What `contacts` say, in the words the trust modal, the first-run
+    question, /plugin info and a pull request's review all use."""
+    out = []
+    for contact in contacts:
+        reached = contact.reaches(settings)
+        where = ", ".join(
+            host + (" (on your own network)"
+                    if is_private(host) else "")
+            for host in reached) or (
+                f"nowhere until you set {contact.host_setting} with /plugin "
+                f"config")
+        kind = "" if contact.kind == "web" else f" [{contact.kind}]"
+        out.append(f"{contact.name}{kind}: {where}. {contact.reason}")
+        out.append("  Used by " + ", ".join(
+            f"{tool} ({level})" for tool, level in contact.tools) + ".")
+        if contact.credential:
+            need = "Needs" if contact.credential.required else "Can use"
+            out.append(f"  {need} your key {contact.credential.name}: "
+                         f"{contact.credential.description}")
+    return out
+
+
 def setting_problem(manifest, key: str, value) -> Optional[str]:
     """Why `value` cannot be the setting `key` when a contact takes its host
     from it, or None. An empty one is allowed: it reaches nothing."""

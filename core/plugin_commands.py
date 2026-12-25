@@ -542,7 +542,7 @@ def _names(tools: list, most: int = 12) -> str:
 
 def _contact_lines(manifest, settings: dict, indent: str) -> list:
     return _bounded([indent + _clean(line) for line in
-                     plugin_tools.contact_lines(manifest.contacts, settings)],
+                     plugin_contacts.lines(manifest.contacts, settings)],
                     MAX_LISTED_DEFINITIONS, "lines")
 
 

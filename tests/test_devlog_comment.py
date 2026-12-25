@@ -83,6 +83,20 @@ class TestWhatAPullRequestAdds:
         Windows and macOS and two on Linux."""
         assert devlog.verdict([_added(path)], "octocat") == devlog.ELSEWHERE
 
+    @pytest.mark.parametrize("files, plugin_only", [
+        ([{"filename": "plugins/text/words.plugin/plugin.yaml", "status": "modified"}], True),
+        ([{"filename": "plugins/README.md", "status": "modified"}], True),
+        ([{"filename": "plugins/a.plugin/README.md", "status": "modified"},
+          {"filename": "main.py", "status": "modified"}], False),
+        ([{"filename": "plugins/a.plugin/tools/x.py", "status": "renamed",
+           "previous_filename": "core/x.py"}], False),
+        ([{"filename": "pluginsx/a.md", "status": "added"}], False),
+        ([{"filename": "docs/plugins/a.md", "status": "added"}], False),
+    ])
+    def test_a_change_to_plugins_alone_needs_none(self, files, plugin_only):
+        """ROADMAP_v4 §166 (PN58), told from the files."""
+        assert (devlog.verdict(files, "octocat") == devlog.PLUGIN) is plugin_only
+
     def test_a_thin_entry_and_a_full_one(self):
         thin = _added("docs/devlog/octocat/a.md", "# A\n")
         assert devlog.verdict([thin], "octocat") == devlog.THIN
@@ -165,6 +179,16 @@ class TestTheConversation:
         github = _GitHub([_added("docs/devlog/octocat/a.md")])
         assert look(github)[0] == 0
         assert github.written == []
+
+    def test_a_plugin_gets_no_comment_and_an_old_one_is_taken_back(self, look):
+        files = [{"filename": "plugins/a.plugin/plugin.yaml", "status": "added"}]
+        github = _GitHub(files)
+        look(github)
+        assert github.written == []
+        github = _GitHub(files, [_comment(devlog.comment(devlog.MISSING, "octocat"))])
+        look(github)
+        assert [(how, body) for how, _, body in github.written] == [
+            ("PATCH", devlog.comment(devlog.PLUGIN, "octocat"))]
 
     def test_a_missing_one_gets_one(self, look):
         github = _GitHub()
