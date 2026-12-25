@@ -17,6 +17,8 @@ network access. The setting ships off, so Docker and Podman behave alike.
   containers; a command without network cannot use it.
 - **The probe records whether the CLI is Podman.** The podman-docker package installs Podman as `docker`, so the name
   does not say, and Docker refuses Podman's `--http-proxy` as an unknown flag.
+- **The setting is for Podman only.** The owner's choice. Docker has its own setting for this, `proxies` in its
+  `config.json`, and `config.yaml` points to it.
 - **Podman is told either way**, `--http-proxy=true` or `=false`, so `http_proxy` in `containers.conf` does not decide
   what the harness's own setting says.
 
@@ -29,11 +31,11 @@ network access. The setting ships off, so Docker and Podman behave alike.
 - **Emptying the variables for networked commands too.** It would break a proxy somebody set up for containers on
   purpose.
 - **Leaving the runtimes' own settings alone.** Every command would carry a setting it cannot use.
+- **Making the setting work under Docker too.** One setting would cover both, but Docker would then have two ways to do
+  the same thing. The cost of leaving it out is that turning it on changes nothing for someone on Docker.
 - **Clearing the variables from Podman's own environment.** Podman uses them to download the image, and on Windows and
   macOS it reads them inside its virtual machine, not from the process the harness starts.
 
 **Measured** with Podman 4.9.3 and Docker 29.10 on Linux, for a one-shot command, a background session and an interactive
-shell. `--http-proxy` is in the source of Podman 2.0, 3.0, 4.9 and 5.7, and it held through `podman --remote`, which is how Podman
-runs on Windows and macOS. Neither of those was run.
-
-**Not done:** the setting does nothing under Docker, whose own `proxies` setting is the way to give containers a proxy.
+shell. `--http-proxy` is in the source of Podman 2.0, 3.0, 4.9 and 5.7, and it held through `podman --remote`, which is
+how Podman runs on Windows and macOS. Neither of those was run.
