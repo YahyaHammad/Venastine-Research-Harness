@@ -614,3 +614,24 @@ class TestAWholeRun:
         assert run.wanted_sources["sources"] == []
         assert "never fetched" not in run.final_report
         assert all(LINE not in json.dumps(d) for d in run.source_documents)
+
+
+def test_the_recheck_shows_every_source_field_the_first_grounding_does():
+    """Pass 6b's rules are Pass 3a's, and a model copies the example before
+    it reads the sentence under it. 6b's example left `support` out, and an
+    external source that says nothing is read as one that supports, so a page
+    that only gave context could raise a revised claim."""
+    import json
+    import re
+
+    from prompts.system_prompts import passes_prompts
+
+    def example(pass_id):
+        return json.loads(re.search(r"```json\n(.*?)```", passes_prompts[pass_id],
+                                    re.DOTALL).group(1))
+
+    first = example("Pass 3a")[0]["sources"][0]
+    again = example("Pass 6b")["grounding"][0]["sources"][0]
+
+    assert set(again) == set(first)
+    assert again["support"] in workspace_evidence.SUPPORTS
