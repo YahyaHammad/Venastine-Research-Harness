@@ -10,10 +10,12 @@ has it. The decisions and their reasons are on that branch until it merges.
 
 **A short entry is replaced by the full section when its pull request is made ready to merge.** Take
 the section from the branch, put it in the short entry's place, under the number it has HERE, and
-write its index row as the other built sections' are. `tests/test_docs_consistency.py` fails while a
-short entry is left for something the tree already has: when the code, AGENTS.md or ARCHITECTURE.md
-cites the section as `ROADMAP_v4` and its number, or when its index row no longer says DRAFT. Name
-the pull request, not the section, to mention work that has not merged.
+write its index row as the other built sections' are. An entry that says it is being designed has no
+branch yet: name the branch and the pull request in it as soon as there are any.
+`tests/test_docs_consistency.py` fails while a short entry is left for something the tree already
+has: when the code, AGENTS.md or ARCHITECTURE.md cites the section as `ROADMAP_v4` and its number,
+or when its index row no longer says DRAFT. Name the pull request, not the section, to mention work
+that has not merged.
 
 **Section numbering continues after v3's last section**, so a `§N` still names one section across
 all four documents, as SS21 set for v3. v3 ends at §152, and v4 opens at §153. The first two drafts
@@ -62,6 +64,8 @@ is recorded as an owner decision in `DEVLOG.md`.
 - **§174. An arXiv paper is read from its HTML, with its licence and at arXiv's own pace** - **(DRAFT, short entry: no pull request yet)**
 - **§175. A Claude request asks for its repeated prefix to be cached** - **(DRAFT, short entry: #329)**
 - **§176. A tool call that failed twice, unchanged, is not run a third time** - **(DRAFT, short entry: #330)**
+- **§177. The settings in `config.yaml` are revised and brought together** - **(DRAFT, short entry: no pull request yet)**
+- **§178. A guided installer sets the harness up and walks through updates** - **(DRAFT, short entry: no pull request yet)**
 
 ---
 
@@ -932,3 +936,23 @@ ROADMAP_v3 has since used, so its citations become §176. Decisions RF1-RF4. Bui
 
 A tool call that has failed twice in a turn with the same arguments is answered by the loop the
 third time, with nobody asked and nothing run. Any call that succeeds clears the count.
+
+---
+
+## §177. The settings in `config.yaml` are revised and brought together
+
+**SHORT ENTRY. Being designed, with no branch and no pull request yet.**
+
+The owner's request (2026-12-27): some keys overlap, some do too much at once and some are hard to
+understand. The keys are gone through and consolidated, so that each one does one clear thing. It
+goes with §178, which asks about them.
+
+---
+
+## §178. A guided installer sets the harness up and walks through updates
+
+**SHORT ENTRY. Being designed, with no branch and no pull request yet.**
+
+The owner's request (2026-12-27): a first launch is guided through the choices that matter, and an
+update shows what changed and offers to keep everything as it is. It uses the settings as §177
+leaves them.

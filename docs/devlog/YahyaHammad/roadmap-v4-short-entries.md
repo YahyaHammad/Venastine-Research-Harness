@@ -9,11 +9,14 @@ the other 22 on a stack of drafts.
 **Decided:**
 
 - **A short entry each:** what the section is, how far it got, its branch and its pull request. The decisions and their
-  reasons stay on the branch.
+  reasons stay on the branch. Two more are being designed and have no branch: §177, the settings brought together, and
+  §178, a guided installer.
 - **A short entry has to go when its work arrives, and the suite holds that.** Every draft's code, or its line in
   AGENTS.md, cites its own section as ROADMAP_v4 and a number. So the first test run after a draft meets `main` finds a
   section that is cited and still short, and the message names the branch to take the full text from. It also catches an
   index row that was changed without the text, the text without the row, and both kept.
+  Tried on the drafts themselves: with `main` and this change merged into the top of the stack (#355) and into #333, it
+  names all 22 sections that have a pull request, and says nothing here.
 - **The drafts' §151 and §152 are §175 and §176 here.** ROADMAP_v3 has used both numbers for sections that shipped and
   are cited. The drafts keep the old numbers until they are next brought up to date, and the same check tells whoever
   does it to change them.

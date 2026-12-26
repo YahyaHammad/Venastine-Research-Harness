@@ -3240,9 +3240,11 @@ def test_roadmap_v4_numbers_continue_after_roadmap_v3():
 
 
 #: How a short entry in ROADMAP_v4 opens, and the index row that goes with it.
+#: Its section is on a branch, or is still being designed and is nowhere yet.
 _SHORT_ENTRY = re.compile(
-    r"\A\s*\*\*SHORT ENTRY\. The full section is on\s+`([^`]+)`\s+"
-    r"\((#\d+|no pull\s+request yet)\)\.\*\*")
+    r"\A\s*\*\*SHORT ENTRY\. (?:The full section is on\s+`([^`]+)`\s+"
+    r"\((#\d+|no pull\s+request yet)\)\.|"
+    r"Being designed, with no branch and no pull request yet\.)\*\*")
 _SHORT_ROW = re.compile(r"\*\*\(DRAFT, short entry: (#\d+|no pull request yet)\)\*\*$")
 #: The number a short entry's section has on its own branch, where it differs.
 _WAS_NUMBERED = re.compile(r"It is §(\d+) there")
@@ -3292,22 +3294,22 @@ def _short_entry_problems(text, cited):
                     f"it is a short entry, or the entry's first line is not "
                     f"in the form the others have")
             continue
-        branch, request = entry[1], " ".join(entry[2].split())
-        short[number] = f"`{branch}` ({request})"
+        request = " ".join((entry[2] or "no pull request yet").split())
+        short[number] = (f"the full section from `{entry[1]}` ({request})"
+                         if entry[1] else "its full section")
         old = _WAS_NUMBERED.search(body)
         if old is not None:
             was[int(old[1])] = number
         if row is None or row[1] != request:
             problems.append(
                 f"§{number} is still a short entry, and its index row no "
-                f"longer says so: put the full section from {short[number]} "
-                f"in its place")
+                f"longer says so: put {short[number]} in its place")
     for number, places in sorted(cited.items()):
         where = ", ".join(sorted(places)[:3])
         if number in short:
             problems.append(
                 f"§{number} is cited by {where}, and is still a short entry: "
-                f"put the full section from {short[number]} in its place")
+                f"put {short[number]} in its place")
         elif number in was:
             problems.append(
                 f"§{number} is cited by {where}, and is §{was[number]} in "
@@ -3343,6 +3345,7 @@ _SHORT_ENTRY_CASE = """# Roadmap v4
 - **§153. One** - **(DRAFT, short entry: #331)**
 - **§166. Two** - **(BUILT)** (why)
 - **§175. Three** - **(DRAFT, short entry: #329)**
+- **§177. Four** - **(DRAFT, short entry: no pull request yet)**
 
 ---
 
@@ -3361,6 +3364,12 @@ All of it.
 ## §175. Three
 
 **SHORT ENTRY. The full section is on `claude/three` (#329).** It is §151 there.
+
+---
+
+## §177. Four
+
+**SHORT ENTRY. Being designed, with no branch and no pull request yet.**
 """
 
 
@@ -3368,6 +3377,8 @@ All of it.
     pytest.param(None, {166: ["a.py"]}, None, id="nothing-merged-yet"),
     pytest.param(None, {153: ["a.py"]}, "put the full section from "
                  "`claude/one` (#331)", id="its-code-is-here"),
+    pytest.param(None, {177: ["a.py"]}, "put its full section",
+                 id="built-with-no-branch-named"),
     pytest.param(None, {151: ["a.py"]}, "to §175", id="under-its-old-number"),
     pytest.param(None, {199: ["a.py"]}, "no such section", id="no-section"),
     pytest.param(("(DRAFT, short entry: #331)", "(BUILT)"), {},
