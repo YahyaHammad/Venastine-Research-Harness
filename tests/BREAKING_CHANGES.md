@@ -53,6 +53,12 @@ other name.
 | **`generate` writes its `Wrote` line when it wrote nothing** | `test_only_directories_created_omits_the_wrote_line` | Leave the line out, so the receipt starts at `Created:` (#419) |
 | **15487 tests** | `test_the_documented_count_is_the_real_one` | Nine more in `test_confidence_scoring.py`, two in `test_wanted_sources.py` and one in `test_project_init.py`, after the three #430 added to `test_meters.py` |
 
+## Five test workers on GitHub (`docs/devlog/YahyaHammad/five-workers.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The classifier tests' server stops waiting for its request threads when it closes** | `test_no_answer_in_time_asks` | Keep `daemon_threads = False` and the `closing` event. A late answer fails after the test is over, and its traceback lands in another test's stderr |
+
 ## Checks on pull requests and `main` only (`docs/devlog/YahyaHammad/checks-once.md`)
 
 | Change | Test | Fix |

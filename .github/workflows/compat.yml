@@ -25,8 +25,8 @@
 # pair whose `shutil.which` ignores the variable §146 sets, and that file's
 # own test had been failing there with no job to say so.
 #
-# Every job here takes pytest.ini's parallel default. For windows-subset
-# that is nearly a no-op and the arithmetic says why: it names three files,
+# windows-subset takes pytest.ini's parallel default. For it that is nearly
+# a no-op and the arithmetic says why: it names three files,
 # and `--dist loadscope` splits a file only at its CLASS boundaries, so
 # the ceiling is however many classes those files have between them
 # rather than the core count. (Before batch 110 the mode was loadfile and
@@ -78,19 +78,9 @@ jobs:
       - name: Provide providers.json
         run: cp providers.json.example providers.json
 
-      # The parallel default, not `-n logical`, for tests.yml's measured
-      # reason: asking for the other 30% of the cores was not faster under
-      # either distribution mode, alternated three runs a side (batch 109,
-      # and again in batch 110).
-      #
-      # NOT "because the suite is floor-bound on test_tui.py", which is what
-      # this said until batch 151 (S19-02). Batch 114 retired that floor and
-      # tests.yml's own comment says so in capitals -- so the conclusion here
-      # was right and its premise had been dead for 37 batches, which is
-      # worse than being wrong: someone who re-measured the floor, found it
-      # gone, and changed this line would have been reasoning correctly.
+      # Five workers, for the reason tests.yml's `pytest` job gives.
       - name: Run the suite (informational)
-        run: python -m pytest -q
+        run: python -m pytest -q -n 5
 
   windows-subset:
     runs-on: windows-latest
