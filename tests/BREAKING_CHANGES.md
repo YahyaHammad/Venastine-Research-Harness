@@ -842,15 +842,16 @@ other name.
 
 ---
 
-## CITATION.cff and README's Status (batch 246)
+## CITATION.cff and the status page (batch 246)
 
 | Change | Test | Fix |
 |---|---|---|
 | Change README's title, package.json's description, license, repository or keywords, or pyproject's authors, and not CITATION.cff | `test_citation_cff_names_this_project_as_its_metadata_does` | Make CITATION.cff say the same: the package metadata is the source, the citation follows it |
 | Mistype a digit of the ORCID iD in CITATION.cff, write it without `https://orcid.org/`, or drop it | `test_citation_cff_orcids_carry_a_valid_check_digit` | Copy the iD from orcid.org as its full URL |
 | Add `version`, `date-released` or `commit` to CITATION.cff | `test_citation_cff_states_no_version` | Remove it (owner, batch 246), or make the release write it and change the test with the reason |
-| Build a ROADMAP_v3 section, add one, or mark one NOT BUILT in the index without updating README's Status | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Put the section in the Status section's built ranges or in its "still to build" sentence |
-| Open or close a TECHNICAL_DEBT item without updating README's Status | `test_readme_status_names_the_open_technical_debt_items` | Name exactly the items whose headings say open |
+| Build a ROADMAP_v3 section, add one, or mark one NOT BUILT in the index without updating `docs/STATUS.md` (README's Status until it moved there) | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Put the section in `docs/STATUS.md`'s built ranges or in its "still to build" sentence |
+| Open or close a TECHNICAL_DEBT item without updating `docs/STATUS.md` | `test_readme_status_names_the_open_technical_debt_items` | Name exactly the items whose headings say open |
+| Drop README's link to `docs/STATUS.md` from its Status section | `test_readme_status_points_at_the_status_page` | Keep the link: README's Status is a pointer to the record |
 
 ---
 
@@ -7096,3 +7097,11 @@ the only reason it lands now is that the review happened now.
 | **`study.save_part` for an action that takes long, `save_state` for one that does not** | `test_a_packet_made_meanwhile_is_kept`, `test_a_packet_made_while_it_grades_is_kept` | Batch 376 (ME20). `run` saves its `cells` and `judge` its `judged` over the record as it is then. Saving all of the record they began with drops a packet made in the meantime, and its key is nowhere else |
 | **`pass_prompt` takes `context`** | `test_it_has_no_tools_and_is_told_of_none` | Batch 376 (ME19). `stream_deep_research_mode` passes one on only when it was given one, so a stand-in for `pass_prompt` sees the arguments it always did |
 | **15080 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 166 batch 376 adds, in `test_study_judge.py`, `test_study.py`, `test_change_ledger.py` and `test_cli.py` |
+
+---
+
+## README's pipeline diagram
+
+| Change | Test | Fix |
+|---|---|---|
+| Edit `docs/assets/research-mode-birds-eye.mermaid` without README's copy, or the other way round | `test_readme_pipeline_diagram_is_the_asset_file` | Make README's `mermaid` block the file's text exactly: the file is the source |
