@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## What made the suite slow (`docs/devlog/YahyaHammad/faster-suite.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A test leaves a shell session that does not end when it is killed, or starts one on the process-wide manager** | `test_each_guard_fails_exactly_the_test_that_crossed_it` | The error names the test and the thread. End the fake process in the test: `process.exit()` |
+| **`core/shell_sessions.py` names its threads something else** | `test_each_guard_fails_exactly_the_test_that_crossed_it` | Change `_SESSION_THREADS` in `tests/conftest.py` with it, or the guard finds nothing |
+
 ## `httpx2` is a declared dependency (`docs/devlog/YahyaHammad/declare-httpx2.md`)
 
 | Change | Test | Fix |

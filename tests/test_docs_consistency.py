@@ -60,6 +60,7 @@ that are pure text never skip, so they still run under
 
 import ast
 import fnmatch
+import functools
 import io
 import json
 import os
@@ -3443,6 +3444,7 @@ def test_the_ceiling_check_can_actually_fail():
 _CITED_TEST = re.compile(r"\b(Test[A-Z][A-Za-z0-9]*|test_[a-z0-9_]{4,})\b")
 
 
+@functools.cache
 def _defined_python_names():
     """(every name the tree defines, every module basename).
 
