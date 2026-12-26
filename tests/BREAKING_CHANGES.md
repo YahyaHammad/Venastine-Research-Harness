@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## `httpx2` is a declared dependency (`docs/devlog/YahyaHammad/declare-httpx2.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`httpx2` leaves `requirements.txt`, or its range moves without its row in the notices** | `test_the_same_packages_in_both`, `test_each_row_states_its_declared_version` | Change both together. The harness imports it itself, so it stays declared whatever the SDKs require |
+| **15489 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_dependency_notices.py`, which checks each declared package's version and license |
+
 ## Contributed fixes: a severity note, the supplied-file cap and the `/init` receipt (`docs/devlog/YahyaHammad/contributor-fixes-402-428-429.md`)
 
 | Change | Test | Fix |
