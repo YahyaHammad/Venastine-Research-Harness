@@ -26,8 +26,10 @@ readme = "README.md"
 keywords = [
     "agent", "llm", "research", "anthropic", "openai", "mcp", "agentic-ai",
     "ai-agent", "agent-harness", "llm-agent", "research-agent", "deep-research",
-    "fact-checking", "tool-use", "model-context-protocol", "gemini", "deepseek",
-    "openrouter", "hugging-face", "modelscope", "security", "cli", "tui",
+    "fact-checking", "claim-verification", "provenance", "grounding",
+    "reproducibility", "tool-use", "model-context-protocol", "gemini",
+    "deepseek", "openrouter", "hugging-face", "modelscope", "security", "cli",
+    "tui",
 ]
 requires-python = ">=3.11"
 # PEP 639: a bare SPDX expression, not the deprecated `{ text = ... }` table, and no
