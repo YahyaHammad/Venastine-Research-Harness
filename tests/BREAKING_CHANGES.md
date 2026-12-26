@@ -36,6 +36,14 @@ other name.
 | **`httpx2` leaves `requirements.txt`, or its range moves without its row in the notices** | `test_the_same_packages_in_both`, `test_each_row_states_its_declared_version` | Change both together. The harness imports it itself, so it stays declared whatever the SDKs require |
 | **15489 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_dependency_notices.py`, which checks each declared package's version and license |
 
+## Two waits in the harness (`docs/devlog/YahyaHammad/two-waits.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_fence_line_count` stops matching `_is_fence_line`, or a line ending is missing from `_LINE_ENDS`** | `test_the_fence_count_is_the_line_by_line_one`, `test_every_line_ending_splitlines_knows_is_one_here` | Change the two together. They decide whether a streamed answer is inside a code block |
+| **The ChatGPT sign-in listener goes back to looking up every half second** | `test_closing_it_does_not_keep_the_person_waiting` | Keep the interval `serve_forever` is given |
+| **15496 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_markdown_render.py` and one in `test_chatgpt_auth.py` |
+
 ## Contributed fixes: a severity note, the supplied-file cap and the `/init` receipt (`docs/devlog/YahyaHammad/contributor-fixes-402-428-429.md`)
 
 | Change | Test | Fix |

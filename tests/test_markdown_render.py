@@ -18,6 +18,9 @@ stall rather than a cosmetic slip. The delimiter row is what rules it out,
 and each way of not having one gets a case.
 """
 
+import itertools
+import sys
+
 import pytest
 
 from tui import markdown as md
@@ -307,6 +310,24 @@ class TestTheCapHoldsAFence:
         would leave the third to open a block on the next chunk, where
         the replay sees one fence and the screen has half of one."""
         assert _commits("Here:\n``") == "Here:\n"
+
+    def test_the_fence_count_is_the_line_by_line_one(self):
+        """The count jumps from fence to fence, and `split_blocks` goes line
+        by line. They must agree, or a streamed answer turns inside out at a
+        fence. Every text of up to five of these pieces, the line endings
+        `splitlines` knows beyond the newline among them."""
+        pieces = ("```", "`", " ", "\t", "\n", "\r", "\u2028", "a")
+        for length in range(6):
+            for parts in itertools.product(pieces, repeat=length):
+                text = "".join(parts)
+                assert md._fence_line_count(text) == sum(
+                    md._is_fence_line(line) for line in text.splitlines()
+                ), repr(text)
+
+    def test_every_line_ending_splitlines_knows_is_one_here(self):
+        ends = {chr(code) for code in range(sys.maxunicode + 1)
+                if len(f"a{chr(code)}b".splitlines()) == 2}
+        assert ends == set(md._LINE_ENDS)
 
 
 class TestTheCapHoldsATable:
