@@ -233,11 +233,13 @@ class TestTheContainerRouteOrNothing:
     served differently."""
 
     def test_no_runtime_is_refused(self, tmp_path):
+        workspace = tmp_path / "never" / "made"
         with pytest.raises(SandboxUnavailable) as caught:
-            sandbox.start_interactive(str(tmp_path), profile=_profile(),
+            sandbox.start_interactive(str(workspace), profile=_profile(),
                                       docker_available=False, timeout_s=60,
                                       prompt_token="VENa1>")
         assert "container runtime" in str(caught.value)
+        assert not workspace.parent.exists()
 
     def test_the_refusal_says_why_there_is_no_fallback(self, tmp_path):
         with pytest.raises(SandboxUnavailable) as caught:
@@ -256,9 +258,11 @@ class TestTheContainerRouteOrNothing:
         kinds that are never typed into, and fatal for this one, which
         would come up with nothing to write to and no error saying so.
         """
+        workspace = tmp_path / "new" / "workspace"
         seen = {}
 
         def spy(args, **kwargs):
+            assert workspace.is_dir()
             seen.update(kwargs)
             seen["args"] = args
             raise FileNotFoundError("stop here; the argv is all we wanted")
@@ -268,7 +272,7 @@ class TestTheContainerRouteOrNothing:
         monkeypatch.setattr(sandbox, "_log_image_identity", lambda _r: None)
 
         with pytest.raises(SandboxUnavailable):
-            sandbox.start_interactive(str(tmp_path), profile=_profile(),
+            sandbox.start_interactive(str(workspace), profile=_profile(),
                                       docker_available=True, timeout_s=60,
                                       prompt_token="VENa1>")
 
