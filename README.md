@@ -997,7 +997,7 @@ The knobs, all under `compaction` in `settings.json`, each overriding a default 
 | `warning_margin_tokens` | `8000` | How far before the trigger you are warned — room to pin something or wrap up first |
 | `keep_recent_tokens` | `4000` | Most-recent tokens that always stay verbatim |
 | `keep_recent_turns` | `3` | Turn floor beside the token floor — whichever protects more wins, plus the current turn, which never folds |
-| `strength` | `3` | Target compression ratio, 1–5: keep ~40% at 1 down to ~5% at 5 |
+| `strength` | `3` | Target compression ratio, 1–5: keep ~40% at 1 down to ~5% at 5. A summary is never asked for more than half of `max_tokens`, because it has to fit one reply |
 | `max_retries` | `2` | Corrective re-asks when a summary misses its target ratio |
 | `strategy` | `"chain"` | Or `"rederive"`, as above |
 
