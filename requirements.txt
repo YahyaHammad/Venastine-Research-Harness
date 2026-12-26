@@ -24,6 +24,22 @@
 anthropic==2.5.0
 ddgs==9.16.1
 httpx==0.28.1
+# Imported DIRECTLY by core/client.py (every model client's timeout, and
+# google-genai's client while its meter is on) and tools/builtin/_net_common.py
+# (the meter's streams), and undeclared until now: it came only with anthropic,
+# openai and mcp, so an update that moved them off it would have taken it away.
+#
+# DECLARING IT ADDS NOTHING TO AN INSTALL, measured: requirements.txt resolves
+# to the same packages and versions with and without this line.
+#
+# A FLOOR AND A CEILING rather than an exact pin, for `cryptography`'s reason:
+# anthropic (>=2.0.0,<3), openai (>=2.12.0,<3) and mcp (>=2.10.0) each state a
+# range of their own, and an exact pin here would fight the next one to move.
+# The ceiling is D22's rule and the SDKs' own. The floor is openai's, and
+# 2.12.0 is also the first release with no known advisory (PyPI, 2026-12-27).
+# What to re-measure when it moves: `Timeout`, `Client`, `SyncByteStream` and
+# `AsyncByteStream` still take what those two modules hand them.
+httpx2>=2.12.0,<3
 openai==3.45.0
 # ROADMAP_v3 §82 (GS1), batch 172: 1.0.0 -> 2.29.0, the owner's choice.
 # Gemini 3 refuses a request whose current turn holds a function call

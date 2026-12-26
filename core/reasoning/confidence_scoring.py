@@ -301,10 +301,10 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
         # it fired, because a numerator above the denominator is itself
         # evidence that Pass 2 misread the candidate labelling, and
         # clamping silently would hide the evidence along with the bug.
-        reported = len(set(claim.asserted_by_candidates)) / ensemble_n
-        consistency_score = min(1.0, reported)
-        if reported > 1.0:
-            consistency_reported = round(reported, 4)
+        share = len(set(claim.asserted_by_candidates)) / ensemble_n
+        consistency_score = min(1.0, share)
+        if share > 1.0:
+            consistency_reported = round(share, 4)
 
     if claim_type != "factual":
         # Cap applies to the critic component BEFORE subtracting the

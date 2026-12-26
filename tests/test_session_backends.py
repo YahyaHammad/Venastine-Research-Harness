@@ -84,6 +84,12 @@ class TestTheOneShotArgvIsUnchangedButForTheProcessLabel:
             # ROADMAP_v3 §140 (CD1): the second, and the two capabilities.
             "--cap-drop", "MKNOD", "--cap-drop", "SETFCAP",
             *protected_paths.readonly_mounts(real),
+            # No network, so no proxy: `sandbox._proxy_flags`.
+            *(part for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY",
+                                "https_proxy", "FTP_PROXY", "ftp_proxy",
+                                "ALL_PROXY", "all_proxy", "NO_PROXY",
+                                "no_proxy")
+              for part in ("-e", f"{name}=")),
             "-e", "PATH=/usr/bin:/bin:/usr/local/bin",
             config.SANDBOX_DOCKER_IMAGE, "bash", "-c", "echo hi"]
 

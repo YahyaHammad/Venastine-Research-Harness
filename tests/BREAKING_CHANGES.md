@@ -25,6 +25,39 @@ other name.
 | **`plugin_store.on_disk()` flags NTFS junctions/reparse surrogates, opens with `O_NOFOLLOW`, and verifies `fstat` inode parity** | `test_on_disk_flags_ntfs_junction_as_link`, `test_on_disk_flags_junction_root_as_link`, `test_on_disk_uses_o_nofollow_and_reports_eloop_as_link`, `test_on_disk_flags_inode_swap_between_lstat_and_open`, `test_on_disk_flags_reparse_surrogate_on_any_platform` | PN50. A fake `os.open` or `os.lstat` in a test that mocks `on_disk()`'s I/O must accept `O_NOFOLLOW` and preserve `(st_dev, st_ino)` across `lstat` and `fstat`. |
 | **`plugin_scan.py` flags `providers.db`, `secrets.json`, and `chatgpt_auth.json` as high-severity credential targets** | `test_code_reading_venastine_secret_files_is_high`, `test_skill_naming_or_exfiltrating_venastine_secret_files_is_high` | PN51. Added to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS` alongside `providers.json` and `.env`. |
 
+## A link gets its number when it closes (`docs/devlog/CyberKun/visible-link-numbers.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_Render._open` numbers a link before its text is read** | `test_an_image_link_with_no_text_gets_no_marker`, `test_empty_links_do_not_advance_the_next_number`, `test_image_links_do_not_exhaust_the_cap` | Call `_link` in `_close`, and only when the link held visible text (#415). A number given earlier is spent on a link nobody sees, and 200 of them leave the article with none |
+| **15493 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_page_text.py` |
+
+## `httpx2` is a declared dependency (`docs/devlog/YahyaHammad/declare-httpx2.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`httpx2` leaves `requirements.txt`, or its range moves without its row in the notices** | `test_the_same_packages_in_both`, `test_each_row_states_its_declared_version` | Change both together. The harness imports it itself, so it stays declared whatever the SDKs require |
+| **15489 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_dependency_notices.py`, which checks each declared package's version and license |
+
+## Contributed fixes: a severity note, the supplied-file cap and the `/init` receipt (`docs/devlog/YahyaHammad/contributor-fixes-402-428-429.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`score_claim` keeps the share of agreeing candidates under the name that holds the critic's severity** | `test_critic_warning_uses_severity_not_agreement` | Give the share a name of its own (#399). The out-of-range note compares the severity with what the critic sent |
+| **`load_supplied` counts a file the run already holds against `MAX_SUPPLIED_FILES`** | `test_known_files_at_the_cap_are_rescanned_not_skipped`, `test_an_edit_and_a_new_file_within_the_cap_are_both_read` | Count new names only (#416). A folder at the cap must still be read again |
+| **`generate` writes its `Wrote` line when it wrote nothing** | `test_only_directories_created_omits_the_wrote_line` | Leave the line out, so the receipt starts at `Created:` (#419) |
+| **15487 tests** | `test_the_documented_count_is_the_real_one` | Nine more in `test_confidence_scoring.py`, two in `test_wanted_sources.py` and one in `test_project_init.py`, after the three #430 added to `test_meters.py` |
+
+## The sandbox no longer receives the host's proxy settings (docs/devlog/YahyaHammad/sandbox-proxy-setting.md)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_docker_argv` ends its options with `_proxy_flags`** | `test_the_golden_one_shot_argv` | A test comparing a whole argv adds the ten empty variables for a command without network access, and `--http-proxy=false` under Podman |
+| **`--http-proxy` is left out for Podman, or decided by the CLI's name** | `test_as_shipped_no_command_gets_the_proxy_settings`, `test_podman_installed_as_docker_is_told_too` | Say it every time, so Podman's own default decides nothing, and ask `_is_podman(runtime)`, since Podman can be installed as `docker` |
+| **`--http-proxy` reaches Docker** | `test_it_is_never_given_an_option_it_does_not_have` | Docker refuses the whole command for an unknown flag |
+| **Another key joins `config_edit.WARNED_KEYS`** | `test_the_keys_that_only_warn_are_the_ones_the_owner_named` | `/config` would stop asking about it. The owner chooses that key by key |
+| **15472 tests** | `test_the_documented_count_is_the_real_one` | The 35 of `test_sandbox_proxy.py`, two in `test_tui.py` and one in `test_posture.py` |
+
 ## Every route is named, and any other is refused (`docs/devlog/YahyaHammad/harness-cleanup.md`)
 
 | Change | Test | Fix |
@@ -919,6 +952,15 @@ other name.
 | Add or rename a `/plugin` subcommand | `test_it_offers_subcommands_then_ids_then_keys_then_values`, `test_what_waits_on_the_network_or_a_person_runs_in_a_worker` | `plugin_commands.SUBCOMMANDS`, and `_WORKER` for one that uses the network or asks something |
 | Add a key under the Plugins block of `config.yaml` | `test_both_are_authority_keys_with_a_sentence`, `test_the_config_command_gates_every_posture_key` | Mark it `AUTHORITY --`, add it to `HARNESS_AUTHORITY_KEYS` and `AUTHORITY_EFFECT`, and move the counts |
 
+## ROADMAP_v4's short entries (`docs/devlog/YahyaHammad/roadmap-v4-short-entries.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| Bring a draft branch up to date with `main` and leave its ROADMAP_v4 section as the short entry | `test_a_short_roadmap_v4_entry_is_replaced_when_its_work_arrives` | Put the full section from the branch in the short entry's place, under the number it has on `main`, with its index row. The message names the branch |
+| Cite a ROADMAP_v4 section in code, AGENTS.md or ARCHITECTURE.md before its work has merged | the same | Name the pull request instead |
+| Change how a short entry or its index row is written | the same, `test_the_short_entry_check_sees_what_a_merge_can_leave` | Keep both in the form the others have, or change `_SHORT_ENTRY` and `_SHORT_ROW` with them |
+| Mark a ROADMAP_v3 section DEFERRED without `docs/STATUS.md` | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Name it in the page's "deferred" sentence |
+
 ## What a plugin contacts (ROADMAP_v4 §166, PN52-PN59)
 
 | Change | Test | Fix |
@@ -962,15 +1004,16 @@ other name.
 
 ---
 
-## CITATION.cff and README's Status (batch 246)
+## CITATION.cff and the status page (batch 246)
 
 | Change | Test | Fix |
 |---|---|---|
 | Change README's title, package.json's description, license, repository or keywords, or pyproject's authors, and not CITATION.cff | `test_citation_cff_names_this_project_as_its_metadata_does` | Make CITATION.cff say the same: the package metadata is the source, the citation follows it |
 | Mistype a digit of the ORCID iD in CITATION.cff, write it without `https://orcid.org/`, or drop it | `test_citation_cff_orcids_carry_a_valid_check_digit` | Copy the iD from orcid.org as its full URL |
 | Add `version`, `date-released` or `commit` to CITATION.cff | `test_citation_cff_states_no_version` | Remove it (owner, batch 246), or make the release write it and change the test with the reason |
-| Build a ROADMAP_v3 section, add one, or mark one NOT BUILT in the index without updating README's Status | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Put the section in the Status section's built ranges or in its "still to build" sentence |
-| Open or close a TECHNICAL_DEBT item without updating README's Status | `test_readme_status_names_the_open_technical_debt_items` | Name exactly the items whose headings say open |
+| Build a ROADMAP_v3 section, add one, or mark one NOT BUILT in the index without updating `docs/STATUS.md` (README's Status until it moved there) | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Put the section in `docs/STATUS.md`'s built ranges, or in its "still to build" or "deferred" sentence. The index's marker for the last is DEFERRED |
+| Open or close a TECHNICAL_DEBT item without updating `docs/STATUS.md` | `test_readme_status_names_the_open_technical_debt_items` | Name exactly the items whose headings say open |
+| Drop README's link to `docs/STATUS.md` from its Status section | `test_readme_status_points_at_the_status_page` | Keep the link: README's Status is a pointer to the record |
 
 ---
 
@@ -7216,3 +7259,11 @@ the only reason it lands now is that the review happened now.
 | **`study.save_part` for an action that takes long, `save_state` for one that does not** | `test_a_packet_made_meanwhile_is_kept`, `test_a_packet_made_while_it_grades_is_kept` | Batch 376 (ME20). `run` saves its `cells` and `judge` its `judged` over the record as it is then. Saving all of the record they began with drops a packet made in the meantime, and its key is nowhere else |
 | **`pass_prompt` takes `context`** | `test_it_has_no_tools_and_is_told_of_none` | Batch 376 (ME19). `stream_deep_research_mode` passes one on only when it was given one, so a stand-in for `pass_prompt` sees the arguments it always did |
 | **15080 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 166 batch 376 adds, in `test_study_judge.py`, `test_study.py`, `test_change_ledger.py` and `test_cli.py` |
+
+---
+
+## README's pipeline diagram
+
+| Change | Test | Fix |
+|---|---|---|
+| Edit `docs/assets/research-mode-birds-eye.mermaid` without README's copy, or the other way round | `test_readme_pipeline_diagram_is_the_asset_file` | Make README's `mermaid` block the file's text exactly: the file is the source |

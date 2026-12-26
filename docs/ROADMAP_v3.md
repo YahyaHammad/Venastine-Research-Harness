@@ -41,7 +41,7 @@ decision record is append-only, and a deviation is recorded as an owner decision
 - **§57. One model for the subagents** — **(BUILT in batch 235)** (an agent definition can pin a model and nothing can set one for the subagents as a class, so a cheap child runs on the parent's expensive model)
 - **§58. Who the agent is when you ask it** — **(BUILT in batch 203)** (a short harness identity composed at turn time for ordinary chat, active agents and spawned subagents, naming their effective model/provider; internal compaction, review and research prompts stay task-specific; PR1–PR6)
 - **§59. Pick it instead of typing it** — **(BUILT in batch 238)** (removing a memory means reading a uuid out of the transcript and typing it back, one at a time; switching agent means typing an exact name)
-- **§60. The Unified Harness Protocol** — **(NOT BUILT: requested batch 123, specified in slices, not designed)**
+- **§60. The Unified Harness Protocol** — **(DEFERRED by the owner, 2026-12-27: requested batch 123, specified in slices, not designed)**
 - **§62. The field that hid an agent instead of refusing it** — **(BUILT in batch 137)** (`spawnable` was an advertisement, so a spawn of a non-spawnable agent was refused by nothing: the catalog said absent and the tool said yes, and silence at the stranger tiers bought invisibility rather than unreachability)
 - **§96. The container's `/workspace`, read by the file tools** - **(BUILT in batch 263)** (the shell runs in a container that mounts the workspace at `/workspace`, so the paths the model saw there were spelled from it, while `read`, `write`, `edit` and `view_image` run on the host, where that path is not the workspace: each such call asked to leave the workspace and then failed. `resolve_path` now maps the container's spelling onto the workspace while a tool that starts commands is enabled, and every other outside path still asks; CW1-CW3)
 - **§97. Usage figures: the rate's clock, thoughts, k/M/B and `/usage`** - **(BUILT in batch 264; UF6-UF9 in batch 279)** (the completion line divided the output count by the whole turn, tools and the wait on background sessions included, and kept only the last wake turn's count; Google's output left out the thoughts; `billed` read in thousands past a million; and no cache count was read. The rate now divides by generating time while `took` stays the turn's time, thoughts count as output, the usage line writes k, M and B, and `/usage` shows four provider-reported rows for this thread in both shells, with input the whole prompt on every branch. Batch 279: `/usage` also counts what the thread started -- its subagents at any depth, the research passes of a `/research` run started from it, and the harness's own runs for it -- in a section per source and a block per (provider, model); UF1-UF9)
@@ -1795,6 +1795,10 @@ the approval gate is the most heavily designed subsystem in this repository.
 Specified in slices, none of the protocol's built: slice 0, cancellation, is its own section,
 §61 (UH6). The design round that locks the remaining shapes happens
 when a slice is picked up, which is the §49 cycle.
+
+**Deferred by the owner, 2026-12-27.** No slice of it is planned, and v3 does not wait for it: it
+does not count among what is left before 0.4.0. What follows stays as the record, for whoever
+takes it up. The specification has moved since it was checked here, so check it again first.
 
 ### What UHP is, verified against the specification
 

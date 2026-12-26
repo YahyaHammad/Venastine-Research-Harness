@@ -135,9 +135,10 @@ def _duration(seconds: float) -> str:
     and a whole-second figure looks stopped. Whole seconds above it, where
     a tenth is noise the eye has to filter out on every redraw.
     """
-    if seconds < 60:
+    if round(seconds, 1) < 60:
         return "%.1fs" % seconds
-    minutes, secs = divmod(int(seconds), 60)
+    # Anything that rounded up to 60.0 is a minute, not "59s" truncated.
+    minutes, secs = divmod(int(max(seconds, 60)), 60)
     if minutes < 60:
         return "%dm%02ds" % (minutes, secs)
     hours, minutes = divmod(minutes, 60)

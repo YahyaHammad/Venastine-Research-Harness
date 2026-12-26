@@ -33,8 +33,8 @@ fails the suite until this file says so.
 > **Transitive dependencies.** These tables are not a full resolved inventory.
 > For example, HTTP clients bring certifi (MPL-2.0), hosted installs bring tqdm
 > (MPL-2.0 AND MIT) and Gradio brings meteorjson (MPL-2.0 AND (Apache-2.0 OR MIT)).
-> `httpx2` (BSD-3-Clause) and SQLAlchemy (MIT) are imported directly by the
-> harness but supplied transitively by the SDKs/MCP and SQLModel, respectively.
+> SQLAlchemy (MIT) is imported directly by the harness but supplied
+> transitively by SQLModel.
 > Versions selected by ranges can change; use the exact installed artifacts
 > when reviewing a redistributed environment.
 
@@ -45,6 +45,7 @@ fails the suite until this file says so.
 | anthropic | `==2.5.0` | Apache-2.0 (relicensed from MIT at 2.0.0; the wheel also ships `LICENSE-MIT`, which still covers every release made under MIT and the outside contributions merged before the change) | Yes | https://pypi.org/project/anthropic/ |
 | ddgs | `==9.16.1` | MIT | Yes | https://pypi.org/project/ddgs/ |
 | httpx | `==0.28.1` | BSD-3-Clause | Yes | https://pypi.org/project/httpx/ |
+| httpx2 | `>=2.12.0,<3` | BSD-3-Clause | Yes | https://pypi.org/project/httpx2/ |
 | openai | `==3.45.0` | Apache-2.0 | Yes | https://pypi.org/project/openai/ |
 | google-genai | `==2.34.0` | Apache-2.0 | Yes | https://pypi.org/project/google-genai/ |
 | pydantic | `==2.14.2` | MIT | Yes | https://pypi.org/project/pydantic/ |

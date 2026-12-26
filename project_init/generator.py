@@ -584,8 +584,10 @@ def generate(
     # the half that goes first. A run whose trust settled as intended keeps
     # the note where it has always been -- last, as the footnote it is.
     lines = [] if trust_ok else [trust_note]
-    lines.append(f"Wrote {len(written)} file"
-                 f"{'' if len(written) == 1 else 's'}: " + ", ".join(written))
+    if written:
+        lines.append(f"Wrote {len(written)} file"
+                     f"{'' if len(written) == 1 else 's'}: "
+                     + ", ".join(written))
     if made:
         lines.append("Created: " + ", ".join(made))
     if already_there:

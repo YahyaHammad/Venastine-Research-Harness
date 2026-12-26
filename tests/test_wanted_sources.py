@@ -469,6 +469,28 @@ class TestTheSuppliedFolder:
         assert skipped == [{"name": "2.txt",
                             "why": "more than 2 files were supplied"}]
 
+    def test_known_files_at_the_cap_are_rescanned_not_skipped(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_SUPPLIED_FILES", 2)
+        for n in range(2):
+            (tmp_path / f"{n}.txt").write_text(f"file {n}")
+        first, _ = ws.load_supplied(str(tmp_path), {})
+        known = {d.name: d for d in first}
+        (tmp_path / "0.txt").write_text("file 0 edited")
+        new, skipped = ws.load_supplied(str(tmp_path), known)
+        assert [d.name for d in new] == ["0.txt"] and skipped == []
+
+    def test_an_edit_and_a_new_file_within_the_cap_are_both_read(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_SUPPLIED_FILES", 2)
+        (tmp_path / "0.txt").write_text("file 0")
+        (first,), _ = ws.load_supplied(str(tmp_path), {})
+        (tmp_path / "0.txt").write_text("file 0 edited")
+        (tmp_path / "1.txt").write_text("file 1")
+        (tmp_path / "2.txt").write_text("file 2")
+        new, skipped = ws.load_supplied(str(tmp_path), {"0.txt": first})
+        assert [d.name for d in new] == ["0.txt", "1.txt"]
+        assert skipped == [{"name": "2.txt",
+                            "why": "more than 2 files were supplied"}]
+
     def test_no_folder_reads_nothing(self, tmp_path):
         assert ws.load_supplied(None, {}) == ([], [])
         assert ws.load_supplied(str(tmp_path / "absent"), {}) == ([], [])

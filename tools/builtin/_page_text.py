@@ -303,7 +303,7 @@ class _Render(HTMLParser):
         self.lists: list = []           # per open list: None for ul, a count for ol
         self.tables: list = []          # the open tables, as _Table
         self.math: list = []            # an equation's open parts, as _Part
-        self.link: Optional[str] = None
+        self.href: Optional[str] = None
         self.link_text = False
         self.links: dict = {}           # url -> number
         self.done = False
@@ -389,7 +389,7 @@ class _Render(HTMLParser):
     def _text(self, text):
         self.out.append(text)
         if text.strip():
-            if self.link is not None:
+            if self.href is not None:
                 self.link_text = True
             if self.tables:
                 self.tables[-1].filled = self.tables[-1].any = True
@@ -424,8 +424,7 @@ class _Render(HTMLParser):
             if self.pre == 1:
                 self.out.append("\n\n" + _PRE_OPEN)
         elif tag == "a":
-            href = attrs.get("href", "")
-            self.link = self._link(href) if href else None
+            self.href = attrs.get("href") or None
             self.link_text = False
         elif tag in _PARAGRAPH:
             if tag == "table":
@@ -482,9 +481,11 @@ class _Render(HTMLParser):
             if self.pre == 0:
                 self.out.append(_PRE_CLOSE + "\n\n")
         elif tag == "a":
-            if self.link is not None and self.link_text:
-                self.out.append(f"[L{self.links[self.link]}]")
-            self.link = None
+            if self.href is not None and self.link_text:
+                link = self._link(self.href)
+                if link is not None:
+                    self.out.append(f"[L{self.links[link]}]")
+            self.href = None
         elif tag == "tr":
             self._trim_row()
         elif tag in _PARAGRAPH:

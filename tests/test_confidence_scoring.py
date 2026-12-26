@@ -443,6 +443,23 @@ class TestTheConsistencyNumerator:
     """#75.1. `len(asserted_by_candidates) / ensemble_n` with no dedupe and
     no clamp, against a list claim_extraction.md never said was bounded."""
 
+    @pytest.mark.parametrize("candidates", [[1, 2], [1, 2, 3], [1, 2, 3, 4]])
+    @pytest.mark.parametrize("severity, warning", [
+        (0.2, None), (1.4, 1.4), ("NaN", "not a number"),
+    ])
+    def test_critic_warning_uses_severity_not_agreement(self, candidates, severity, warning):
+        _, details = _scored(grounding_status="grounded", critic_severity=severity,
+                             asserted_by_candidates=candidates, ensemble_n=3)
+        if warning is None:
+            assert "out_of_range_critic_severity" not in details
+        else:
+            assert details["out_of_range_critic_severity"] == warning
+        assert details["consistency_score"] == min(1.0, round(len(candidates) / 3, 4))
+        if len(candidates) > 3:
+            assert details["consistency_reported"] == round(4 / 3, 4)
+        else:
+            assert "consistency_reported" not in details
+
     def test_a_repeated_candidate_number_does_not_become_a_BONUS(self):
         """Driven before the fix: [1, 2, 3, 3] gave consistency 1.3333, so
         E8's penalty, 0.15 * (1.0 - 1.3333), was NEGATIVE and was

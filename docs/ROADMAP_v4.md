@@ -1,21 +1,34 @@
-# Roadmap v4 — Everything after §150
+# Roadmap v4 — Everything after §152
 
 **Purpose of this document:** the specification and locked decision record for work begun after
 `ROADMAP_v3.md` (owner decision, 2026-12-12: v4 is the record for the 0.4.x line).
 
-**Section numbering continues after v3's last section**, so a `§N` still names one section across
-all four documents, as SS21 set for v3. v3's last section on `main` is §150, and open v4 branches
-drafted §151 to §165 (`claude/prompt-caching` to `claude/forget-memory`, #329 to #347), so this
-branch places plugins at §166 (the owner's choice, 2026-12-15; shifted at merge if needed). Decision ids stay globally unique: the plugin family
-uses `PN1–PN59` (renamed from `PL` on rebase because `ROADMAP_v3.md §130` claimed `PL1–PL7` on
-`main`). `tests/test_docs_consistency.py` reads this file as part of the record beside the other
-three.
+**It lists every open section, and most of them are short.** The sections were drafted on branches of
+their own while v3 was being finished. This file opened with plugins (§166, #287), and the owner
+asked for all of them to be here (2026-12-27): what each is, how far it got and which pull request
+has it. The decisions and their reasons are on that branch until it merges.
 
-**Batch numbers for v4 work are set at merge.** Earlier plugin batches kept their branch batch
-numbers while drafted against v3; final merge numbering is set when v4 branches land.
+**A short entry is replaced by the full section when its pull request is made ready to merge.** Take
+the section from the branch, put it in the short entry's place, under the number it has HERE, and
+write its index row as the other built sections' are. `tests/test_docs_consistency.py` fails while a
+short entry is left for something the tree already has: when the code, AGENTS.md or ARCHITECTURE.md
+cites the section as `ROADMAP_v4` and its number, or when its index row no longer says DRAFT. Name
+the pull request, not the section, to mention work that has not merged.
+
+**Section numbering continues after v3's last section**, so a `§N` still names one section across
+all four documents, as SS21 set for v3. v3 ends at §152, and v4 opens at §153. The first two drafts
+were §151 and §152 until v3 used those numbers for sections that have shipped, so they are §175 and
+§176 here (the owner's choice, 2026-12-27) and on their branches when those are next brought up to
+date. Decision ids stay globally unique: the plugin family uses `PN1–PN59` (renamed from `PL` on
+rebase because `ROADMAP_v3.md §130` claimed `PL1–PL7` on `main`), and each short entry names the
+family its section takes. `tests/test_docs_consistency.py` reads this file as part of the record
+beside the other three.
+
+**v4 work has no batch numbers.** They stopped with #394: a pull request explains itself in
+`docs/devlog/`. The plugin batches named below kept the numbers they had on their branch.
 
 **Relationship to the other roadmaps:** `ROADMAP.md` (§1–§12) and `ROADMAP_v2.md` (§13–§48) are
-fully built, and `ROADMAP_v3.md` is §49–§150. Conventions are unchanged: decisions are locked and
+fully built, and `ROADMAP_v3.md` is §49–§152. Conventions are unchanged: decisions are locked and
 not re-litigated without cause, a built section's decision record is append-only, and a deviation
 is recorded as an owner decision in `DEVLOG.md`.
 
@@ -25,7 +38,163 @@ is recorded as an owner decision in `DEVLOG.md`.
 
 ## Index
 
+- **§153. A tool error says what happened and what to do next** - **(DRAFT, short entry: #331)**
+- **§154. A change to what the model sees or how a run is scored records what it was expected to do** - **(DRAFT, short entry: #334)**
+- **§155. The harness records which skills are used** - **(DRAFT, short entry: #335)**
+- **§156. The agent can propose a skill it learned, and a person approves each one** - **(DRAFT, short entry: #336)**
+- **§157. Study results count the reports that shipped unfinished** - **(DRAFT, short entry: #339)**
+- **§158. A study can hand a run a misleading document and count what reaches the report** - **(DRAFT, short entry: #338)**
+- **§159. A cited paper is checked against the claim that names it** - **(DRAFT, short entry: #340)**
+- **§160. The documents that describe the code are checked against it, and kept short** - **(DRAFT, short entry: #341)**
+- **§161. Near the end of a turn, the model is told how much of its limits is left** - **(DRAFT, short entry: #343)**
+- **§162. The general agent can run with goal-based instructions, picked in config** - **(DRAFT, short entry: #344)**
+- **§163. Three comparisons are planned before anything changes, and each minor release is audited first** - **(DRAFT, short entry: #345)**
+- **§164. A research pass can report a problem with what it was given, and the report links them** - **(DRAFT, short entry: #346)**
+- **§165. A conversation can forget one of its own memories, and a memory can say when it stops applying** - **(DRAFT, short entry: #347)**
 - **§166. Plugins: skills, agents and settings from a reviewed marketplace** - **(NOT BUILT beyond slice 5: the format, the store, `/plugin` and its trust modal BUILT in batch 249, tools in a container per plugin, with locked dependencies, BUILT in batch 250, MCP servers written in Python BUILT in batch 251, and the marketplace's CI and the scanner BUILT in batch 252, and Git URLs BUILT in batch 253, and two reviews' findings fixed in batch 255, and the security round's scanner findings in batch 272 and its format, folder and modal findings in batch 273, and its MCP findings in batch 274, and its CI findings in batch 275, and the five post-rebase security fixes BUILT on branch `codex/plugin-integration`, and what a plugin contacts declared before the first plugin exists (2026-12-25); holding it to that list, and a first plugin, to come)** (the owner asked for plugins that add tools, skills, agents, MCP servers and settings without touching a core file, pulled from this repository's nested `plugins/` folder behind a trust modal, tested only when they change, and kept out of any pull request that touches anything else. A `.plugin` folder is a plugin; its manifest is read by the strictest parser in the tree; everything it adds is prefixed with its name; installs come from one resolved commit with every file checked against git's hash, live outside the install, and stop loading if a file changes; a plugin names each host it contacts, why, and what a call can do there; PN1-PN59)
+- **§167. The benchmark runner** - **(DRAFT, short entry: #333)**
+- **§168. A claim is tested by looking for what would show it false** - **(DRAFT, short entry: #348)**
+- **§169. Each model can have its own tuning profile** - **(DRAFT, short entry: #351)**
+- **§170. A model can be given a worked example and a checklist for each JSON pass** - **(DRAFT, short entry: #352)**
+- **§171. A model can be sent shorter tool descriptions** - **(DRAFT, short entry: #353)**
+- **§172. A fold can keep a digest per stretch, and the model can reopen one** - **(DRAFT, short entry: #354)**
+- **§173. A shell command or a write path that carries outside text asks first** - **(DRAFT, short entry: #355)**
+- **§174. An arXiv paper is read from its HTML, with its licence and at arXiv's own pace** - **(DRAFT, short entry: no pull request yet)**
+- **§175. A Claude request asks for its repeated prefix to be cached** - **(DRAFT, short entry: #329)**
+- **§176. A tool call that failed twice, unchanged, is not run a third time** - **(DRAFT, short entry: #330)**
+
+---
+
+## §153. A tool error says what happened and what to do next
+
+**SHORT ENTRY. The full section is on `claude/tool-error-templates` (#331).** Decisions TE1-TE5.
+Built, on as shipped (`check_tool_arguments`).
+
+A built-in tool's call is checked against the tool's own schema before anyone is asked or anything
+runs: a required argument that is missing, or a value the tool does not list. The harness's own
+errors say which tool, that the call was not made, and what to do next.
+
+---
+
+## §154. A change to what the model sees or how a run is scored records what it was expected to do
+
+**SHORT ENTRY. The full section is on `claude/change-ledger` (#334).** Decisions CL1-CL5. Built.
+`main` has since built a ledger of its own under ROADMAP_v3 §115 (`docs/changes/`,
+`scripts/change_ledger.py`), so compare the two before merging this one.
+
+A change to what the model sees, or to how a run is scored, records what it was expected to do, how
+that would be measured and what was measured, in one JSONL file per change.
+
+---
+
+## §155. The harness records which skills are used
+
+**SHORT ENTRY. The full section is on `claude/skill-usage` (#335).** Decisions SU1-SU6. Built.
+
+Each use of a skill is recorded, by the model or by a person, with its name, time and thread and
+nothing it was used for. `/skill usage` shows the counts and suggests learned skills nobody has used
+for 30 days.
+
+---
+
+## §156. The agent can propose a skill it learned, and a person approves each one
+
+**SHORT ENTRY. The full section is on `claude/skill-creator` (#336).** Decisions SC1-SC8. Built, off
+as shipped (`propose_skills`).
+
+The agent can propose a skill it worked out in a conversation. The harness checks the proposal
+first, a person approves each one from its whole text, and it can only create a skill, never change
+one.
+
+---
+
+## §157. Study results count the reports that shipped unfinished
+
+**SHORT ENTRY. The full section is on `claude/unfinished-count` (#339).** Decisions UR1-UR5. Built.
+
+A study's results count the reports that shipped with a coverage gap open, or with more than a tenth
+of their factual claims unverified, and give each reason its own count.
+
+---
+
+## §158. A study can hand a run a misleading document and count what reaches the report
+
+**SHORT ENTRY. The full section is on `claude/misleading-sources` (#338).** Decisions MS1-MS8.
+Built.
+
+A study's case can hand the run a document with a false claim in it, at the start or after the
+draft, and the results count how many claims cite it and how high a tier they reach.
+
+---
+
+## §159. A cited paper is checked against the claim that names it
+
+**SHORT ENTRY. The full section is on `claude/citation-checks` (#340).** Decisions CC1-CC8. Built.
+It runs while `scholar_lookup` is on.
+
+A paper a claim cites is looked up: whether its identifier has a record, and whether the authors and
+the year the claim names are that paper's. It only flags, and no score or tier moves.
+
+---
+
+## §160. The documents that describe the code are checked against it, and kept short
+
+**SHORT ENTRY. The full section is on `claude/doc-staleness` (#341).** Decisions DS1-DS8. Built.
+
+Every path, command, flag and code name in the living documents has to exist, each document has a
+size ceiling, and AGENTS.md and ARCHITECTURE.md were trimmed of the batch history the DEVLOG holds.
+
+---
+
+## §161. Near the end of a turn, the model is told how much of its limits is left
+
+**SHORT ENTRY. The full section is on `claude/budget-signal` (#343).** Decisions LS1-LS4. Built, off
+as shipped (`show_limits_to_model`).
+
+In the last quarter of a turn's steps or of its spend cap, the newest tool result tells the model
+how much is left. The caps end the turn where they did.
+
+---
+
+## §162. The general agent can run with goal-based instructions, picked in config
+
+**SHORT ENTRY. The full section is on `claude/general-goals` (#344).** Decisions GG1-GG4. Built,
+with the default unchanged (`general_agent_instructions: process`).
+
+The harness's `general` agent has a second set of instructions that states the goal and the limits
+and leaves the steps to the model. §163 plans the comparison.
+
+---
+
+## §163. Three comparisons are planned before anything changes, and each minor release is audited first
+
+**SHORT ENTRY. The full section is on `claude/study-plans` (#345).** Decisions SP1-SP4. Written:
+plans, and one line in AGENTS.md. No code.
+
+Two things are measured before anything changes: the pipeline against a single pass with one
+completion check, and the math tools against the shell. §162's two wordings are compared once §167
+is in, and the prompts and the harness are audited before each minor version.
+
+---
+
+## §164. A research pass can report a problem with what it was given, and the report links them
+
+**SHORT ENTRY. The full section is on `claude/report-problem` (#346).** Decisions PB1-PB5. Built,
+off as shipped (`report_problems`).
+
+A research pass can say that something it was given is wrong, such as a source it cannot reach or
+instructions that contradict each other. The run keeps each one in `problems.md`, linked from the
+first line of the report.
+
+---
+
+## §165. A conversation can forget one of its own memories, and a memory can say when it stops applying
+
+**SHORT ENTRY. The full section is on `claude/forget-memory` (#347).** Decisions FM1-FM5. Built, off
+as shipped (`forget_memories`).
+
+The model can ask to forget one memory, named by a label the harness gives it, and a person approves
+each one. A memory can also carry a note on when it stops applying.
 
 ---
 
@@ -659,3 +828,107 @@ attribute layout is the kernel's own.
 - **The SDK-written server ran by hand,** in a container and on WSL, not in CI: a 28-package lock
   is a network build the offline suite cannot do. The suite's server is standard library over
   the same protocol, and the `integration` job runs it in a container.
+
+---
+
+## §167. The benchmark runner
+
+**SHORT ENTRY. The full section is on `bench-runner` (#333).** Decisions BR1-BR14. Built. Chat mode
+first; research mode is later work.
+
+`bench/` runs the harness on open agent benchmarks through Harbor, in containers, from a commit
+pushed to GitHub, and compares two runs task by task. It is a separate tool with an environment of
+its own.
+
+---
+
+## §168. A claim is tested by looking for what would show it false
+
+**SHORT ENTRY. The full section is on `claude/falsification-pass` (#348).** Decisions FP1-FP5.
+Built, off as shipped (`falsification_pass`). It was proposed as §114 of the researcher feedback.
+
+A pass after the critique names what would show each claim false and looks for it. A claim goes back
+for revision only when the evidence is found and its quote is verified, and nothing is deducted.
+
+---
+
+## §169. Each model can have its own tuning profile
+
+**SHORT ENTRY. The full section is on `claude/model-profiles` (#351).** Decisions MP1-MP6. Built.
+Nothing changes until a profile is set.
+
+A few performance settings can be kept per provider and model, in the user's own folder, and set
+with `/profile`. A fixed list in code says which, and no security setting is on it.
+
+---
+
+## §170. A model can be given a worked example and a checklist for each JSON pass
+
+**SHORT ENTRY. The full section is on `claude/pass-examples` (#352).** Decisions PX1-PX5. Built,
+only for a model whose §169 profile asks for it.
+
+Each research pass that answers in JSON can be sent with one worked example and a short checklist,
+for a model that gets the shape wrong without them.
+
+---
+
+## §171. A model can be sent shorter tool descriptions
+
+**SHORT ENTRY. The full section is on `claude/tool-shaping` (#353).** Decisions TD1-TD5. Built, only
+for a model whose §169 profile asks for it.
+
+A model can be sent the first paragraph of each tool's description and the first sentence of each
+parameter's. Notes on approval, cost and where a command runs are always kept.
+
+---
+
+## §172. A fold can keep a digest per stretch, and the model can reopen one
+
+**SHORT ENTRY. The full section is on `claude/fold-digests` (#354).** Decisions FD1-FD6. Built, off
+as shipped (`compaction_fold_digests`).
+
+A fold keeps a short digest of each stretch it folds, under an id, and a read-only `unfold` tool
+gives the model that stretch back from the archive.
+
+---
+
+## §173. A shell command or a write path that carries outside text asks first
+
+**SHORT ENTRY. The full section is on `claude/outside-text` (#355).** Decisions OT1-OT6. Built, on
+as shipped (`outside_text_check`).
+
+A shell command or a write path that carries text copied from a fetched page, a search result or an
+MCP server asks first, and the prompt names where the text came from. It only ever adds a question.
+
+---
+
+## §174. An arXiv paper is read from its HTML, with its licence and at arXiv's own pace
+
+**SHORT ENTRY. The full section is on `claude/arxiv-papers` (no pull request yet).** Decisions
+AH1-AH8. Planned, not built. The two changes to `main` it waited for, ROADMAP_v3 §106's SO9 and
+§92's PT11 and PT12, are in.
+
+A full arXiv paper is read from its HTML page, with the PDF where there is none, its licence is
+shown beside the source, and arXiv's pages are asked for at the pace its robots.txt gives.
+
+---
+
+## §175. A Claude request asks for its repeated prefix to be cached
+
+**SHORT ENTRY. The full section is on `claude/prompt-caching` (#329).** It is §151 there, a number
+ROADMAP_v3 has since used, so its citations become §175. Decisions PC1-PC4. Built, on as shipped
+(`prompt_cache: 5m`).
+
+A request to Claude marks its repeated prefix, the tools, the system prompt and the conversation so
+far, so that each step of a tool loop reads it from Anthropic's cache at a tenth of the input price.
+
+---
+
+## §176. A tool call that failed twice, unchanged, is not run a third time
+
+**SHORT ENTRY. The full section is on `claude/repeat-detector` (#330).** It is §152 there, a number
+ROADMAP_v3 has since used, so its citations become §176. Decisions RF1-RF4. Built, off as shipped
+(`refuse_repeated_failures`).
+
+A tool call that has failed twice in a turn with the same arguments is answered by the loop the
+third time, with nobody asked and nothing run. Any call that succeeds clears the count.
