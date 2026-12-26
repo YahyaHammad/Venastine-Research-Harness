@@ -1332,11 +1332,12 @@ class TestDiscovery:
         `startswith(".")` are two mutations, so they get two tests."""
         secrets = project / ".secretstuff"
         secrets.mkdir()
-        (secrets / "notes.md").write_text("# private\n", encoding="utf-8")
+        heading = "Hidden project notes"
+        (secrets / "notes.md").write_text(f"# {heading}\n", encoding="utf-8")
 
         text = manifest.build_manifest(str(project))
         assert ".secretstuff" not in text
-        assert "private" not in text
+        assert heading not in text
 
     def test_a_directory_that_should_be_walked_still_is(self, project):
         """The control. A prune that pruned everything would satisfy both
