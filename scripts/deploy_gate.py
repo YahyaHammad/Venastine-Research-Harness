@@ -45,9 +45,11 @@ THE VERDICTS, in the order they are decided:
   * deploy -- none of the above.
 
 A STRANDED WAIT IS ASKED AGAIN, NOT ENDED (batch 211, the owner's choice).
-Pushing a release tag re-runs CI on `main`'s tip, and those runs count: the
-rule is every check on the commit. But deploy-demo.yml wakes only for runs
-on `main`, so the last of those found the tag's runs still going, said
+Pushing a release tag runs publish.yml on `main`'s tip, and that run counts:
+the rule is every check on the commit. (A tag re-ran every CI workflow too,
+until they were limited to pull requests and `main`.) But deploy-demo.yml
+wakes only for runs on `main`, so the last of those found the tag's still
+going, said
 WAIT, and ended, and nothing woke the deploy again. No release commit
 deployed: all seven runs for 4a08b96 (v0.3.3) ended in WAIT. With
 `--linger SECONDS` the gate asks again every LINGER_POLL_S while the wait
@@ -91,7 +93,7 @@ IGNORED_EVENTS = frozenset({"dynamic"})
 # deploy. Medium and low security alerts, and quality notes, which carry no
 # security severity at all, are triaged rather than gated.
 BLOCKING_SEVERITIES = frozenset({"critical", "high"})
-# How often a stranded wait asks again. A release tag's CI finished within
+# How often a stranded wait asks again. A release tag's runs finished within
 # two minutes of main's on 4a08b96; deploy-demo.yml gives it twenty.
 LINGER_POLL_S = 30
 # Seams for the tests, which must not wait in real time.

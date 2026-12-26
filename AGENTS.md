@@ -427,8 +427,12 @@ push to `main` in this repository, because a `workflow_run` job's `github.ref` i
 branch and an environment's branch rule therefore cannot. And event values reach a script through
 `env:`, never pasted into `run:`. pip-audit runs on a push to main for this (batch 169), and codeql
 and pip-audit key their concurrency on the event too, so a schedule cannot cancel the push run the
-gate waits for. **A release tag's runs wake nothing** (batch 211): pushing `vX.Y.Z` re-runs CI on
-main's tip, the gate counts those runs, and `workflow_run` wakes the deploy for runs on `main` only,
+gate waits for. **CI runs on pull requests and on `main`, never on
+a branch push alone**: with both triggers every job of a pull request ran twice. A branch has no
+checks until it has a pull request, a draft included, and one that conflicts with `main` has none
+until the conflict is resolved, because GitHub starts no `pull_request` run for it.
+**A release tag's run wakes nothing** (batch 211): pushing `vX.Y.Z` runs `publish.yml` on
+main's tip, the gate counts that run, and `workflow_run` wakes the deploy for runs on `main` only,
 so until then no release commit deployed. A wait whose every unfinished run is one that cannot wake
 the deploy is *stranded*, and `--linger 1200` keeps that gate asking every 30 s; the gate job's
 timeout must outlive the linger, and a test holds the two together. **ModelScope is deployed by the owner** with the same script and the same gate
@@ -3780,7 +3784,7 @@ All tests run offline: zero network, zero real API keys. The **root** `conftest.
 ### Before calling a change done
 
 - Did you run (or `py_compile`) every file you touched, and run `pytest`?
-- Did you run `ruff check .`, bandit with the CI job's own flags, and `gitleaks detect --source . --no-git -c .github/gitleaks.toml`? None of the three runs under `pytest` and all three gate every push, so a batch that skips them arrives red — which is how the push carrying batch 94 landed six lint errors and two new bandit findings, every one of them mechanical.
+- Did you run `ruff check .`, bandit with the CI job's own flags, and `gitleaks detect --source . --no-git -c .github/gitleaks.toml`? None of the three runs under `pytest` and all three gate every pull request, so a batch that skips them arrives red — which is how the push carrying batch 94 landed six lint errors and two new bandit findings, every one of them mechanical.
 - **The bandit baseline is in LINUX path form, so locally every entry misses and every baselined issue reads as new.** It is generated in CI, where filenames are `./x.py`; bandit on Windows reports `.\x.py`. Rewrite a THROWAWAY copy, changing only the leading `./`, and run against that — **never regenerate the committed file**, which would relocate the baseline onto one machine's paths and make CI the thing that disagrees. The regeneration command in `.github/workflows/bandit.yml` is for CI, not for a developer box. Second trap in the same command: piping bandit to `tail` makes `$?` TAIL's exit code, so a run with new findings reads as green — capture the output and read bandit's own status.
 - **Gitleaks is the one that can sit red for weeks, so run it even when the batch touched no production code.** Lint and bandit are caught the same day because something else usually runs them; gitleaks fires only `on: push`, so a branch held locally banks the surprise for as long as it stays there. `tests/test_session_tools.py`'s `SECRET` fixture was added 2026-09-17 and first went red 2026-10-01, twenty commits and several batches later (batch 115). **A new fake credential in a tracked test needs its fingerprint in `.gitleaksignore`; a real one needs rotation, never a fingerprint.** Scan a clean export rather than the worktree — `git archive HEAD` into a temp dir — or local untracked residue answers for CI, which checks out tracked files only. **`cd` into that export and scan `.`**: a `.gitleaksignore` fingerprint is `file:rule:line`, so an ABSOLUTE `--source` makes every one of them unmatchable and a clean tree reports all of its own deliberate test credentials as leaks (measured in batch 128: 7 findings absolute, 0 relative, same bytes).
 - Did you grep for every other call site sharing the root cause of what you just fixed?
