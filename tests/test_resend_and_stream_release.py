@@ -469,7 +469,7 @@ def branch(monkeypatch):
 
     monkeypatch.setattr("core.client.load_provider_data", lambda: {})
     monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-        signed_in=True, plan_usage=True, registered=True, expires_at=None))
+        signed_in=True, plan_usage=True, registered=True))
 
     def drive(provider, build, opened):
         return call_model_stream(build(opened), provider, "m",

@@ -313,8 +313,7 @@ def _palette(theme: Theme) -> dict[str, str]:
     return _RESOLVED[key]
 
 
-def _tint(colour: str, background: str,
-          factor: float = DIFF_TINT) -> str | None:
+def _tint(colour: str, background: str) -> str | None:
     """`colour` faded toward `background`, as a hex string -- or None.
 
     Derived from the theme's own slots rather than written down, for
@@ -332,7 +331,7 @@ def _tint(colour: str, background: str,
     """
     if not (colour.startswith("#") and background.startswith("#")):
         return None
-    return Color.parse(colour).blend(Color.parse(background), factor).hex
+    return Color.parse(colour).blend(Color.parse(background), DIFF_TINT).hex
 
 
 # Batch 257. How many colours the terminal can show, by the names Rich's

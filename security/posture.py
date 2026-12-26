@@ -321,18 +321,23 @@ class Posture:
     # ROADMAP_v3 §140 (CD6). How much disk a command may use. Defaulted for
     # the same reason as the line above.
     disk_bounds: DiskBounds = DiskBounds()
+    # Whether a networked command in a Podman container gets this computer's
+    # proxy settings. Frozen with the rest, because it decides what a command
+    # can read; `sandbox._proxy_flags` is what reads it. Defaulted to the
+    # shipped value for the classifier's reason.
+    sandbox_pass_proxy: bool = False
     # ROADMAP_v3 §142 (LE2). "ask" or "refuse": what read, view_image, write
     # and edit do with a path that is inside the workspace as written and
     # outside it once its links are followed. Defaulted to the shipped value
     # for the classifier's reason; `_from_config` always supplies it.
-    file_link_escape: str = "ask"
+    file_link_escape: str = LINK_ESCAPE_ASK
     # ROADMAP_v3 §142 (LE4). Whether every file prompt about a path outside
     # the workspace carries the warning, link or not.
     file_outside_warning: bool = False
     # ROADMAP_v3 §143 (HK2). "ask" or "refuse": what write and edit do with
     # a file git runs on this machine (security/git_hooks.py). Defaulted to
     # the shipped value for the classifier's reason.
-    file_hook_write: str = "ask"
+    file_hook_write: str = HOOK_WRITE_ASK
     allow_host_backend: bool = False
     auto_approve_wsl_commands: bool = False
     allow_unisolated_host_commands: bool = False
@@ -508,6 +513,13 @@ class Posture:
                 "sandbox_min_free_disk_mb is 0 -- a command can fill the "
                 "disk it writes to, this harness's own database's included, "
                 "and nothing stops it before its timeout"))
+        if self.sandbox_pass_proxy:
+            reasons.append((
+                "proxy in sandbox",
+                "sandbox_pass_proxy is on -- under Podman, a sandbox command "
+                "with network access gets this computer's proxy settings, "
+                "and the agent can read them, a user name and password in "
+                "them included"))
         if not self.redact_tool_outputs:
             reasons.append((
                 "no redaction",
@@ -550,6 +562,7 @@ def _from_config() -> Posture:
         shell_classifier=classifier_from_config(),
         container_hardening=hardening_from_config(),
         disk_bounds=disk_bounds_from_config(),
+        sandbox_pass_proxy=bool(config.SANDBOX_PASS_PROXY),
         file_link_escape=str(config.FILE_LINK_ESCAPE),
         file_outside_warning=bool(config.FILE_OUTSIDE_WARNING),
         file_hook_write=str(config.FILE_HOOK_WRITE),

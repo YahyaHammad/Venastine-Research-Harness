@@ -57,6 +57,7 @@ import getpass
 import glob
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -252,6 +253,36 @@ def _token_problem(field: str, value: Any, *, required: bool,
     return ""
 
 
+def _host_problem(value: Any) -> str:
+    """`_token_problem`'s rules, and a host with nothing else in it. `ssh`
+    takes a whole `ssh://` address in the same place, and a port has a field
+    of its own, so a `/`, or a `:` outside an IPv6 address, is a second
+    answer to a question this record already answers."""
+    problem = _token_problem("host", value, required=True, at_sign=False)
+    if problem:
+        return problem
+    if "/" in value:
+        return "its host contains `/`; write the host name or address alone"
+    if ":" in value:
+        bare = value[1:-1] if value[0] == "[" and value[-1] == "]" else value
+        try:
+            ipaddress.IPv6Address(bare)
+        except ValueError:
+            return ("its host contains `:` and is not an IPv6 address; the "
+                    "port has a field of its own")
+    return ""
+
+
+def _user_problem(value: Any) -> str:
+    """`_token_problem`'s rules, and nothing `ssh` reads as the start of an
+    address. A `/` or a `:` alone stays allowed: some login gateways take
+    a user name that names the machine behind them."""
+    problem = _token_problem("user", value, required=False)
+    if not problem and "://" in value:
+        problem = "its user contains `://`, which ssh would read as an address"
+    return problem
+
+
 def _text_problem(field: str, value: Any, *, allow_newline: bool = False,
                   disallow_cmd_meta: bool = False) -> str:
     if not isinstance(value, str):
@@ -293,9 +324,7 @@ def target_from_record(name: Any, record: Any) -> Target:
     if not isinstance(record, dict):
         raise TargetsError("it is not an object")
     host = record.get("host", "")
-    problem = (_token_problem("host", host, required=True, at_sign=False)
-               or _token_problem("user", record.get("user", ""),
-                                 required=False))
+    problem = _host_problem(host) or _user_problem(record.get("user", ""))
     if problem:
         raise TargetsError(problem)
     port = record.get("port", DEFAULT_PORT)
@@ -350,11 +379,11 @@ def field_problem(field: str, value: str) -> str:
     elif field == "host":
         if not value:
             return "A target needs a host."
-        problem = _token_problem("host", value, required=True, at_sign=False)
+        problem = _host_problem(value)
     elif field == "user":
         if not value:
             return "A target needs the user to log in as."
-        problem = _token_problem("user", value, required=False)
+        problem = _user_problem(value)
     elif field == "port":
         if not value.isdigit() or not 1 <= int(value) <= 65535:
             return "The port is a whole number from 1 to 65535."
@@ -571,12 +600,12 @@ def pinned_among(pinned: str, keys: list) -> Optional[bool]:
 def changed_key_warning(pinned: str, keys: list) -> str:
     """The sentence above a list of offered keys when a key is pinned and
     none of them is it, or "" (ST33). Both shells print it."""
-    if pinned_among(pinned, keys) is not False:
+    held = {(k.kind, k.fingerprint) for k in host_keys(pinned)}
+    if not held or any((k.kind, k.fingerprint) in held for k in keys):
         return ""
-    held = "; ".join(f"{kind} {fingerprint}" for kind, fingerprint in
-                     sorted({(k.kind, k.fingerprint)
-                             for k in host_keys(pinned)}))
-    return (f"None of these is the key pinned now ({held}). The server's key "
+    listed = "; ".join(f"{kind} {fingerprint}"
+                       for kind, fingerprint in sorted(held))
+    return (f"None of these is the key pinned now ({listed}). The server's key "
             f"has changed since it was pinned -- a reinstall, or someone in "
             f"the middle -- so check on the server before you pick one.")
 
@@ -960,17 +989,6 @@ def _alias(reader: _ConfigReader, name: str) -> Alias:
                  identity_file=identity, refusal=refusal, notes=tuple(notes))
 
 
-def resolve_alias(name: str, path: Optional[str] = None,
-                  texts: Optional[dict] = None) -> Alias:
-    """What `ssh NAME` would connect to, read from *path* (`~/.ssh/config`)
-    by ssh's rules (ST6). `OSError` when the file cannot be read."""
-    path = path or ssh_config_path()
-    reader = _ConfigReader(name, os.path.dirname(path),
-                           {} if texts is None else texts)
-    reader.read(path)
-    return _alias(reader, name)
-
-
 def config_aliases(path: Optional[str] = None) -> list:
     """An `Alias` for each host the file names in a `Host` line of its own
     -- no wildcard, no `!` -- in file order, `Include`d files too (ST29).
@@ -1140,7 +1158,9 @@ def _writable(store: Store) -> None:
 def _write(store: Store, data: dict) -> None:
     data["version"] = STORE_VERSION
     try:
-        write_json_atomic(store.path, data, sort_keys=True,
+        # 0600, as the stores beside it: the record says which host a saved
+        # secret is sent to, so only its owner may read or change it.
+        write_json_atomic(store.path, data, mode=0o600, sort_keys=True,
                           trailing_newline=True)
     except OSError as exc:
         raise TargetsError(f"{store.path} could not be written ({exc})") from exc
@@ -1480,8 +1500,8 @@ def save_form(answer: dict, old: Optional[str], stored) -> Target:
 
     The secrets store must already be open when `secret_plan` touches it:
     each shell asks for the master passphrase in its own way first.
-    Raises `FormRefused` when there is no stored login password for sudo
-    to copy, and `TargetsError` with the sentence when the secrets store or
+    Raises `FormRefused` when it is not, or when there is no stored login
+    password for sudo to copy, and `TargetsError` with the sentence when the secrets store or
     the targets file refuses the write. A refused secrets write saves
     nothing.
 
@@ -1498,6 +1518,12 @@ def save_form(answer: dict, old: Optional[str], stored) -> Target:
     new = target.name
     values, copies, remove = secret_plan(answer, old, new, stored)
     flags = stored
+    if not secrets.is_unlocked() and (
+            values or (secrets.exists() and (copies or remove))):
+        # Saved anyway, the record would be written without them: a typed
+        # secret dropped, or one left under a name no target has.
+        raise FormRefused("The secrets store is locked, and this save "
+                          "changes what it holds.")
     if secrets.is_unlocked():
         try:
             held = set(secrets.names())
@@ -1595,10 +1621,15 @@ def delete_question(name: str) -> tuple:
 def delete_with_secrets(name: str) -> int:
     """Delete *name* and, with the secrets store open, its entries in the
     same step (ST20). Returns how many secrets went. Raises `TargetsError`
-    with the sentence; a refused secrets write deletes nothing."""
+    with the sentence; a refused secrets write deletes nothing, and nor does
+    a locked store that may hold one of them."""
     from security import secrets
 
     removed = []
+    if (not secrets.is_unlocked() and secrets.exists()
+            and delete_question(name)[1]):
+        raise TargetsError(f"`{name}` was not deleted: the secrets store is "
+                           f"locked, and it may hold its secrets.")
     if secrets.is_unlocked():
         ours = {secret_name(name, suffix) for suffix in SECRET_SUFFIXES}
         try:

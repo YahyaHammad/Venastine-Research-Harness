@@ -696,7 +696,6 @@ class TestASession:
         }).encode()
         assert await owner._on_meta(sock_owner, start_owner) is False
         assert sup.downloads["shared-key"].session is owner
-        assert sup.downloads["shared-key"].open_method == "download"
 
         # Another session cannot hijack or overwrite an existing download key.
         start_other = json.dumps({
@@ -747,7 +746,6 @@ class TestASession:
             entry = sup.downloads[key]
             assert entry.mime_type == want_mime
             assert entry.encoding == want_enc
-            assert entry.open_method == "download"
 
 
 class TestStaleSessionsAreSwept:
@@ -759,15 +757,13 @@ class TestStaleSessionsAreSwept:
         stale = root / f"{supervisor.SESSION_PREFIX}abc"
         (stale / "home").mkdir(parents=True)
         (stale / "home" / "app.db").write_text("x", encoding="utf-8")
-        kept = root / f"{supervisor.SESSION_PREFIX}kept"
-        kept.mkdir()
         a_file = root / f"{supervisor.SESSION_PREFIX}file"
         a_file.write_text("x", encoding="utf-8")
         state = root / "venastine-state"
         state.mkdir()
-        assert supervisor.sweep_stale_sessions(root, keep=kept) == 1
+        assert supervisor.sweep_stale_sessions(root) == 1
         assert not stale.exists()
-        assert kept.is_dir() and a_file.is_file() and state.is_dir()
+        assert a_file.is_file() and state.is_dir()
 
     def test_a_link_is_never_followed(self, tmp_path):
         root = tmp_path / "tmp"
@@ -834,7 +830,7 @@ class TestWhoMayOpenASession:
         assert bridge.origin_allowed({"origin": "https://demo.hf.space"})
         assert bridge.origin_allowed({"origin": "http://localhost:7860",
                                       "host": "localhost:7860"})
-        # Spoofed X-Forwarded-Host must not widen the allowed origin set by default.
+        # Spoofed X-Forwarded-Host must not widen the allowed origin set.
         assert not bridge.origin_allowed({
             "origin": "https://evil.example",
             "host": "demo.hf.space",
@@ -843,13 +839,6 @@ class TestWhoMayOpenASession:
         assert not bridge.origin_allowed({
             "origin": "javascript://demo.hf.space",
             "host": "demo.hf.space",
-        })
-        # Explicit opt-in still permits trusted-proxy deployments to use X-Forwarded-Host.
-        opt_in = web.Bridge(bridge.supervisor, trust_forwarded_host=True)
-        assert opt_in.origin_allowed({
-            "origin": "https://proxy.example",
-            "host": "127.0.0.1:7860",
-            "x-forwarded-host": "proxy.example",
         })
 
     def test_a_ticket_opens_once_and_not_late(self, tmp_path, monkeypatch):
@@ -871,7 +860,8 @@ class TestTheSingleUserGate:
     @pytest.mark.parametrize("answer, allowed", [
         ((200, f"<p>{single_user.HEALTH_MARKER}</p>"), False),
         ((302, ""), False),
-        ((404, "Not found"), True),
+        ((404, "Not found"), False),
+        ((401, ""), True),
         ((403, '{"Message":"Unauthorized, please login"}'), True),
         ((200, "a sign-in page"), False),
     ])
@@ -883,13 +873,49 @@ class TestTheSingleUserGate:
     def test_only_privacy_responses_allow_single_user_mode(self):
         """An error, startup page or unknown reply is not a privacy check.
         Check the whole HTTP status range beside the accepted controls."""
-        private = {401, 403, 404}
-        for status in range(100, 600):
-            gate = single_user.ReachabilityGate(
-                "https://x.hf.space", get=lambda url, s=status: (s, ""))
-            assert gate.allowed() is (status in private), status
-            if status not in private:
-                assert f"HTTP {status}" in gate.reason
+        for own_space, private in ((False, {401, 403}), (True, {401, 403, 404})):
+            for status in range(100, 600):
+                gate = single_user.ReachabilityGate(
+                    "https://x.hf.space", not_found_is_private=own_space,
+                    get=lambda url, s=status: (s, ""))
+                assert gate.allowed() is (status in private), status
+                if status not in private:
+                    assert f"HTTP {status}" in gate.reason
+
+    @pytest.mark.parametrize("env, counts", [
+        ({"SPACE_HOST": "me-app.hf.space"}, True),
+        ({"SPACE_HOST": "me-app.hf.space",
+          "VENASTINE_PUBLIC_URL": "https://ME-app.hf.space/"}, True),
+        ({"SPACE_HOST": "me-app.hf.space",
+          "VENASTINE_PUBLIC_URL": "https://me-ap.hf.space"}, False),
+        ({"VENASTINE_PUBLIC_URL": "https://me-app.hf.space"}, False),
+        ({"SPACE_HOST": "me-app.hf.space",
+          "VENASTINE_PUBLIC_URL": "https://[bad"}, False),
+        ({}, False)])
+    def test_not_found_is_private_only_at_the_platforms_own_address(
+            self, env, counts):
+        """A wrong address answers 404 as surely as a private Space does."""
+        assert single_user.not_found_is_private(
+            single_user.public_url(env), env) is counts
+
+    def test_the_answer_from_before_the_app_listens_is_not_kept(
+            self, tmp_path, monkeypatch):
+        """At start there is nothing behind the address yet. The first
+        visitor's question is asked of the running app."""
+        answers = [(404, ""), (200, single_user.HEALTH_MARKER)]
+        monkeypatch.setattr(single_user.ReachabilityGate.__init__,
+                            "__kwdefaults__", dict(
+                                single_user.ReachabilityGate.__init__.__kwdefaults__,
+                                get=lambda url: answers.pop(0)))
+        monkeypatch.setattr(web.single_user, "unlock_config", lambda: [])
+        monkeypatch.setattr(web.Bridge.__init__, "__kwdefaults__", dict(
+            web.Bridge.__init__.__kwdefaults__, unlock=lambda: []))
+        bridge = web.build_bridge(
+            env={"VENASTINE_SINGLE_USER": "1", "SPACE_HOST": "x.hf.space",
+                 "VENASTINE_STATE_DIR": str(tmp_path / "state")},
+            root=tmp_path)
+        assert len(answers) == 1
+        assert "answers anyone" in bridge.refusal()
 
     def test_a_redirect_is_not_privacy(self):
         """Batch 194, measured: Hugging Face answers plain http with a 301
@@ -920,6 +946,7 @@ class TestTheSingleUserGate:
             return answer[0]
 
         gate = single_user.ReachabilityGate("https://x.hf.space", get=get,
+                                            not_found_is_private=True,
                                             clock=lambda: now[0])
         assert not gate.allowed()
         answer[0] = (404, "Not found")
@@ -1169,15 +1196,13 @@ class TestTheRoutes:
         async def _noop_send_meta(_payload):
             return None
         session.send_meta = _noop_send_meta
-        # Even a Download entry carrying open_method="browser", active HTML/SVG
-        # MIME type, or CR/LF header injection must be served as a sandboxed
-        # attachment with application/octet-stream.
+        # Active HTML/SVG MIME type or CR/LF header injection must be served
+        # as a sandboxed attachment with application/octet-stream.
         html_entry = supervisor.Download(
             session=session,
             name='evil"\r\nX-Split: 1.html',
             mime_type="text/html",
             encoding="utf-8\r\nSet-Cookie: bad=1",
-            open_method="browser",
         )
         html_entry.chunks.put_nowait(b"<script>alert(1)</script>")
         html_entry.chunks.put_nowait(b"")
@@ -1188,7 +1213,6 @@ class TestTheRoutes:
             name="pic.svg",
             mime_type="image/svg+xml",
             encoding="utf-8",
-            open_method="browser",
         )
         svg_entry.chunks.put_nowait(b"<svg onload=alert(1)/>")
         svg_entry.chunks.put_nowait(b"")
@@ -1199,7 +1223,6 @@ class TestTheRoutes:
             name="report.txt",
             mime_type="text/plain",
             encoding="utf-8",
-            open_method="download",
         )
         txt_entry.chunks.put_nowait(b"hello")
         txt_entry.chunks.put_nowait(b"")
@@ -1287,7 +1310,8 @@ class TestTheRoutes:
 
     @pytest.mark.parametrize("answer, status", [
         ((200, single_user.HEALTH_MARKER), 403),
-        ((404, ""), 200),
+        ((404, ""), 403),
+        ((403, ""), 200),
     ])
     def test_single_user_on_a_public_deployment_is_refused(self, tmp_path,
                                                            answer, status):
@@ -1301,7 +1325,7 @@ class TestTheRoutes:
             client.get("/terminal")
         assert first.status_code == status
         if status == 403:
-            assert "answers anyone" in first.text
+            assert "asked to run privately" in first.text
             assert unlocked == []
         else:
             assert unlocked == [1], "config.yaml is unlocked once, not per tab"
@@ -1500,7 +1524,6 @@ def _flow(*answers, site=sign_in.MODELSCOPE, path=None):
     return ModelScopeSignIn(site, "client-1", MS_SECRET,
                             f"http://testserver{path or site.callback_path}",
                             endpoints=_endpoints(site.origin),
-                            studio_app=path is not None,
                             post=transport), transport
 
 
@@ -1793,8 +1816,14 @@ class TestTheModelScopeCallback:
         with self._client(bridge) as client:
             csp = client.get(sign_in.MODELSCOPE.callback_path).headers[
                 "content-security-policy"]
+            pages = [client.get(path) for path in ("/", "/terminal")]
         assert csp.endswith(f"frame-ancestors {framed_by}")
         assert "default-src 'none'" in csp and "form-action 'none'" in csp
+        for page in pages:
+            assert page.status_code == 200
+            assert page.headers["content-security-policy"] == \
+                f"frame-ancestors {framed_by}"
+            assert page.headers["cache-control"] == "no-store"
 
     def test_the_callbacks_from_one_address_are_limited(self, tmp_path):
         bridge = web.Bridge(_supervisor(tmp_path))
@@ -1921,7 +1950,7 @@ class TestWhatTheBridgeOffers:
         bridge = web.build_bridge(env=env, root=tmp_path, sign_in_secrets={
             sign_in.STUDIO_SECRET_ENV: MS_SECRET})
         flow = bridge.supervisor.sign_ins["modelscope"]
-        assert flow.studio_app is True
+        assert flow.callback_path == sign_in.STUDIO_CALLBACK_PATH
         assert flow.redirect_uri == "https://owner-demo.ms.fun/auth/callback"
         assert "owner-demo.ms.fun" in bridge.allowed_hosts
         assert documents == [

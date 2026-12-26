@@ -32,7 +32,7 @@ fails the suite until this file says so.
 
 > **Transitive dependencies.** These tables are not a full resolved inventory.
 > For example, HTTP clients bring certifi (MPL-2.0), hosted installs bring tqdm
-> (MPL-2.0 AND MIT) and Gradio brings orjson (MPL-2.0 AND (Apache-2.0 OR MIT)).
+> (MPL-2.0 AND MIT) and Gradio brings meteorjson (MPL-2.0 AND (Apache-2.0 OR MIT)).
 > `httpx2` (BSD-3-Clause) and SQLAlchemy (MIT) are imported directly by the
 > harness but supplied transitively by the SDKs/MCP and SQLModel, respectively.
 > Versions selected by ranges can change; use the exact installed artifacts
@@ -51,16 +51,16 @@ fails the suite until this file says so.
 | sympy | `==1.14.0` | BSD-3-Clause | Yes | https://pypi.org/project/sympy/ |
 | sqlmodel | `==0.0.48` | MIT | Yes | https://pypi.org/project/sqlmodel/ |
 | python-dotenv | `==1.2.4` | BSD-3-Clause | Yes | https://pypi.org/project/python-dotenv/ |
-| pyyaml | `==6.0.3` | MIT | Yes | https://pypi.org/project/PyYAML/ |
+| pyyaml | `==6.0.5` | MIT | Yes | https://pypi.org/project/PyYAML/ |
 | ruamel.yaml | `==0.19.1` | MIT | Yes | https://pypi.org/project/ruamel.yaml/ |
 | textual | `==8.2.8` | MIT | Yes | https://pypi.org/project/textual/ |
 | rich | `>=15.0.0,<16` | MIT | Yes | https://pypi.org/project/rich/ |
 | mcp | `==2.3.0` | MIT | Yes | https://pypi.org/project/mcp/ |
-| google-re2 | `==1.1.20251105` | BSD-3-Clause | Yes | https://pypi.org/project/google-re2/ |
+| google-re2 | `==1.1.20261208` | BSD-3-Clause | Yes | https://pypi.org/project/google-re2/ |
 | cryptography | `>=50.0.2,<52` | Apache-2.0 OR BSD-3-Clause | Yes | https://pypi.org/project/cryptography/ |
 | PyJWT | `>=2.15.1,<3` | MIT | Yes | https://pypi.org/project/PyJWT/ |
 | defusedxml | `==0.7.1` | PSF-2.0 | Yes | https://pypi.org/project/defusedxml/ |
-| pypdf | `==6.21.4` | BSD-3-Clause | Yes | https://pypi.org/project/pypdf/ |
+| pypdf | `==7.4.2` | BSD-3-Clause | Yes | https://pypi.org/project/pypdf/ |
 | keyring | `==25.7.0` | MIT | Yes | https://pypi.org/project/keyring/ |
 
 `google-re2` and `cryptography` ship compiled native code. RE2's wheels
@@ -127,7 +127,7 @@ packages on the server and sending their assets to browsers are distinct paths.
 | textual-serve | `==1.1.3` | MIT | Yes | `deploy/hosted/requirements.txt`; its browser assets only, its server never runs |
 | uv | `==0.13.4` | MIT OR Apache-2.0 | Yes | `deploy/hosted/requirements.txt`; builds the session environment |
 | websockets | `==17.3` | BSD-3-Clause | Yes | `deploy/hosted/requirements.txt`; the websocket upgrade every session is |
-| gradio | `==6.32.0` | Apache-2.0 | Yes | installed by the Space at the README's `sdk_version`; in the Studio's `bridge.lock` |
+| gradio | `==6.33.1` | Apache-2.0 | Yes | installed by the Space at the README's `sdk_version`; in the Studio's `bridge.lock` |
 | spaces | `==0.51.3` | Apache-2.0 | Yes | installed by the Space itself; in the Studio's `bridge.lock` |
 
 ### Browser assets

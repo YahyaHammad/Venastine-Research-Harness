@@ -82,7 +82,7 @@ import math
 import re
 from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import config
 from core import provider_errors
@@ -364,7 +364,6 @@ class ScholarLookup:
         self.failed_reason = None
         self.calls = 0
         self._fetch = fetch or self._http_get
-        self._cohorts: dict = {}
         # §107 (OA1). Resolved at the first request, not here: the
         # pipeline builds one of these for every run, lookup on or off.
         # "keyed", "keyless" or "withheld" once resolved.
@@ -450,6 +449,10 @@ class ScholarLookup:
         """Cached, and answered by status (§107). None when there is no
         answer; `failed_reason` is set only when the lookups are over."""
         if not self.usable:
+            return None
+        if {".", ".."} & set(unquote(path).split("/")):
+            # A DOI from a page's address is part of `path`, and the client
+            # would resolve these to another record's address.
             return None
         key = f"{path}|{sorted(params.items())}"
         hit = _cache.get(key)
@@ -642,19 +645,17 @@ class ScholarLookup:
                     found[key] = row
         return found
 
-    def citers(self, work, select: str, limit: int | None = None):
-        """(rows, total): up to `limit` (PAGE_LIMIT when None) of the works
-        that cite `work`, the most cited first, and how many there are in
-        all. ([], None) with no answer. One request: a second, newest-first
-        list was measured and added nothing to the best twenty of three
-        seeds."""
+    def citers(self, work, select: str):
+        """(rows, total): up to PAGE_LIMIT of the works that cite `work`,
+        the most cited first, and how many there are in all. ([], None) with
+        no answer. One request: a second, newest-first list was measured and
+        added nothing to the best twenty of three seeds."""
         key = openalex_id(work)
         if not key or not self.usable:
             return [], None
-        limit = PAGE_LIMIT if limit is None else limit
         payload = self._get("works", {
             "filter": f"cites:{key}", "sort": "cited_by_count:desc",
-            "per_page": max(1, min(int(limit), PAGE_LIMIT)), "select": select})
+            "per_page": PAGE_LIMIT, "select": select})
         total = _obj(_obj(payload).get("meta")).get("count")
         return _results(payload), (total if isinstance(total, int)
                                    and not isinstance(total, bool) else None)

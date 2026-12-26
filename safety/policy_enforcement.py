@@ -150,25 +150,40 @@ def is_url_permitted(url: str, resolve: bool = True) -> str | None:
     model is shown a URL that fetch_url will refuse anyway". The caller
     that actually opens a socket always resolves.
 
-    KNOWN LIMITATION -- DNS rebinding. When we resolve, httpx then
-    resolves again independently, so a host whose records change between
-    this check and the connect can still be reached. Closing it means
-    connecting to the pinned IP and passing the original host in a
-    `Host:` header, which on HTTPS fights SNI and certificate
-    verification -- a subtly wrong implementation there is a worse hole
-    than this one. Recorded rather than silently accepted; the attacker
-    needs control of DNS for a host the model was already induced to
-    fetch.
+    A caller that sends the request itself asks `permitted_addresses`,
+    which also says which addresses were checked.
     """
+    return _check(url, resolve)[0]
+
+
+def permitted_addresses(url: str) -> tuple[str | None, tuple[str, ...]]:
+    """`is_url_permitted`'s refusal, and the addresses it looked the host
+    up as, in the resolver's order: `(None, ("93.184.216.34",))`.
+
+    For a caller about to connect (ROADMAP_v3 §148, UP8). Given to
+    `_net_common.stream`, they are what the request connects to, so the
+    address checked is the address used. The HTTP library would otherwise
+    look the name up again, and a record that changed in between would take
+    the request to an address nothing had checked.
+
+    Empty beside a refusal. An address written as one is its own answer, so
+    that two parsers that read the URL's host differently cannot send the
+    request somewhere else either. LIMIT: behind a proxy the proxy does the
+    lookup, and this check then says only what this machine was told.
+    """
+    return _check(url, True)
+
+
+def _check(url: str, resolve: bool) -> tuple[str | None, tuple[str, ...]]:
     if not (url.startswith("http://") or url.startswith("https://")):
-        return "URL must start with http:// or https://"
+        return "URL must start with http:// or https://", ()
 
     if is_domain_blocked(url):
-        return f"Domain is blocked by policy: {url}"
+        return f"Domain is blocked by policy: {url}", ()
 
     host = _hostname(url)
     if not host:
-        return f"URL has no host: {url}"
+        return f"URL has no host: {url}", ()
 
     try:
         literal = ipaddress.ip_address(host)
@@ -191,7 +206,8 @@ def is_url_permitted(url: str, resolve: bool = True) -> str | None:
             # clear, and httpx would only fail on it a moment later --
             # refusing here costs nothing and keeps "unchecked" from
             # ever meaning "allowed".
-            return f"Could not resolve host for policy check: {host} ({e})"
+            return (f"Could not resolve host for policy check: {host} ({e})",
+                    ())
     else:
         addresses = []
 
@@ -201,9 +217,10 @@ def is_url_permitted(url: str, resolve: bool = True) -> str | None:
     for address in addresses:
         if not address.is_global:
             return (f"URL resolves to a non-public address, which this "
-                    f"harness will not fetch: {host} -> {address}")
+                    f"harness will not fetch: {host} -> {address}"), ()
 
-    return None
+    # The resolver repeats an address once per socket type.
+    return None, tuple(dict.fromkeys(str(a) for a in addresses))
 
 
 def _numeric_address(host: str):
@@ -1179,8 +1196,8 @@ _URL_RE = re.compile(
     r"(?<![a-zA-Z0-9+.\-])[0-9+.\-]*([a-zA-Z][a-zA-Z0-9+.\-]*://[^\s\"'<>]+)")
 
 
-def _input_leaf(text: str) -> str:
-    """Refuse a string carrying a credential or a blocked URL."""
+def _check_input_text(text: str, *, check_metadata: bool = False) -> str:
+    """Refuse a string carrying a credential or a blocked (or metadata) URL."""
     for pattern in _SECRET_PATTERNS:
         if pattern.search(text):
             # The matched text is NOT echoed. A refusal reason travels
@@ -1189,10 +1206,22 @@ def _input_leaf(text: str) -> str:
             # credential leaked would leak it three more places.
             raise _PolicyRefusal(
                 "an argument contains what looks like a credential")
-    for url in _URL_RE.findall(text):
+    urls = _URL_RE.findall(text)
+    for url in urls:
         if is_domain_blocked(url):
             raise _PolicyRefusal(f"an argument targets a blocked domain: {url}")
+    if check_metadata:
+        for url in urls:
+            if metadata_target(_hostname(url)):
+                raise _PolicyRefusal(
+                    f"an argument targets a cloud metadata service or a "
+                    f"link-local address: {url}")
     return text
+
+
+def _input_leaf(text: str) -> str:
+    """Refuse a string carrying a credential or a blocked URL."""
+    return _check_input_text(text)
 
 
 #: The longest argument read as a bare host. A host is short; this bounds
@@ -1207,16 +1236,11 @@ def _mcp_input_leaf(text: str) -> str:
     which a tool that takes a host and builds the URL itself is handed. A
     bare NAME is refused only with a dot in it: `metadata` alone is a word
     an argument may well be."""
-    _input_leaf(text)
-    for url in _URL_RE.findall(text):
-        if metadata_target(_hostname(url)):
-            raise _PolicyRefusal(
-                f"an argument targets a cloud metadata service or a "
-                f"link-local address: {url}")
+    _check_input_text(text, check_metadata=True)
     bare = text.strip()
     if (bare and len(bare) <= _BARE_HOST_LIMIT and "://" not in bare
             and not any(ch.isspace() for ch in bare)):
-        host = _bare_host(bare).lower().rstrip(".")
+        host = _bare_host(bare)
         if ((host in METADATA_HOSTS and "." in host)
                 or (host and _metadata_address(host))):
             raise _PolicyRefusal(

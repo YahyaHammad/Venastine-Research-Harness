@@ -441,14 +441,14 @@ class TestAValueTheNewVersionWillNotTake:
         is a lie about the schema, and it hides the honest failure, the
         write, behind a wall of wrong ones."""
         import tempfile
-        real = tempfile.NamedTemporaryFile
+        real = tempfile.mkstemp
 
         def refuse_the_install_directory(*args, **kwargs):
-            if kwargs.get("dir"):
+            if kwargs.get("dir") and kwargs.get("suffix") == ".proposed.yaml":
                 raise OSError(13, "Permission denied")
             return real(*args, **kwargs)
 
-        monkeypatch.setattr(tempfile, "NamedTemporaryFile",
+        monkeypatch.setattr(tempfile, "mkstemp",
                             refuse_the_install_directory)
         report, _ = self._updated(install, {"max_tokens": 31337})
         assert not report.dropped
@@ -722,6 +722,19 @@ class TestAnUpdateCarriesThePreset:
             name for name, _, _ in report.restored]
         assert config_schema.preset_state(after) == \
             config_schema.PresetState(base="hardened")
+
+    def test_a_merge_with_only_filled_keys_is_still_written(
+            self, install, monkeypatch):
+        """The report says the key was set, so the file has to hold it."""
+        _adopted(install)
+        monkeypatch.setattr(config_update, "deviations", lambda *a: {})
+        monkeypatch.setattr(config_update, "preset_fill", lambda *a: (
+            "hardened", {"sandbox_max_file_mb": 1024}))
+        install.bump("0.3.0")
+        report = install.run()
+        assert report.preset_filled == [("sandbox_max_file_mb", 1024)]
+        assert config_schema.read_document(
+            str(install.live))["sandbox_max_file_mb"] == 1024
 
     def test_default_gets_the_shipped_value(self, install):
         report = self._updated(install, "default", "sandbox_max_file_mb")

@@ -62,6 +62,7 @@ from urllib.parse import unquote, urlsplit
 
 import config
 from core.reasoning import workspace_evidence
+from core.reasoning.base import append_section, markdown_link
 from core.reasoning.source_corpus import arxiv_id_from_url, normalize_url
 from safety.policy_enforcement import redact_output_text
 from tools.builtin import _robots
@@ -79,9 +80,8 @@ AFTER_GROUNDING = "Pass 3a"
 
 # How much of one supplied file the harness holds: fetch_url's own window
 # (HELD_CHARS), so a supplied paper is as reachable as a fetched one, a page
-# of fetch_url's size at a time.
+# of fetch_url's size at a time (`read_source.PAGE_CHARS`).
 SUPPLIED_CHARS = 200_000
-PAGE_CHARS = 5000
 # A backstop, not a knob: a folder of a thousand files is not a reply.
 MAX_SUPPLIED_FILES = 50
 
@@ -239,15 +239,6 @@ def record(corpus, claims, asks, supplied) -> dict:
             "supplied": [doc.artifact() for doc in (supplied or {}).values()]}
 
 
-def _link(url: str) -> str:
-    """`url` as Markdown a report can carry: an autolink when it is one,
-    else a code span, so a model-supplied URL cannot break the list."""
-    url = " ".join(str(url).split())
-    if re.fullmatch(r"https?://[^\s<>`]+", url):
-        return f"<{url}>"
-    return f"`{url.replace('`', '')}`"
-
-
 def section(sources) -> str:
     """The report's section, or "" when the run wanted nothing.
 
@@ -265,7 +256,7 @@ def section(sources) -> str:
         lines += [("Claims in this report cite these sources, and the run "
                    "could not read them in full."), ""]
         for s in cited:
-            lines.append(f"- {_link(s['url'])}: {s['reason']}. Cited by "
+            lines.append(f"- {markdown_link(s['url'])}: {s['reason']}. Cited by "
                          f"{', '.join(s['cited_by'])}.")
         if others:
             lines += ["", f"{others} other source{'' if others == 1 else 's'}"
@@ -284,13 +275,7 @@ def section(sources) -> str:
 def with_section(report: str, sources) -> str:
     """`report` with the section after it, once. A resumed run reaches this
     call again with the section already on a stored report."""
-    text = section(sources)
-    if not text:
-        return report
-    body = (report or "").rstrip()
-    if body.endswith(text.rstrip()):
-        return report
-    return f"{body}\n\n{text}" if body else text
+    return append_section(report, section(sources))
 
 
 def summary(sources) -> str | None:
@@ -449,7 +434,7 @@ def scout_report(sources, path: str, run_id) -> str:
     for heading, group in grouped(sources):
         lines.append(f"**{heading}** ({len(group)})")
         lines.append("")
-        lines += [f"- {_link(s['url'])}"
+        lines += [f"- {markdown_link(s['url'])}"
                   + ("" if not_found(s) else f": {s['reason']}")
                   for s in group]
         lines.append("")
@@ -690,10 +675,11 @@ def load_supplied(path: str | None, known: dict) -> tuple[list, list]:
         names = sorted(entry.name for entry in os.scandir(path))
     except OSError:
         return new, skipped
+    added = 0
     for name in names:
         if name.startswith("."):
             continue
-        if len(new) + len(known) >= MAX_SUPPLIED_FILES:
+        if name not in known and len(known) + added >= MAX_SUPPLIED_FILES:
             skipped.append({"name": name, "why": (
                 f"more than {MAX_SUPPLIED_FILES} files were supplied")})
             continue
@@ -713,6 +699,7 @@ def load_supplied(path: str | None, known: dict) -> tuple[list, list]:
         if not clean:
             skipped.append({"name": name, "why": "no text in it"})
             continue
+        added += name not in known
         new.append(Supplied(name=name, text=clean[:SUPPLIED_CHARS],
                             sha256=digest, total=max(total, len(clean)),
                             kind=kind))

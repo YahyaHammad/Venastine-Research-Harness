@@ -156,7 +156,9 @@ jobs:
   # image to prove its .dockerignore, and three run the installers' uv path
   # against the uv the install step pins (ROADMAP_v3 §93). The eighth is
   # Windows-only and runs in compat.yml's Windows job, which is the one
-  # skip allowed here.
+  # skip allowed here. Three more run the Zotero server docs/ZOTERO.md sets
+  # up, fetched from PyPI at its pin, against a stand-in for Zotero
+  # (ROADMAP_v3 §113, WT4).
   integration:
     runs-on: ubuntu-latest
     # The image build pulls python:3.12-slim and installs the bridge lock.
@@ -180,7 +182,7 @@ jobs:
       - name: Provide providers.json
         run: cp providers.json.example providers.json
 
-      # `-n0`: eight tests, one of them an image build, so a worker per core
+      # `-n0`: a few tests, one of them an image build, so a worker per core
       # would idle.
       - name: Run the integration tests
         shell: bash

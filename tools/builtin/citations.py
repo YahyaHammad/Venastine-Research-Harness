@@ -26,7 +26,6 @@ returned -- `core/reasoning/lineage.py` holds the rule for both.
 
 from __future__ import annotations
 
-import logging
 import re
 from datetime import date
 from typing import Literal
@@ -36,8 +35,6 @@ from pydantic import BaseModel, Field
 from core.reasoning import lineage
 from core.reasoning.scholar import ScholarLookup, doi_for, openalex_id
 from tools.builtin._net_common import ThirdPartyText
-
-logger = logging.getLogger(__name__)
 
 #: The most rows one call returns. Twenty is the default, the number the
 #: Lineage stage keeps of each seed's citers.
@@ -94,7 +91,7 @@ def reference_for(text: str) -> str | None:
         return key
     match = _ARXIV_RE.match(text)
     if match:
-        return f"10.48550/arxiv.{match.group(1)}".lower()
+        return f"10.48550/arxiv.{match.group(1)}"
     return doi_for(text)
 
 

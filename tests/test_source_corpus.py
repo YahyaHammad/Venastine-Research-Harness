@@ -146,7 +146,7 @@ class TestIngest:
         corpus = SourceCorpus()
         assert corpus.add("fetch_url", _fetch_url_result(
             "https://final.example/page", "x" * 400)) == 1
-        assert corpus.text_for("https://final.example/page") == "x" * 400
+        assert corpus.get("https://final.example/page").text == "x" * 400
 
     def test_an_arxiv_result_is_keyed_by_a_url_it_never_returned(self):
         """arxiv_search returns `arxiv_id`, never an abs URL -- so the key
@@ -155,7 +155,7 @@ class TestIngest:
         assert corpus.add("arxiv_search", _arxiv_result(
             "2005.14165", "Language Models are Few-Shot Learners",
             "We train GPT-3, an autoregressive language model." * 3)) == 1
-        assert "Few-Shot" in corpus.text_for("https://arxiv.org/abs/2005.14165")
+        assert "Few-Shot" in corpus.get("https://arxiv.org/abs/2005.14165").text
         # And a citation carrying a version still finds it.
         assert corpus.get("https://arxiv.org/abs/2005.14165v2") is not None
 
@@ -167,7 +167,7 @@ class TestIngest:
         corpus.add("arxiv_search", _arxiv_result(
             "2005.14165", "Language Models are Few-Shot Learners",
             "Recent work has demonstrated substantial gains." * 3))
-        text = corpus.text_for("https://arxiv.org/abs/2005.14165")
+        text = corpus.get("https://arxiv.org/abs/2005.14165").text
         assert text.startswith("Language Models are Few-Shot Learners")
         assert "Recent work" in text
 
@@ -177,7 +177,7 @@ class TestIngest:
         corpus = SourceCorpus()
         assert corpus.add("web_search", _web_search_result(
             "https://e.com/p", "Title", "s" * 120)) == 1
-        assert len(corpus.text_for("https://e.com/p")) > 100
+        assert len(corpus.get("https://e.com/p").text) > 100
 
     def test_the_longest_text_wins_whichever_order_it_arrives_in(self):
         """One URL can arrive as a snippet and as a fetched page. The
@@ -193,8 +193,8 @@ class TestIngest:
         backwards.add("fetch_url", long)
         backwards.add("web_search", short)
 
-        assert len(forwards.text_for("https://e.com/p")) == 3000
-        assert len(backwards.text_for("https://e.com/p")) == 3000
+        assert len(forwards.get("https://e.com/p").text) == 3000
+        assert len(backwards.get("https://e.com/p").text) == 3000
 
     def test_an_error_result_is_ignored(self):
         """arxiv_search and web_search RETURN errors rather than raising,
@@ -246,7 +246,7 @@ class TestIngest:
                        _fetch_url_result(f"https://e.com/{i}", "x" * 200))
         assert corpus.add("fetch_url",
                           _fetch_url_result("https://e.com/0", "y" * 900)) == 1
-        assert len(corpus.text_for("https://e.com/0")) == 900
+        assert len(corpus.get("https://e.com/0").text) == 900
 
 
 class TestRedaction:
@@ -263,7 +263,7 @@ class TestRedaction:
         corpus = SourceCorpus()
         corpus.add("fetch_url", _fetch_url_result(
             "https://e.com/p", "before SEKRIT after" + "." * 200))
-        stored = corpus.text_for("https://e.com/p")
+        stored = corpus.get("https://e.com/p").text
         assert "SEKRIT" not in stored
         assert "[REDACTED]" in stored
 
@@ -320,7 +320,7 @@ class TestTranslateCollectsIntoTheCorpus:
             _call_event("fetch_url"),
             _result_event(_fetch_url_result("https://e.com/p", "x" * 300)),
         ], corpus=corpus)
-        assert corpus.text_for("https://e.com/p") == "x" * 300
+        assert corpus.get("https://e.com/p").text == "x" * 300
 
     def test_a_failed_tool_result_does_not(self):
         corpus = SourceCorpus()

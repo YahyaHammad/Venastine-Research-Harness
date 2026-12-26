@@ -56,11 +56,6 @@ class PromptHistory:
         """How many prompts are recallable. `check_action` reads this."""
         return len(self._entries)
 
-    @property
-    def browsing(self) -> bool:
-        """True while a recalled entry is being shown. For tests."""
-        return self._cursor is not None
-
     def remember(self, text: str) -> None:
         """Record a submitted prompt and end any browse in progress.
 

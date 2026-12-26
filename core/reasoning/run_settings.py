@@ -92,7 +92,8 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             roster: list, scorer, source_scoring: dict, confidence: dict, scholar_enabled: bool,
             authorization, review_enabled: bool, review, ask, unattended: bool, scout: bool,
             resume_point, max_rounds: int, json_retries: int, knock_out=None,
-            branched_from: str | None = None) -> dict:
+            trial=None, branched_from: str | None = None,
+            given: dict | None = None) -> dict:
     from core.client import embedding_origin
     from tools.registry import registry
 
@@ -146,6 +147,7 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             "file_hook_write": security.file_hook_write,
             "redact_tool_outputs": security.redact_tool_outputs and not security.redact_off_env,
             "container_hardening": asdict(security.container_hardening),
+            "sandbox_pass_proxy": security.sandbox_pass_proxy,
         },
         "mcp_tools": registry.mcp_approvals(),
         "artifacts": {"report_style": config.REPORT_STYLE,
@@ -157,6 +159,16 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         # this key as the difference.
         from core.reasoning import knockout
         settings["knock_out"] = knockout.settings(knock_out)
+    if trial is not None:
+        # §115 (ME10), by the same rule.
+        from core.reasoning import trial_arms
+        settings["trial"] = trial_arms.settings(trial)
+    for setting, words in (given or {}).items():
+        # §106 (SO8), §110 (AD4), §111 (DG11), §112 (LG21) and §116 (QA3), by the same rule:
+        # only on a run it was on for, with a digest of the words its passes
+        # were given.
+        from core.reasoning import trial_arms
+        settings[setting] = {"prompt_sha256": trial_arms.digest(words, setting)}
     attempt = {
         "id": str(uuid4()),
         # ROADMAP_v3 §115 (ME6). A branch starts after a stage another run

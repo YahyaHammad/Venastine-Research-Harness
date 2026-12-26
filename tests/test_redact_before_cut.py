@@ -131,7 +131,7 @@ SECRETS = [
      None),
 ]
 
-PAGE = 5000
+PAGE = fetch_url.MAX_CONTENT_CHARS
 
 
 @pytest.fixture(autouse=True)
@@ -163,7 +163,7 @@ def _straddling(secret, cut_at):
     the code.
     """
     head = ("some configuration prose here and there. "
-            * 200)[:PAGE - cut_at - 1] + " "
+            * (PAGE // 40))[:PAGE - cut_at - 1] + " "
     assert len(head) == PAGE - cut_at
     return head + secret + " and then more prose follows after it."
 
@@ -186,7 +186,8 @@ def _corpus_text(first, second):
     corpus = SourceCorpus()
     corpus.add("fetch_url", first)
     corpus.add("fetch_url", second)
-    return corpus.text_for(URL)
+    doc = corpus.get(URL)
+    return doc.text if doc is not None else ""
 
 
 # ===========================================================================
@@ -254,13 +255,13 @@ class TestTheSplitCredentialIsNotRejoined:
         """The other control, and the one that would catch a fix that
         redacted too much. A body with no credentials in it comes back
         exactly as it was served."""
-        body = ("The quick brown fox jumps over the lazy dog. " * 400)[:12000]
+        body = ("The quick brown fox jumps over the lazy dog. " * 400)[:PAGE + 2000]
 
         first, second = _both_pages(http, body)
 
-        assert first["content"] + second["content"] == body[:10000]
+        assert first["content"] + second["content"] == body
         assert REDACTION_MARKER not in first["content"]
-        assert _corpus_text(first, second) == body[:10000]
+        assert _corpus_text(first, second) == body
 
 
 # ===========================================================================
@@ -502,7 +503,7 @@ class TestTheCorpusDidNotGainASecondScan:
             "content": f"page two, unredacted, carrying {PAT} in it",
             "offset": 500})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert "page two" in held, "the second page was not absorbed at all"
         assert PAT not in held
 
@@ -517,7 +518,7 @@ class TestTheCorpusDidNotGainASecondScan:
              "snippet": f"leaked in a snippet: {PAT} and more text here"},
         ]})
 
-        held = corpus.text_for("https://example.com/hit")
+        held = corpus.get("https://example.com/hit").text
         assert held, "nothing was stored, so this asserted nothing"
         assert PAT not in held
         assert REDACTION_MARKER in held
@@ -557,7 +558,7 @@ def _wake_event(tail, session_id="s1"):
 def _session_row(chars):
     return SessionRow(
         id="s1", kind="background", command="run.sh", rationale="because",
-        pattern=None, owner_thread="t1", owner_agent=None, owner_depth=0,
+        pattern=None, owner_thread="t1", owner_depth=0,
         owner_span_id=None, call_id="call_1", state="exited",
         started_wall=0.0, timeout_s=600, match_count=0, output_chars=chars,
         ran_on="host", tier="SANDBOXED", return_code=0)

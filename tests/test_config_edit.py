@@ -341,8 +341,13 @@ class TestTheRoundTripIsLossless:
         # §112's four `lineage_*` keys and `citations` in each tool table.
         # 203 since batch 355: `lineage_group_min_share` and
         # `lineage_group_min_works` (§112, LG14). 204 since batch 357:
-        # `lineage_nearby_groups` (§112, LG18).
-        assert touched == 204, f"{touched} settable scalars, expected 204"
+        # `lineage_nearby_groups` (§112, LG18). 205 since batch 365:
+        # `synthesis_outline` (§110, AD4). 207 since batch 368:
+        # `plan_wider_queries` and `completeness_lineage` (§112, LG21). 208
+        # since batch 370: `read_whole_sources` (§116, QA3). 209 since batch
+        # 372: `read_pages_together` (§106, SO8). 210 since batch 374:
+        # `recheck_conclusions` (§111, DG11).
+        assert touched == 211, f"{touched} settable scalars, expected 211"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -535,7 +540,7 @@ class TestAChangeIsValidatedBeforeItIsWritten:
         target = _copy_config(tmp_path, monkeypatch)
         text = _read(target)
         open(target, "w", encoding="utf-8", newline="").write(
-            text.replace("max_iterations: 100", "max_iterations: 0"))
+            text.replace("max_iterations: 250", "max_iterations: 0"))
         with pytest.raises(ValueError, match="max_iterations"):
             config_edit.propose("max_tokens", 18000)
 
@@ -699,7 +704,7 @@ class TestTheFileAndTheSessionAreTwoThings:
                    for row in config_edit.pending_changes()}
         assert pending == {
             "max_tokens": (32000, 18000),
-            "max_iterations": (100, 60),
+            "max_iterations": (250, 60),
             "tool_approvals.read": (False, True)}
         # And the document still validates as a whole, which is what makes
         # one restart at the end safe rather than hopeful.
@@ -1108,6 +1113,29 @@ class TestTheRelaunch:
             self._request(thread_id="t"),
             ["main.py", "--tui", "--ref", "a", "--ref=b", "--effort", "low"])[2:]
         assert rest == ["--tui", "--effort", "low", "--thread", "t"]
+
+    @pytest.mark.parametrize("typed", [
+        ["--preset", "permissive"], ["--preset=permissive"],
+        ["--pres", "permissive"], ["--trust-project"], ["--trust"],
+        ["--preset", "permissive", "--trust-project"]],
+        ids=" ".join)
+    def test_what_the_first_launch_settled_is_not_asked_again(self, typed):
+        """The preset is in config.yaml, which the restart is there to read
+        again, and the grant is in the trust store. Both spellings argparse
+        takes: `--flag=value`, and a flag cut short."""
+        rest = main.relaunch_argv(
+            self._request(thread_id="t"),
+            ["main.py", "--tui", *typed, "--effort", "low"])[2:]
+        assert rest == ["--tui", "--effort", "low", "--thread", "t"]
+
+    def test_a_value_or_a_longer_flag_is_not_taken_for_one(self):
+        """`--project-config` shares a beginning with nothing dropped, and
+        `--p` is no flag argparse would take."""
+        rest = main.relaunch_argv(
+            self._request(), ["main.py", "--tui", "--effort", "high"])[2:]
+        assert rest == ["--tui", "--effort", "high"]
+        assert main._drop_flag(["--p", "x", "--project-config"],
+                               "--preset") == ["--p", "x", "--project-config"]
 
     def test_windows_waits_rather_than_orphaning_the_terminal(self,
                                                               mocker):

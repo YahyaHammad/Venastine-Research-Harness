@@ -4,12 +4,11 @@
 researcher gave in a chat thread on 2026-11-18 and 2026-11-19 after running the harness against one
 OpenAI-compatible provider, plus the replies in the same thread. The researcher, the provider and its
 models are not named, and the researcher's words are paraphrased rather than quoted: the thread was a
-private conversation and this repository is public. Keep it that way in any edit. Except §101,
-§102, §103, §105, §108 and §109, which were accepted and built (batches 277, 284, 281, 280,
-282–283 and 348) and now live in `ROADMAP_v3.md`, §110's AD1 and AD2 (batch 285), §107's OA1 and
-OA3 (batch 288), §104's OC1 (batch 289) and OC2 and OC3 (batch 350), §111's DG1 and DG2
-(batch 300), and §112's LG1, LG2 and LG3 (batches 351, 355 and 357), nothing here is built
-and **no decision below is locked**: every Design Decisions table is a proposal for the
+private conversation and this repository is public. Keep it that way in any edit. **Still open here:**
+§114 (FP1–FP4). Everything else was
+accepted and built, except §109's LC2 and LC4 (declined, and superseded by §124), and lives in
+`ROADMAP_v3.md` under the same number, which is the record; the index below says in which batches.
+**No decision below is locked**: every Design Decisions table is a proposal for the
 owner to accept, change or refuse, in the convention the three roadmaps already use. A section the owner
 accepts keeps its number; one refused is recorded as refused rather than renumbered, so `§N` keeps one
 meaning.
@@ -48,7 +47,7 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 
 **Cost — where the 4.6 M input tokens went**
 
-- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 BUILT in batch 324, SO3 as the owner reshaped it, with the owner's SO5-SO7: now `ROADMAP_v3.md` §106; SO4 still proposed here, gated on §115)** (the corpus keeps 20,000 characters of a document `fetch_url` now holds 200,000 of, so a verbatim quote from character 40,000 of a paper the run read is recorded `quote_verified: false` -- "the fabricated-citation signal" -- and embedding windows cover the first ~5,700 characters, measured. Every pass re-downloads and re-pages the same paper because offset 0 never reads the cache and passes outlive its 300 s; paging an 80,000-character paper one 5,000-character page per step re-sends about 760,000 characters of input in one pass)
+- **§106. A source is read once per run, and checked against all of itself** - **(SO1-SO3 BUILT in batch 324, SO3 as the owner reshaped it, with the owner's SO5-SO7, and SO4 in batch 372 with the owner's SO8, as a setting that ships off: now `ROADMAP_v3.md` §106)** (the corpus keeps 20,000 characters of a document `fetch_url` now holds 200,000 of, so a verbatim quote from character 40,000 of a paper the run read is recorded `quote_verified: false` -- "the fabricated-citation signal" -- and embedding windows cover the first ~5,700 characters, measured. Every pass re-downloads and re-pages the same paper because offset 0 never reads the cache and passes outlive its 300 s; paging an 80,000-character paper one 5,000-character page per step re-sends about 760,000 characters of input in one pass)
 - **§107. OpenAlex with a key, a pace and a backoff** - **(OA1 and OA3 BUILT in batch 288, with the owner's OA4 and OA5: now `ROADMAP_v3.md` §107; OA2 in batch 323)** (OpenAlex has required an API key since 2026-02-13 and bills keyless use at a tenth or less of a free key's $1/day; `scholar.py` sends a `mailto` and no key, retries immediately, ignores `Retry-After` and treats a `daily_budget` 429 as worth two more tries. No network tool in the harness paces requests per host, which matters now that §100's background subagents can fetch concurrently)
 
 **Visibility — a run whose inside cannot be seen**
@@ -58,16 +57,16 @@ append-only, and a deviation is an owner decision in `DEVLOG.md`.
 
 **Research quality — what the researcher actually came for**
 
-- **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285: now `ROADMAP_v3.md` §110; AD3 still proposed here, gated on §115)** (the researcher reads the raw draft and finds the report hard to use, because in a synthesis the subtle problems compound. Final synthesis is handed the atomised claims and never the draft's order, so it rebuilds a structure the draft already had. Proposes the Pass 1 draft as a first-class artifact with each claim's tier and flags marked where it was said, in pure code)
-- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10 and a drawn claim graph: now `ROADMAP_v3.md` §111; DG3 still proposed here, gated on §115)** (the researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be computed from what it depends on. They are a flat list; the thread's "local and global claims" exist in a DEVLOG ruling, not in the code. Proposes `depends_on` edges at Pass 2 and a premise floor computed in code, shown before it is ever scored)
-- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and part of LG2 BUILT in batch 351, with the owner's LG5-LG10, and the run's papers grouped into literatures in batch 355, with LG11-LG14, and the one work a group hangs on named in batch 356, with LG15, and the rest of LG2, the lines of work around those papers, in batch 357, with LG16-LG20: now `ROADMAP_v3.md` §112, where the ring flag is refused; LG4 still proposed here, gated on §115)** (an external assessment the researcher passed on found the prior-art survey possibly circular, the seed paper's own reference list re-sorted; the researcher found the run followed citations toward the high-level work and missed the cross-disciplinary work. Proposes a citation graph built by the harness from OpenAlex, and searches written in mechanism vocabulary rather than the seed paper's, to find parallel lines of work that do not cite each other)
-- **§113. Asking for the paper instead of plowing on** - **(WT1, WT3 and WT5 BUILT in batch 286, WT3 and WT5 as the owner reshaped them, with the owner's WT6 (`--unattended`); WT2 (`--scout`) BUILT in batch 287, resumed rather than rerun: now `ROADMAP_v3.md` §113; WT4 still proposed here)** (the researcher would rather a run say which paper it could not get, so they can fetch it, and would prefer a light first run that lists what is needed before a full rerun. Proposes a wanted-sources record, a scouting run, a user-supplied sources folder the harness reads into the corpus, and Zotero through MCP)
+- **§110. The draft you can read, with its checks on it** - **(AD1 and AD2 BUILT in batch 285, and AD3 in batch 365 as a setting that ships off, the owner's AD4: now `ROADMAP_v3.md` §110)** (the researcher reads the raw draft and finds the report hard to use, because in a synthesis the subtle problems compound. Final synthesis is handed the atomised claims and never the draft's order, so it rebuilds a structure the draft already had. Proposes the Pass 1 draft as a first-class artifact with each claim's tier and flags marked where it was said, in pure code)
+- **§111. Claims that know what they rest on** - **(DG1 and DG2 BUILT in batch 300, with the owner's DG4-DG10 and a drawn claim graph: now `ROADMAP_v3.md` §111; DG3 BUILT in batch 374 as `recheck_conclusions`, a setting that ships off, once the links were measured)** (the researcher asked whether claims are stored as a dependency graph, so that a claim's confidence could be computed from what it depends on. They are a flat list; the thread's "local and global claims" exist in a DEVLOG ruling, not in the code. Proposes `depends_on` edges at Pass 2 and a premise floor computed in code, shown before it is ever scored)
+- **§112. Looking where the paper would not have looked: citations, both ways, and out of network** - **(LG1, LG3 and part of LG2 BUILT in batch 351, with the owner's LG5-LG10, and the run's papers grouped into literatures in batch 355, with LG11-LG14, and the one work a group hangs on named in batch 356, with LG15, and the rest of LG2, the lines of work around those papers, in batch 357, with LG16-LG20, and LG4 in batch 368 as two settings that ship off, with LG21-LG23: now `ROADMAP_v3.md` §112, where the ring flag is refused)** (an external assessment the researcher passed on found the prior-art survey possibly circular, the seed paper's own reference list re-sorted; the researcher found the run followed citations toward the high-level work and missed the cross-disciplinary work. Proposes a citation graph built by the harness from OpenAlex, and searches written in mechanism vocabulary rather than the seed paper's, to find parallel lines of work that do not cite each other)
+- **§113. Asking for the paper instead of plowing on** - **(WT1, WT3 and WT5 BUILT in batch 286, WT3 and WT5 as the owner reshaped them, with the owner's WT6 (`--unattended`); WT2 (`--scout`) BUILT in batch 287, resumed rather than rerun; WT4 (Zotero through MCP) BUILT in batch 361: now `ROADMAP_v3.md` §113)** (the researcher would rather a run say which paper it could not get, so they can fetch it, and would prefer a light first run that lists what is needed before a full rerun. Proposes a wanted-sources record, a scouting run, a user-supplied sources folder the harness reads into the corpus, and Zotero through MCP)
 - **§114. A pass that argues against the answer** - **(NOT BUILT: proposed 2026-11-20; picked by the owner on 2026-12-05 and held behind §115 as FP4 says, so ME3 was built first, in batch 326)** (the researcher suggested an adversarial pass: a postulate, the observations that would make it false, and predictions against it. Nothing in the pipeline asks what observation would make a claim false and whether anyone has looked. Proposes a falsification pass that routes, as §90 routes disagreement, and never deducts)
 
 **Measurement — before any of the above changes a number**
 
-- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326 and its knock-out arms in batch 353, now in `ROADMAP_v3.md`; ME4 remains proposed here)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
-- **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325, each as the owner shaped it: now `ROADMAP_v3.md` §116; QA3 still proposed here, gated on §115)** (the gap the researcher put first: no guidance on what questions the harness is good at, which models suit it, or what effort to choose. Documentation and two prompt sentences, the prompt half gated on §115)
+- **§115. Measuring whether a pass, a weight or a prompt earns its place** - **(ME1 BUILT in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, its knock-out arms in batch 353 and its trial arms in batch 364, ME4 in batch 375, and a model grader in batch 376: now `ROADMAP_v3.md` §115)** (the researcher named the confidence formula's hand-chosen constants as the garden-of-forking-paths problem, and expected runs to vary with small changes of settings. Proposes a matched-budget ablation, a run-to-run variance figure, a sensitivity sweep of the confidence constants, and a small expert-graded case set the researcher offered to help write)
+- **§116. How to ask it a question** - **(QA1, QA2 and QA4 BUILT in batch 325, each as the owner shaped it, and QA3 in batch 370 as a setting that ships off: now `ROADMAP_v3.md` §116)** (the gap the researcher put first: no guidance on what questions the harness is good at, which models suit it, or what effort to choose. Documentation and two prompt sentences, the prompt half gated on §115)
 
 **Dependencies, read once.** §101–§105 are independent and small. §106 makes §112's graph cheap and
 §105's reasons honest. §107 is a prerequisite of §112. §115 gates every change that alters a number or
@@ -172,7 +171,7 @@ the history of the commit that added this document.
 
 ## §106. A source is read once per run, and checked against all of itself
 
-> **Built in batch 324 (2026-12-05), except SO4: now `ROADMAP_v3.md` §106.** The owner chose the whole fetched text for SO1 and windows from it for SO2. For SO3 they asked whether a copy breaks a page that changes in real time; the answer built is no `read_source(url)`: `fetch_url` serves the run's copy, says how old it is, and fetches the live page on `fresh: true`, keeping a changed page beside the earlier one (SO6). `quote_verified: false` now needs the whole source held (SO5), and a version's parts are held by position (SO7), which fixed a page read out of order being dropped. SO4 below is still a proposal.
+> **Built in batch 324 (2026-12-05), and SO4 in batch 372 (2026-12-24): now `ROADMAP_v3.md` §106.** The owner chose the whole fetched text for SO1 and windows from it for SO2. For SO3 they asked whether a copy breaks a page that changes in real time; the answer built is no `read_source(url)`: `fetch_url` serves the run's copy, says how old it is, and fetches the live page on `fresh: true`, keeping a changed page beside the earlier one (SO6). `quote_verified: false` now needs the whole source held (SO5), and a version's parts are held by position (SO7), which fixed a page read out of order being dropped. SO4 is `read_pages_together`, off as shipped (SO8): counted over stored runs, one-page-a-reply paging was about 5% of the reading passes' input, not the share the arithmetic below gives.
 
 **Proposed 2026-11-20, from three of the researcher's observations.** The run seemed to spend about
 30 minutes just reading the paper; Pass 6b re-fetched the same preprint PDF at offsets 5000 through
@@ -240,7 +239,7 @@ corpus the harness owns, which is what §45 already does for scoring.
 | **SO1** | **The corpus keeps a document up to `HELD_CHARS`, and quotes are verified against all of it** |
 | **SO2** | **Similarity windows are chosen by a lexical prefilter over the whole document**, at an unchanged window budget |
 | **SO3** | **`read_source` serves this run's corpus to later passes with no network**, and can return nothing this run did not fetch |
-| **SO4** | **Pass prompts ask for a whole document's pages in one reply** (gated on §115) |
+| **SO4** | **Pass prompts ask for a whole document's pages in one reply** (§115 gates its default; built in batch 372 as `read_pages_together`) |
 
 ---
 
@@ -336,7 +335,7 @@ the commit that added this document.
 
 ## §110. The draft you can read, with its checks on it
 
-**AD1 and AD2 accepted and built in batch 285 (2026-11-23), and recorded as `ROADMAP_v3.md` §110.** The owner chose the short mark (the claim's id and tier, with the detail after the draft), the synthesis as the shipped `report_style`, and the annotated draft in every shell under `draft-first`, and kept `01_raw_response.md` exactly as it is. **AD3 is still a proposal here**, gated on §115; the text below is the proposal as written, and the record holds the decisions as built.
+**AD1 and AD2 accepted and built in batch 285 (2026-11-23), and recorded as `ROADMAP_v3.md` §110.** The owner chose the short mark (the claim's id and tier, with the detail after the draft), the synthesis as the shipped `report_style`, and the annotated draft in every shell under `draft-first`, and kept `01_raw_response.md` exactly as it is. **AD3 built in batch 365** as `synthesis_outline`, off as shipped (the owner's AD4): what §115 still gates is turning it on for everyone, and a study's `with-outline` arm can measure that; the text below is the proposal as written, and the record holds the decisions as built.
 
 **Proposed 2026-11-20, from the researcher's strongest and most repeated point.** They much prefer
 the raw Pass 1 response to `report.md`, which drops a great deal of the useful nuance and which they
@@ -382,7 +381,7 @@ verified. Zero model calls for the artifact.
 |---|---|
 | **AD1** | **Every run writes an annotated draft in code**, claims marked where they were made, unplaced claims counted |
 | **AD2** | **`research.report_style: draft-first`** makes it the report; the synthesis stays beside it |
-| **AD3** | **Final synthesis is given the draft's outline** (gated on §115) |
+| **AD3** | **Final synthesis is given the draft's outline** (built in batch 365 as a setting that ships off; its default is gated on §115, whose `with-outline` arm can try it) |
 
 ---
 
@@ -390,8 +389,9 @@ verified. Zero model calls for the artifact.
 
 **Built as `ROADMAP_v3.md` §111 in batch 300, DG1 and DG2 with the owner's DG4-DG10: a bad link is
 dropped and traced, later passes see the links, the floor is derived from the final tiers along the
-whole chain, and `claim_graph.html` draws it. DG3 below is still a proposal. The text below is the
-proposal as written.**
+whole chain, and `claim_graph.html` draws it. DG3 was measured and built in batch 374: a weak premise
+sends a conclusion to be revised once more and never lowers its tier, as a setting that ships off
+(DG11-DG14 there). The text below is the proposal as written.**
 
 **Proposed 2026-11-20, from the researcher.** They asked whether claims are stored as a dependency
 graph: if they were, a claim's confidence could be computed from what it depends on, and the graph's
@@ -432,13 +432,13 @@ consultation notes' third point ("what a reviewer wants is the conditions under 
 |---|---|
 | **DG1** | **Pass 2 records `depends_on`**, validated at the payload boundary |
 | **DG2** | **`premise_floor` and `rests_on_weaker` are computed in code and displayed only** |
-| **DG3** | **Whether a premise floor routes or caps is decided after §115 measures the edges** |
+| **DG3** | **Whether a premise floor routes or caps is decided after §115 measures the edges** (measured and decided in batch 374: it routes) |
 
 ---
 
 ## §112. Looking where the paper would not have looked: citations, both ways, and out of network
 
-**LG1, LG3 and part of LG2 are built (batch 351), with the owner's LG5-LG10; see `ROADMAP_v3.md` §112, which records what was measured first and how the owner shaped it: the seeds are the papers the run read, not ones the plan names (it names none); the stage runs while `scholar_lookup` is on; the tool ships on; and the lineage goes to a file and a report section. OpenAlex gives no citation context, and ORs 100 values to a filter, not 50. In batch 355 the ring flag was measured and refused, and the run's own papers are grouped into literatures instead of clustering everything around them (LG11-LG14); batch 356 names the one work a group hangs on (LG15); and batch 357 groups everything around them after all, keeping only the groups that hold still (LG16-LG20). LG4 below is still a proposal.**
+**LG1, LG3 and part of LG2 are built (batch 351), with the owner's LG5-LG10; see `ROADMAP_v3.md` §112, which records what was measured first and how the owner shaped it: the seeds are the papers the run read, not ones the plan names (it names none); the stage runs while `scholar_lookup` is on; the tool ships on; and the lineage goes to a file and a report section. OpenAlex gives no citation context, and ORs 100 values to a filter, not 50. In batch 355 the ring flag was measured and refused, and the run's own papers are grouped into literatures instead of clustering everything around them (LG11-LG14); batch 356 names the one work a group hangs on (LG15); and batch 357 groups everything around them after all, keeping only the groups that hold still (LG16-LG20). LG4 below could not be built as written, because the lineage is built after the plan: batch 364 split it into two study arms, `with-wider-queries` and `with-lineage`, and batch 368 made each a setting any run can use, `plan_wider_queries` and `completeness_lineage`, off until a graded study says otherwise (LG21-LG23).**
 
 **Proposed 2026-11-20, from the researcher's longest technical exchange.** The assessment they
 passed on found the prior-art survey possibly circular -- most of its literatures looked like the seed
@@ -491,13 +491,13 @@ instead of hoping the model does. Retrieval in code, judgement in the model, sco
 | **LG1** | **A `citations` tool over OpenAlex, keyed and paced by §107**, whose edges are harness-held data |
 | **LG2** | **A lineage stage after Pass 0**: one hop each way, capped, clusters and rings found in code (built in part, after Pass 1, in batch 351: the hops; in batch 355 the ring flag was refused and the seeds grouped into literatures; clusters of everything around them in batch 357) |
 | **LG3** | **Citation counts choose what is read and never enter the confidence score** |
-| **LG4** | **Plan and completeness passes see the lineage and are asked for out-of-network searches** (gated on §115) |
+| **LG4** | **Plan and completeness passes see the lineage and are asked for out-of-network searches** (built in batch 368 as two settings that ship off, LG21-LG23; §115 gates turning either on for everyone) |
 
 ---
 
 ## §113. Asking for the paper instead of plowing on
 
-**WT1, WT3 and WT5 are built (batch 286), with WT6 added, and WT2 (batch 287); see `ROADMAP_v3.md` §113, which records the owner's reshaping: the run asks after Pass 1 and after Pass 3a and waits, the files go in the run's own `supplied/` folder and `read_source` pages them, `--unattended` turns every question off, and a `--scout` run stops after Pass 1 and is resumed, not rerun. WT4 (Zotero) below is still a proposal.**
+**WT1, WT3 and WT5 are built (batch 286), with WT6 added, and WT2 (batch 287); see `ROADMAP_v3.md` §113, which records the owner's reshaping: the run asks after Pass 1 and after Pass 3a and waits, the files go in the run's own `supplied/` folder and `read_source` pages them, `--unattended` turns every question off, and a `--scout` run stops after Pass 1 and is resumed, not rerun. WT4 (Zotero) is built (batch 357): the guide is [ZOTERO.md](ZOTERO.md).**
 
 **Proposed 2026-11-20, from the researcher.** A run that cannot get a paper should not carry on as if
 it had: the researcher would rather the model say which paper it wants and cannot find, so they can get
@@ -603,7 +603,7 @@ falsify the hypothesis", and the consultation notes' second point, on what the l
 
 ## §115. Measuring whether a pass, a weight or a prompt earns its place
 
-**ME1 shipped in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, and its knock-out arms in batch 353 (ME5-ME9).** See [the implementation record](ROADMAP_v3.md#115-comparing-research-runs-and-keeping-their-settings) for run settings history, the comparison methods and the study. ME4 remains a proposal here.
+**ME1 shipped in batch 311, ME2 in batch 321, ME3's runner, agent baseline and blind grading in batch 326, its knock-out arms in batch 353 (ME5-ME9), and its trial arms, which run one parked proposal in a study, in batch 364 (ME10-ME14), ME4 in batch 375 (ME15-ME17), and a model that grades beside the expert in batch 376 (ME18-ME22).** See [the implementation record](ROADMAP_v3.md#115-comparing-research-runs-and-keeping-their-settings) for run settings history, the comparison methods, the study and the rule.
 
 **Proposed 2026-11-20, from the researcher, who put it more sharply than anyone has.** The
 confidence formula's constants were set by a little testing and judgement, and the researcher named that
@@ -653,13 +653,13 @@ output instead of the machinery. It is the gate this document puts in front of �
 | **ME1** | **Run-to-run variance is reported first**, with no grader |
 | **ME2** | **The confidence constants get a sensitivity sweep over stored runs**, in code |
 | **ME3** | **A matched-budget ablation with blind expert grading on a small case set**, half held out |
-| **ME4** | **No change that alters a score, a pass or a prompt ships without one of ME1–ME3 behind it** |
+| **ME4** | **No change that alters a score, a pass or a prompt ships without one of ME1–ME3 behind it** (built in batch 375, with the owner's exceptions) |
 
 ---
 
 ## §116. How to ask it a question
 
-**QA1, QA2 and QA4 accepted and built in batch 325 (2026-12-05), and recorded as `ROADMAP_v3.md` §116, each as the owner shaped it.** The worked example is invented for the guide rather than the researcher's own prompt; the guide is `docs/ASKING.md`, and `/research --help`, which had started a research run on "--help", prints it in brief. The model table is not committed, because it would name providers and models in a tracked file: `--model-table` and `/research --models` build it from the runs on the machine, one row per run setup, and a run resumed on a different setup is left out and counted. Every message that names the host fallback now says first what it does. **QA3, the two Pass 1 sentences, stays a proposal here, gated on §115**; the text below is the proposal as written, and the record holds the decisions as built.
+**QA1, QA2 and QA4 accepted and built in batch 325 (2026-12-05), and recorded as `ROADMAP_v3.md` §116, each as the owner shaped it.** The worked example is invented for the guide rather than the researcher's own prompt; the guide is `docs/ASKING.md`, and `/research --help`, which had started a research run on "--help", prints it in brief. The model table is not committed, because it would name providers and models in a tracked file: `--model-table` and `/research --models` build it from the runs on the machine, one row per run setup, and a run resumed on a different setup is left out and counted. Every message that names the host fallback now says first what it does. **QA3, the two Pass 1 sentences, is built in batch 370 as `read_whole_sources`, a setting that ships off**, with the owner's QA5: the words also say how to read within what a pass is given. The text below is the proposal as written, and the record holds the decisions as built.
 
 **Proposed 2026-11-20, from the researcher.** The biggest gap they saw is the lack of a framework for
 asking the questions the harness is good at. They also asked which models suit it (from a list of about
@@ -697,7 +697,7 @@ the missing piece in front of them -- how to ask.
 |---|---|
 | **QA1** | **A question guide built from the researcher's worked example** |
 | **QA2** | **A model table generated from measured runs only** |
-| **QA3** | **Two Pass 1 sentences on reading whole sources and searching rather than recalling** (gated on §115) |
+| **QA3** | **Two Pass 1 sentences on reading whole sources and searching rather than recalling** (built in batch 370 as a setting that ships off, with QA5, and batch 371's QA6; §115 gates turning it on for everyone) |
 | **QA4** | **Setup guidance states what host fallback does before recommending it** |
 
 ---
@@ -750,8 +750,8 @@ is reasoning from them.
 §110 annotated draft (AD1, AD2) ─ additive, no gate
 §113 wanted sources (WT1–WT4) ─── additive, no gate
 
-§115 measure ──── gates: §106 SO4 · §110 AD3 · §111 DG3 · §112 LG4 · §114 · §116 QA3
-§111 edges (DG1, DG2 display-only) can ship before §115; DG3 cannot
+§115 measure ──── gates: §106 SO4's default · §110 AD3's default · §111 DG3's default · §112 LG4's defaults · §114 · §116 QA3's default
+§111 edges (DG1, DG2 display-only) can ship before §115; DG3 was held until they were measured
 ```
 
 **If five are done first:** §105 and §101 (each an afternoon, each a wrong answer the user was given),

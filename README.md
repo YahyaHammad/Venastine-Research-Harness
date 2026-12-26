@@ -11,7 +11,7 @@
 <a href="https://github.com/YahyaHammad/Venastine-Research-Harness/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/YahyaHammad/Venastine-Research-Harness?logo=github&amp;label=release"></a>
 <a href="https://www.npmjs.com/package/@yahyahammad/venastine"><img alt="npm package @yahyahammad/venastine" src="https://img.shields.io/npm/v/%40yahyahammad%2Fvenastine?logo=npm&amp;label=npm"></a>
 <a href="https://github.com/YahyaHammad/Venastine-Research-Harness/actions/workflows/tests.yml"><img alt="Tests on main" src="https://img.shields.io/github/actions/workflow/status/YahyaHammad/Venastine-Research-Harness/tests.yml?branch=main&amp;label=tests&amp;logo=githubactions&amp;logoColor=white"></a>
-<a href="#setup"><img alt="Python 3.11, 3.12 and 3.13" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white"></a>
+<a href="#setup"><img alt="Python 3.11, 3.12, 3.13 and 3.14" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB?logo=python&amp;logoColor=white"></a>
 <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-F5DE53"></a>
 <br>
 <a href="https://www.linkedin.com/company/venastine-research"><img alt="Venastine Research on LinkedIn" src="https://img.shields.io/badge/LinkedIn-Venastine%20Research-0A66C2?logo=linkedin&amp;logoColor=white"></a>
@@ -34,8 +34,8 @@ The design premise is that a model's own confidence is not evidence. Everything 
 - **Confidence is a formula you can read.** Six of the pipeline's stages make no model call. Pass 5 tiers every claim from its grounding, the critic's severity and the assumptions flagged against it, with weights in [`confidence_scoring.py`](core/reasoning/confidence_scoring.py), not from the model's opinion of its own work.
 - **Quotes are checked against the page.** The grounding pass is asked for the verbatim span it relied on, and the harness looks for that span against the text of the page the run actually fetched.
 - **Every run leaves a record.** `output/<run_id>/` keeps each pass's JSON, the text and hash of every source page, a trace, the draft with each claim's tier marked where it was made, and `claim_graph.html`, which draws what each claim rests on.
-- **You can test it on your own questions.** A [study](docs/STUDIES.md) answers each of your questions with the pipeline and with one agent given the same model, tools and token budget, then makes a packet for blind grading and reports the grades by arm.
-- **It is secure by default.** Every tool declares what a call may cost, the file tools are off until you turn them on, the shell and every MCP tool ask before each call, shell commands are classified, a cloned project is untrusted until you say otherwise, and provider keys live in an encrypted store. See [Security model](#security-model).
+- **You can test it on your own questions.** A [study](docs/STUDIES.md) answers each of your questions with the pipeline and with one agent given the same model, tools and token budget, and can run the pipeline with one pass removed. It makes a packet for blind grading, can have a model you name grade the answers beside you, and reports the grades by arm.
+- **It is secure by default.** Every tool declares what a call may cost, the file tools and the shell are off until you turn them on, every MCP tool asks before each call, shell commands are classified and only a read-only one runs without asking, a cloned project is untrusted until you say otherwise, and provider keys live in an encrypted store. See [Security model](#security-model).
 
 <!--
   EXAMPLE OUTPUT GOES HERE, once a real run exists: one command, a trimmed
@@ -52,6 +52,8 @@ cd ~/my-project && venastine --tui      # launch from the folder it may work in
 ```
 
 In the interface, `/connect` signs in to a model provider or takes a key, and `/research <your question>` starts a research run. [ASKING.md](docs/ASKING.md) says what makes a question work well. To try it with nothing installed, use the [hosted demo](#try-it-online).
+
+If Venastine is useful to you, a star helps others find it.
 
 ## The research pipeline at a glance
 
@@ -76,11 +78,11 @@ flowchart TD
     P4["<b>Pass 4 · Assumption audit</b><br/>ALL claims + grounding + critic + completeness<br/>hidden premises · framing · domain gaps<br/>runs BEFORE Pass 5, by design"]
     P5["<b>Pass 5 · Confidence tiers</b><br/>PURE CODE, ZERO MODEL CALLS<br/>0.5 x grounding + 0.35 x (1 - severity) - 0.15 per flag<br/>ensemble: a claim at most half the candidates asserted<br/>is marked contested, not deducted<br/>non-factual capped at 0.65 · thresholds .8 / .55 / .3<br/>ungrounded factual is UNVERIFIED whatever the score<br/>gaps become UNVERIFIED_COVERAGE, not claims"]
     D1{"<b>Tier in LOW or UNVERIFIED,<br/>or contested?</b><br/>pure code"}
-    P6a["<b>Pass 6a · Revise</b><br/>ONE batched call over every flagged claim<br/>each paired with the feedback that flagged it<br/>retry_count increments for the ROUND, not per reply"]
+    P6a["<b>Pass 6a · Revise</b><br/>the flagged claims, up to 20 a call<br/>each paired with the feedback that flagged it<br/>retry_count increments for the ROUND, not per reply"]
     P6b["<b>Pass 6b · Re-validate</b><br/>critic model · the revised subset only<br/>re-runs 3a + 3b, then Pass 5 re-scores THAT batch<br/>does NOT re-run Pass 4 — assumption flags never clear"]
     D1b{"<b>Still flagged?</b><br/>pure code"}
     D2{"<b>Retry cap reached?</b><br/>pure code · MAX_PIPELINE_RETRIES = 2"}
-    FB["<b>Fallback</b><br/>templated · tier forced to UNVERIFIED + a note"]
+    FB["<b>Fallback</b><br/>templated · keeps the tier 6b gave<br/>marked exhausted, with a note"]
     P6c["<b>Pass 6c · Annotate</b><br/>templated, no model call<br/>final_text and a [TIER] tag on every claim"]
     MRG["<b>Merge</b><br/>pure code · claim set + coverage gaps"]
     FIN["<b>Final synthesis</b><br/>writes the report FROM the tiered claims,<br/>so it cannot assert what the claim set does not carry"]
@@ -427,7 +429,7 @@ are all recorded, so the score can be recomputed from the artifact.
 model; the selection is probed rather than looked up in a table, so a provider without an embeddings
 endpoint or a chat slug passed by mistake fails at the prompt rather than three passes into a run.
 Each source's captured text is split into windows about the length of a claim and the best-matching
-one wins — embedding a 5000-character page whole averages twenty topics into one vector and makes
+one wins — embedding a 10,000-character page whole averages twenty topics into one vector and makes
 every long source look equally irrelevant, which is the dilution the windows exist to remove. Raw
 cosine is not a 0–1 score (unrelated text sits near 0.1 on some models and above 0.7 on others), so
 a per-model band maps the useful range onto 0–1 and the raw cosine is recorded beside it.
@@ -478,8 +480,10 @@ day's budget is spent the run stops looking up papers and its trace says when it
 any the question names, asks OpenAlex for each one's references and its 20 best citing works, and
 lists the works those citing works cite most that none of the run's papers do -- often a field's
 landmark, or a neighbouring field's -- in `lineage.json` and a closing report section, *What the
-field cites beyond these sources*. No pass reads it and nothing is scored from it: a citation
-count says what to read, not what to believe. `lineage_max_seeds`, `lineage_citers_per_seed`,
+field cites beyond these sources*. Nothing is scored from it: a citation
+count says what to read, not what to believe. No pass reads it either, unless you set
+`completeness_lineage: true`: the pass that looks for what an answer leaves out is then given it
+and asked what is missing. `lineage_max_seeds`, `lineage_citers_per_seed`,
 `lineage_field_works` and `lineage_field_min_citers` set its reach.
 
 The report also says *Whether these sources are one literature*. Papers whose surrounding citations
@@ -497,6 +501,12 @@ through 30 tries, each leaving a fifth of the works out, so most works are in no
 the topic OpenAlex gives its works and shown by the three its own works cite most. It takes no request
 of its own. A run that read other papers would see other lines, so this is what to read next rather
 than a map of the field. `lineage_nearby_groups` is how many the report lists, and 0 turns it off.
+
+Fields that solve the same problem often do not cite each other, so no citation leads from one to
+the other. `plan_wider_queries: true` has the plan take the question's own subject out of it, write
+searches for other fields that meet the same problem, and have the draft try them. It works with
+`scholar_lookup` off too. Both settings ship off until a [study](./docs/STUDIES.md) shows the
+answers are better for them.
 
 The `citations` tool asks
 OpenAlex the same for one paper at the model's request, whether or not `scholar_lookup` is on and
@@ -580,9 +590,9 @@ claim_graph.html
 
 `sources/` holds what each cited page actually served: `index.json` lists every URL the run retrieved text from — with the tool, the timestamp, a content hash and the length — and one `<sha256>.txt` per document holds the text itself, redacted. That is what makes a similarity score checkable after the fact rather than a number you have to take on trust; set `persist_source_text: false` in `config.yaml` to keep the index and drop the text.
 
-**`01_annotated_draft.md` is the draft with its checks on it.** It is the Pass 1 draft with each claim marked where it was made, `` `c012 LOW` ``, the claim's id and tier at the end of its sentence, and after the draft an entry for each claim in the order it was made: its score, what held it back, the rounds it took, what the critic found, what it rests on, the claims it uses as premises and the lowest tier beneath them, and its sources. A claim whose source span cannot be found in the draft is listed at the end under a count rather than left out. It is written in code, with no model call. `01_raw_response.md` is unchanged, and `report.md`, the synthesis, opens with a link to it. Set `report_style: draft-first` in `config.yaml`, or with `/config`, to make the annotated draft the report: it is then `report.md` and what the TUI, `/copy report` and the CLI show when a run ends, and the synthesis is kept as `report_synthesis.md`.
+**`01_annotated_draft.md` is the draft with its checks on it.** It is the Pass 1 draft with each claim marked where it was made, `` `c012 LOW` ``, the claim's id and tier at the end of its sentence, and after the draft an entry for each claim in the order it was made: its score, what held it back, the rounds it took, what the critic found, what it rests on, the claims it uses as premises and the lowest tier beneath them, and its sources. A claim whose source span cannot be found in the draft is listed at the end under a count rather than left out. It is written in code, with no model call. `01_raw_response.md` is unchanged, and `report.md`, the synthesis, opens with a link to it. Set `report_style: draft-first` in `config.yaml`, or with `/config`, to make the annotated draft the report: it is then `report.md` and what the TUI, `/copy report` and the CLI show when a run ends, and the synthesis is kept as `report_synthesis.md`. To keep the synthesis but have it follow the draft's order, set `synthesis_outline: true`: the model writing it is then given the draft's headings and which claims were made under each.
 
-**`claim_graph.html` draws what each claim rests on** (ROADMAP_v3 §111). Pass 2 records, for each claim, the other claims it uses as premises, and the page draws them: the sources in the first column, each claim to the right of the claims it rests on, colour by tier, and a source the run cited and could not read drawn dashed with why. Click a claim to light everything beneath it and, fainter, what rests on it. A claim tiered above the weakest claim anywhere beneath it is marked, naming that claim; `/claims` and the annotated draft say the same, and `02_claims.json` carries it as `premise_floor` and `rests_on_weaker`. It is shown, never scored: no tier is lowered for it, because the links are a model's reading of the draft and have not been measured. The page is drawn by code, with no model call, opens offline, fetches nothing, and is dark unless you switch it to light; `report.md` and the annotated draft link to it.
+**`claim_graph.html` draws what each claim rests on** (ROADMAP_v3 §111). Pass 2 records, for each claim, the other claims it uses as premises, and the page draws them: the sources in the first column, each claim to the right of the claims it rests on, colour by tier, and a source the run cited and could not read drawn dashed with why. Click a claim to light everything beneath it and, fainter, what rests on it. A claim tiered above the weakest claim anywhere beneath it is marked, naming that claim; `/claims` and the annotated draft say the same, and `02_claims.json` carries it as `premise_floor` and `rests_on_weaker`. It is shown, never scored: no tier is lowered for it, because the links are a model's reading of the draft, and when they were measured about one in five on a conclusion was wrong. Set `recheck_conclusions: true` to have a conclusion that rests on a `LOW` or `UNVERIFIED` claim revised once more, told which. The page is drawn by code, with no model call, opens offline, fetches nothing, and is dark unless you switch it to light; `report.md` and the annotated draft link to it.
 
 **`wanted_sources.json` lists what the run could not read.** Every URL a fetch never obtained, and every source a claim cites that the run never read in full (a failed fetch, a search snippet, an abstract, or nothing), each with why in a few words, the passes that tried it and the claims that cite it; and every question the run asked about them. It is written only when there is something in it. The cited ones are in the report too, under "Sources it could not read", after "Where the evidence is thin", and an annotated-draft entry marks such a source "(not read: …)". Nothing about them changes a score.
 
@@ -665,10 +675,15 @@ the TUI, use `/research --models`.
 `python main.py --study run my-cases.yaml` runs a study (ROADMAP_v3 §115, ME3): your
 own questions, each run under the pipeline and under one agent given the same model,
 effort and research tools and capped at the tokens that question's pipeline run spent.
+The case file can also ask for the pipeline with one of its passes removed, or with one
+change added that the project has proposed and not shipped, to see whether it matters.
 `--study packet` writes a folder of the answers under random codes for a grader, with
 which answer came from where kept back; `--study grades` reads the filled-in grades,
 and `--study results` reports them by arm. Cases the case file holds out are left out
-until you pass `--held-out`, and each time you do is recorded. The case file is yours
+until you pass `--held-out`, and each time you do is recorded. `--study judge` has a
+model you name, one that wrote none of the answers, grade them too. Its grades are kept
+and reported apart from a person's, and `--study packet --sample N` picks questions at
+random for a person to grade beside it. The case file is yours
 and stays outside the repository; [STUDIES.md](./docs/STUDIES.md) describes it, with
 an invented example. In the TUI, use `/research --study`.
 
@@ -743,7 +758,7 @@ Because approval ORs, an override can only ever *add* a prompt. There is no way 
 
 | | |
 |---|---|
-| No approval | `web_search`, `fetch_url` (except an address the model composed, which asks: §148), `arxiv_search`, `citations` (OpenAlex: a paper's references or citers, §112), `get_time`, the six maths tools (`symbolic_math`, `linear_algebra`, `probability_stats`, `discrete_math`, `logic`, `geometry`), `load_skill`, `pin`, `unpin`, `ask_user`, `todo_write`, `read_project_doc`, `read_source` (offered only in a research run you have supplied files to, and it reads only those), and the three that act on this conversation's own background sessions (`shell_sessions`, `shell_output`, `shell_kill`), and `shell_input` — typing into an interactive shell you already approved (a line naming a protected path still asks, and a Ctrl-C never does) |
+| No approval | `web_search`, `fetch_url` (except an address the model composed, or one given with https that it asks for with http, which asks: §148), `arxiv_search`, `citations` (OpenAlex: a paper's references or citers, §112), `get_time`, the six maths tools (`symbolic_math`, `linear_algebra`, `probability_stats`, `discrete_math`, `logic`, `geometry`), `load_skill`, `pin`, `unpin`, `ask_user`, `todo_write`, `read_project_doc`, `read_source` (offered only in a research run you have supplied files to, and it reads only those), and the three that act on this conversation's own background sessions (`shell_sessions`, `shell_output`, `shell_kill`), and `shell_input` — typing into an interactive shell you already approved (a line naming a protected path still asks, and a Ctrl-C never does) |
 | Depends on the call | `read`, `view_image`, `write`, `edit` — decided per path, and all four are denied by default anyway. `view_image` is also only offered where the image can reach the model: a provider marked `accepts_images` in `providers.json`, outside a research pass |
 | Always | `shell` and the three that start a session (`shell_background`, `shell_monitor`, `shell_interactive`), `spawn_subagent`, `remember`, `write_project_doc`, and **every MCP tool** |
 
@@ -846,7 +861,7 @@ Every host command normally asks, including reads and fallback. Under `never` th
 
 Docker is tried first, then Podman if it can enforce the required limits. For a one-shot command the container runs under a 120-second wall clock, 2048 MB of memory, a single CPU core and a 200-process cap. Output is truncated at 50,000 characters. On Unix, one-shot native commands normally have 30 CPU-seconds and the same memory ceiling. Windows has no Unix resource limits.
 
-Host commands use the native shell with a scrubbed environment and Unix resource limits where supported. `allow_unisolated_host_commands` passes through your environment and PATH, potentially including credentials, and removes Unix CPU, memory and file-size limits. Harness control variables are filtered. Wall-clock timeouts, process cleanup, disconnected stdin, disk monitoring and Windows executable lookup protection remain. See `/doctor` for the effective limits.
+Host commands use the native shell with a scrubbed environment and Unix resource limits where supported. `allow_unisolated_host_commands` passes through your environment and PATH (its full paths only: the harness leaves relative entries such as `./node_modules/.bin` out of its own copy), potentially including credentials, and removes Unix CPU, memory and file-size limits. Harness control variables are filtered. Wall-clock timeouts, process cleanup, disconnected stdin, disk monitoring and Windows executable lookup protection remain. See `/doctor` for the effective limits.
 
 **Upgrading** requires fresh consent. The old fallback permission stays inactive until host access is enabled. The old automatic approval and environment settings do not transfer. Review all five settings before enabling host execution. Private hosted sessions retain fallback only. Shared deployments refuse shell tools.
 
@@ -910,7 +925,7 @@ Symmetric, and applied centrally to every tool in every mode rather than by tool
 
 - **Arguments are refused, not rewritten.** If a tool call carries something matching a credential pattern or a URL on the blocked-domain list, the call is refused. Silently rewriting an argument would run the tool with parameters neither you nor the model chose, and then report success. An MCP tool's arguments are also refused a cloud metadata service or a link-local address, in a URL or as a bare host (`169.254.169.254`, `fe80::1`, `metadata.google.internal` and the like). Loopback and private addresses stay allowed, since an MCP server on your machine or network is often the point (ROADMAP_v3 §131).
 - **Results are redacted.** Anything key-shaped in a tool's output becomes `[REDACTED]` before it reaches the model, the transcript, the database **or the log file**. This recurses through nested structures — third-party MCP servers return arbitrary JSON, and that was once the one path nothing scanned — and it covers *every* key of a result, not a list of expected ones, because the two search tools returned theirs under a key the list did not name. The keys themselves are names a tool or server declared and are not rewritten, so a credential a server sent back *as* an object's key would get through (ROADMAP_v3 §131). The log was a fourth sink and an unlisted exception rather than an accepted one: a failing tool's traceback carries the request that produced it, which for an HTTP client is a URL with the key in its query string.
-- **A fetched page is its text, and a PDF is read.** `fetch_url` returns a page's main content without the site's menus, banners and scripts, with links marked `[L1]`, `[L2]` and their URLs listed beside each page of text; a PDF's text comes back page by page, parsed in a separate process that a timeout stops. A long document is read 5,000 characters at a time by offset, to its end. An image or archive is refused with a reason. `fetch_max_html_mb` and `fetch_max_pdf_mb` in `config.yaml` bound the downloads (2 MB and 32 MB). A page a site's `robots.txt` disallows is refused, naming the rule (`respect_robots_txt`).
+- **A fetched page is its text, and a PDF is read.** `fetch_url` returns a page's main content without the site's menus, banners and scripts, with links marked `[L1]`, `[L2]` and their URLs listed beside each page of text; a PDF's text comes back page by page, parsed in a separate process that a timeout stops. A long document is read 10,000 characters at a time by offset, to its end. An image or archive is refused with a reason. `fetch_max_html_mb` and `fetch_max_pdf_mb` in `config.yaml` bound the downloads (2 MB and 32 MB). A page a site's `robots.txt` disallows is refused, naming the rule (`respect_robots_txt`).
 - **URLs are checked before every request, including redirects.** `fetch_url` follows redirects by hand and re-checks each hop, so a public URL that redirects to a blocked domain or into your private network is refused *before* the request is issued. Addresses that are not publicly routable — loopback, private ranges, link-local, and the cloud metadata endpoint at `169.254.169.254` — are refused outright. The blocklist matches subdomains. **Known limitation:** the address check resolves and then hands the URL to the HTTP client, which resolves again, so a host whose DNS changes between the two is not covered.
 - **The scan fails closed.** Traversal is depth-bounded so a hostile structure cannot exhaust the stack, and hitting that bound redacts rather than passing the value through. A bound that emits unchecked data is just a documented bypass.
 - **Refusal reasons never quote the secret.** Explaining that a credential leaked, by printing it, would leak it into model context, the transcript and the database.
@@ -1062,12 +1077,14 @@ Configured in `mcp.json`, at `~/.config/venastine/mcp.json` or `.venastine/mcp.j
 
 Tools are namespaced `mcp__<server>__<tool>`. A server that fails to connect is named and skipped, never fatal.
 
+To let the harness read the papers in your own Zotero library, [ZOTERO.md](./docs/ZOTERO.md) gives a tested, read-only entry and how to use it in a research run.
+
 Per-server entry fields:
 
 | Field | Transports | Meaning |
 |---|---|---|
 | `command`, `args` | stdio | Spawn this local process |
-| `env`, `cwd` | stdio | Extra environment variables; working directory |
+| `env`, `cwd` | stdio | Extra environment variables; working directory. On Windows the server also gets `NoDefaultCurrentDirectoryInExePath=1`, so what it starts by name is not looked for in its working directory first; for a server that needs that, give the variable an empty value here |
 | `url` | http, sse | Remote endpoint |
 | `type` | http, sse | `"sse"` selects Server-Sent Events; a bare `url` without `type` is always streamable HTTP |
 | `headers` | http, sse | Extra HTTP headers — `Authorization` is where a hosted server's credential usually rides |
@@ -1103,14 +1120,14 @@ paths are cached and 200 matches offered; narrow the query when a limit is shown
 | `/providers` | Add, edit or remove a model provider in a form: its base URL, its key (masked; empty keeps the stored one) and its flags. The next request uses the change, with no restart. See [Three credential stores](#three-credential-stores-deliberately-separate) |
 | `/ssh [use NAME]` | Add, edit, delete and switch the SSH backend's saved targets in a form: host, user, port, key file, remote folder, the pinned host key, and the three secrets a target can hold (key passphrase, login password, sudo password), masked and kept in the encrypted secrets store under its master passphrase, which is asked for only when a save or a delete touches one. `use NAME` picks the target SSH commands go to, which the sidebar names while `allow_ssh_backend` is on. The form can fill the address from a `~/.ssh/config` alias, saying what it did not carry, and fetch the host key from the server or copy it from `~/.ssh/known_hosts`, each key shown with its fingerprint and the command that prints the same on the server, for you to confirm. Refused while a turn runs |
 | `/submodel [[PROVIDER] name\|off]` | Run spawned subagents on a different model than the session's, so a cheap child need not run on its parent's expensive model. An agent whose own file names a model or a provider keeps its pin, and the compactor, the pipeline reviewer and `/init`'s initializer keep the session model; the command names what it does not reach. Remembered across launches, never in settings.json, and named in the header while set. Also in the CLI |
-| `/research [--attended\|--unattended] [--review\|--no-review] [--grant[=a,b]] [--scout] <query>\|--resume [run-id]` | Run the pipeline live from the TUI. Leading flags compose in any order before the query; bare `--grant` opens the picker, `--grant=a,b` names them (`--grant-tools=` works as an alias); without flags, `research.*` settings apply. `--scout` stops after Pass 1 on the list of sources the draft could not read. `--resume` comes last and picks a failed, abandoned or scouted run up where it stopped; bare, it opens a picker. `--help` (or `-h`) prints the usage and the [question guide](./docs/ASKING.md) in brief instead of starting a run; `--settings`, `--compare`, `--sweep` and `--models` read stored runs (see [Review research settings and compare runs](#review-research-settings-and-compare-runs)), and `--study <run\|status\|packet\|grades\|results> <case-file>` runs or grades a [study](./docs/STUDIES.md) |
+| `/research [--attended\|--unattended] [--review\|--no-review] [--grant[=a,b]] [--scout] <query>\|--resume [run-id]` | Run the pipeline live from the TUI. Leading flags compose in any order before the query; bare `--grant` opens the picker, `--grant=a,b` names them (`--grant-tools=` works as an alias); without flags, `research.*` settings apply. `--scout` stops after Pass 1 on the list of sources the draft could not read. `--resume` comes last and picks a failed, abandoned or scouted run up where it stopped; bare, it opens a picker. `--help` (or `-h`) prints the usage and the [question guide](./docs/ASKING.md) in brief instead of starting a run; `--settings`, `--compare`, `--sweep` and `--models` read stored runs (see [Review research settings and compare runs](#review-research-settings-and-compare-runs)), and `--study <run\|status\|judge\|packet\|grades\|results> <case-file>` runs or grades a [study](./docs/STUDIES.md) |
 | `/compact [--strength 1-5]` | Fold older turns now instead of waiting for the trigger. Recent turns keep exactly the protection an automatic compaction gives them |
 | `/trigger [tokens\|off]` | Override **when this chat compacts**, for this session only. An absolute prompt size (`80k`), not a margin below the window. A value below the warning margin or the keep-recent floor is refused naming it; a value below the thread's current size is accepted and says a fold is coming |
 | `/window [tokens\|off]` | Set this model's **context window** and remember it, per `(provider, model)` and across launches. It outranks both the provider's own answer and the built-in table, and it moves everything derived from the window: the chat compaction trigger, the research-pass backstop and the summarizer's input budget. Above what the provider reports it warns rather than refusing, because raising it is the point — a gateway or a self-hosted endpoint can report its own default rather than your deployment's |
 | `/usage` | The token counts the provider reported for everything this thread caused since it was opened. A section each for the thread's own calls, its subagents at any depth, the research passes of a `/research` run started from it, and the harness's own runs for it (compaction, the summaries `/summary` and `/ref` make, the research review, `/init`). In each, a block per provider and model with input, cache read, cache write and output, because models are billed at different rates: no figure adds two models together. A count the provider did not send reads "not reported", never 0. `/usage --run <id>` is one stored research run instead, by the id `--resume` lists: each pass, then the run, in the same rows with their calls and time. A bare `/usage --run` opens a picker of stored runs; the CLI lists them. In both shells |
 | `/network` | What each network meter has used against its ceiling over the rolling window, which part is an estimate, and when room returns. Every ceiling is off until you set one in `config.yaml`; see [Budgets and stop conditions](#budgets-and-stop-conditions) |
 | `/classifier [test <command>\|clear]` | The shell's decision model under `shell_approval_mode: classified`: its settings, which `providers.json` entry its key comes from, its thresholds and the verdicts held this session. `test` asks it about a command without running anything, under any mode; `clear` drops the held verdicts so it is asked again |
-| `/config [key] [value]` | Browse and set the harness's own settings without leaving the session. Typing `/config ` lists every one of them, the two tool tables entry by entry, in the same panel the slash commands use, with the values each one takes and the value in the file; completing a key then offers that key's values. A value you have already changed reads `pending restart` until you relaunch, and bare `/config` lists every one of them, old to new — so several settings can be changed in a row and applied together. Bare `/config <key>` explains one, including what outranks it — an environment variable, a `settings.json` key — and containers are listed but edited in the file. A write goes through the whole document's validation first, keeps every comment in `config.yaml`, and offers to relaunch, because values are read once at startup. The authority keys ask first, naming what the key permits: the shell's approval mode and its decision model, the sandbox and backend switches, output redaction, the three model rosters and both tool tables |
+| `/config [key] [value]` | Browse and set the harness's own settings without leaving the session. Typing `/config ` lists every one of them, the two tool tables entry by entry, in the same panel the slash commands use, with the values each one takes and the value in the file; completing a key then offers that key's values. A value you have already changed reads `pending restart` until you relaunch, and bare `/config` lists every one of them, old to new — so several settings can be changed in a row and applied together. Bare `/config <key>` explains one, including what outranks it — an environment variable, a `settings.json` key — and containers are listed but edited in the file. A write goes through the whole document's validation first, keeps every comment in `config.yaml`, and offers to relaunch, because values are read once at startup. The authority keys ask first, naming what the key permits (`sandbox_pass_proxy` warns instead of asking): the shell's approval mode and its decision model, the sandbox and backend switches, output redaction, the three model rosters and both tool tables |
 | `/claims [run id]` | Open the claims view — tier, grounding status, assumption flags, score breakdown per claim — during a run or afterwards (**ctrl+l**) |
 | `/copy [last\|report\|claims\|conversation\|all] [--file <path>]` | Copy out of the session. Defaults to the last response; `conversation` is the exchange alone — your turns, the answers, the reasoning, the tool calls and the diffs; `all` is everything on screen (the harness's own lines included) plus report plus claims. Clipboard delivery cannot be confirmed, so `--file <path>` is the route that provably worked |
 | `/threads` | Conversations-only picker — research runs' internal threads excluded — most recently active first, capped at 200 with a notice (**ctrl+t**) |
@@ -1274,7 +1291,7 @@ Three things can end a turn or pass early:
 | Stop reason | When |
 |---|---|
 | `complete` | The model answered without calling another tool |
-| `max_steps_reached` | Step ceiling hit — 50 by default; an agent's own `max_steps` replaces that number, in either direction |
+| `max_steps_reached` | Step ceiling hit — 250 by default; an agent's own `max_steps` replaces that number, in either direction |
 | `token_budget_exceeded` | Only when `max_token_budget` is configured: cumulative billed spend crossed it |
 
 The CLI names the figures behind an early stop — billed this turn, and the thread's measured context size — rather than a bare reason, because "budget exceeded" invites exactly the misreading that there is a size problem.
@@ -1354,6 +1371,12 @@ Deliberately not settings.json keys: editing these means editing the harness's o
 | `wanted_sources_retry_parallel` | `4` | How many of those sources "try them again" fetches at once |
 | `research_unattended` | `false` | Research runs ask nothing, as `--unattended` does; settings.json `research.unattended` outranks it |
 | `report_style` | `synthesis` | Which file a research run's `report.md` is: the synthesis, or `draft-first`, the annotated draft, with the synthesis kept as `report_synthesis.md`. The shells show the same one |
+| `synthesis_outline` | `false` | Whether the model writing the synthesis is given the draft's headings, with the claims made under each, and told to follow them. Off until a [study](./docs/STUDIES.md) shows the report is better for it |
+| `plan_wider_queries` | `false` | Whether the plan also writes searches for the same problem in other fields' words, and the draft is told to try them. Off until a study shows it helps |
+| `read_whole_sources` | `false` | Whether the draft is told to read the whole of each source it relies on, asking for a long document's pages together, and to search for a citation rather than write one from memory. Once the draft is written it is asked, once, for the documents it opened and did not finish, and writes the draft again from what it reads. A run then reads more and costs more. Off until a study shows it helps |
+| `read_pages_together` | `false` | Whether the passes that read sources (1, 3a and 6b) are told to ask for all the pages they need of a long document in one reply, not one page a reply. It saves replies, and a pass told this also tends to ask for more pages, so a run is not sure to cost less. Off until a study shows it helps |
+| `recheck_conclusions` | `false` | Whether a conclusion that rests on a weak claim is revised once more. After the usual revisions, a synthesis or speculative claim that uses a `LOW` or `UNVERIFIED` claim as a premise is sent back, told which, to state what it depends on. Its tier is not lowered for the premise. Costs one more revision round in a run that has such a claim. Off until a study shows it helps |
+| `completeness_lineage` | `false` | Whether the pass that looks for gaps is given the run's citation lineage and asked what is missing from it. Does nothing while `scholar_lookup` is off. Off until a study shows it helps |
 | `default_effort` | `high` | Effort when neither flag nor settings speaks |
 | `model_effort_levels` | see file | Per-model level lists for non-Anthropic providers; an entry mapped to an *empty* list means "takes no effort parameter" and drops the level cleanly |
 | `google_thinking_budgets` | low→2,048 … max→dynamic | Google level→thinking-token map |
@@ -1371,6 +1394,7 @@ Deliberately not settings.json keys: editing these means editing the harness's o
 | `allow_wsl_backend` / `wsl_distro` | `false` / `''` | Let the agent ask for a command to run in WSL, and which distribution. WSL is not a sandbox — see below |
 | `sandbox_no_new_privileges` / `sandbox_drop_capabilities` / `sandbox_run_as_user` / `sandbox_read_only_root` | `true` / `false` / `false` / `false` | The container's own flags: no setuid privilege gain, no capabilities, run as you (Docker `--user`, `1000:1000` on Windows; Podman `--userns=keep-id`), and a read-only image with a writable /tmp. Only the first ships on; each of the others was measured to break an ordinary workflow. Authority keys; the first is on the badge while off |
 | `sandbox_drop_mknod_setfcap` / `sandbox_min_free_disk_mb` / `sandbox_max_disk_growth_mb` / `sandbox_max_file_mb` | `true` / `1024` / `0` / `0` | ROADMAP_v3 §140: no device nodes or file capabilities from root in the container; stop a command once a disk it writes to has less than this many MB free (or 1% of its inodes); stop one that has used more than this many MB of a disk; no file a command writes larger than this many MB. `0` turns a bound off. Authority keys; the first two are on the badge while off |
+| `sandbox_pass_proxy` | `false` | Under Podman, give a sandbox command with network access this computer's proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`, `FTP_PROXY`, `NO_PROXY`). Turn it on if networked commands fail behind a proxy; the command and the agent can then read them, a user name and password included. Docker passes none by itself, and its own `proxies` setting names one for its containers. An authority key, on the badge while on; `/config` warns when it is turned on and does not ask |
 | `allow_git_writes` | `false` | Let the agent write the workspace's `.git`: the container mounts it read-write and `write`/`edit` may change it. Off, git's hooks and configuration cannot be planted from inside the sandbox. On the badge while on |
 | `allow_ssh_backend` / `ssh_binary` | `false` / `''` | Let the agent ask for a command to run on the active SSH target, which you save and pick with `/ssh` -- see [SSH targets](#ssh-targets). Nothing runs there unasked, and the target's host key is pinned. `ssh_binary` picks the `ssh` program (empty: the operating system's own). `ssh_host`, `ssh_user`, `ssh_port`, `ssh_identity_file`, `ssh_remote_workspace` and `ssh_host_key` are retired and not read |
 | `redact_tool_outputs` | `true` | Master switch for output redaction. Never affects input refusals, the depth-cap bound, or the log formatter's own guard |
@@ -1381,7 +1405,7 @@ Deliberately not settings.json keys: editing these means editing the harness's o
 | `max_review_findings` / `max_review_refinements` | 25 / 3 | Consent-fatigue caps on the review stage |
 | `max_pipeline_retries` / `max_json_retries` | 2 / 2 | Revise/re-validate rounds per claim; corrective attempts per malformed pass payload, or per empty Pass 1 or Final synthesis |
 | `research_claims_per_call` | 20 | Claims Passes 3a, 3b, 4, 6a and 6b ask about in one call; more are batched by first entity, and a batch the output ceiling cuts is asked again in halves, once. 0 is one call per pass |
-| `max_iterations` | 100 | Step ceiling for a turn or pass absent an agent's own `max_steps` |
+| `max_iterations` | 250 | Step ceiling for a turn or pass absent an agent's own `max_steps` |
 | `subagent_max_depth` | 2 | `spawn_subagent` nesting limit |
 | `subagent_max_parallel` | 3 | How many subagents of one model response run at once; 1 makes them sequential again |
 | `pin_max_trigger_fraction` | 0.5 | Largest share of the trigger one pin may protect |
@@ -1423,7 +1447,7 @@ The encrypted store and a `providers.json` hold the same fields; in the store on
 | `API_KEY` | The credential, stored directly. A local OpenAI-compatible server that needs none can leave it empty: the harness sends a placeholder, because the openai SDK will not build a client with an empty key |
 | `is_v1_compatible` | `true` routes the provider through the OpenAI-compatible translation |
 | `supports_stream_usage` | Promises streamed responses carry token usage. If a stream then ends with none, the harness **raises** rather than accounting zero tokens — a silent zero would disable the budget stop condition while looking healthy. Endpoints that don't return streaming usage ship with `false` |
-| `echoes_reasoning` | Opt in to sending this provider's own reasoning back on the next request (§44). Read on OpenAI-compatible entries only, so the example sets it `false` on each of those and leaves it off ANTHROPIC and GOOGLE. Off everywhere by default: there is no standard for it the way there is for receiving reasoning — DeepSeek documents that `reasoning_content` must not be supplied on input and returns a 400, while OpenRouter accepts it for some models and ignores it for others. Anthropic needs no flag; its thinking blocks are signed and are echoed to the model that produced them automatically |
+| `echoes_reasoning` | Opt in to sending this provider's own reasoning back on the next request (§44). Read on OpenAI-compatible entries only, so the example sets it `false` on each of those and leaves it off ANTHROPIC and GOOGLE. Off everywhere by default: there is no standard for it the way there is for receiving reasoning. One provider may refuse `reasoning_content` on input, another may ignore it, and another may refuse a tool call that comes back without it, with a 400 that names the field. If you see that one, turn this on: the error says where. Anthropic needs no flag; its thinking blocks are signed and are echoed to the model that produced them automatically |
 | `accepts_images` | Opt in to delivering images that `view_image` attaches (ROADMAP_v3 §81). It must be JSON `true`; a quoted `"true"` does not count. It needs setting per endpoint because whether a request with an image succeeds depends on the endpoint and often the model, and sending one to a model without vision fails the request. The example sets it `true` for ANTHROPIC and GOOGLE, the two providers where every chat model accepts images, and `false` on every other entry. For an OpenAI-compatible endpoint serving a vision model, add it yourself; the image then travels in a harness message after the tool results, because that API's tool messages carry text only. On GOOGLE the image travels the same way, after the function responses, and a GIF becomes a note there rather than an image. A provider without the flag gets a note saying the image was not sent, and `view_image` is not offered to it at all |
 
 `mcp.json` entries are tabulated under [MCP servers](#mcp-servers).
@@ -1436,7 +1460,7 @@ The encrypted store and a `providers.json` hold the same fields; in the store on
 `TECHNICAL_DEBT.md` items are open, and where the code audits stand. The test suite holds that page
 to the roadmaps and the debt register, so it cannot fall behind them unnoticed.
 
-Run the test suite with `pytest` — 14287 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
+Run the test suite with `pytest` — 15489 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Fourteen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, and three run the pinned Zotero server against a stand-in for Zotero (`pytest -m integration`).
 
 ## Documentation
 
@@ -1446,13 +1470,14 @@ For using it:
 
 - **[STUDIES.md](./docs/STUDIES.md)** — running a study: your own questions, each answered by the pipeline and by one agent on the same budget, graded blind.
 - **[ASKING.md](./docs/ASKING.md)** — how to ask it a research question: what it is good at, what a question that works well names, a worked example, and choosing a model, effort and context window.
+- **[ZOTERO.md](./docs/ZOTERO.md)** — reading the papers in your own Zotero library, in chat and in a research run.
 
 For working on the code:
 
 - **[AGENTS.md](./AGENTS.md)** — the agent-context file, and the place to start. `CLAUDE.md` and `QWEN.md` are pointers to it so a tool looking for a particular filename finds one without the guidance being duplicated.
 - **[ARCHITECTURE.md](./docs/ARCHITECTURE.md)** — file-by-file contracts, what belongs where, and the known gotchas. Read before changing anything non-trivial, especially around persistence (`database.py` / `storage.py` / `core/memory.py` are three distinct and easily confused responsibilities).
 - **[ROADMAP.md](./docs/ROADMAP.md)**, **[ROADMAP_v2.md](./docs/ROADMAP_v2.md)** and **[ROADMAP_v3.md](./docs/ROADMAP_v3.md)** — implementation specs plus the locked Design Decisions Record that most of the reasoning above traces back to. Section numbers run on across the three: v3 opens at §49.
-- **[DEVLOG.md](./docs/DEVLOG.md)** — what was followed, what was deviated from, and why.
+- **[docs/devlog/](./docs/devlog/)** — why each change was made and what was rejected, one file per pull request in the folder of whoever opened it. **[DEVLOG.md](./docs/DEVLOG.md)** is the same record up to pull request #394.
 
 ### Contributing and policies
 

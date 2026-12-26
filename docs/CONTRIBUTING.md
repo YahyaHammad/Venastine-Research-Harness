@@ -48,8 +48,82 @@ No CLA to sign, and **no CI check** — CI runs the test suite and nothing else,
 3. **Make your change** — keep it focused. Read `AGENTS.md` then `ARCHITECTURE.md` plus other relevant markdown project docs before touching any code.
 4. **Test:** `python -m pytest -q` must stay green. Add a test if you fix a bug; note the breaking-change table in `tests/BREAKING_CHANGES.md` if you touch a pinned behavior.
 5. **Update Project Docs:** if everything works and the tests run green and you have completed the set of changes you want in the code, update the project docs — see the table below for what lives where.
-6. **Commit with sign-off:** `git commit -s -m "area: what changed"`
-7. **Open a PR** against `main` — describe *what* and *why*, not just *how*. Link any issue.
+6. **Add your devlog entry:** one small file, `docs/devlog/<your GitHub username>/<short-name>.md`, saying what you decided and why. See [The devlog entry](#the-devlog-entry); it takes a minute.
+7. **Commit with sign-off:** `git commit -s -m "area: what changed"`
+8. **Open a PR** against `main` — describe *what* and *why*, not just *how*. Link any issue.
+
+## The devlog entry
+
+Every pull request opened after #394 adds one file, whatever its size: `docs/devlog/<username>/<short-name>.md`. The
+code shows what changed. The entry says why, which nobody can work out later, and nobody has to judge whether a change
+is big enough to need one.
+
+* **`<username>` is your GitHub username, spelled as GitHub spells it.** Not your first name: two people can share one,
+  and it leads nobody back to you. It is the account that opens the pull request, because that person answers for the
+  change, whichever tools or agents wrote it. An agent has no folder of its own.
+* **`<short-name>`** is a few words on the change, such as `page-dates`. Your branch's name will do.
+
+Copy this and fill it in. A sentence or two for each is plenty:
+
+```markdown
+# What this pull request does, in a few words
+
+**Decided:** <!-- what you chose, and why -->
+
+**Rejected:** <!-- what else you considered, and why not. "Only one sensible way" is a full answer -->
+```
+
+**Nothing to decide?** Many good first issues say exactly what to change. Then one line under the title is the whole
+entry: `**No decisions:** the issue said exactly what to change.`
+
+A longer entry is welcome where there is more to say: what was measured, what was found on the way, what was left out.
+Name an entry by its path when you refer to it, such as `docs/devlog/YahyaHammad/devlog-per-pr.md`. New entries have no
+batch number.
+
+A comment from `github-actions` tells you when an entry looks missing, sits in another folder or looks too thin. It never
+blocks a merge, it can be wrong, and it updates when you push. Dependabot is the one exemption, because it decides
+nothing and cannot write an entry.
+
+## Changing what a research run sends, or how it scores
+
+A change to a score, a pass, a prompt or the wording a model sees needs more than a green suite: it needs a
+comparison, a sweep or a study behind it, or the maintainer's exception (ROADMAP_v3 §115, ME4). The suite tells you
+when you have made one. `test_a_default_run_is_what_was_recorded` works out what a default run sends and how it
+scores, and names each part that is not what the record has. If you did not mean to move it, that is a bug it found.
+
+If you did mean to:
+
+1. **Write what you expect**, in `docs/changes/<slug>.jsonl`. One line, one JSON object:
+
+   ```json
+   {"event": "predicted", "date": "2026-12-24", "change": "Pass 1 is told to ...", "refs": ["ROADMAP_v3 §116"], "alters": ["prompt"], "prediction": "Fewer sources left half read", "measure": "The with-whole-sources arm of a study"}
+   ```
+
+   `alters` lists every kind the change moves: `score`, `pass`, `prompt`, `wording`.
+2. **Add what was measured**, a line each time. `kind` is `comparison` (`--compare-runs`), `sweep`
+   (`--sweep-constants`), `study` (`--study`, see [STUDIES.md](./STUDIES.md)) or `other`. `models` is how many it ran
+   on: do not name a provider or a model. A study also says who graded it, `graded_by`: `person`, `model`, or `both`
+   when a person graded a sample of what a model did.
+
+   ```json
+   {"event": "measured", "date": "2026-12-28", "kind": "study", "what": "12 questions, the arm beside the pipeline", "models": 1, "graded_by": "both", "result": "Graded no worse on any question, and correct on two more"}
+   ```
+3. **Record what moved:**
+
+   ```
+   python scripts/change_ledger.py ship <slug> --behind study --reason "what it showed"
+   ```
+
+   **A study only a model graded is not enough** to ship behind: a person must have graded at least a sample
+   (`--study packet <case-file> --sample N`; ROADMAP_v3 §115, ME22).
+
+   `--behind exception` is for a change nothing measured, such as a misspelt word. The maintainer gives an exception,
+   so ask in the pull request. Do not edit a recorded value by hand.
+
+`python scripts/change_ledger.py list` shows where each change stands and what rests on an exception. If a change is
+taken out again, `revert <slug> --reason "why"` closes its file. Lines are added and never edited.
+
+A setting that ships off changes no default run, so it needs none of this until it is turned on for everyone.
 
 ## Ways to contribute
 
@@ -71,7 +145,8 @@ questions from your own field? A study measures exactly that, and
    each time you do, so keep them for the end.
 3. **Run it** with `venastine --study run my-cases.yaml`, then write a grading
    packet with `--study packet`, grade it blind, and read the grades back with
-   `--study grades`. Choose questions whose answers came out after the
+   `--study grades`. A model you name can grade the answers beside you, with
+   `--study judge`. Choose questions whose answers came out after the
    model's training, or the study measures its memory rather than its
    research.
 4. **Share what you found** by starting a thread in the repository's
@@ -110,7 +185,7 @@ Instead: email the maintainer at the contact in `SECURITY.md`, or use GitHub's *
 
 For anything that adds a new `§` / `D-number`, changes a file-level contract in `ARCHITECTURE.md`, or touches `core/loop.py` / `core/client.py` / `tools/registry.py` / `security/` boundaries: **open an issue first and get a go-ahead before writing code.**
 
-Small bugfixes and doc typos do not need this — just open the PR. Large/design PRs without a prior issue will be asked to split or re-scope, not because the work is unwelcome but because the decision record (`ROADMAP.md`/`ROADMAP_v2.md`/`ROADMAP_v3.md` D-numbers) is append-only and a deviation needs to be recorded as an explicit owner decision in `DEVLOG.md`.
+Small bugfixes and doc typos do not need this — just open the PR. Large/design PRs without a prior issue will be asked to split or re-scope, not because the work is unwelcome but because the decision record (`ROADMAP.md`/`ROADMAP_v2.md`/`ROADMAP_v3.md` D-numbers) is append-only and a deviation needs to be recorded as an explicit owner decision in its devlog entry.
 
 ## Issue format — how we file and triage (reproducible)
 
@@ -186,8 +261,9 @@ Each row gives the path (batch 89 moved the reference record into `docs/`; `READ
 | **`AGENTS.md`** | **Single source of truth** for agent context. `CLAUDE.md`/`QWEN.md` are verbatim pointers to it | `AGENTS.md` § *Documentation map* + per-section invariants. Change here only when a new invariant or command is added — keep it DRY; do not copy `ARCHITECTURE.md` prose. |
 | **`docs/ARCHITECTURE.md`** | File-by-file contracts: what each module owns / does not own, known gotchas | `ARCHITECTURE.md`'s file tree + `AGENTS.md` § *The layers, and the boundaries that matter*. Update the owning-file table when you add/move a module; add a gotcha entry when you fix a subtle bug. |
 | **`CONFIG_ARCHITECTURE.md`** | Why every value in `config.yaml` is the value it is: `config.py`'s rationale from before the values moved into YAML, keyed by the YAML's own names | Read the entry for a key before changing it. **Hand-maintained** — it was produced once by a migration script that was not kept, so nothing regenerates it. Add an entry when you add a `config.yaml` key, and mark any departure from the carried-over prose the way batch 83 did, so a diff against the pre-migration `config.py` still checks out. |
-| **`docs/ROADMAP.md` (§1–§12) / `docs/ROADMAP_v2.md` (§13–§48) / `docs/ROADMAP_v3.md` (§49–)** | Locked design decisions (D1–D31, the §14–§18 review's S1–S4, R1–R16, K1–K7, …) + section specs | These are **append-only specs, not living docs** — never edit a built section's decision record; add a new `§` or `DEVLOG.md` deviation entry instead. Section + D-numbers are stable — see `AGENTS.md` § *Documentation map* and its namespace table. |
-| **`docs/DEVLOG.md`** | Per-section/per-batch implementation log: what was followed verbatim, what was deviated from and why | Append a new `## Batch N — title (YYYY-MM-DD)` entry. See the last two entries for shape (Context → Decisions → What was built → Verification → Counts). Every deviation was an explicit owner decision — record it. |
+| **`docs/ROADMAP.md` (§1–§12) / `docs/ROADMAP_v2.md` (§13–§48) / `docs/ROADMAP_v3.md` (§49–)** | Locked design decisions (D1–D31, the §14–§18 review's S1–S4, R1–R16, K1–K7, …) + section specs | These are **append-only specs, not living docs** — never edit a built section's decision record; add a new `§` or record the deviation in the devlog entry instead. Section + D-numbers are stable — see `AGENTS.md` § *Documentation map* and its namespace table. |
+| **`docs/devlog/<username>/`** | Why each change was made: what was decided, what was rejected, and any deviation from the roadmaps. One file per pull request, in the folder of whoever opened it | § *The devlog entry* above. Add a file; do not edit an earlier one, which says what was true then. Every deviation from a locked decision was an explicit owner decision — record it. `scripts/devlog_comment.py` repeats the template, and a test holds the two together. |
+| **`docs/DEVLOG.md`** | The same record up to pull request #394, in one file, with numbered batches. "DEVLOG batch N" anywhere in the repository means an entry here | **Closed.** Only a pull request opened before #395 still adds to it. |
 | **`docs/TECHNICAL_DEBT.md`** | Open debt items from reviews, with what was fixed vs. left by design | The theme list at the top of the file. Add a theme only after a review surfaces it; mark fixes with `RESOLVED (batch N, #issue)` and keep the original text. |
 | **`tests/BREAKING_CHANGES.md`** | What breaks each test, the symptom, and the fix — the revert-check oracle | The three-column *Change* / *Test* / *Fix* table at the top of the file. Add a row when you pin a new behavior with a test. Tests read this, not the reverse. |
 | **`docs/CONTRIBUTING.md`** *(this file)* | Inbound license (Apache-2.0 + DCO) + contributor workflow, issue/PR format | This file. Keep the license block verbatim; update the *How to contribute* steps only when `AGENTS.md` § *Commands* changes. Keep § *Issue format* in sync with `.github/ISSUE_TEMPLATE/`. The table you are reading is the update guide for the other docs. |
@@ -202,9 +278,10 @@ Each row gives the path (batch 89 moved the reference record into `docs/`; `READ
 | **`package.json` / `bin/venastine.mjs`** | The npm channel: manifest + the Node launcher that finds Python, builds the dependency environment on first run with consent, and hands off to `main.py` | **`files` is an allowlist, and it is the third copy of "keep local secrets out of a distribution"** (`.gitignore` → `git push`, `.gitattributes export-ignore` → `git archive`, this → npm). Add a new runtime directory here or it ships in no tarball; never add `tests/`, `providers.json`, `.env`, `*.db`, `logs/` or `output/`. **Never vendor wheels** — the package is first-party source with zero npm dependencies, which is what keeps `THIRD_PARTY_NOTICES.md`'s claim true; bundling `openai`, `google-genai` or `pytest-asyncio` would trigger Apache-2.0 §4(d). `LICENSE` and `NOTICE` must stay listed: publishing *is* distribution under §4, and npm auto-includes the first and not the second. The launcher must never set `PYTHONPATH` or `AGENT_WORKSPACE` — see `AGENTS.md` § *Distribution*. |
 | **`.github/workflows/publish.yml`** | The npm release job — **armed since 2026-09-04; trusted publishing since batch 237** | See `AGENTS.md` § *Distribution* for the state rather than restating it here. What is true now: a pushed `v*` tag triggers the job and means it; `dry_run` governs `workflow_dispatch` only. There is no npm token: npm publishes through OIDC for this workflow file, as configured on npmjs.com, and the one brake is the repository variable `NPM_TRUSTED_PUBLISHING`, which must be `on` (ROADMAP_v3 §91, A89). **Setting that variable is the act that turns the channel on.** An npm version can never be replaced, only deprecated. `scripts/prepublish-check.mjs` is the gate it runs, beside an inlined secret scan (S18-03); edit those rather than loosening the workflow. |
 | **`.github/workflows/release.yml`** | The release after a merge (ROADMAP_v3 §91, A86–A88): the next version committed on `main`, the tag and the GitHub release | `scripts/release_after_merge.py` holds every decision and its tests; keep the workflow to running it and pushing. Never check out the pull request's head: `pull_request_target` holds the deploy key. The labels `release:minor`, `release:major` and `release:skip` are the off switch, per pull request. |
+| **`.github/workflows/devlog.yml`** | The comment about a missing or thin devlog entry | `scripts/devlog_comment.py` holds what it looks for and says. It runs on `pull_request_target`, with a token that can write to pull requests: never check out, run or quote anything from the pull request, and never widen its permissions. |
 | **`prompts/*.md`, `agents/builtin/*.md`, `skills/builtin/**/*.md`** | System prompts, agent definitions, skill bodies (injected via `with_catalogs()`) | `AGENTS.md` § *Documentation map* + `ARCHITECTURE.md`'s file tree. Agent/skill frontmatter is validated by `core/config_loader.py` — keep `name`/`description` ≤300 chars (`config.MAX_CATALOG_TEXT_CHARS`). |
 
-> **Rule of thumb for step 5:** `README.md` for users, `AGENTS.md`/`ARCHITECTURE.md` for contributors, `DEVLOG.md` for the *why behind this PR*, `tests/BREAKING_CHANGES.md` for *how to fix the test if this PR is reverted*. If a fact would live in two of them, pick one (`AGENTS.md`: "one copy, several filenames").
+> **Rule of thumb for step 5:** `README.md` for users, `AGENTS.md`/`ARCHITECTURE.md` for contributors, `docs/devlog/` for the *why behind this PR*, `tests/BREAKING_CHANGES.md` for *how to fix the test if this PR is reverted*. If a fact would live in two of them, pick one (`AGENTS.md`: "one copy, several filenames").
 
 ## What to expect
 

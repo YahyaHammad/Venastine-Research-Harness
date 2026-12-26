@@ -90,13 +90,6 @@ class GrantBudget:
             self.used += 1
             return True
 
-    @property
-    def exhausted(self) -> bool:
-        # One read of one int, so no lock: the answer is a snapshot either
-        # way, and every CALLER that acts on it goes through take(), which
-        # re-decides under the lock. This property is for reporting.
-        return self.used >= self.limit
-
 
 @dataclass
 class RunAuthorization:
@@ -146,3 +139,10 @@ class RunAuthorization:
     # reason -- every pass, retry and resume of the run carries it -- and
     # set by the orchestrator when it makes the corpus.
     corpus: Optional[object] = None
+    # ROADMAP_v3 §115 (ME11). pass id -> the text added to that pass's system
+    # prompt: a study's trial arm's, or a setting's (§106, SO8; §110, AD4;
+    # §111, DG11; §112, LG21; §116, QA3). On the bundle for `corpus`'s reason: every attempt, batch,
+    # retry and resume of a pass carries it, so none of them can run under a
+    # different prompt from the others. The orchestrator sets it, and it is empty for every
+    # other run. It authorises nothing.
+    pass_additions: dict = field(default_factory=dict)

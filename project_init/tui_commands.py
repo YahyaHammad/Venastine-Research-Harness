@@ -88,29 +88,14 @@ def _cmd_init(app, args: str) -> None:
     transcript = app._transcript  # held before any modal opens (§27's note)
 
     def _work() -> None:
-        from core import interaction
-        from project_init import doc_sets
-        from project_init.generator import InitError, generate
+        from project_init.generator import InitError, channel_callbacks, generate
 
         # §23: generate()'s confirm/choose_kind parameters are unchanged --
         # they are a shell-agnostic API the CLI implements too. What moved
         # is the plumbing beneath them: both now go down the same channel
         # as every other question, so the fail-safe decoding is the shared
         # one rather than a guard written by hand here.
-        channel = app.response_channel()
-
-        def _confirm(summary: str) -> bool:
-            return interaction.ask(channel, interaction.Request(
-                kind=interaction.CONFIRM,
-                payload={"title": "Write these files?", "body": summary,
-                         "confirm_label": "Write"}))
-
-        def _choose_kind(proposal, reason, blank):
-            return interaction.ask(channel, interaction.Request(
-                kind=interaction.CHOICE,
-                payload={"options": list(doc_sets.PROJECT_KINDS),
-                         "proposal": proposal, "reason": reason,
-                         "blank": blank}))
+        _confirm, _choose_kind = channel_callbacks(app.response_channel())
 
         try:
             notice = generate(

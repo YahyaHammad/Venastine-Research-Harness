@@ -391,10 +391,13 @@ def _parse_frontmatter(text: str) -> tuple[dict, str]:
     return yaml.safe_load(frontmatter_text), body
 
 
-def _parse_md_file(path: str, kind: str, tier: str, category: str = ""):
+def _parse_md_file(path: str, kind: str, tier: str, category: str = "",
+                   limit: Optional[int] = None):
     """Parse one agent/skill .md file. Returns a SkillDef/AgentDef, or
     None (with a warning) for malformed files -- a broken definition
-    warns and skips rather than taking down startup."""
+    warns and skips rather than taking down startup. `limit` reads only that
+    many characters, for a caller that wants the frontmatter and not the
+    body."""
     try:
         # utf-8-sig, not utf-8: a BOM (Notepad's default on this project's
         # platform) is decoded as a leading ﻿, so the frontmatter's
@@ -405,7 +408,7 @@ def _parse_md_file(path: str, kind: str, tier: str, category: str = ""):
         # prompt's listing, before any grant, and a cloned skill linked to
         # /dev/zero was read until memory ran out. The refusal is an
         # OSError, so it warns and skips below like any broken definition.
-        text = read_regular_text(path)
+        text = read_regular_text(path, limit=limit)
         fm, body = _parse_frontmatter(text)
     except (OSError, ValueError, yaml.YAMLError) as e:
         logger.warning("Skipping %s file %s: %s", kind, path, e)
@@ -763,15 +766,7 @@ def _type_ok(value, expected) -> bool:
     expecteds = expected if isinstance(expected, tuple) else (expected,)
     if isinstance(value, bool):
         return bool in expecteds
-    ok = False
-    for e in expecteds:
-        if e is bool:
-            continue          # a non-bool value can never match bool
-        if e is int:
-            ok = ok or isinstance(value, int)
-        else:
-            ok = ok or isinstance(value, e)
-    return ok
+    return any(e is not bool and isinstance(value, e) for e in expecteds)
 
 
 def _validate_settings(data, source: str) -> None:
@@ -879,9 +874,6 @@ def _validate_settings(data, source: str) -> None:
         block = data.get(section)
         if block is None:
             continue
-        if not isinstance(block, dict):
-            raise ValueError(
-                f"settings.json at {source}: {section!r} must be an object")
         for key, value in block.items():
             if section == "research" and key == "granted_tools":
                 # §25 R12: rejected BY NAME, not as an unknown key. The
@@ -950,6 +942,12 @@ _COMPACTION_DEFAULTS = {
 }
 
 
+def _compaction_defaults() -> dict:
+    cfg = config_schema.current()
+    return {key: getattr(cfg, field)
+            for key, field in _COMPACTION_DEFAULTS.items()}
+
+
 def shipped_defaults() -> dict:
     """Every nested knob at the value it takes when no settings.json
     speaks. `{section: {key: default}}`, sections only -- the top-level
@@ -966,10 +964,8 @@ def shipped_defaults() -> dict:
     resolved at call time, which is why this can sit beside the compaction
     map it also reads.
     """
-    cfg = config_schema.current()
     return {
-        "compaction": {key: getattr(cfg, field)
-                       for key, field in _COMPACTION_DEFAULTS.items()},
+        "compaction": _compaction_defaults(),
         "confidence": _confidence_defaults(),
         "source_scoring": _source_scoring_defaults(),
     }
@@ -1092,7 +1088,7 @@ def _compaction_merge(overrides: Optional[dict] = None) -> tuple[dict, dict]:
     answers "did anything override this", which absence can express, and
     this one answers "where did this number come from", which it cannot.
     """
-    values = shipped_defaults()["compaction"]
+    values = _compaction_defaults()
     sources = dict.fromkeys(values, "config.yaml")
 
     tiers = settings_sources()
@@ -1523,7 +1519,7 @@ def _catalog_entries(root: str, files: list, shadows=None) -> list:
             continue
         kind = parts[0]
         defn = _parse_md_file(os.path.join(root, *parts), kind,
-                              "project")
+                              "project", limit=_PROMPT_READ_CHARS)
         if defn is None:
             out.append((kind, "/".join(parts),
                         "(could not be read -- see the log)", []))
@@ -1574,8 +1570,23 @@ def _shadowing_names(project_path: str) -> dict:
 _SECTION_LINES = 60
 _SECTION_CHARS = 6000
 
+#: How much of any one file the trust prompt READS. The bounds above are on
+#: what is printed; without this one the whole file was held in memory first,
+#: however large the project made it. Far above any file a section could show
+#: whole, so it is reached only by one that is cut anyway.
+_PROMPT_READ_CHARS = 1_000_000
 
-def _bounded(source: list, prefix: str, what: str) -> list:
+
+def _prompt_lines(path: str) -> tuple:
+    """`(lines, more)`: the start of `path` for the trust prompt, and whether
+    the file goes on past what was read."""
+    body = read_regular_text(path, limit=_PROMPT_READ_CHARS + 1)
+    return (body[:_PROMPT_READ_CHARS].splitlines(),
+            len(body) > _PROMPT_READ_CHARS)
+
+
+def _bounded(source: list, prefix: str, what: str,
+             more: bool = False) -> list:
     """`source`'s lines, prefixed and cut to BOTH bounds, with a marker
     naming what was withheld.
 
@@ -1606,6 +1617,9 @@ def _bounded(source: list, prefix: str, what: str) -> list:
     bounded prompt into one that misrepresents what it covers, and the
     grant is over the whole file either way -- which is why the sentence
     says so rather than stopping at an ellipsis.
+
+    `more` says the file goes on past `source` (`_prompt_lines`), so the
+    marker's counts are a least and it says that too.
     """
     shown: list = []
     used = 0
@@ -1627,7 +1641,13 @@ def _bounded(source: list, prefix: str, what: str) -> list:
         used += len(line)
     out = [prefix + line for line in shown]
     hidden_lines = len(source) - len(shown)
-    if hidden_lines or hidden_chars:
+    if more:
+        out.append(
+            f"{prefix}… more than {hidden_lines} more lines and "
+            f"{hidden_chars} more characters of {what} are not shown here: "
+            f"it is too long to read whole for this prompt. Trust covers "
+            f"the whole file, not the part printed.")
+    elif hidden_lines or hidden_chars:
         # Always plural. The grammar is a blemish; a marker whose wording
         # depends on the count is one a test can match by luck.
         out.append(
@@ -1675,7 +1695,7 @@ def describe_project_content(project_path: str) -> str:
         # to yet, so each is regular-files-only (batch 219, #214): a hub
         # linked to /dev/zero would otherwise be read until memory ran out.
         try:
-            body = read_regular_text(hub)
+            begins, more = _prompt_lines(hub)
         except (OSError, UnicodeDecodeError) as e:
             lines.append(
                 f"{workspace_trust.PROJECT_CONTEXT_FILENAME}: could not be "
@@ -1685,8 +1705,8 @@ def describe_project_content(project_path: str) -> str:
                 f"{workspace_trust.PROJECT_CONTEXT_FILENAME} would enter "
                 f"every opted-in agent's system prompt; it begins:")
             lines += _bounded(
-                body.splitlines(), "  | ",
-                workspace_trust.PROJECT_CONTEXT_FILENAME)
+                begins, "  | ",
+                workspace_trust.PROJECT_CONTEXT_FILENAME, more)
 
     # settings.json and mcp.json are shown VERBATIM, the rest by name.
     # These two are the ones whose contents change what runs: settings can
@@ -1702,7 +1722,7 @@ def describe_project_content(project_path: str) -> str:
         if not os.path.exists(path):
             continue
         try:
-            body = read_regular_text(path)
+            begins, more = _prompt_lines(path)
         except (OSError, UnicodeDecodeError) as e:
             # This function runs ONLY for untrusted projects, i.e. content
             # that is adversarial by definition. UnicodeDecodeError is a
@@ -1713,7 +1733,7 @@ def describe_project_content(project_path: str) -> str:
             lines.append(f"{fname}: could not be read ({e})")
             continue
         lines.append(label)
-        lines += _bounded(body.splitlines(), "  | ", fname)
+        lines += _bounded(begins, "  | ", fname, more)
 
     # §32 A6. Shown AFTER the two config files rather than beside the
     # file list, because the list answers "what is here" and this
@@ -1767,6 +1787,9 @@ def describe_project_content(project_path: str) -> str:
 # same shape effective_compaction uses for `config_schema`.
 _UNIT = ("a number between 0 and 1", lambda v: isinstance(v, NUMBER_TYPES)
          and not isinstance(v, bool) and 0.0 <= v <= 1.0)
+# For a knob the arithmetic divides by.
+_UNIT_ABOVE_ZERO = ("a number above 0 and up to 1",
+                    lambda v: _UNIT[1](v) and v > 0.0)
 _POSITIVE_INT = ("a positive whole number",
                  lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0)
 _NON_NEGATIVE_INT = ("a whole number of 0 or more",
@@ -1778,7 +1801,7 @@ _CONFIDENCE_KNOBS = {
     "assumption_flag_penalty": _UNIT,
     "non_factual_score_cap": _UNIT,
     "source_quality_floor": _UNIT,
-    "authority_full_credit": _UNIT,
+    "authority_full_credit": _UNIT_ABOVE_ZERO,
 }
 
 _SOURCE_SCORING_KNOBS = {
@@ -1872,8 +1895,7 @@ def _apply_grounding_weights(values, supplied, warn):
                     "-- expected one of %s. Ignored for this run.",
                     status, ", ".join(sorted(GROUNDING_STATUSES)))
             continue
-        if isinstance(weight, NUMBER_TYPES) and not isinstance(weight, bool) \
-                and 0.0 <= weight <= 1.0:
+        if _UNIT[1](weight):
             merged[status] = weight
         elif warn:
             logger.warning(
@@ -1909,8 +1931,7 @@ def _apply_tier_thresholds(values, supplied, warn):
                     "expected one of %s. Ignored for this run.",
                     name, ", ".join(merged))
             continue
-        if isinstance(value, NUMBER_TYPES) and not isinstance(value, bool) \
-                and 0.0 <= value <= 1.0:
+        if _UNIT[1](value):
             merged[name] = value
         elif warn:
             logger.warning(
@@ -1974,9 +1995,7 @@ def effective_source_scoring(warn: bool = False) -> dict:
     if isinstance(overrides, dict):
         kept = {}
         for host, score in overrides.items():
-            if isinstance(host, str) and host and \
-                    isinstance(score, NUMBER_TYPES) and \
-                    not isinstance(score, bool) and 0.0 <= score <= 1.0:
+            if isinstance(host, str) and host and _UNIT[1](score):
                 kept[host.lower().lstrip(".")] = float(score)
             elif warn:
                 logger.warning(

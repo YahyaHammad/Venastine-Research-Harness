@@ -1053,17 +1053,9 @@ def _plain_cut(line: str, start: int, width: int):
             space_at = index
         cells += cell_len(char)
         if cells > width:
-            break
-    else:
-        return None
-    if space_at > start:
-        return space_at + 1
-    cells = 0
-    for index in range(start, len(line)):
-        char_cells = cell_len(line[index])
-        if cells + char_cells > width:
+            if space_at > start:
+                return space_at + 1
             return index if index > start else None
-        cells += char_cells
     return None
 
 
@@ -1099,7 +1091,7 @@ def plain_wrap(line: str, width: int) -> list[str]:
     return rows
 
 
-def wrap_display(line: str, width: int, *, block: bool = False):
+def wrap_display(line: str, width: int):
     """The rows `line` occupies when drawn at `width` cells.
 
     `width_split`'s rule applied until the text runs out, but in ONE pass
@@ -1107,8 +1099,8 @@ def wrap_display(line: str, width: int, *, block: bool = False):
     would rescan from the start of the remainder each time and go
     quadratic on a long line, once per render and again on every `/theme`.
 
-    `block` defaults to False because the only caller wraps a list item's
-    BODY, which is a fragment of its line: the marker has already been
+    Parses inline spans (`block=False`) because the only caller wraps a list
+    item's BODY, which is a fragment of its line: the marker has already been
     taken off the front, so nothing about where the line started applies
     to it any more.
 
@@ -1119,14 +1111,12 @@ def wrap_display(line: str, width: int, *, block: bool = False):
     """
     if width <= 0 or not line:
         return [line]
-    points = _cut_points(_spans(line, block=block))
-    if not points:
-        return [line]
+    points = _cut_points(_spans(line, block=False))
 
     rows, start, base, space = [], 0, 0, None
     for index, cells in points:
         if cells - base > width:
-            cut = space if space is not None else None
+            cut = space
             if cut is None and index > start:
                 cut = (index, cells)
             if cut is not None:
@@ -1150,9 +1140,9 @@ def _opens_line_construct(line: str) -> bool:
     function's caller ENFORCES. The renderer asks "is this one", and past
     the limit the answer is no; the cap asks "should I still be waiting",
     and it has to hold first in order to give up afterwards.
+    The caller has already skipped `verbatim(line)`.
     """
-    return not verbatim(line) and bool(_HEADING.match(line)
-                                       or _LIST.match(line))
+    return bool(_HEADING.match(line) or _LIST.match(line))
 
 
 def commit_span(committed: str, pending: str):

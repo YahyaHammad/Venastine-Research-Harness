@@ -335,14 +335,18 @@ class PipelineEventMessage(Message):
 
 
 class StudyFinished(Message):
-    """`/research --study run` ended (ROADMAP_v3 §115, ME3): every cell
-    ran, or one failed (`error`), or the user quit (`abandoned`). No run
+    """`/research --study run` or `judge` ended (ROADMAP_v3 §115, ME3,
+    ME18): every cell ran or was graded, or one failed (`error`), or the
+    user quit (`abandoned`). `command` is what goes on from there. No run
     rides on it: a study's cells are many runs, each stored, and their
     reports are graded from a packet rather than read here."""
 
     def __init__(self, case_file: str, error: BaseException | None = None,
-                 abandoned: bool = False) -> None:
+                 abandoned: bool = False, action: str = "run",
+                 held_out: bool = False) -> None:
         self.case_file = case_file
+        self.action = action
+        self.command = _study_command(action, case_file, held_out)
         self.error = error
         self.abandoned = abandoned
         super().__init__()
@@ -1335,7 +1339,6 @@ class VenastineApp(App):
         # text is wanted back.
         self._history = history.PromptHistory()
         self._busy_state = False
-        self._busy = False
         # §18 session-scoped active agent (/agent switch). None = default
         # harness. Applies to subsequent turns until switched or cleared.
         self.active_agent = None
@@ -2440,6 +2443,12 @@ class VenastineApp(App):
                     return inner()
         return super().run_worker(work, *args, **kwargs)
 
+    def _held_widget(self, attr: str, selector: str, kind):
+        """Return the widget held at *attr* from `on_mount`, falling back to
+        `query_one(selector, kind)` for an unmounted app."""
+        widget = getattr(self, attr)
+        return widget if widget is not None else self.query_one(selector, kind)
+
     @property
     def _goal_banner(self) -> GoalBanner:
         """The objective banner, HELD rather than queried per access.
@@ -2449,9 +2458,7 @@ class VenastineApp(App):
         top. Nothing ever remounts it; the query remains as the fallback
         for an app that was constructed but never mounted.
         """
-        if self._goal_widget is not None:
-            return self._goal_widget
-        return self.query_one("#goal-banner", GoalBanner)
+        return self._held_widget("_goal_widget", "#goal-banner", GoalBanner)
 
     @property
     def _todo_panel(self) -> TodoPanel:
@@ -2463,9 +2470,7 @@ class VenastineApp(App):
         chosen once at mount); the query remains as the fallback for
         an app that was constructed but never mounted.
         """
-        if self._todo_widget is not None:
-            return self._todo_widget
-        return self.query_one("#todo-panel", TodoPanel)
+        return self._held_widget("_todo_widget", "#todo-panel", TodoPanel)
 
     def refresh_goal_banner(self) -> None:
         # self._memory, NOT self.memory: reading the banner must not be
@@ -2519,9 +2524,8 @@ class VenastineApp(App):
         this dropped it instead -- and for a routed warning, dropping it
         defeats the handler that exists because the TUI detached stderr.
         """
-        if self._transcript_widget is not None:
-            return self._transcript_widget
-        return self.query_one("#transcript", Transcript)
+        return self._held_widget(
+            "_transcript_widget", "#transcript", Transcript)
 
     @property
     def _usage_line(self) -> UsageLine:
@@ -2535,9 +2539,7 @@ class VenastineApp(App):
         widget, so the reference cannot go stale; the query remains as
         the fallback for an app that was constructed but never mounted.
         """
-        if self._usage_widget is not None:
-            return self._usage_widget
-        return self.query_one("#usage-line", UsageLine)
+        return self._held_widget("_usage_widget", "#usage-line", UsageLine)
 
     # -- §47, the read-only thread view ----------------------------------
 
@@ -2801,9 +2803,14 @@ class VenastineApp(App):
         # §108: the thread named, because `_viewing` is set only after
         # the paint and the live step is read by it.
         self._paint_thread_view(entries, thread=resolved)
-        self._viewing = resolved
-        self._crumb.show(self._thread_chain(resolved))
-        self._pane.current = "thread-view"
+        self._activate_view(
+            resolved, self._thread_chain(resolved), "thread-view")
+
+    def _activate_view(self, viewing, crumb, pane_id: str) -> None:
+        """Switch the main switcher onto a read-only viewer pane."""
+        self._viewing = viewing
+        self._crumb.show(crumb)
+        self._pane.current = pane_id
         self._set_prompt_enabled(False)
         self._sync_view_poll()
         self.refresh_bindings()
@@ -2869,12 +2876,10 @@ class VenastineApp(App):
             self.open_agent_thread(row.child_thread)
             return
         self._paint_session_view(row)
-        self._viewing = (_VIEW_LIVE, str(session_id))
-        self._crumb.show(self._session_chain(f"session {session_id}"))
-        self._pane.current = "session-view"
-        self._set_prompt_enabled(False)
-        self._sync_view_poll()
-        self.refresh_bindings()
+        self._activate_view(
+            (_VIEW_LIVE, str(session_id)),
+            self._session_chain(f"session {session_id}"),
+            "session-view")
 
     def open_session_call(self, call_id: str) -> None:
         """Show the session a tool-call line started (SS14, SS18).
@@ -2923,12 +2928,10 @@ class VenastineApp(App):
             self.open_tool_call(str(call_id))
             return
         self._paint_session_entries(entries)
-        self._viewing = (_VIEW_STORED, str(call_id))
-        self._crumb.show(self._session_chain("session"))
-        self._pane.current = "session-view"
-        self._set_prompt_enabled(False)
-        self._sync_view_poll()
-        self.refresh_bindings()
+        self._activate_view(
+            (_VIEW_STORED, str(call_id)),
+            self._session_chain("session"),
+            "session-view")
 
     # -- one tool call (§55, TR6-TR15) ---------------------------------------
 
@@ -2968,12 +2971,10 @@ class VenastineApp(App):
                 "nothing stored to show.")
             return
         self._paint_call_entries(entries)
-        self._viewing = (_VIEW_CALL, str(call_id))
-        self._crumb.show(self._session_chain("call"))
-        self._pane.current = "call-view"
-        self._set_prompt_enabled(False)
-        self._sync_view_poll()
-        self.refresh_bindings()
+        self._activate_view(
+            (_VIEW_CALL, str(call_id)),
+            self._session_chain("call"),
+            "call-view")
 
     def _paint_call_entries(self, entries) -> None:
         """Draw `(role, text)` entries into the call pane.
@@ -3137,7 +3138,7 @@ class VenastineApp(App):
             # that close can be up to a second earlier, so the view used to
             # stop one step short -- and, with the step in progress drawn
             # live, on an unfinished copy of the step the archive now has.
-            if viewing is not None and session_id is None:
+            if viewing is not None:
                 self._poll_thread_view()
 
     def _paint_thread_view(self, entries, keep_place: bool = False,
@@ -3319,9 +3320,8 @@ class VenastineApp(App):
     @property
     def _thread_view(self) -> Transcript:
         """The read-only pane. HELD, for `_transcript`'s reason."""
-        if self._thread_view_widget is not None:
-            return self._thread_view_widget
-        return self.query_one("#thread-view", Transcript)
+        return self._held_widget(
+            "_thread_view_widget", "#thread-view", Transcript)
 
     @property
     def _session_view(self) -> Transcript:
@@ -3333,9 +3333,8 @@ class VenastineApp(App):
         for something else -- and both panes being reset on close is
         then a statement rather than a hope.
         """
-        if self._session_view_widget is not None:
-            return self._session_view_widget
-        return self.query_one("#session-view", Transcript)
+        return self._held_widget(
+            "_session_view_widget", "#session-view", Transcript)
 
     @property
     def _call_view(self) -> Transcript:
@@ -3348,9 +3347,7 @@ class VenastineApp(App):
         holding a `fetch_url` call is a name that lies, and the drift
         this record keeps closing starts exactly there.
         """
-        if self._call_view_widget is not None:
-            return self._call_view_widget
-        return self.query_one("#call-view", Transcript)
+        return self._held_widget("_call_view_widget", "#call-view", Transcript)
 
     @property
     def _visible_transcript(self) -> Transcript:
@@ -3417,15 +3414,11 @@ class VenastineApp(App):
 
     @property
     def _crumb(self) -> ThreadCrumb:
-        if self._crumb_widget is not None:
-            return self._crumb_widget
-        return self.query_one("#thread-crumb", ThreadCrumb)
+        return self._held_widget("_crumb_widget", "#thread-crumb", ThreadCrumb)
 
     @property
     def _pane(self) -> ContentSwitcher:
-        if self._pane_widget is not None:
-            return self._pane_widget
-        return self.query_one("#pane", ContentSwitcher)
+        return self._held_widget("_pane_widget", "#pane", ContentSwitcher)
 
     @property
     def _raven(self) -> RavenPanel:
@@ -3437,9 +3430,7 @@ class VenastineApp(App):
         line died. Nothing ever remounts it; the query remains as the
         fallback for an app that was constructed but never mounted.
         """
-        if self._raven_widget is not None:
-            return self._raven_widget
-        return self.query_one("#raven", RavenPanel)
+        return self._held_widget("_raven_widget", "#raven", RavenPanel)
 
     @property
     def _research_progress(self) -> ResearchProgress:
@@ -3452,9 +3443,8 @@ class VenastineApp(App):
         ever remounts it; the query remains as the fallback for an app
         that was constructed but never mounted.
         """
-        if self._progress_widget is not None:
-            return self._progress_widget
-        return self.query_one("#research-progress", ResearchProgress)
+        return self._held_widget(
+            "_progress_widget", "#research-progress", ResearchProgress)
 
     @property
     def _thinking_indicator(self) -> ThinkingIndicator:
@@ -3849,8 +3839,6 @@ class VenastineApp(App):
 
     def _wait_until_done(self, thread_id, wake) -> None:
         """`_wait_for_sessions`'s loop, with its phase already set."""
-        from core.session_wake import build_wake
-
         sessions = shell_sessions.sessions
         # ROADMAP_v3 §97 (UF1). Whether the meter has been told this stretch
         # is a wait, so it is told once per stretch rather than per second.
@@ -3952,7 +3940,7 @@ class VenastineApp(App):
                     sessions.put_back(thread_id, batch)
                     return
                 self._wait_phase = _WAIT_WAKE
-            text, record = build_wake(batch)
+            text, record = session_wake.build_wake(batch)
             # §97 (UF1). The wake turn is the model writing again.
             self.post_message(SessionWait(False))
             waiting = False
@@ -3996,12 +3984,10 @@ class VenastineApp(App):
         this is a database write, and a failure has to fail the turn
         rather than reach the message pump.
         """
-        from core.session_wake import build_held
-
         held = shell_sessions.sessions.take_held(thread_id)
         if not held:
             return
-        text, record = build_held(held)
+        text, record = session_wake.build_held(held)
         self.memory.add_harness_message(text, record)
         self._transcript.write_role("wake", text.split("\n", 1)[0].strip())
 
@@ -4170,7 +4156,7 @@ class VenastineApp(App):
         # construction: this line renders the CHAT thread the user is
         # looking at, and a chat thread is never in backstop mode.
         # Contained -- a usage line must not be the reason a turn dies.
-        from core import compaction, session
+        from core import session
 
         try:
             _, ceiling = compaction.thresholds(
@@ -4365,9 +4351,8 @@ class VenastineApp(App):
     @property
     def _session_panel(self) -> SessionPanel:
         """The sidebar's session panel. HELD, for `_transcript`'s reason."""
-        if self._session_panel_widget is not None:
-            return self._session_panel_widget
-        return self.query_one("#session-panel", SessionPanel)
+        return self._held_widget(
+            "_session_panel_widget", "#session-panel", SessionPanel)
 
     def can_cycle_agent(self) -> bool:
         """Whether shift+tab in the prompt means "next agent" (§59 UI2).
@@ -5297,6 +5282,25 @@ class VenastineApp(App):
         # happen rather than answering a question this app cannot render.
         return None
 
+    def _ask_modal(self, screen, *, on_timeout_line: str, after_line: str,
+                   dismiss_with=False, shutdown_default=None,
+                   timeout=None, wait_forever: bool = False):
+        """Push *screen* from a worker thread via `_blocking_modal`, returning
+        *shutdown_default* immediately during teardown and narrating timeouts
+        through `_timed_out_ask`."""
+        if self._shutting_down:
+            return shutdown_default
+        extra = ({"timeout": timeout, "wait_forever": wait_forever}
+                 if timeout is not None or wait_forever else {})
+        return self._blocking_modal(
+            screen,
+            on_timeout=lambda modal: self._timed_out_ask(
+                modal,
+                dismiss_with=dismiss_with,
+                on_timeout_line=on_timeout_line,
+                after_line=after_line),
+            **extra)
+
     def ask_permission_blocking(self, tool_name: str, params: dict,
                                 notice, rationale=None,
                                 headline=None, asked_by=None,
@@ -5313,10 +5317,6 @@ class VenastineApp(App):
         open must not leave a non-daemon worker parked on a Queue.get()
         nothing will ever answer (review f10).
         """
-        if self._shutting_down:
-            # The one-shot release already fired; parking here would hang
-            # the worker (and the interpreter) forever (review r1-1).
-            return False
         # THE TEXT GOES TO THE SCREEN AS IT CAME (ROADMAP_v3 §145, TM4).
         # `PermissionScreen` removes the control sequences and reveals the
         # bidi, zero-width and tag characters (TECHNICAL_DEBT 104, batch
@@ -5327,17 +5327,15 @@ class VenastineApp(App):
         # Deny and keep going on a timeout (R9). Leaving the modal on
         # screen would also leave the user answering a question whose
         # answer no longer goes anywhere.
-        return self._blocking_modal(
+        return self._ask_modal(
             PermissionScreen(tool_name, params, notice, rationale, headline,
                              asked_by, depth, warning=warning),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                on_timeout_line=(
-                    f"[no answer for {tool_name} — denied; "
-                    f"the run continues]"),
-                after_line=("[answer arrived after the timeout — that call "
-                            "was denied; the run continues]")))
+            shutdown_default=False,
+            on_timeout_line=(
+                f"[no answer for {tool_name} — denied; "
+                f"the run continues]"),
+            after_line=("[answer arrived after the timeout — that call "
+                        "was denied; the run continues]"))
 
     def ask_confirm_blocking(self, title: str, body: str,
                              confirm_label: str = "Yes") -> bool:
@@ -5355,16 +5353,12 @@ class VenastineApp(App):
         decodes here as "no", which is the safe direction: nothing is
         written.
         """
-        if self._shutting_down:
-            return False
-        return self._blocking_modal(
+        return self._ask_modal(
             ConfirmScreen(title, body, confirm_label),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                on_timeout_line="[no answer — nothing was written]",
-                after_line=("[answer arrived after the timeout — "
-                            "nothing was written]")))
+            shutdown_default=False,
+            on_timeout_line="[no answer — nothing was written]",
+            after_line=("[answer arrived after the timeout — "
+                        "nothing was written]"))
 
     def _blocking_modal(self, screen, *, on_timeout, timeout=None,
                         wait_forever: bool = False):
@@ -5499,21 +5493,16 @@ class VenastineApp(App):
         interaction.decode reading them off the request. This method's job
         is to render and to block.
         """
-        if self._shutting_down:
-            return None
         screen = ProjectKindScreen(payload.get("proposal"),
                                    payload.get("reason", ""),
                                    payload.get("blank", False))
-        return self._blocking_modal(
+        # CHOICE's only caller is /init's project-kind picker, so
+        # the sentence confirm uses is true here too (#107).
+        return self._ask_modal(
             screen,
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                # CHOICE's only caller is /init's project-kind picker, so
-                # the sentence confirm uses is true here too (#107).
-                on_timeout_line="[no answer — nothing was written]",
-                after_line=("[answer arrived after the timeout — "
-                            "nothing was written]")))
+            on_timeout_line="[no answer — nothing was written]",
+            after_line=("[answer arrived after the timeout — "
+                        "nothing was written]"))
 
     def ask_question_blocking(self, payload: dict):
         """Put the model's question to the user (§23 slice 2). Blocks;
@@ -5523,8 +5512,6 @@ class VenastineApp(App):
         declining default for a timeout and intersects the chosen options
         with the ones that were offered. This method renders and blocks.
         """
-        if self._shutting_down:
-            return None
         screen = QuestionScreen(
             payload.get("question", ""),
             payload.get("options") or (),
@@ -5535,37 +5522,30 @@ class VenastineApp(App):
             # span, the same source `_obtain_approval` reads.
             payload.get("asking_agent"),
             payload.get("asking_depth") or 0)
-        return self._blocking_modal(
+        return self._ask_modal(
             screen,
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                on_timeout_line=(
-                    "[no answer — the model was told nobody answered]"),
-                after_line=("[answer arrived after the timeout — the model "
-                            "was told nobody answered]")))
+            on_timeout_line=(
+                "[no answer — the model was told nobody answered]"),
+            after_line=("[answer arrived after the timeout — the model "
+                        "was told nobody answered]"))
 
     def ask_sources_blocking(self, payload: dict):
         """A research run's question about the sources it could not
         read (ROADMAP_v3 §113, WT5). Blocks for `wait_s` seconds, or
         until answered at 0; returns the dismissal RAW."""
-        if self._shutting_down:
-            return None
         screen = SourcesScreen(
             payload.get("title", "Sources the run could not read"),
             payload.get("body", ""),
             payload.get("choices") or (),
             payload.get("options") or ())
         wait = payload.get("wait_s") or 0
-        return self._blocking_modal(
+        return self._ask_modal(
             screen, timeout=wait or None, wait_forever=not wait,
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=None,
-                on_timeout_line=(
-                    "[no answer -- the run went on without those sources]"),
-                after_line=("[answer arrived after the wait ran out -- the "
-                            "run had gone on without those sources]")))
+            dismiss_with=None,
+            on_timeout_line=(
+                "[no answer -- the run went on without those sources]"),
+            after_line=("[answer arrived after the wait ran out -- the "
+                        "run had gone on without those sources]"))
 
     def ask_signoff_blocking(self, agent: str, candidates: list,
                              asked_by: str = None, depth: int = 0):
@@ -5576,18 +5556,13 @@ class VenastineApp(App):
         interaction.decode both supplies the declining default and
         intersects the answer with the candidates that were offered.
         """
-        if self._shutting_down:
-            return None
-        return self._blocking_modal(
+        return self._ask_modal(
             SubagentSignoffScreen(agent, candidates, asked_by, depth),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                on_timeout_line=(
-                    f"[no answer for {agent} (subagent sign-off) — "
-                    f"denied; the spawn was refused]"),
-                after_line=("[answer arrived after the timeout — the spawn "
-                            "was refused]")))
+            on_timeout_line=(
+                f"[no answer for {agent} (subagent sign-off) — "
+                f"denied; the spawn was refused]"),
+            after_line=("[answer arrived after the timeout — the spawn "
+                        "was refused]"))
 
     def ask_secret_blocking(self, title: str, body: str = "",
                             confirm_label: str = "Unlock"):
@@ -5604,16 +5579,12 @@ class VenastineApp(App):
         saying what was decided; this one says only that nothing was
         entered, because the decision here IS the value.
         """
-        if self._shutting_down:
-            return None
-        return self._blocking_modal(
+        return self._ask_modal(
             SecretScreen(title, body, confirm_label),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=None,
-                on_timeout_line="[no answer — nothing was entered]",
-                after_line=("[answer arrived after the timeout — nothing "
-                            "was entered]")))
+            dismiss_with=None,
+            on_timeout_line="[no answer — nothing was entered]",
+            after_line=("[answer arrived after the timeout — nothing "
+                        "was entered]"))
 
     def ask_review_blocking(self, finding: dict, round_index: int):
         """Show the review modal and BLOCK until answered. §20 V4.
@@ -5636,27 +5607,19 @@ class VenastineApp(App):
         AND a second normaliser in review.py, and they disagreed about
         whether a bare "accept" string counted.
         """
-        if self._shutting_down:
-            # Same hang as ask_permission_blocking: exit()'s release is
-            # one-shot, and this ask would re-arm a queue nobody answers
-            # (review r1-1). None rather than a hand-built rejection, so
-            # this path uses the same decoder as every other.
-            return None
         # The timeout returns None rather than a hand-built rejection:
         # interaction.decode turns it into one, the same way it does for
         # the modal and the shutdown-release paths. §23 removed the local
         # decoder this used to call, so there is now genuinely one rule
         # rather than a promise that three paths share one (review f25).
-        return self._blocking_modal(
+        return self._ask_modal(
             ReviewScreen(finding, round_index, config.MAX_REVIEW_REFINEMENTS),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=("reject", ""),
-                on_timeout_line=(
-                    "[no answer — correction rejected; the review continues]"),
-                after_line=("[answer arrived after the timeout — that "
-                            "correction was already rejected; the review "
-                            "continues]")))
+            dismiss_with=("reject", ""),
+            on_timeout_line=(
+                "[no answer — correction rejected; the review continues]"),
+            after_line=("[answer arrived after the timeout — that "
+                        "correction was already rejected; the review "
+                        "continues]"))
 
     def _timed_out_ask(self, screen, *, on_timeout_line: str,
                        after_line: str, dismiss_with) -> None:
@@ -5901,18 +5864,27 @@ class VenastineApp(App):
         self._raven.state = ravens.IDLE
         self._research_progress.run_ended()
         self._sync_sidebar_timer()
-        again = f"/research --study run {_quoted(message.case_file)}"
+        again = message.command
+        judged = message.action == "judge"
         if message.abandoned:
+            kept = "Answers graded" if judged else "Finished cells"
             self._transcript.write_system(
-                f"[study stopped -- quit requested. Finished cells are kept; "
+                f"[study stopped -- quit requested. {kept} are kept; "
                 f"{again} goes on.]")
         elif isinstance(message.error, study.StudyError):
             self._transcript.write_error(f"[study: {message.error}]")
         elif message.error is not None:
             self._write_failure(message.error, "study stopped")
             self._transcript.write_system(
+                f"Answers graded are kept, and the rest go on with: {again}"
+                if judged else
                 "Finished cells are kept, and a stopped pipeline cell resumes "
                 f"where it stopped: {again}")
+        elif judged:
+            self._transcript.write_system(
+                "[study: the judge has graded what it could -- /research "
+                f"--study results {_quoted(message.case_file)} shows its "
+                "grades beside a person's.]")
         else:
             self._transcript.write_system(
                 "[study: its cells have run as far as they can -- /research "
@@ -6051,6 +6023,23 @@ class VenastineApp(App):
 
         self.push_screen(ThreadPickerScreen(threads, note), chosen)
 
+    def _reset_thread_state(self) -> None:
+        """Clear every per-thread field and refresh per-thread panels.
+
+        Shared by `switch_to_thread` and `/new` so neither can leave stale
+        state (banner, todos, last research run/claims/panel, per-turn maps,
+        spawn/session click tables) pointing at the conversation being left.
+        """
+        self.refresh_goal_banner()
+        self.refresh_todo_panel()
+        self._last_run = None
+        self._live_claims = {}
+        self._research_progress.clear_for_thread()
+        self._tool_names.clear()
+        self._file_calls.clear()
+        self._spawn_threads.clear()
+        self._session_calls.clear()
+
     def switch_to_thread(self, thread_id: UUID) -> None:
         """Open `thread_id` in this session: load, reset per-thread state,
         replay. ONE site for the whole move (the picker's chosen() and
@@ -6073,42 +6062,11 @@ class VenastineApp(App):
                 f"Could not open thread {resolved}: {e}")
             return
         self.memory = memory
-        # The banner is per-thread state; without this it kept showing
-        # the PREVIOUS thread's objective, misrepresenting what
-        # governs the session. /goal was the only path that refreshed.
-        self.refresh_goal_banner()
-        # §23 slice 2, the same reasoning one tier along: a checklist is
-        # per-thread state too, and without this a resume showed the
-        # previous thread's list.
-        self.refresh_todo_panel()
-        # §27 AC4, and the same class of bug the banner above already
-        # fixed in this same callback: `_last_run` and `_live_claims`
-        # survived a thread switch, so /claims or ctrl+l after a resume
-        # showed the PREVIOUS thread's research run under the new
-        # thread's id. Cleared before the replay, so a failure below
-        # cannot leave stale state pointing at the wrong thread. The last
-        # ANSWER is on this list by a different route now: it lives in the
-        # transcript's entry log, which `reset()` below drops.
-        self._last_run = None
-        self._live_claims = {}
-        # Batch 96, and it belongs to the two lines above rather than
-        # beside them: the panel IS the visible half of `_last_run`, and
-        # clearing the fact while leaving the drawing of it on screen is
-        # the stale-panel bug this comment block already argues against.
-        self._research_progress.clear_for_thread()
-        self._tool_names.clear()
-        self._file_calls.clear()
-        # §47. Keyed by the call ids of the thread being left, so a map
-        # that survived would answer the next conversation's clicks
-        # with the previous one's runs.
-        self._spawn_threads.clear()
-        # §49 (SS14), on that same list: a start call belongs to the
-        # conversation that made it.
-        self._session_calls.clear()
+        self._reset_thread_state()
         # §47. A trail pointing into the thread the session just left is
         # worse than no trail, and the pane underneath it would be
         # showing a run belonging to a conversation that is no longer
-        # open. Same list, same reason, as the four lines above.
+        # open.
         self.close_thread_view()
         # CLEAR, then replay. Swapping memory without clearing left the
         # previous conversation on screen beneath the new thread's id --
@@ -6568,7 +6526,7 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
         parse_grant_spec,
     )
 
-    unattended_flag, args = _split_unattended(args)
+    unattended_flag, args = _split_flag(args, "--unattended")
     scout, args = _split_flag(args, "--scout")
     attended, review, grant_spec, query = _split_research_flags(args)
     resume = _split_resume(query)
@@ -6707,7 +6665,7 @@ def _pick_run_to_resume(app: VenastineApp, authorization) -> None:
 def _authorization_for(app: VenastineApp, granted: set):
     """A RunAuthorization for this run, or None when there is no
     authorization of any kind (the pre-§25 status quo)."""
-    from core.approval import GrantBudget, RunAuthorization
+    from core.approval import GrantBudget
 
     provider = None
     if getattr(app, "_research_attended", False):
@@ -6805,10 +6763,6 @@ def _split_flag(args: str, flag: str):
         index += 1
     return present, " ".join(kept + tokens[index:]).strip()
 
-
-def _split_unattended(args: str):
-    """(unattended, args with it removed) -- ROADMAP_v3 §113 (WT6)."""
-    return _split_flag(args, "--unattended")
 
 
 def _research_unattended(app, flag: bool) -> bool:
@@ -6917,14 +6871,25 @@ def _forwarding(app: "VenastineApp", events, outcome: dict):
 
 
 def _study_arguments(text: str) -> tuple:
-    """([action, case-file, ...], held_out) from what follows `/research
-    --study` (ROADMAP_v3 §115, ME3). A path in double quotes is one
-    argument, so a folder with a space in its name can be named; no
-    backslash is special, so a Windows path is typed as it is."""
-    words = [quoted or bare for quoted, bare in
-             re.findall(r'"([^"]*)"|(\S+)', text)]
-    held_out = "--held-out" in words
-    return [word for word in words if word != "--held-out"], held_out
+    """([action, case-file, ...], held_out, sample) from what follows
+    `/research --study` (ROADMAP_v3 §115, ME3). A path in double quotes is
+    one argument, so a folder with a space in its name can be named; no
+    backslash is special, so a Windows path is typed as it is. `sample` is
+    None without `--sample`, and 0, which is refused, when what follows it
+    is not a whole number."""
+    words, held_out, sample = [], False, None
+    given = iter([quoted or bare for quoted, bare in
+                  re.findall(r'"([^"]*)"|(\S+)', text)])
+    for word in given:
+        name, _equals, value = word.partition("=")
+        if word == "--held-out":
+            held_out = True
+        elif name == "--sample":
+            value = value or next(given, "")
+            sample = int(value) if value.isdecimal() else 0
+        else:
+            words.append(word)
+    return words, held_out, sample
 
 
 def _quoted(path) -> str:
@@ -6933,44 +6898,54 @@ def _quoted(path) -> str:
     return f'"{text}"' if any(c.isspace() for c in text) else text
 
 
+def _study_command(action: str, case_file, held_out: bool = False) -> str:
+    """The command that runs a study's `action`, as it is typed."""
+    return (f"/research --study {action} {_quoted(case_file)}"
+            + (" --held-out" if held_out else ""))
+
+
 def _research_study(app: VenastineApp, text: str) -> None:
     """`/research --study <action> <case-file> ...` (ROADMAP_v3 §115, ME3).
-    `run` runs the study's cells as research runs; the other four read and
-    write its record off the UI thread and send nothing."""
+    `run` runs the study's cells as research runs and `judge` has a model
+    grade their answers; the other four read and write its record off the UI
+    thread and send nothing."""
     from core.reasoning import study
 
     usage = ("Usage: /research --study "
              + " | ".join(f"{name} {' '.join(args)}"
                           for name, args in study.ACTIONS.items())
-             + " [--held-out with packet or results]")
+             + " [--held-out with judge, packet or results]"
+               " [--sample N with packet]")
     if hosted.is_shared():
         app._transcript.write_error(
             "Studies are off in this shared demo: a study reads a case file "
             "and writes its record on this machine. They work in a local "
             "install and in a private single-user deployment.")
         return
-    words, held_out = _study_arguments(text)
+    words, held_out, sample = _study_arguments(text)
     if not words or words[0] not in study.ACTIONS \
             or len(words) - 1 != len(study.ACTIONS[words[0]]):
         app._transcript.write_error(usage)
         return
-    if held_out and words[0] not in ("packet", "results"):
-        app._transcript.write_error("--held-out goes with packet or results.")
+    problem = study.wrong_options(words[0], held_out, sample)
+    if problem:
+        app._transcript.write_error(problem)
         return
-    if words[0] == "run":
-        if app.refuse_if_occupied("run a study"):
+    if words[0] in study.SENDS:
+        if app.refuse_if_occupied("run a study" if words[0] == "run"
+                                  else "grade a study"):
             return
         try:
             st = study.load(words[1])
         except study.StudyError as e:
             app._transcript.write_error(f"[study: {e}]")
             return
-        _start_study(app, st, words[1])
+        _start_study(app, st, words[1], words[0], held_out)
         return
 
     def work() -> None:
         try:
-            report = study.act(words, held_out=held_out)
+            report = study.act(words, held_out=held_out, sample=sample)
         except study.StudyError as e:
             app.call_from_thread(app._transcript.write_error, f"[study: {e}]")
         else:
@@ -6979,42 +6954,52 @@ def _research_study(app: VenastineApp, text: str) -> None:
     app.run_worker(work, thread=True, exit_on_error=False, name="study-record")
 
 
-def _start_study(app: VenastineApp, st, case_file: str) -> None:
-    """Run every cell of `st` not yet complete, drawn as research runs are:
-    each cell's events reach the panel and the transcript through
-    `_forwarding`, and quitting stops at the next event, leaving a pipeline
-    cell's run resumable as §22 leaves any run."""
+def _start_study(app: VenastineApp, st, case_file: str, action: str = "run",
+                 held_out: bool = False) -> None:
+    """Run every cell of `st` not yet complete, or have its judge grade the
+    answers (ROADMAP_v3 §115, ME18), drawn as research runs are: each cell's
+    events reach the panel and the transcript through `_forwarding`, and
+    quitting stops at the next event, leaving a pipeline cell's run resumable
+    as §22 leaves any run."""
     app._busy = True
     app._research_run_id = None
-    app._transcript.write_user(f"/research --study run {_quoted(case_file)}")
+    app._transcript.write_user(_study_command(action, case_file, held_out))
     app._transcript.write_system(
         f"Running study {st.name}: every cell not yet complete, each case's "
-        "pipeline first. This takes a long while.")
+        "pipeline first. This takes a long while." if action == "run" else
+        f"Grading study {st.name}: every answer its judge has not graded, one "
+        "call each.")
     app._raven.state = ravens.THINKING
     app._research_progress.start_run()
 
     def work() -> None:
-        from core.reasoning import study, study_run
+        from core.reasoning import study, study_judge, study_run
+
+        def finished(**how) -> StudyFinished:
+            return StudyFinished(case_file, action=action, held_out=held_out, **how)
+
+        activity = getattr(app, "_activity", None)
         try:
-            events = study_run.run(
-                st, provider_name=app.provider_name, model=app.model,
-                effort=app.effort,
-                ensemble_mode=app._settings.get("ensemble_mode"),
-                ensemble_n=app._settings.get("ensemble_n"),
-                activity=getattr(app, "_activity", None))
+            events = (
+                study_judge.run(st, held_out=held_out, activity=activity)
+                if action == "judge" else study_run.run(
+                    st, provider_name=app.provider_name, model=app.model,
+                    effort=app.effort,
+                    ensemble_mode=app._settings.get("ensemble_mode"),
+                    ensemble_n=app._settings.get("ensemble_n"),
+                    activity=activity))
             outcome = {}
             for _event in _forwarding(app, events, outcome):
                 pass
-            app.post_message(StudyFinished(
-                case_file, abandoned=bool(outcome.get("abandoned"))))
+            app.post_message(finished(abandoned=bool(outcome.get("abandoned"))))
         except study.StudyError as refused:
             # An answer about the study's record (a question changed since
             # its cells ran), not a worker failure: reported once, as
             # §98's refused resume is, and not re-raised to be logged and
             # toasted again.
-            app.post_message(StudyFinished(case_file, error=refused))
+            app.post_message(finished(error=refused))
         except BaseException as e:  # noqa: BLE001 -- reported, then re-raised
-            app.post_message(StudyFinished(case_file, error=e))
+            app.post_message(finished(error=e))
             raise
 
     app.run_worker(work, thread=True, exit_on_error=False, name="study")
@@ -7219,28 +7204,7 @@ def _cmd_new(app: VenastineApp, args: str) -> None:
     # None, not a fresh ConversationMemory: /new followed by /new should
     # not leave two empty threads behind. The next turn creates it.
     app.memory = None
-    app.refresh_goal_banner()
-    app.refresh_todo_panel()
-    # switch_to_thread's list, for switch_to_thread's reasons: `/claims`
-    # reads these, and a stale panel pointing at the wrong thread is
-    # wrong where a blank one is merely unhelpful. `/copy last` is on the
-    # same list through `_transcript.reset()` below, which drops the entry
-    # log it reads.
-    app._last_run = None
-    app._live_claims = {}
-    # switch_to_thread's list gains the research panel for switch_to_thread's
-    # reason (batch 96): /new left the previous thread's run drawn in the
-    # sidebar, failed or finished alike, under a thread that never ran it.
-    app._research_progress.clear_for_thread()
-    app._tool_names.clear()
-    app._file_calls.clear()
-    # §47, on that list for that reason: these keys belong to the
-    # conversation being left.
-    app._spawn_threads.clear()
-    app._session_calls.clear()
-    # State first, then the screen, then anything written -- so a
-    # failure cannot leave the transcript cleared while the panels still
-    # describe the previous thread.
+    app._reset_thread_state()
     app._transcript.reset()
     app._write_session_banner()
     app._transcript.write_system("Started a new thread.")
@@ -7410,7 +7374,7 @@ def _cmd_doctor(app: VenastineApp, args: str) -> None:
     if args.strip():
         app._transcript.write_error("Usage: /doctor (takes no arguments).")
         return
-    from core import config_loader, doctor, workspace_trust
+    from core import doctor, workspace_trust
 
     settings = app._settings or config_loader.get_settings()
     tui_effort = (settings.get("tui") or {}).get("effort")
@@ -7650,7 +7614,7 @@ def _report_override(app: VenastineApp, key: str) -> None:
     three for the trigger, and a number with no source attached is what
     makes someone edit the wrong one.
     """
-    from core import compaction, session
+    from core import session
 
     if key == "window":
         from core import model_windows
@@ -7720,7 +7684,6 @@ def _cmd_compact(app: VenastineApp, args: str) -> None:
     app._transcript.write_system("Compacting this conversation…")
 
     def _work() -> None:
-        from core import compaction
         try:
             outcome = compaction.compact(
                 memory, app.model, app.provider_name, overrides=overrides,
@@ -7903,15 +7866,12 @@ def _copy_payload(app: VenastineApp, target: str):
     # when there is nothing in them; with no run at all this is exactly
     # the payload it always produced.
     parts = [app._transcript.as_text() or ""]
-    run = app._last_run
-    if run is not None and run.final_report:
-        from core.reasoning.annotated_draft import shown_report
-        parts.append("\n\n## Report\n\n" + shown_report(run))
-    claims = ([vars(c) for c in run.claims] if run is not None and run.claims
-              else list(app._live_claims.values()))
+    report, _ = _copy_payload(app, "report")
+    if report:
+        parts.append("\n\n## Report\n\n" + report)
+    claims, _ = _copy_payload(app, "claims")
     if claims:
-        parts.append("\n\n## Claims\n\n"
-                     + json.dumps(claims, indent=2, default=str))
+        parts.append("\n\n## Claims\n\n" + claims)
     return ("".join(parts).strip() or None), "this session"
 
 
@@ -8456,6 +8416,15 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
     if key is None:
         _config_write(app, proposal)
         return
+    if key in config_edit.WARNED_KEYS:
+        # The owner's choice for these: said, not asked. Before the write, so
+        # the warning is there whether or not the write succeeds.
+        if proposal.after is True:
+            app._transcript.write_error(
+                f"Warning: {row.name} decides "
+                f"{config_edit.AUTHORITY_EFFECT[key]}")
+        _config_write(app, proposal)
+        return
 
     # AUTHORITY. The gate is the compensating control for letting a slash
     # command reach these at all (batch 84): what makes it defensible is
@@ -8741,7 +8710,7 @@ def _cmd_secrets(app: "VenastineApp", args: str) -> None:
             # for the ssh login and then for `sudo -S` on the far side, and
             # typing it twice is how the two silently drift apart later.
             # They stay SEPARATE entries so rotating one is a visible edit.
-            twin = _secret_twin(name)
+            twin = secrets.twin_name(name)
             if not twin:
                 return
 
@@ -8793,23 +8762,7 @@ def _cmd_secrets(app: "VenastineApp", args: str) -> None:
     say("Usage: /secrets [status|list|set <name>|delete <name>|lock]")
 
 
-def _secret_twin(name: str):
-    """The entry a value is most often shared with (SS58).
-
-    `ssh.<host>.login` and `ssh.<host>.sudo` are the pair: the account
-    password authenticates the connection and then answers `sudo -S` on the
-    far side. Returned so `/secrets set` can OFFER to write both, which
-    keeps one typing mistake from becoming two different stored values --
-    while leaving them separate entries, so rotating one later is a visible
-    edit rather than a silent break in two places with one diagnosis.
-    """
-    for left, right in (("login", "sudo"), ("sudo", "login")):
-        if name.endswith("." + left):
-            return name[: -len(left)] + right
-    return None
-
-
-def _connect_policy(app: "VenastineApp") -> tuple:
+def _connect_policy() -> tuple:
     """`(persist, paste_allowed, where)` for `/connect` in this session.
 
     `persist` writes the key where provider entries are kept -- the
@@ -8972,7 +8925,7 @@ def _cmd_connect(app: "VenastineApp", args: str) -> None:
     """
     say = app._transcript.write_system
     err = app._transcript.write_error
-    persist, paste_allowed, where = _connect_policy(app)
+    _persist, paste_allowed, where = _connect_policy()
     parts = args.split()
 
     if not parts:
@@ -9208,8 +9161,7 @@ class _ChatgptSignIn:
     -- closes the listener, including one still being opened.
     """
 
-    def __init__(self, app: "VenastineApp", preset) -> None:
-        self.app = app
+    def __init__(self, preset) -> None:
         self.preset = preset
         self.sign_in = None
         self.screen = None
@@ -9307,7 +9259,7 @@ def _sign_in_chatgpt(app: "VenastineApp", preset, *,
     """
     from core import chatgpt_auth
 
-    wait = _ChatgptSignIn(app, preset)
+    wait = _ChatgptSignIn(preset)
     wait.label = label
     app._connect_wait = wait
     app._transcript.write_system("Continue with ChatGPT: asking OpenAI where "
@@ -9574,7 +9526,7 @@ def _finish_connect(app: "VenastineApp", preset, key: str) -> None:
     """
     import provider_store
 
-    persist, _paste_allowed, _where = _connect_policy(app)
+    persist, _paste_allowed, _where = _connect_policy()
     try:
         model_connect.store(preset, key, persist=persist)
     except (OSError, ValueError, provider_store.StoreError) as exc:

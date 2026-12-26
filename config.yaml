@@ -56,7 +56,7 @@ max_tokens: 32000
 
 # The default step ceiling: every chat turn, every research pass, and any
 # agent whose frontmatter names no max_steps or names an invalid one.
-max_iterations: 100
+max_iterations: 250
 
 # How many more times ONE model call is attempted when the provider fails in
 # a way that can pass: a dropped connection, a timeout, a 408/409/429/5xx, or
@@ -125,6 +125,40 @@ max_json_retries: 2
 # a batch the output ceiling cuts is asked again as two halves, once. 0
 # asks about every claim in one call, as before.
 research_claims_per_call: 20
+
+# Whether the plan also writes three to six searches in the words another
+# field would use, and the draft is told to try them. Work on the same
+# problem often goes uncited by the literature a question comes from. Off,
+# because no study has yet shown the answer is better for it;
+# docs/STUDIES.md says how to run one.
+plan_wider_queries: false
+
+# Whether the draft is told to read the whole of each source it relies on,
+# asking for a long document's pages together, and to search for a citation
+# rather than write one from memory. Once the draft is written, the harness
+# asks once for the documents it opened and did not finish, and the draft is
+# written again from what that reads. A run then reads more and costs more,
+# and max_iterations is what bounds it. Off, because no study has yet shown
+# the answer is better for it; docs/STUDIES.md says how to run one.
+read_whole_sources: false
+
+# Whether the passes that read sources (1, 3a and 6b) are told to ask for all
+# the pages they need of a long document in one reply, and not one page a
+# reply: every reply sends everything before it again. A pass told this also
+# tends to ask for more pages, so a run is not sure to cost less. Off, because
+# no study has yet shown what it does to a run; docs/STUDIES.md says how to
+# run one.
+read_pages_together: false
+
+# Whether a conclusion that rests on a weak claim is revised once more. The
+# claims a report's conclusions are reasoned from are checked against sources
+# and can come out LOW or UNVERIFIED; with this on, a synthesis or speculative
+# claim that names one of those as a premise goes back through Passes 6a and
+# 6b, told which premise and why it is weak, to say what is left of it. Its
+# score is not lowered for the premise. Costs up to a few more calls, in a run
+# that has such a conclusion. Off, because no study has yet shown the report is
+# better for it; docs/STUDIES.md says how to run one.
+recheck_conclusions: false
 
 # ======================================================================
 # Ensemble mode
@@ -448,6 +482,12 @@ persist_source_text: true
 # the shells show.
 report_style: synthesis
 
+# Whether the model that writes the synthesis is given the draft's outline:
+# its headings, with the claims made under each, to follow rather than
+# arrange the claims afresh. Off, because no study has yet shown that the
+# report is better for it; docs/STUDIES.md says how to run one.
+synthesis_outline: false
+
 # ======================================================================
 # Scholarly authority (OpenAlex)
 # ======================================================================
@@ -513,8 +553,9 @@ scholar_retracted_authority: 0.05
 # The lineage of a research run's papers (ROADMAP_v3 §112), built after
 # Pass 1 while scholar_lookup is on: what each paper the run read or
 # cited cites, what cites it, and what the field cites beyond them, in
-# lineage.json and a report section. No pass reads it and nothing is
-# scored from it. At most this many seed papers, the most cited kept.
+# lineage.json and a report section. Nothing is scored from it, and no pass
+# reads it unless completeness_lineage, below, is on. At most this many seed
+# papers, the most cited kept.
 lineage_max_seeds: 10
 
 # How many of each seed's citing works are kept, the best by OpenAlex's
@@ -551,6 +592,13 @@ lineage_group_min_works: 5
 # off; it takes no extra request, and seconds of time where a run's papers
 # have a thousand or more works around them.
 lineage_nearby_groups: 12
+
+# Whether the completeness pass is given that lineage and asked what is
+# missing from it: a line of work the run read nothing in, or a literature
+# that is not there at all. What it names goes to the report's writer as a
+# gap. Does nothing while scholar_lookup is off. Off, because no study has
+# yet shown the report is better for it; docs/STUDIES.md says how to run one.
+completeness_lineage: false
 
 # ======================================================================
 # Reasoning effort
@@ -1073,6 +1121,18 @@ sandbox_read_only_root: false
 # ships on, and the startup banner and the TUI badge say when it is off.
 # sandbox_drop_capabilities drops both already when it is on.
 sandbox_drop_mknod_setfcap: true
+
+# AUTHORITY -- under Podman, give a sandbox command that has network access
+# this computer's proxy settings (HTTP_PROXY, HTTPS_PROXY, FTP_PROXY,
+# NO_PROXY and their lower-case forms). Off, no sandbox command gets them.
+# Turn it on if this computer reaches the network only through a proxy and a
+# networked command fails. On, the command and the agent can read them, a
+# user name and password in the address included. A command without network
+# access never gets them. Docker passes none by itself; its own settings
+# (`proxies` in ~/.docker/config.json) name a proxy for its containers.
+# /config warns when it is turned on and does not ask, and the startup
+# banner and the TUI badge say so while it is on.
+sandbox_pass_proxy: false
 
 # AUTHORITY -- the disk a command may use (ROADMAP_v3 §140), for every
 # command that runs on this machine: the container, the native host shell and

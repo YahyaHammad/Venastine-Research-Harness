@@ -4679,7 +4679,9 @@ class TestTheModalsSubjectIsOnScreen:
             await pilot.pause()
             focused = app.screen.focused
             await pilot.press("end")
-            await pilot.pause()
+            # The scroll is animated, so where it LANDS is waited for: one
+            # pause read it a row into the move (batch 359).
+            await settle(pilot, lambda: box.scroll_offset.y == reachable)
             landed = box.scroll_offset.y
             app.screen.dismiss(False)
             await pilot.pause()
@@ -9068,6 +9070,42 @@ class TestWritingThroughTheCommand:
         write.assert_not_called()
         assert "Nothing written." in app._transcript.systems
 
+    def test_turning_the_proxy_setting_on_warns_and_writes(self, mocker):
+        """The one authority key that does not stop to ask, by the owner's
+        choice: the sentence its confirmation would have shown is a warning,
+        and the only window is the restart every key offers."""
+        write = mocker.patch("config_edit.write")
+        app = _bare_app()
+        _cmd_config(app, "sandbox_pass_proxy true")
+        write.assert_called_once()
+        said = " ".join(app._transcript.errors)
+        assert said.startswith("Warning: sandbox_pass_proxy decides")
+        assert "user name and password" in said
+        app.push_screen.assert_called_once()
+        assert "Restart now?" == app.push_screen.call_args[0][0]._title
+
+    def test_turning_the_proxy_setting_off_says_nothing_extra(
+            self, mocker, tmp_path, monkeypatch):
+        import pathlib
+
+        import config_edit
+        import config_schema
+
+        text = pathlib.Path(config_schema.CONFIG_PATH).read_text(encoding="utf-8")
+        target = tmp_path / "config.yaml"
+        target.write_text(text.replace("sandbox_pass_proxy: false",
+                                       "sandbox_pass_proxy: true"),
+                          encoding="utf-8")
+        monkeypatch.setattr("config_schema.CONFIG_PATH", str(target))
+        config_edit.forget_document()
+        app = _bare_app()
+        _cmd_config(app, "sandbox_pass_proxy false")
+        assert app._transcript.errors == []
+        assert "sandbox_pass_proxy: false" in target.read_text(
+            encoding="utf-8")
+        app.push_screen.assert_called_once()
+        assert "Restart now?" == app.push_screen.call_args[0][0]._title
+
     def test_a_value_that_is_already_set_writes_nothing(self, mocker):
         write = mocker.patch("config_edit.write")
         app = _bare_app()
@@ -9676,9 +9714,6 @@ class _StubSessions:
         self._on_wait = on_wait
         self._give_up_after = give_up_after
         self.waits = 0
-
-    def live_for(self, owner):
-        return self._live
 
     def waited_on(self, owner):
         # Batch 265: what the wait loop counts since it stopped counting

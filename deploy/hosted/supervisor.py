@@ -275,7 +275,6 @@ class Download:
     name: str
     mime_type: str
     encoding: Optional[str]
-    open_method: str
     chunks: asyncio.Queue = field(default_factory=asyncio.Queue)
 
 
@@ -501,7 +500,6 @@ class Session:
                     meta.get("mime_type") or "text/plain"
                 ),
                 encoding=safe_download_encoding(meta.get("encoding")),
-                open_method="download",
             )
             await socket.send_text(json.dumps(["deliver_file_start", key]))
         return False
@@ -715,8 +713,7 @@ def default_session_root() -> Path:
     return Path(tempfile.gettempdir())
 
 
-def sweep_stale_sessions(root: Optional[Path] = None,
-                         keep: Optional[Path] = None) -> int:
+def sweep_stale_sessions(root: Optional[Path] = None) -> int:
     """Delete shared-session directories a previous bridge left behind;
     the count, never a path, goes to the log.
 
@@ -730,11 +727,9 @@ def sweep_stale_sessions(root: Optional[Path] = None,
     session.
 
     Only directories named with SESSION_PREFIX directly under `root`; never
-    a symlink, never `keep` (a single-user deployment's state, which
-    nothing deletes), and on POSIX never one another user owns.
+    a symlink, and on POSIX never one another user owns.
     """
     root = Path(root or default_session_root())
-    keep = Path(keep).resolve() if keep else None
     try:
         entries = list(os.scandir(root))
     except OSError:
@@ -750,8 +745,6 @@ def sweep_stale_sessions(root: Optional[Path] = None,
                     entry.stat(follow_symlinks=False).st_uid != os.getuid():
                 continue
         except OSError:
-            continue
-        if keep is not None and Path(entry.path).resolve() == keep:
             continue
         if remove_tree(Path(entry.path)):
             swept += 1

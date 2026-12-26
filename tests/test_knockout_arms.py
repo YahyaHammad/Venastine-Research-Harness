@@ -30,7 +30,8 @@ import pytest
 
 import config
 import prompts.system_prompts as system_prompts
-from core.client import ModelResponse, StreamToken
+from core.client import ModelResponse, StreamToken, ToolCallRequest
+from core.memory import ConversationMemory
 from core.reasoning import (
     annotated_draft,
     constant_sweep,
@@ -154,7 +155,7 @@ def harness(mocker, fake_storage, tmp_path):
                         side_effect=lambda pass_id, *a, **k: f"[[{pass_id}]]")
     model = Model()
     mocker.patch("core.loop.call_model_stream", side_effect=model)
-    mocker.patch("core.loop.registry.composed_url", return_value=None)
+    mocker.patch("core.loop.registry.url_question", return_value=None)
 
     def drive(**kwargs):
         events, error = [], None
@@ -192,6 +193,16 @@ def _full_with_points(harness):
     assert full.error is None, full.error
     harness.model.calls.clear()
     return full, kept
+
+
+def _reads(full, pass_id, url, text):
+    """Store a page read in the thread `pass_id` ran in, as the loop stores
+    one: the scripted model calls no tool of its own."""
+    entry = next(e for e in full.run.pass_threads if e["pass"] == pass_id)
+    memory = ConversationMemory(thread_id=UUID(entry["thread_id"]))
+    memory.add_assistant_message(ModelResponse(text="", tool_calls=[
+        ToolCallRequest(id="read-1", name="fetch_url", input={"url": url})]))
+    memory.add_tool_result("read-1", {"url": url, "content": text})
 
 
 # ===========================================================================
@@ -354,8 +365,8 @@ class TestARemovedPass:
 
     @pytest.mark.parametrize("kwargs, said", [
         ({"knock_out": "without-everything"}, "no knock-out arm"),
-        ({"knock_out": knockout.WITHOUT_PLAN, "scout": True}, "not a knock-out arm"),
-        ({"branch": (uuid4(), {})}, "starts a new knock-out run"),
+        ({"knock_out": knockout.WITHOUT_PLAN, "scout": True}, "not a study's arm"),
+        ({"branch": (uuid4(), {})}, "starts a new run of a study's arm"),
     ])
     def test_what_it_refuses_before_any_record(self, harness, kwargs, said):
         result = harness.drive(**kwargs)
@@ -522,6 +533,37 @@ class TestABranch:
         assert attempt["branched_from"] == str(full.run_id)
         assert attempt["after_stage"] == "Pass 3c"
 
+    @pytest.mark.parametrize("arm", [a for a in knockout.ARMS
+                                     if a != knockout.WITHOUT_PLAN])
+    def test_it_holds_the_pages_its_parent_read_before_the_boundary(
+            self, harness, arm):
+        """A branch starts past the passes that read, as a resume does, so
+        it reads their pages back from the threads it carries. Without them
+        a revision round had nothing to check a quote against, and the
+        run's own record named no source at all."""
+        full, kept = _full_with_points(harness)
+        read_in = "Pass 1" if arm == knockout.WITHOUT_GROUNDING else "Pass 3a"
+        _reads(full, read_in, STRONG, f"Before it. {QUOTE} After it.")
+        _stage, point = knockout.BY_ARM[arm].branch_point(kept)
+
+        branched = harness.drive(knock_out=arm, branch=(full.run_id, point))
+
+        assert branched.error is None, branched.error
+        assert [d["url"] for d in branched.run.source_documents] == [STRONG]
+        assert "Branch: rebuilt the source corpus from 1 stored tool " \
+            "result(s)." in branched.run.trace
+        if arm not in (knockout.WITHOUT_REVISION, knockout.WITHOUT_SYNTHESIS):
+            checked = [s["quote_verified"] for c in branched.run.claims
+                       if c.retry_count for s in c.grounding_sources]
+            assert checked and set(checked) == {True}, checked
+
+    def test_a_page_read_after_the_boundary_is_not_carried(self, harness):
+        full, kept = _full_with_points(harness)
+        _reads(full, "Pass 3a", STRONG, QUOTE)
+        branched = harness.drive(knock_out=knockout.WITHOUT_GROUNDING,
+                                 branch=(full.run_id, kept["D0"]))
+        assert branched.run.source_documents == []
+
     def test_the_parent_is_read_and_never_written(self, harness):
         full, kept = _full_with_points(harness)
         before = load_pipeline_run(full.run_id)
@@ -583,7 +625,7 @@ class TestTheModelTable:
 
     def test_a_knock_out_run_is_in_no_row_and_is_counted(self):
         text = model_table.table([_stored(), _stored(knockout.WITHOUT_PLAN)])
-        assert "1 run made by a study with one pass removed" in text
+        assert "1 run made by a study with one pass removed or one change added" in text
         assert "1 run" in text.split("Left out:")[0]
 
 
@@ -718,7 +760,7 @@ class TestTheCaseFile:
         path = tmp_path / "cases.yaml"
         path.write_text("arms: [without-plan]\ncases:\n  - id: a\n    question: Why?\n",
                         encoding="utf-8")
-        with pytest.raises(study.StudyError, match="knock-out arm to the run it branches from"):
+        with pytest.raises(study.StudyError, match="a knock-out or trial arm to the run it branches from"):
             study.load(path)
 
 
@@ -805,7 +847,7 @@ class TestAKnockOutCell:
         state["cells"]["a/pipeline"] = {"status": "started", "run_id": store.add(
             status="failed"), "question_sha256": study.question_digest("Why?")}
         calls = []
-        generator = study_run._knockout_cell(
+        generator = study_run._arm_cell(
             st, state, st.cases[0], knockout.WITHOUT_PLAN,
             pipeline=_pipeline(calls, store), write_artifacts=lambda run: None,
             ensemble_mode=None, ensemble_n=None, activity=None)

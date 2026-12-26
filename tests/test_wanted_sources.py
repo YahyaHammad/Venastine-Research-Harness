@@ -469,6 +469,28 @@ class TestTheSuppliedFolder:
         assert skipped == [{"name": "2.txt",
                             "why": "more than 2 files were supplied"}]
 
+    def test_known_files_at_the_cap_are_rescanned_not_skipped(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_SUPPLIED_FILES", 2)
+        for n in range(2):
+            (tmp_path / f"{n}.txt").write_text(f"file {n}")
+        first, _ = ws.load_supplied(str(tmp_path), {})
+        known = {d.name: d for d in first}
+        (tmp_path / "0.txt").write_text("file 0 edited")
+        new, skipped = ws.load_supplied(str(tmp_path), known)
+        assert [d.name for d in new] == ["0.txt"] and skipped == []
+
+    def test_an_edit_and_a_new_file_within_the_cap_are_both_read(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ws, "MAX_SUPPLIED_FILES", 2)
+        (tmp_path / "0.txt").write_text("file 0")
+        (first,), _ = ws.load_supplied(str(tmp_path), {})
+        (tmp_path / "0.txt").write_text("file 0 edited")
+        (tmp_path / "1.txt").write_text("file 1")
+        (tmp_path / "2.txt").write_text("file 2")
+        new, skipped = ws.load_supplied(str(tmp_path), {"0.txt": first})
+        assert [d.name for d in new] == ["0.txt", "1.txt"]
+        assert skipped == [{"name": "2.txt",
+                            "why": "more than 2 files were supplied"}]
+
     def test_no_folder_reads_nothing(self, tmp_path):
         assert ws.load_supplied(None, {}) == ([], [])
         assert ws.load_supplied(str(tmp_path / "absent"), {}) == ([], [])
@@ -1058,7 +1080,7 @@ class TestTheResumePoint:
              "content": str({"url": "https://pub.example/b",
                              "content": "the text of b " * 4})},
         ]
-        mocker.patch.object(resume, "_rows", return_value=rows)
+        mocker.patch.object(resume, "thread_rows", return_value=rows)
         mocker.patch("storage.tool_result_times", return_value={})
         corpus = SourceCorpus()
         resume.rebuild_corpus(corpus, [{"pass": "Pass 1", "thread_id": str(thread)}])
@@ -1088,6 +1110,22 @@ class TestTheResumePoint:
         assert corpus.reading("supplied/kept.txt") == "full"
         assert any("edited.txt in supplied/ changed or went missing" in line
                    for line in run.trace)
+
+    def test_a_branch_reads_them_from_the_run_they_were_given_to(
+            self, tmp_path, monkeypatch):
+        from core.reasoning import orchestrator
+        monkeypatch.setattr(config, "OUTPUT_DIR", str(tmp_path))
+        parent, run = uuid4(), PipelineRun(user_query="q")
+        run.run_id = uuid4()
+        folder = ws.prepare_folder(parent)
+        with open(os.path.join(folder, "kept.txt"), "w") as handle:
+            handle.write("this one is left unchanged")
+        found, _ = ws.load_supplied(folder, {})
+        run.source_asks = [{"point": "Pass 1",
+                            "supplied": [d.artifact() for d in found]}]
+        authorization = orchestrator._restore_supplied(
+            run, SourceCorpus(), None, folder_of=str(parent))
+        assert list(authorization.supplied) == ["kept.txt"]
 
     def test_nothing_recorded_nothing_restored(self):
         from core.reasoning import orchestrator
@@ -1256,8 +1294,8 @@ class TestTheTuiFlag:
         ("", (False, "")),
     ])
     def test_the_splitter(self, text, expected):
-        from tui.app import _split_unattended
-        assert _split_unattended(text) == expected
+        from tui.app import _split_flag
+        assert _split_flag(text, "--unattended") == expected
 
     @pytest.mark.parametrize("settings, default, flag, expected", [
         ({}, False, False, False),
@@ -1534,7 +1572,7 @@ class TestTheWiring:
              "content": str({"url": "https://pub.example/article",
                              "content": "the article's text " * 4})},
         ]
-        mocker.patch.object(resume, "_rows", return_value=rows)
+        mocker.patch.object(resume, "thread_rows", return_value=rows)
         mocker.patch("storage.tool_result_times", return_value={})
         corpus = SourceCorpus()
         resume.rebuild_corpus(corpus, [{"pass": "Pass 1",
@@ -1817,7 +1855,7 @@ class TestTheCopyUnderItsAddress:
                                    "summary": "an abstract of the paper"}]}
         corpus.add(tool, result)
         corpus.add_supplied("p.txt", "the whole paper, from the user", url=url)
-        assert corpus.text_for(url) == "the whole paper, from the user"
+        assert corpus.get(url).text == "the whole paper, from the user"
 
     def test_never_a_page_a_fetch_read(self):
         corpus = SourceCorpus()
@@ -1825,7 +1863,7 @@ class TestTheCopyUnderItsAddress:
                                  "content": "the fetched page, in full"})
         corpus.add_supplied("p.txt", "the user's copy, longer than the page",
                             url=PAPER)
-        assert corpus.text_for(PAPER) == "the fetched page, in full"
+        assert corpus.get(PAPER).text == "the fetched page, in full"
 
     def test_too_little_text_is_held_nowhere(self):
         corpus = SourceCorpus()
@@ -1928,7 +1966,7 @@ class TestAMatchedFileInARun:
         corpus = SourceCorpus()
         authorization = orchestrator._restore_supplied(run, corpus, None)
         assert authorization.supplied["article-123456.txt"].url == PAPER
-        assert corpus.text_for(PAPER) == "the paper's own words"
+        assert corpus.get(PAPER).text == "the paper's own words"
 
 
 class TestTheRetryRunsSideBySide:
@@ -2464,8 +2502,9 @@ class TestTheScoutInEachShell:
         assert _split_flag(text, "--scout") == expected
 
     def test_a_flag_after_scout_is_still_found(self):
-        from tui.app import _split_unattended
-        assert _split_unattended("--scout --unattended q") == (True, "--scout q")
+        from tui.app import _split_flag
+        assert _split_flag("--scout --unattended q", "--unattended") == (
+            True, "--scout q")
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("command, scout", [

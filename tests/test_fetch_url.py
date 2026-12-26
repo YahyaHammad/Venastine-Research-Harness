@@ -300,32 +300,28 @@ def real_httpx(monkeypatch):
 
 
 def _transport(real, routes):
-    """MockTransport answering from `routes`, recording every URL asked for."""
+    """Answers from `routes`, recording every URL asked for, by the site the
+    Host header names: the connection is to an address (§148, UP8)."""
     seen = []
 
-    def handler(request):
-        seen.append(str(request.url))
-        status, headers, body = routes.get(str(request.url), (200, {}, "ok"))
+    def handler(transport, request):
+        url = str(request.url.copy_with(host=request.headers["host"]))
+        seen.append(url)
+        status, headers, body = routes.get(url, (200, {}, "ok"))
         return real.Response(status, headers=headers, text=body)
 
-    return real.MockTransport(handler), seen
+    return handler, seen
 
 
 def _patch_stream(real, transport, monkeypatch):
-    """Point real httpx's `stream` at a MockTransport.
+    """Answer real httpx's requests from `transport`.
 
-    §31 (H7) changed fetch_url from httpx.get to httpx.stream so the body
-    is bounded on the way in rather than sliced after buffering. These two
-    tests drive the REAL httpx -- that is their whole point, since a fake
-    cannot prove a redirect was not requested -- so the stub has to follow
-    the entry point the tool actually calls. Patching `get` here would
-    leave `stream` reaching for a socket, which is exactly how this
-    presented.
+    These two tests drive the REAL httpx -- that is their whole point, since
+    a fake cannot prove a redirect was not requested -- so the stand-in is
+    at the last step before a socket, where every entry point of the
+    library ends up, whichever one the tool calls.
     """
-    monkeypatch.setattr(
-        real, "stream",
-        lambda method, url, **kw: real.Client(
-            transport=transport, **kw).stream(method, url))
+    monkeypatch.setattr(real.HTTPTransport, "handle_request", transport)
 
 
 def test_real_httpx_a_redirect_to_a_blocked_domain_is_never_requested(

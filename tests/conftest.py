@@ -9,6 +9,8 @@ This file provides helpers and per-test isolation, not import-time
 behavior.
 """
 
+import asyncio
+import functools
 import ipaddress
 import itertools
 import json
@@ -23,6 +25,43 @@ from uuid import uuid4
 import pytest
 
 from core.client import ModelResponse, StreamToken, ToolCallRequest
+
+# ---------------------------------------------------------------------------
+# ---- An event loop that does not run its timers early (batch 359) --------
+# ---------------------------------------------------------------------------
+
+def _give_event_loops_a_fine_clock() -> None:
+    """Where the event loop's clock is coarse, use the one 3.13 uses.
+
+    asyncio runs a timer that is due within one step of its clock, and
+    before Python 3.13 that clock is `time.monotonic()`, which steps in
+    15.6 ms on Windows. So on a loop with work to do, a 20 ms sleep lasted
+    6 to 17 ms on 3.11 (100 of 100 were short) and 20 on 3.13. `pilot.pause()`
+    IS a 20 ms sleep, so on Windows with 3.11 it could end before the layout or
+    the scroll a test went on to read. Three tests failed in about one run in
+    eight, on main as well, and in none of 27 with this and nothing else
+    changed.
+
+    The product is not given this: a timer 15 ms early harms nothing there.
+    It does nothing on Linux, macOS or 3.13. DELETE IT when the oldest
+    Python supported is 3.13.
+    """
+    if time.get_clock_info("monotonic").resolution < 0.001:
+        return
+    loop, clock = asyncio.BaseEventLoop, time.perf_counter
+    original = loop.__init__
+
+    @functools.wraps(original)
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self._clock_resolution = time.get_clock_info("perf_counter").resolution
+
+    loop.__init__ = init
+    loop.time = lambda self: clock()
+
+
+_give_event_loops_a_fine_clock()
+
 
 # ---------------------------------------------------------------------------
 # ---- Generator draining (ROADMAP_v2 §22) ---------------------------------
@@ -567,6 +606,7 @@ def clear_client_cache():
     core.client._effort_levels_cache.clear()
     core.client._effort_drops_said.clear()
     core.client._output_ceilings.clear()
+    core.client._wants_every_reasoning.clear()
     # §21's session overrides are module state too, and the order
     # dependency they would otherwise create is the same one
     # _context_window_warned's fixture exists for: a test that sets a
@@ -588,6 +628,7 @@ def clear_client_cache():
     core.client._effort_levels_cache.clear()
     core.client._effort_drops_said.clear()
     core.client._output_ceilings.clear()
+    core.client._wants_every_reasoning.clear()
     core.session.clear()
     credentials.clear_session_providers()
 
@@ -1929,11 +1970,6 @@ class FakeStorage:
             for tid in kids
         ]
 
-    def get_thread_extra(self, thread_id):
-        if thread_id not in self._threads:
-            raise ValueError(f"No conversation thread found with id {thread_id}")
-        return dict(self._thread_extra.get(thread_id, {}))
-
     def update_thread_extra(self, thread_id, key, value):
         if thread_id not in self._threads:
             raise ValueError(f"No conversation thread found with id {thread_id}")
@@ -1984,7 +2020,7 @@ class FakeStorage:
         this method and is the fake's documented simplification."""
         return self._first_user_message(thread_id)
 
-    def save_message(self, thread_id, role, content, name=None,
+    def save_message(self, thread_id, role, content,
                      tool_call_id=None, thinking=None, harness=None,
                      images=None):
         # Stores content exactly as given -- production's save_message
@@ -1995,12 +2031,12 @@ class FakeStorage:
         # for real -- that part isn't just a serialization round trip,
         # it's role-specific shape-building that has to match production.
         from datetime import datetime
-        self.saved_messages.append((thread_id, role, content, name, tool_call_id))
+        self.saved_messages.append((thread_id, role, content, None, tool_call_id))
         self._messages_by_thread.setdefault(thread_id, []).append({
             "id": uuid4(),
             "role": role,
             "content": content,
-            "name": name,
+            "name": None,
             "tool_call_id": tool_call_id,
             "pinned": False,
             # §44. Held as the DICT, where production holds the JSON text

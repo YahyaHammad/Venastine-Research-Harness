@@ -16,7 +16,8 @@ re2 matches in time linear in the input, releases the GIL while it runs,
 and refuses the constructs that make backtracking possible: a backreference
 or a lookaround is a compile error, and the error is what the agent is told.
 
-THREE GUARDS, each measured against google-re2 1.1.20251105:
+THREE GUARDS, each measured against google-re2 1.1.20251105, and again on
+1.1.20261208:
 
   provenance   another package ships a module named `re2` that falls back to
                `re` for what it cannot handle, which would bring the freeze

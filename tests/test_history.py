@@ -60,7 +60,7 @@ class TestNothingToRecallIsNotAnError:
         assert recalled.previous("") is None
         assert recalled.following("") is None
         assert len(recalled) == 0
-        assert not recalled.browsing
+        assert recalled._cursor is None
 
     def test_an_empty_history_leaves_a_draft_alone(self):
         """The draft is not captured by a press that goes nowhere."""
@@ -120,7 +120,7 @@ class TestWalkingBackThroughWhatWasSent:
         recalled = _fill("sent")
         recalled.previous("half-typed")
         assert recalled.following("sent") == "half-typed"
-        assert not recalled.browsing
+        assert recalled._cursor is None
         assert recalled.following("half-typed") is None
 
     def test_the_walk_turns_round_in_the_middle(self):
@@ -231,7 +231,7 @@ class TestWhatGetsRemembered:
         recalled = _fill("one", "two")
         recalled.previous("")
         recalled.remember("three")
-        assert not recalled.browsing
+        assert recalled._cursor is None
         assert recalled.following("two") is None
         assert recalled.previous("") == "three"
 

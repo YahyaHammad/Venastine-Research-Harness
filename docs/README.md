@@ -4,7 +4,8 @@ The documents here are of three kinds: guides for using the harness, the
 material a researcher needs to judge and test its method, and the project's
 own working record. They are sorted below by who they are for. Nothing in
 this folder is read by the harness's code, and nothing has moved: every
-link elsewhere to a file here still works.
+link elsewhere to a file here still works. Only the tests and
+`scripts/change_ledger.py` read `changes/`.
 
 ## Using the harness
 
@@ -13,6 +14,8 @@ link elsewhere to a file here still works.
 - **[ASKING.md](ASKING.md)**: how to ask it a research question, with a
   worked example, and choosing a model, effort and context window.
 - **[STUDIES.md](STUDIES.md)**: running a study on your own questions.
+- **[ZOTERO.md](ZOTERO.md)**: letting the model search and read your own
+  Zotero library, read-only.
 - **[CONFIG_ARCHITECTURE.md](../CONFIG_ARCHITECTURE.md)**: why each value in
   `config.yaml` is what it is.
 - **[PRIVACY.md](PRIVACY.md)**: what is stored on your machine, what leaves
@@ -30,11 +33,16 @@ link elsewhere to a file here still works.
   same pipeline drawn as one flowchart, also shown in the README.
 - **[STUDIES.md](STUDIES.md)**: a study answers each of your questions with
   the pipeline and with one agent given the same model, tools and token
-  budget, then has the answers graded blind. It is how to find out whether
-  the pipeline helps on your own questions.
+  budget, then has the answers graded blind, by you and, if you name one, by
+  a model. It can also run the pipeline with one pass removed. It is how to
+  find out whether the pipeline helps on your own questions.
 - **[ROADMAP_v3.md](ROADMAP_v3.md) §115**: the measurement rules a change
   that moves a score has to meet: run-to-run variance, sensitivity to the
   scoring constants, and the matched-budget agent baseline.
+- **[changes/](changes/)**: for each change to what a research run sends or
+  how it scores, what it was expected to do and what was measured.
+  `python scripts/change_ledger.py list` shows what still rests on nothing
+  measured.
 - **[ROADMAP_v3_researcher_feedback.md](ROADMAP_v3_researcher_feedback.md)**:
   sections proposed from a researcher's report on using the harness. These
   are proposals, not decisions.
@@ -55,8 +63,12 @@ that are locked, and says which of the documents below to read for what.
 - **[ROADMAP.md](ROADMAP.md)**, **[ROADMAP_v2.md](ROADMAP_v2.md)** and
   **[ROADMAP_v3.md](ROADMAP_v3.md)**: the implementation specifications and
   the Design Decisions Record. Section numbers run on across the three.
-- **[DEVLOG.md](DEVLOG.md)**: what was built for each section and batch,
-  what was followed and what was changed, and why.
+- **[devlog/](devlog/)**: why each pull request after #394 made the choices
+  it did, one file each, in a folder named by the GitHub username that
+  opened it. [CONTRIBUTING.md](CONTRIBUTING.md#the-devlog-entry) says how to
+  write one.
+- **[DEVLOG.md](DEVLOG.md)**: the same record up to #394, by section and
+  batch, now closed.
 - **[TECHNICAL_DEBT.md](TECHNICAL_DEBT.md)**: the register of what reviews
   found and what was deliberately left, each item open or closed.
 - **[REVIEW_MARATHON.md](REVIEW_MARATHON.md)**: the review scopes that cover
@@ -68,6 +80,6 @@ that are locked, and says which of the documents below to read for what.
 - **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)**: the Contributor Covenant 3.0,
   and how to report a violation privately.
 
-The roadmaps, DEVLOG, TECHNICAL_DEBT and REVIEW_MARATHON are long working
+The roadmaps, the devlogs, TECHNICAL_DEBT and REVIEW_MARATHON are long working
 records, written for maintainers and coding agents. You do not need them to
 use the harness or to judge its results.

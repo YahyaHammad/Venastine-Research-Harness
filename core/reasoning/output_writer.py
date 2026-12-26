@@ -44,6 +44,7 @@ from core.reasoning import (
     run_settings,
     wanted_sources,
 )
+from core.reasoning.base import CLAIM_TIERS
 from security import protected_paths
 
 if TYPE_CHECKING:
@@ -56,7 +57,7 @@ def _tier_counts(run: PipelineRun) -> tuple[list[str], list[int]]:
     """Returns (tier_labels, counts) for the confidence chart. Extracted
     as a pure function so the counting logic can be unit-tested without
     rendering the chart."""
-    tiers = ["HIGH", "MEDIUM", "LOW", "UNVERIFIED"]
+    tiers = list(CLAIM_TIERS)
     counts = [sum(1 for c in run.claims if c.confidence_tier == t) for t in tiers]
     tiers.append("UNVERIFIED_COVERAGE")
     counts.append(len(run.coverage_gaps))
@@ -88,7 +89,9 @@ def write_run_artifacts(run: PipelineRun) -> str:
       02_claims.json          Pass 2 extracted claims (full vars(c)), each
                               with four keys derived as the file is written
                               (ROADMAP_v3 §111, DG6): premise_floor,
-                              premise_path, rests_on_weaker, premise_cycle
+                              premise_path, rests_on_weaker, premise_cycle,
+                              and rechecked_for (DG11): the weak premises a
+                              conclusion was sent back through 6a and 6b for
       claim_graph.html        §111 (DG8): what each claim rests on, drawn
                               with the sources beneath it, unread ones
                               labelled; pure code (claim_graph_page.py)
@@ -168,7 +171,8 @@ def write_run_artifacts(run: PipelineRun) -> str:
     # run ended with, and is not a field of the claim.
     graph = claim_graph.derive(run.claims)
     write("02_claims.json", json.dumps(
-        [_with_floor(vars(c), graph.get(c.id)) for c in run.claims], indent=2))
+        [_with_floor(vars(c), graph.get(c.id), run.rechecked)
+         for c in run.claims], indent=2))
     write("03_grounding.json", json.dumps(
         [{"claim_id": c.id, "sources": c.grounding_sources, "status": c.grounding_status}
          for c in run.claims],
@@ -315,16 +319,18 @@ def run_folder(run_id) -> str:
     return output_dir
 
 
-def _with_floor(claim: dict, node) -> dict:
+def _with_floor(claim: dict, node, rechecked=None) -> dict:
     """One claim of 02_claims.json: vars(c) and what the graph derives for
-    it (ROADMAP_v3 §111, DG6). The four keys are on every claim, so a
-    reader can tell "no floor" from "written before there were floors"."""
+    it (ROADMAP_v3 §111, DG6), with the premises it was rechecked for (DG11).
+    The five keys are on every claim, so a reader can tell "no floor" from
+    "written before there were floors"."""
     floor = node.floor if node is not None else None
     return {**claim,
             "premise_floor": floor.tier if floor else None,
             "premise_path": list(floor.path) if floor else [],
             "rests_on_weaker": bool(floor and floor.above),
-            "premise_cycle": list(node.cycle) if node is not None else []}
+            "premise_cycle": list(node.cycle) if node is not None else [],
+            "rechecked_for": list((rechecked or {}).get(claim.get("id")) or [])}
 
 
 def _write_claim_graph(run: PipelineRun, write) -> None:

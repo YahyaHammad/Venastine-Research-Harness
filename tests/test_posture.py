@@ -430,8 +430,8 @@ class TestNothingReachableChangesIt:
         # 33 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 34 since batch 331:
         # `file_hook_write` (ROADMAP_v3 §143, HK2). 35:
-        # `allow_unisolated_host_commands`.
-        assert len(keys) == 37
+        # `allow_unisolated_host_commands`. 38 with `sandbox_pass_proxy`.
+        assert len(keys) == 38
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "
@@ -724,6 +724,7 @@ class TestUnsafeReasons:
         ("redact_off_env", True),
         ("allow_wsl_backend", True),
         ("allow_ssh_backend", True),
+        ("sandbox_pass_proxy", True),
     ])
     def test_each_weakening_is_reported(self, field, value):
         weakened = dataclasses.replace(_shipped(), **{field: value})

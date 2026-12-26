@@ -77,7 +77,6 @@ Row = tuple[str, str, str]
 
 
 def build_block(path: str, pre: Optional[str], post: str, *,
-                context: int = CONTEXT_LINES,
                 max_rows: int = MAX_ROWS) -> str:
     """The canonical block for one file change.
 
@@ -90,7 +89,7 @@ def build_block(path: str, pre: Optional[str], post: str, *,
     if pre is None:
         rows = [(ADDED, str(n), line) for n, line in enumerate(post_lines, 1)]
     else:
-        rows = _rows(pre.splitlines(), post_lines, context)
+        rows = _rows(pre.splitlines(), post_lines, CONTEXT_LINES)
     return _render(path, _capped(rows, max_rows))
 
 
@@ -143,8 +142,7 @@ def _chars_within(text: str, width: int) -> int:
     return len(text)
 
 
-def build_replacement_block(path: str, old: str, new: str, *,
-                            max_rows: int = MAX_ROWS) -> str:
+def build_replacement_block(path: str, old: str, new: str) -> str:
     """The degraded form for an `edit` whose file could not be read (X6).
 
     No line numbers and no surrounding context, because both need the
@@ -154,7 +152,7 @@ def build_replacement_block(path: str, old: str, new: str, *,
     """
     rows = [(DELETED, "", line) for line in old.splitlines()]
     rows += [(ADDED, "", line) for line in new.splitlines()]
-    return _render(path, _capped(rows, max_rows))
+    return _render(path, _capped(rows, MAX_ROWS))
 
 
 def parse(block: str) -> tuple[str, list[Row]]:
@@ -167,7 +165,7 @@ def parse(block: str) -> tuple[str, list[Row]]:
     copied out by `/copy`, and neither of those is worth an exception.
     """
     lines = block.split("\n")
-    path = lines[0] if lines else ""
+    path = lines[0]
     rows: list[Row] = []
     for line in lines[1:]:
         if not line:
@@ -244,7 +242,7 @@ def _equal_rows(post_lines, length, j1, j2, head, tail) -> list[Row]:
                 for n in range(length)]
     rows = [(CONTEXT, str(j1 + n + 1), post_lines[j1 + n]) for n in range(head)]
     hidden = length - head - tail
-    if hidden > 0 and head and tail:
+    if head and tail:
         rows.append((ELIDED, "",
                      f"{hidden} unchanged line{'s' if hidden > 1 else ''}"))
     rows += [(CONTEXT, str(j2 - tail + n + 1), post_lines[j2 - tail + n])

@@ -103,16 +103,6 @@ def _number_only(value: Any) -> Any:
     return value
 
 
-#: A float that accepts an int but never a bool or a quoted string.
-#:
-#: `allow_inf_nan=False` is the half that is not about tidiness. YAML spells
-#: them `.nan` and `.inf`, both parse to legal floats, and a NaN makes every
-#: `<` and `>` comparison FALSE -- so `compaction_trigger_fraction: .nan`
-#: would mean compaction never fires, silently, with no error ever raised.
-#: Refused here once rather than per field.
-Number = Annotated[float, BeforeValidator(_number_only),
-                   Field(allow_inf_nan=False)]
-
 # THE THREE RANGE SHAPES, MIRRORED FROM THE SETTINGS VALIDATOR.
 #
 # `core/config_loader.py` already expresses exactly these three for
@@ -370,6 +360,10 @@ class HarnessConfig(_Model):
     max_pipeline_retries: NonNegativeInt
     max_json_retries: NonNegativeInt
     research_claims_per_call: NonNegativeInt
+    plan_wider_queries: StrictBool
+    read_whole_sources: StrictBool
+    read_pages_together: StrictBool
+    recheck_conclusions: StrictBool
 
     # -- Ensemble mode -----------------------------------------------------
     ensemble_mode: StrictBool
@@ -394,8 +388,9 @@ class HarnessConfig(_Model):
     # -- The sources/ artifact --------------------------------------------
     persist_source_text: StrictBool
 
-    # -- The report (ROADMAP_v3 §110, AD2) --------------------------------
+    # -- The report (ROADMAP_v3 §110, AD2, AD4) ---------------------------
     report_style: ReportStyle
+    synthesis_outline: StrictBool
 
     # -- Scholarly authority (OpenAlex) -----------------------------------
     scholar_lookup: StrictBool
@@ -422,6 +417,7 @@ class HarnessConfig(_Model):
     lineage_group_min_share: Unit
     lineage_group_min_works: PositiveInt
     lineage_nearby_groups: NonNegativeInt
+    completeness_lineage: StrictBool
 
     # -- Reasoning effort --------------------------------------------------
     default_effort: Optional[str]
@@ -563,6 +559,9 @@ class HarnessConfig(_Model):
     # the container can leave in the workspace, and the disk bounds decide
     # how much of this machine a command may use. Zero turns a bound off.
     sandbox_drop_mknod_setfcap: StrictBool
+    # An AUTHORITY key and in the frozen posture too: it decides what of this
+    # computer's own settings a command in the container can read.
+    sandbox_pass_proxy: StrictBool
     sandbox_min_free_disk_mb: NonNegativeInt
     sandbox_max_disk_growth_mb: NonNegativeInt
     sandbox_max_file_mb: NonNegativeInt
@@ -791,6 +790,8 @@ RETIRED_TO = "/ssh"
 #: call -- and `/config` writes one only behind a confirmation naming what
 #: the key permits (batch 84; `config_edit.AUTHORITY_EFFECT` is that
 #: sentence, per key, and a test holds the two lists against each other).
+#: The keys in `config_edit.WARNED_KEYS` show that sentence as a warning and
+#: are written without the question.
 #: Four are the frozen security posture
 #: (`security/posture.Posture`); three are the Authority rosters that name a
 #: provider the harness will call (E2, SQ7); two are the global tool floor.
@@ -834,6 +835,8 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "sandbox_min_free_disk_mb",
     "sandbox_max_disk_growth_mb",
     "sandbox_max_file_mb",
+    # The host's proxy settings, for a networked command under Podman.
+    "sandbox_pass_proxy",
     "redact_tool_outputs",
     # ROADMAP_v3 §142 (LE2, LE4): a file-tool path that leaves the workspace
     # through a link, and the warning on a prompt about any outside path.
@@ -985,17 +988,13 @@ def _overlay_env(data: dict) -> dict:
     return merged
 
 
-def _overridden() -> dict:
+def active_env_overrides() -> dict:
     """`{key: variable}` for each key the environment sets right now --
-    what `validate` names beside a problem with one of them."""
+    what `validate` names beside a problem with one of them, and the public
+    read-only view for `/doctor` (ROADMAP_v3 §109, LC1)."""
     return {name.lower(): variable
             for name, variable in ENV_OVERRIDES.items()
             if os.environ.get(variable) is not None}
-
-
-def active_env_overrides() -> dict:
-    """Public read-only view of `_overridden()` (ROADMAP_v3 §109, LC1)."""
-    return _overridden()
 
 
 def derived_values(cfg: HarnessConfig) -> dict:
@@ -1142,8 +1141,47 @@ def load(path: Optional[str] = None, force: bool = False) -> HarnessConfig:
         return validate(read_document(path), source=path)
     if _cached is None or force:
         _cached = validate(_overlay_env(read_document(None)),
-                           overridden=_overridden(),
+                           overridden=active_env_overrides(),
                            source=CONFIG_PATH)
+    return _cached
+
+
+def validate_text(text: str, beside: str) -> HarnessConfig:
+    """Validate candidate YAML *text* through `load(path=...)` with no env overlay.
+
+    Writes a temporary file beside *beside* (falling back to the system temp
+    directory when that directory is read-only, e.g. a root-owned global npm
+    prefix) so the bytes the next launch would read are validated as a file.
+    """
+    import tempfile
+
+    directory = os.path.dirname(beside) or None
+    try:
+        handle, path = tempfile.mkstemp(prefix="config.",
+                                        suffix=".proposed.yaml", dir=directory)
+    except OSError:
+        handle, path = tempfile.mkstemp(prefix="config.",
+                                        suffix=".proposed.yaml")
+    try:
+        with open(handle, "w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+        return load(path=path)
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def stage(text: str) -> HarnessConfig:
+    """Validate and cache the document *text* as the one this process runs
+    on, before it is written. `main.py`'s `--preset` is the only caller: the
+    file it is about to write decides whether the launch is refused, and a
+    refused launch writes nothing. Raises ValueError and caches nothing."""
+    global _cached
+    data = _reader().load(text)
+    _cached = validate(_overlay_env(data), overridden=active_env_overrides(),
+                       source=CONFIG_PATH)
     return _cached
 
 
@@ -1236,6 +1274,7 @@ PRESET_SCALARS = (
     "sandbox_min_free_disk_mb",
     "sandbox_max_disk_growth_mb",
     "sandbox_max_file_mb",
+    "sandbox_pass_proxy",
     "redact_tool_outputs",
     # ROADMAP_v3 §142 (LE5).
     "file_link_escape",
@@ -1340,6 +1379,7 @@ _DEFAULT_PRESET = {
     "sandbox_min_free_disk_mb": 1024,
     "sandbox_max_disk_growth_mb": 0,
     "sandbox_max_file_mb": 0,
+    "sandbox_pass_proxy": False,
     "redact_tool_outputs": True,
     "file_link_escape": "ask",
     "file_outside_warning": False,
@@ -1427,6 +1467,7 @@ PRESET_DIRECTION = MappingProxyType({
     "sandbox_min_free_disk_mb": "floor",
     "sandbox_max_disk_growth_mb": "cap",
     "sandbox_max_file_mb": "cap",
+    "sandbox_pass_proxy": "off",
     "redact_tool_outputs": "on",
     "file_link_escape": "order",
     "file_outside_warning": "on",

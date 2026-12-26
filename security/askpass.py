@@ -373,7 +373,8 @@ def _write_helper(directory: str) -> str:
     `.cmd` and a `.bat` work, and the prompt reaches the script as
     `argv[1]` through either.
 
-    On POSIX the script is executable with its own shebang and no shim.
+    On POSIX a `.sh` launcher runs the script via `sys.executable`, so only
+    the launcher needs execute permission.
     """
     script = os.path.join(directory, "venastine_askpass.py")
     with open(script, "w", encoding="utf-8", newline="\n") as handle:
@@ -390,7 +391,7 @@ def _write_helper(directory: str) -> str:
             handle.write('@echo off\r\n"%s" "%s" %%*\r\n'
                          % (sys.executable, script))
         return shim
-    os.chmod(script, stat.S_IRWXU)
+    os.chmod(script, stat.S_IRUSR | stat.S_IWUSR)
     launcher = os.path.join(directory, "venastine_askpass.sh")
     with open(launcher, "w", encoding="utf-8", newline="\n") as handle:
         handle.write('#!/bin/sh\nexec %s %s "$@"\n'

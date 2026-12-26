@@ -49,35 +49,15 @@
 
 /* The accent border is the whole affordance: at a glance this is not the
    conversation you are having. The prompt is disabled underneath it, so the
-   read-only rule is visible rather than merely true. */
-#thread-view {
-    height: 1fr;
-    border: solid $accent;
-    padding: 0 1;
-}
-
-/* The lineage trail. `height: auto` and hidden until the viewer opens, so
-   the live conversation costs no row for a trail it does not need -- the
-   GoalBanner rule, which every conditional row in #main follows. */
-/* ROADMAP_v3 §49 (SS14). THE SAME BOX as #transcript and #thread-view --
+   read-only rule is visible rather than merely true.
+   ROADMAP_v3 §49 (SS14) & §55 (TR10): THE SAME BOX as #transcript --
    `border: solid` and `padding: 0 1` -- and that is load-bearing rather
    than tidy: a hidden pane measures 0 and borrows the on-screen pane's
    width (Transcript._region_width), so four panes that are not the same
-   box would each write at another one's width. The accent border is
-   #thread-view's affordance, for #thread-view's reason: at a glance this
-   is not the conversation you are having. */
-#session-view {
-    height: 1fr;
-    border: solid $accent;
-    padding: 0 1;
-}
-
-/* ROADMAP_v3 §55 (TR10). One tool call: the whole command and what it
-   printed. The FOURTH pane, and the same box for the paragraph above --
-   `test_the_panes_measure_the_same_width_when_shown` holds that, and a
-   different gutter here would silently rewrap every row the live
-   transcript wrote while this one was up. Accent border, same reason:
-   this is not the conversation you are having. */
+   box would each write at another one's width.
+   `test_the_panes_measure_the_same_width_when_shown` holds that. */
+#thread-view,
+#session-view,
 #call-view {
     height: 1fr;
     border: solid $accent;
@@ -196,30 +176,13 @@
     color: $error;
 }
 
-/* Batch 59's agent stack. Auto height and hidden until there is an active
-   agent or a running spawn, so it costs no rows in the ordinary case --
-   the same shape #posture-badge and #usage-line already use. No colours
-   here: the panel renders through Rich styles resolved per draw
-   (role_styles), which is what makes /theme reach it. */
-#agent-panel {
-    height: auto;
-    padding-top: 1;
-    /* The rows are sized by the widget (AgentPanel.WIDTH lays out
-       against 18) and must not be re-wrapped underneath it: a
-       miscalculation should clip where it can be seen rather than
-       reflow where it cannot. This used to be `no_wrap` /
-       `overflow` on the Rich Text itself, which stopped meaning
-       anything when the textual pin moved -- a Content carries
-       neither flag and the conversion drops both. See
-       `widgets.as_content`. */
-    text-wrap: nowrap;
-    text-overflow: clip;
-}
-
-/* ROADMAP_v3 §49 (SS14). The same box as #agent-panel above, because it is
-   the same kind of widget in the same twenty columns: rows sized by the
-   widget (SessionPanel.WIDTH, which is AgentPanel.WIDTH) and clipped rather
-   than reflowed, for that block's reason. */
+/* Batch 59's agent stack and ROADMAP_v3 §49 (SS14)'s session panel. Auto
+   height and hidden until active, so they cost no rows in the ordinary
+   case. No colours here: the panels render through Rich styles resolved per
+   draw (role_styles), which is what makes /theme reach them. Rows are sized
+   by the widget (AgentPanel.WIDTH == SessionPanel.WIDTH) and must not be
+   re-wrapped underneath it -- see `widgets.as_content`. */
+#agent-panel,
 #session-panel {
     height: auto;
     padding-top: 1;
@@ -270,48 +233,34 @@
     color: $text-muted;
 }
 
-PermissionScreen {
-    align: center middle;
-}
-
-/* Every modal screen gets one of these (#112). Nothing checked that a
-   screen had both a type selector and an id block for its dialog, and
-   five of nine never got the first -- they measured at x=0, y=0, pinned
-   to the top-left corner of an 80x24 terminal. The viewport test in
-   tests/test_tui.py pushes every modal the app defines; until batch 179
-   it pushed only the ones its table listed, and SecretScreen, which came
-   later and missed both the row and this rule, opened every masked
-   prompt in the corner. */
-
-GrantPickerScreen {
-    align: center middle;
-}
-
-SecretScreen {
-    align: center middle;
-}
-
-NoticeScreen {
-    align: center middle;
-}
-
-SubagentSignoffScreen {
-    align: center middle;
-}
-
-MemoryPickerScreen {
-    align: center middle;
-}
-
-ConfirmScreen {
-    align: center middle;
-}
-
-ProjectKindScreen {
-    align: center middle;
-}
-
-ReviewScreen {
+/* Every modal screen this app defines gets centred (#112). Listed by
+   concrete screen class rather than `ModalScreen` so Textual's own modals
+   (such as CommandPalette) keep their layout. The viewport test in
+   tests/test_tui.py pushes every modal the app defines. */
+PermissionScreen,
+GrantPickerScreen,
+SecretScreen,
+NoticeScreen,
+SubagentSignoffScreen,
+MemoryPickerScreen,
+ConfirmScreen,
+ProjectKindScreen,
+ReviewScreen,
+ThreadPickerScreen,
+ResumeRunPickerScreen,
+UsageRunPickerScreen,
+ClaimsScreen,
+AgentPickerScreen,
+SessionKillScreen,
+ProviderPickerScreen,
+AccountPickerScreen,
+ProviderFormScreen,
+SshPickerScreen,
+SshFormScreen,
+SshAliasScreen,
+SshHostKeyScreen,
+QuestionScreen,
+SourcesScreen {
     align: center middle;
 }
 
@@ -501,23 +450,9 @@ Button:focus {
     border-right: none;
 }
 
-/* ROADMAP_v3 §98's run picker shares the thread picker's dialog, so it
-   shares the rule that centres it -- the sweep in test_tui.py measured it
-   at the screen's left edge without. §108's `/usage --run` picker is the
-   same dialog again, and the same sweep found it at the edge too. */
-ThreadPickerScreen,
-ResumeRunPickerScreen,
-UsageRunPickerScreen {
-    align: center middle;
-}
-
 /* §26 claims view. Wider than the other dialogs because claim text is
    prose rather than a label, and primary-bordered rather than
    warning-bordered: this one only reads, it authorises nothing. */
-ClaimsScreen {
-    align: center middle;
-}
-
 #claims-dialog {
     /* 90% with a cap, not a fixed width (#112): at 96 the dialog was
        wider than an 80-column terminal, and align: center middle cannot
@@ -532,7 +467,16 @@ ClaimsScreen {
     background: $surface;
 }
 
-#claims-title {
+/* Shared padded bold titles across pickers and claims. */
+#claims-title,
+#agent-picker-title,
+#session-kill-title,
+#provider-picker-title,
+#account-picker-title,
+#ssh-picker-title,
+#ssh-alias-title,
+#ssh-keys-title,
+#thread-title {
     text-style: bold;
     padding-bottom: 1;
 }
@@ -545,11 +489,11 @@ ClaimsScreen {
     max-height: 14;
 }
 
-/* §25 research grant picker. Warning-bordered like the permission modal
-   rather than primary-bordered like the thread picker: both are
-   authorization decisions, and looking like the neutral list-of-threads
-   dialog would undersell what confirming here does. */
-#grant-dialog {
+/* §25 research grant picker & §20 review consent surface (#112).
+   Warning-bordered like the permission modal: both are authorization
+   decisions, and review authorises an edit to a finished research run. */
+#grant-dialog,
+#review-dialog {
     width: 76;
     height: auto;
     max-height: 22;
@@ -558,7 +502,8 @@ ClaimsScreen {
     background: $surface;
 }
 
-#grant-title {
+#grant-title,
+#review-title {
     text-style: bold;
 }
 
@@ -570,12 +515,11 @@ ClaimsScreen {
 /* 8, not 14 (batch 49). A dialog has 18 rows inside it on the 24-row
    floor, and the title, the two-sentence help, the bar and this list
    have to share them -- at 14 the confirm button was off the bottom
-   with twenty tools offered. */
-/* ROADMAP_v3 §59's memory picker shares the grant list's 8, for the same
-   18 rows: a longer list scrolls inside the dialog instead of pushing
-   Forget and Cancel off the bottom. */
+   with twenty tools offered. Shared by §59's memory picker and the
+   subagent sign-off list for the same 18-row budget. */
 #grant-list,
-#forget-list {
+#forget-list,
+#signoff-list {
     height: auto;
     max-height: 8;
     margin-bottom: 1;
@@ -596,16 +540,6 @@ ClaimsScreen {
     background: $surface;
 }
 
-#agent-picker-title {
-    text-style: bold;
-    padding-bottom: 1;
-}
-
-#agent-picker-list {
-    height: auto;
-    max-height: 14;
-}
-
 /* Finished runs read muted. They open like any other row, so this is
    de-emphasis rather than a warning -- and a muted hue rather than the
    `dim` attribute, which is the transcript's vocabulary (test_themes
@@ -616,69 +550,11 @@ ClaimsScreen {
     color: $text-muted;
 }
 
-AgentPickerScreen {
-    align: center middle;
-}
-
-/* ROADMAP_v3 §49 (SS2): the kill picker. Wider than the run picker
-   because its rows carry a command as well as a name, and a command cut
-   at 48 columns is exactly the "which one is this?" the picker exists to
-   answer. */
-#session-kill-dialog {
-    width: 72;
-    height: auto;
-    max-height: 20;
-    padding: 1 2;
-    border: thick $accent;
-    background: $surface;
-}
-
-#session-kill-title {
-    text-style: bold;
-    padding-bottom: 1;
-}
-
-#session-kill-list {
-    height: auto;
-    max-height: 14;
-}
-
-SessionKillScreen {
-    align: center middle;
-}
-
-/* ROADMAP_v3 §125 (PE1): /providers' picker. The kill picker's width,
-   for its reason: a row carries a base URL as well as a name, and the URL
-   is what tells two similar names apart. */
-#provider-picker-dialog {
-    width: 72;
-    height: auto;
-    max-height: 20;
-    padding: 1 2;
-    border: thick $accent;
-    background: $surface;
-}
-
-#provider-picker-title {
-    text-style: bold;
-    padding-bottom: 1;
-}
-
-#provider-picker-list {
-    height: auto;
-    max-height: 14;
-}
-
-#provider-picker-list .new-provider {
-    color: $accent;
-}
-
-ProviderPickerScreen {
-    align: center middle;
-}
-
-/* ROADMAP_v3 §137 (MA3): /connect chatgpt's account picker, the provider
-   picker's shape: a row is an email and a state. */
+/* ROADMAP_v3 §49 (SS2) kill picker, §125 (PE1) /providers picker, and
+   §137 (MA3) /connect chatgpt account picker: wider than the run picker
+   so commands, URLs, and emails are legible. */
+#session-kill-dialog,
+#provider-picker-dialog,
 #account-picker-dialog {
     width: 72;
     height: auto;
@@ -688,22 +564,19 @@ ProviderPickerScreen {
     background: $surface;
 }
 
-#account-picker-title {
-    text-style: bold;
-    padding-bottom: 1;
-}
-
-#account-picker-list {
+#agent-picker-list,
+#session-kill-list,
+#provider-picker-list,
+#account-picker-list,
+#ssh-picker-list {
     height: auto;
     max-height: 14;
 }
 
-#account-picker-list .new-account {
+#provider-picker-list .new-provider,
+#account-picker-list .new-account,
+#ssh-picker-list .new-target {
     color: $accent;
-}
-
-AccountPickerScreen {
-    align: center middle;
 }
 
 /* §125 (PE2): one provider's form, inside #permission-dialog. Its fields
@@ -720,10 +593,6 @@ AccountPickerScreen {
     color: $error;
 }
 
-ProviderFormScreen {
-    align: center middle;
-}
-
 /* ROADMAP_v3 §149 (ST1): /ssh's picker, the provider picker's shape: a row
    is a name, an address, a folder and which secrets are held. */
 #ssh-picker-dialog {
@@ -733,24 +602,6 @@ ProviderFormScreen {
     padding: 1 2;
     border: thick $accent;
     background: $surface;
-}
-
-#ssh-picker-title {
-    text-style: bold;
-    padding-bottom: 1;
-}
-
-#ssh-picker-list {
-    height: auto;
-    max-height: 14;
-}
-
-#ssh-picker-list .new-target {
-    color: $accent;
-}
-
-SshPickerScreen {
-    align: center middle;
 }
 
 /* §149 (ST3, ST4): one target's form, inside #permission-dialog, the
@@ -782,10 +633,6 @@ SshPickerScreen {
     min-width: 8;
 }
 
-SshFormScreen {
-    align: center middle;
-}
-
 /* §149 (ST6, ST7): what fills the form for you. The import's notes say
    what was not carried; the fetch and copy buttons sit under the key box,
    compact, inside the scrolling fields, so the dialog's budget above is
@@ -814,11 +661,6 @@ SshFormScreen {
     background: $surface;
 }
 
-#ssh-alias-title, #ssh-keys-title {
-    text-style: bold;
-    padding-bottom: 1;
-}
-
 #ssh-alias-list, #ssh-keys-list {
     height: auto;
     max-height: 12;
@@ -836,10 +678,6 @@ SshFormScreen {
     padding-top: 1;
 }
 
-SshAliasScreen, SshHostKeyScreen {
-    align: center middle;
-}
-
 #thread-dialog {
     width: 70;
     height: auto;
@@ -849,22 +687,9 @@ SshAliasScreen, SshHostKeyScreen {
     background: $surface;
 }
 
-#thread-title {
-    text-style: bold;
-    padding-bottom: 1;
-}
-
 #thread-list {
     height: auto;
     max-height: 18;
-}
-
-/* §23 slice 2's question modal. Borrows the grant dialog's proportions --
-   both are "read this, then choose" rather than "allow or deny" -- but
-   takes the primary border rather than the warning one: this authorises
-   nothing, it answers something. */
-QuestionScreen {
-    align: center middle;
 }
 
 /* ROADMAP_v3 §113 (WT5). The research run's sources question. Its body is a
@@ -872,10 +697,6 @@ QuestionScreen {
    terminal and the list takes what the answers leave: the decision rows are
    sized to their content and stay inside at every size, and a bigger
    terminal shows more of the list rather than a taller empty box. */
-SourcesScreen {
-    align: center middle;
-}
-
 #sources-dialog {
     width: 90%;
     max-width: 110;
@@ -911,6 +732,10 @@ SourcesScreen {
     width: 100%;
 }
 
+/* §23 slice 2's question modal. Borrows the grant dialog's proportions --
+   both are "read this, then choose" rather than "allow or deny" -- but
+   takes the primary border rather than the warning one: this authorises
+   nothing, it answers something. */
 #question-dialog {
     width: 66;
     height: auto;
@@ -973,36 +798,6 @@ SourcesScreen {
     height: auto;
     max-height: 6;
     margin-bottom: 1;
-}
-
-/* The sign-off's list is capped like the grant list it is modelled on:
-   its length is the subagent's gated tool set, and uncapped it pushed
-   the decision buttons off-screen (#112). Capped at 14 it still did --
-   #112 bounded the list and nothing bounded the SUM, which is the
-   defect batch 49 answers. */
-#signoff-list {
-    height: auto;
-    max-height: 8;
-    margin-bottom: 1;
-}
-
-/* §20's review consent surface (#112). It had NO rules at all -- full
-    screen, top-left, unbordered -- and its body carries reason and
-    proposed straight from the reviewer model, so an uncapped body pushed
-    the four decision buttons below the fold. Warning-bordered like
-    permission/grant rather than primary like claims/question: this one
-    AUTHORISES AN EDIT to a finished research run. */
-#review-dialog {
-    width: 76;
-    height: auto;
-    max-height: 22;
-    padding: 1 2;
-    border: thick $warning;
-    background: $surface;
-}
-
-#review-title {
-    text-style: bold;
 }
 
 #review-body-box {

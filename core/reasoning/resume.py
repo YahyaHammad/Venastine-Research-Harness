@@ -41,12 +41,13 @@ from __future__ import annotations
 
 import ast
 import logging
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Optional
 from uuid import UUID
 
-from core.reasoning.base import Claim, PipelineRun
+from core.reasoning import unread_pages
+from core.reasoning.base import PipelineRun, claim_from_dict
 from core.reasoning.json_retry import parse_json_response
 from core.reasoning.pipeline_storage import (
     RESUMABLE_STATUSES,
@@ -113,11 +114,6 @@ LEGACY_STAGE_LINES = (
     ("Final synthesis complete.", "Final synthesis"),
 )
 
-#: Every field a Claim has, so a stored claim is rebuilt whole. Pass 2's
-#: _claim_from_json takes only the INPUT fields; a resumed claim carries its
-#: grounding, critique, flags and tier too.
-_CLAIM_FIELDS = frozenset(f.name for f in fields(Claim))
-
 
 class ResumeRefused(Exception):
     """A run that cannot be resumed, with the reason a person can act on.
@@ -182,6 +178,9 @@ class ResumePoint:
     # as, or None. A resume goes on without the same pass, as a scout goes
     # on as one; core/reasoning/knockout.py names the arms.
     knock_out: Optional[str] = None
+    # (ME10) The trial arm it was started as, or None, kept the same way;
+    # core/reasoning/trial_arms.py names them.
+    trial: Optional[str] = None
     # (ME6) The run a branch starts from, for its first line; None for a
     # resume, which picks its own run up.
     branched_from: Optional[str] = None
@@ -226,7 +225,8 @@ class ResumePoint:
 def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
              flagged=(), effective_n: int = 0, pass1_threads=(),
              scout: bool = False, in_progress: Optional[dict] = None,
-             knock_out: Optional[str] = None) -> dict:
+             knock_out: Optional[str] = None,
+             trial: Optional[str] = None) -> dict:
     """The resume point the orchestrator saves at the end of `stage`
     (RS2). Everything a later stage reads that is not already in a
     column, plus the claims themselves: claims_json is also written on the
@@ -257,11 +257,15 @@ def snapshot(run: PipelineRun, stage: str, *, round_no: int = 0,
         "scout": scout,
         # §112 (LG7). Absent from a point an older build wrote: no lineage.
         "lineage": run.lineage,
+        # §111 (DG12). Absent from a point an older build wrote: never looked.
+        "rechecked": run.rechecked,
         # §104 (OC11). Absent from a version 1 point: no pass part way.
         "in_progress": dict(in_progress) if in_progress else None,
         # §115 (ME8). Absent from a point an older build wrote: the whole
         # pipeline.
         "knock_out": knock_out,
+        # §115 (ME10). Absent the same way: no change on trial.
+        "trial": trial,
     }
 
 
@@ -278,7 +282,7 @@ def _as_uuid(value) -> Optional[UUID]:
         return None
 
 
-def _rows(thread_id) -> list:
+def thread_rows(thread_id) -> list:
     """A thread's whole archive, or [] when it cannot be read. Through the
     module attribute, so the suite's fake storage answers it."""
     import storage
@@ -309,7 +313,7 @@ def thread_tail(thread_id) -> tuple:
                          before the model replied, so the loop resends.
       ("missing", None)  nothing could be read back. The pass starts again.
     """
-    rows = _rows(thread_id)
+    rows = thread_rows(thread_id)
     if not rows:
         return ("missing", None)
     last = rows[-1]
@@ -323,34 +327,34 @@ def thread_tail(thread_id) -> tuple:
 
 def last_answer(thread_id) -> Optional[str]:
     """The text of a completed pass, read back from its thread: its last
-    assistant turn, which is the response the pass returned."""
-    for row in reversed(_rows(thread_id)):
-        if row.get("role") == "assistant":
-            return row.get("text") or ""
-    return None
+    assistant turn, which is the response the pass returned. A Pass 1 that
+    was asked to read further (ROADMAP_v3 §116, QA6) returned its first
+    draft when the second was no better founded, and `standing` is the rule
+    it chose by."""
+    return unread_pages.standing(thread_rows(thread_id)).text
 
 
 # ---------------------------------------------------------------------------
 # ---- The corpus (RS6) ---------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def _stamp(when) -> Optional[str]:
-    """A stored row time in the corpus's own spelling. SQLite hands back a
-    naive datetime that was written as UTC."""
+def _as_utc(when) -> Optional[datetime]:
+    """A stored datetime coerced to UTC (SQLite hands back naive UTC)."""
     if not isinstance(when, datetime):
         return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    return when.isoformat(timespec="seconds")
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when
+
+
+def _stamp(when) -> Optional[str]:
+    """A stored row time in the corpus's own spelling."""
+    dt = _as_utc(when)
+    return dt.isoformat(timespec="seconds") if dt is not None else None
 
 
 def _epoch(when) -> Optional[float]:
     """A stored time as seconds since the epoch, read as UTC when naive."""
-    if not isinstance(when, datetime):
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    return when.timestamp()
+    dt = _as_utc(when)
+    return dt.timestamp() if dt is not None else None
 
 
 def rebuild_corpus(corpus, pass_threads) -> tuple:
@@ -370,7 +374,7 @@ def rebuild_corpus(corpus, pass_threads) -> tuple:
         if uid is None or uid in seen:
             continue
         seen.add(uid)
-        rows = _rows(uid)
+        rows = thread_rows(uid)
         try:
             times = storage.tool_result_times(uid)
         except Exception:  # noqa: BLE001 -- a time is provenance, not content
@@ -439,8 +443,7 @@ def legacy_stage(trace) -> tuple:
 
 
 def _claims_from(dicts) -> list:
-    return [Claim(**{k: v for k, v in d.items() if k in _CLAIM_FIELDS})
-            for d in dicts or () if isinstance(d, dict)]
+    return [claim_from_dict(d) for d in dicts or () if isinstance(d, dict)]
 
 
 def _answer_payload(thread_id, what: str):
@@ -480,6 +483,8 @@ def _from_point(record: dict, point: dict) -> ResumePoint:
     run.source_asks = list(point.get("source_asks") or [])
     lineage = point.get("lineage")
     run.lineage = lineage if isinstance(lineage, dict) else {}
+    rechecked = point.get("rechecked")
+    run.rechecked = rechecked if isinstance(rechecked, dict) else None
     recorded = int(point.get("threads") or 0)
     after = [e for e in run.pass_threads[recorded:] if isinstance(e, dict)]
     resume = ResumePoint(
@@ -494,7 +499,9 @@ def _from_point(record: dict, point: dict) -> ResumePoint:
         scout=point.get("scout") is True,
         in_progress=_in_progress_from(point.get("in_progress")),
         knock_out=(point.get("knock_out")
-                   if isinstance(point.get("knock_out"), str) else None))
+                   if isinstance(point.get("knock_out"), str) else None),
+        trial=(point.get("trial")
+               if isinstance(point.get("trial"), str) else None))
     by_id = {c.id: c for c in run.claims}
     resume.flagged = [by_id[i] for i in point.get("flagged") or () if i in by_id]
     _restore_pass1(resume, record)
@@ -622,7 +629,7 @@ def prepare(run_id) -> ResumePoint:
 
 
 def branch(parent_id, kept: dict) -> ResumePoint:
-    """A knock-out run's start (ROADMAP_v3 §115, ME6): run `parent_id` as it
+    """A study arm's start (ROADMAP_v3 §115, ME6, ME12): run `parent_id` as it
     stood at the boundary `kept` was saved at, for a NEW run to go on from.
 
     `kept` is a save point the parent's pipeline cell kept (`snapshot`'s
@@ -655,7 +662,7 @@ def branch(parent_id, kept: dict) -> ResumePoint:
                             f"{uid} than its record holds")
     cut = dict(record, trace=trace[:trace_length], pass_threads=passes[:threads],
                usage={})
-    point = dict(kept, in_progress=None, knock_out=None)
+    point = dict(kept, in_progress=None, knock_out=None, trial=None)
     resume = _from_point(cut, point)
     resume.run.run_id = None
     resume.pending = None

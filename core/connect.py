@@ -511,13 +511,12 @@ def submodel_command(args: str, current_provider: str) -> list:
 # ---- HTTP -----------------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def _post(url: str, *, data: dict | None = None,
-          json_body: dict | None = None) -> tuple[int, dict]:
+def _request(method: str, url: str, **kwargs) -> tuple[int, dict]:
     import httpx
 
     try:
-        response = httpx.post(url, data=data, json=json_body,
-                              timeout=_HTTP_TIMEOUT_S)
+        response = getattr(httpx, method)(url, timeout=_HTTP_TIMEOUT_S,
+                                          **kwargs)
     except httpx.HTTPError as exc:
         raise ConnectError(
             f"Could not reach {urlsplit(url).hostname}: "
@@ -530,28 +529,16 @@ def _post(url: str, *, data: dict | None = None,
 
 
 def post_form(url: str, data: dict) -> tuple[int, dict]:
-    return _post(url, data=data)
+    return _request("post", url, data=data)
 
 
 def post_json(url: str, payload: dict) -> tuple[int, dict]:
-    return _post(url, json_body=payload)
+    return _request("post", url, json=payload)
 
 
 def get_json(url: str) -> tuple[int, dict]:
-    """GET `url` and read a JSON object; `_post`'s shape and refusals."""
-    import httpx
-
-    try:
-        response = httpx.get(url, timeout=_HTTP_TIMEOUT_S)
-    except httpx.HTTPError as exc:
-        raise ConnectError(
-            f"Could not reach {urlsplit(url).hostname}: "
-            f"{type(exc).__name__}.") from None
-    try:
-        body = response.json()
-    except ValueError:
-        body = {}
-    return response.status_code, body if isinstance(body, dict) else {}
+    """GET `url` and read a JSON object; `post_*`'s shape and refusals."""
+    return _request("get", url)
 
 
 # ---------------------------------------------------------------------------

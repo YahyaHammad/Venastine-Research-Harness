@@ -52,7 +52,11 @@ from security.sandbox import (
     run_sandboxed,
 )
 from tests.conftest import set_posture
-from tools.builtin.shell import _shell_approval_check, _shell_approval_notice
+from tools.builtin.shell import _shell_approval_check, shell_approval_prompt
+
+
+def _shell_approval_notice(params, context=None):
+    return shell_approval_prompt(params, context).text
 
 # Batch 39 builds command strings containing backslashes. Written as
 # `chr(92)` and concatenated rather than as escapes in a literal, because
@@ -358,8 +362,8 @@ class TestTheContainerRuntime:
                             sandbox.RuntimeProbe("podman"))
         with patch("tools.builtin.shell.is_docker_available",
                    return_value=True):
-            notice = shell_tool._shell_approval_notice(
-                {"command": "python x.py"})
+            notice = shell_tool.shell_approval_prompt(
+                {"command": "python x.py"}).text
         assert "Runs in a Podman container" in notice
 
     def test_the_shipped_image_is_fully_qualified(self):

@@ -66,6 +66,7 @@ _POSTURE_KEYS = {
     "allow_ssh_backend": "allow_ssh_backend",
     "allow_git_writes": "allow_git_writes",
     "redact_tool_outputs": "redact_tool_outputs",
+    "sandbox_pass_proxy": "sandbox_pass_proxy",
     # ROADMAP_v3 §142 (LE5).
     "file_link_escape": "file_link_escape",
     "file_outside_warning": "file_outside_warning",

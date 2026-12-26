@@ -295,32 +295,24 @@ class Report:
         return out
 
 
-def _short(value: Any, cap: int = 60) -> str:
-    """A value for one report line, never wider than `cap`.
+def _short(value: Any) -> str:
+    """A value for one report line, never wider than 60 characters.
 
     `config_edit.shown` is the richer version and is not reachable here: this
     runs on the failure paths too, where importing it may be exactly what
     went wrong.
     """
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return f"{len(value)} entries"
-    if isinstance(value, dict):
+    if isinstance(value, (list, tuple, set, frozenset, dict)):
         return f"{len(value)} entries"
     text = repr(value) if isinstance(value, str) else str(value)
-    return text if len(text) <= cap else text[:cap - 3] + "..."
+    return text if len(text) <= 60 else text[:57] + "..."
 
 
 # ---------------------------------------------------------------------------
 # ---- The diff -------------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def _tables() -> tuple:
-    """`config_edit.TABLES`, imported late. See rule 3."""
-    import config_edit
-    return config_edit.TABLES
-
-
-def leaves(document: dict, tables: Optional[tuple] = None) -> dict:
+def leaves(document: dict) -> dict:
     """Every addressable name in a raw document, dotted for the two tables.
 
     The same address space `config_edit.catalogue()` builds and
@@ -331,7 +323,9 @@ def leaves(document: dict, tables: Optional[tuple] = None) -> dict:
     for the reason the container decision gives: entry-by-entry merging
     cannot tell a deletion the user made from an entry the new version added.
     """
-    tables = _tables() if tables is None else tables
+    import config_edit
+
+    tables = config_edit.TABLES
     flat = {}
     for name, value in document.items():
         if name in tables and isinstance(value, dict):
@@ -342,8 +336,7 @@ def leaves(document: dict, tables: Optional[tuple] = None) -> dict:
     return flat
 
 
-def deviations(yours: dict, shipped: Optional[dict],
-               tables: Optional[tuple] = None) -> dict:
+def deviations(yours: dict, shipped: Optional[dict]) -> dict:
     """What the user changed: `{dotted name: value}`.
 
     `shipped=None` IS THE ADOPTION FALLBACK, and it is a different question
@@ -361,10 +354,10 @@ def deviations(yours: dict, shipped: Optional[dict],
     the baseline, not the values: the merge records a real `shipped.yaml` on
     its way out, so no FURTHER keys are captured this way.
     """
-    mine = leaves(yours, tables)
+    mine = leaves(yours)
     if shipped is None:
         return dict(mine)
-    theirs = leaves(shipped, tables)
+    theirs = leaves(shipped)
     return {name: value for name, value in mine.items()
             if name not in theirs or theirs[name] != value}
 
@@ -380,18 +373,6 @@ def _set(tree, name: str, value: Any) -> None:
         tree[table][leaf] = value
     else:
         tree[name] = value
-
-
-def _place(tree, name: str, value: Any) -> None:
-    """`config_edit.place`, which is where this logic now lives.
-
-    It started here, for the container half; then `propose()` turned out to
-    need the same thing for the shape half, and two writers with one rule
-    between them is how a rule drifts. `config_edit` owns the round trip, so
-    it owns this.
-    """
-    import config_edit
-    config_edit.place(tree, name, value)
 
 
 def _get(tree, name: str):
@@ -410,37 +391,13 @@ def _validates(text: str, live: str) -> Optional[str]:
     is the seam that judges a candidate on its own -- the environment the
     next launch runs under is not knowable now.
     """
-    import tempfile
-
     import config_schema
 
-    # BESIDE `config.yaml` when that is possible, for the reason
-    # `config_edit._validate_candidate` gives: the same filesystem as the
-    # write that may follow, and no environment variable can redirect it.
-    # FALLING BACK when it is not, which that caller never has to do. A
-    # global npm prefix owned by root is an ordinary install, and there every
-    # candidate would fail to be WRITTEN and come back reported as rejected
-    # by the schema -- a lie, with the honest failure (the write) never
-    # reached.
     try:
-        handle = tempfile.NamedTemporaryFile(
-            "w", suffix=".yaml", delete=False, encoding="utf-8",
-            dir=os.path.dirname(live) or None)
-    except OSError:
-        handle = tempfile.NamedTemporaryFile(
-            "w", suffix=".yaml", delete=False, encoding="utf-8")
-    try:
-        handle.write(text)
-        handle.close()
-        config_schema.load(path=handle.name)
+        config_schema.validate_text(text, beside=live)
         return None
     except Exception as exc:                       # noqa: BLE001 -- reported
         return str(exc).split("\n")[0]
-    finally:
-        try:
-            os.unlink(handle.name)
-        except OSError:
-            pass
 
 
 def merge(wanted: dict, live: str) -> tuple[str, str, list, list, str]:
@@ -488,14 +445,14 @@ def merge(wanted: dict, live: str) -> tuple[str, str, list, list, str]:
 
     pristine = {name: _get(tree, name) for name in candidates}
     for name, value in candidates.items():
-        _place(tree, name, value)
+        config_edit.place(tree, name, value)
     candidate_text = config_edit._dump(tree)
 
     if _validates(candidate_text, live) is not None:
         for name, node in pristine.items():
             _set(tree, name, node)
         for name, value in candidates.items():
-            _place(tree, name, value)
+            config_edit.place(tree, name, value)
             trial = config_edit._dump(tree)
             problem = _validates(trial, live)
             if problem is None:
@@ -764,7 +721,7 @@ def _merge_into(state: str, live: str, was: str, now: str,
     #     whole or not at all.
     # Batch 86's rule stands inside this one: nothing is recorded until the
     # write it describes has happened.
-    if kept:
+    if kept or preset_filled:
         import config_edit
         config_edit.write(text, newline, expected=base)
 

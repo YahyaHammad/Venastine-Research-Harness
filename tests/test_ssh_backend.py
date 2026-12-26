@@ -123,7 +123,7 @@ def ssh_on(monkeypatch):
     monkeypatch.setattr(
         sandbox, "_ssh_probe",
         sandbox.SshProbe(f"{USER}@{HOST}", binary="/usr/bin/ssh",
-                         version="OpenSSH_9.5", remote="Linux bash timeout",
+                         remote="Linux bash timeout",
                          known_hosts="/run/venastine-kh"))
     return sandbox._ssh_probe
 
@@ -219,10 +219,9 @@ class TestTheProbeValidatesTheRemote:
     def _probe_with(self, monkeypatch, stdout, returncode=0):
         _target(identity_file="")
         monkeypatch.setattr(config, "SSH_BINARY", "/usr/bin/ssh")
-        answers = [MagicMock(returncode=0, stdout=b"", stderr=b"OpenSSH_9.5"),
-                   MagicMock(returncode=returncode, stdout=stdout,
-                             stderr=b"" if returncode == 0 else stdout)]
-        with patch.object(sandbox.subprocess, "run", side_effect=answers):
+        answer = MagicMock(returncode=returncode, stdout=stdout,
+                           stderr=b"" if returncode == 0 else stdout)
+        with patch.object(sandbox.subprocess, "run", return_value=answer):
             return sandbox._probe_ssh()
 
     def test_a_posix_remote_is_accepted_and_disclosed(self, monkeypatch):
@@ -844,8 +843,8 @@ class TestTheSession:
 class TestTheApprovalNotice:
 
     def test_it_names_the_machine(self, ssh_on):
-        notice = shell._shell_approval_notice(
-            {"command": "ls", "backend": "ssh"})
+        notice = shell.shell_approval_prompt(
+            {"command": "ls", "backend": "ssh"}).text
         assert f"{USER}@{HOST}" in notice
         assert "ANOTHER MACHINE" in notice
 
@@ -853,13 +852,13 @@ class TestTheApprovalNotice:
         """The honest half: no argument of this command has been resolved
         against anything, because the filesystem it names is not visible
         from here."""
-        notice = shell._shell_approval_notice(
-            {"command": "cat notes.md", "backend": "ssh"})
+        notice = shell.shell_approval_prompt(
+            {"command": "cat notes.md", "backend": "ssh"}).text
         assert "filesystem" in notice
 
     def test_the_container_notice_is_unchanged(self, ssh_on):
-        notice = shell._shell_approval_notice(
-            {"command": "ls", "backend": "container"})
+        notice = shell.shell_approval_prompt(
+            {"command": "ls", "backend": "container"}).text
         assert "ANOTHER MACHINE" not in notice
 
 
@@ -1360,6 +1359,37 @@ class TestAFixInSshLiftsTheQuarantine:
         sandbox._note_ssh_auth_failure("Permission denied", True)
         assert sandbox._ssh_auth_rejected
 
+    @pytest.mark.parametrize("answer, old", [
+        (dict(login="a-new-login-password"), HOST),
+        (dict(login=""), HOST), (dict(name="renamed"), HOST)],
+        ids=["typed", "cleared", "renamed"])
+    def test_a_locked_store_refuses_a_save_it_would_be_part_of(
+            self, ssh_on, ssh_secrets, answer, old):
+        """Both shells open it first. A caller that did not would have had
+        the record saved and the secret dropped, or left under a name the
+        next target could take."""
+        import ssh_targets
+
+        before = ssh_targets.load()
+        ssh_secrets.lock()
+        with pytest.raises(ssh_targets.FormRefused, match="is locked"):
+            self._save(self._answer(**answer), old)
+        assert ssh_targets.load().targets == before.targets
+
+    def test_a_locked_store_refuses_a_delete_it_would_be_part_of(
+            self, ssh_on, ssh_secrets):
+        import ssh_targets
+
+        ssh_secrets.lock()
+        with pytest.raises(ssh_targets.TargetsError, match="is locked"):
+            ssh_targets.delete_with_secrets(HOST)
+        assert ssh_targets.load().get(HOST) is not None
+
+    def test_a_save_that_changes_no_secret_needs_no_open_store(
+            self, ssh_on, ssh_secrets):
+        ssh_secrets.lock()
+        assert self._save(self._answer()).name == HOST
+
     def test_replacing_the_login_password_lifts_it(self, ssh_on, ssh_secrets):
         self._refuse_the_login()
         self._save(self._answer(login="a-new-login-password"))
@@ -1679,14 +1709,14 @@ class TestTheSessionGetsTheSameWindowAsTheOneShot:
 
     def test_the_listener_is_closed_when_the_session_ends_by_itself(
             self, ssh_on, ssh_secrets, monkeypatch, tmp_path):
-        """Not every session is killed. The first `poll` that sees the
+        """Not every session is killed. The first `wait` that sees the
         process gone releases it, so the ordinary end of a short command
         is not the path that leaks."""
         seen, session = self._session(monkeypatch, tmp_path,
                                       alive=False)
         helper = seen["env"]["SSH_ASKPASS"]
         assert os.path.exists(helper)
-        assert session.poll() == 0   # _FakeSessionProc.returncode
+        assert session.wait(timeout=0) == 0   # _FakeSessionProc.returncode
         assert not os.path.exists(helper)
 
     def test_releasing_twice_is_not_an_error(

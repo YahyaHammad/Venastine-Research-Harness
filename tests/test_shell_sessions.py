@@ -561,13 +561,13 @@ class TestMonitor:
         process.write("tick 1\ntick 2\ntick 3\n")
         assert _until(lambda: manager.pending("t1")
                       and manager.row("s1").match_count == 2)
-        batch = manager.take_wake("t1")
+        batch = manager.wait_for_wake("t1", timeout=0)
         assert [e.shape for e in batch] == [ss.SHAPE_MATCHED]
         assert batch[0].lines == ["tick 2", "tick 3"]
         assert batch[0].match_count == 2
         process.write("tick 2 again\n")
         assert _until(lambda: manager.pending("t1"))
-        assert manager.take_wake("t1")[0].lines == ["tick 2 again"]
+        assert manager.wait_for_wake("t1", timeout=0)[0].lines == ["tick 2 again"]
 
     def test_untaken_matches_fold_into_the_finish(
             self, manager, session_starter):
@@ -580,7 +580,7 @@ class TestMonitor:
         assert _until(lambda: manager.pending("t1"))
         process.exit(1)
         assert _until(lambda: manager.row("s1").state == ss.EXITED)
-        batch = manager.take_wake("t1")
+        batch = manager.wait_for_wake("t1", timeout=0)
         assert [e.shape for e in batch] == [ss.EXITED]
         assert batch[0].lines == ["ERROR one"] and batch[0].match_count == 1
 
@@ -606,7 +606,7 @@ class TestMonitor:
         process.write("".join(f"hit {i}\n" for i in range(80)))
         process.exit(0)
         assert _until(lambda: manager.row("s1").state == ss.EXITED)
-        event = manager.take_wake("t1")[0]
+        event = manager.wait_for_wake("t1", timeout=0)[0]
         assert len(event.lines) == ss.MAX_MATCHED_LINES
         assert event.match_count == 80
 
@@ -637,12 +637,12 @@ class TestWakingAndTheLimit:
         monkeypatch.setattr(config, "SHELL_SESSION_MAX_CONSECUTIVE_WAKES", 2)
         for _ in range(2):
             self._finish_one(manager, session_starter)
-            assert manager.take_wake("t1") is not None
+            assert manager.wait_for_wake("t1", timeout=0) is not None
         _start(manager)
         self_process = _process(session_starter)
         self_process.exit(0)
         assert _until(lambda: manager.pending("t1"))
-        assert manager.take_wake("t1") is None
+        assert manager.wait_for_wake("t1", timeout=0) is None
         assert manager.suspended("t1")
         held = manager.take_held("t1")
         assert [e.shape for e in held] == [ss.EXITED]
@@ -651,13 +651,13 @@ class TestWakingAndTheLimit:
             self, manager, session_starter, monkeypatch):
         monkeypatch.setattr(config, "SHELL_SESSION_MAX_CONSECUTIVE_WAKES", 1)
         self._finish_one(manager, session_starter)
-        assert manager.take_wake("t1") is not None
+        assert manager.wait_for_wake("t1", timeout=0) is not None
         self._finish_one(manager, session_starter)
-        assert manager.take_wake("t1") is None
+        assert manager.wait_for_wake("t1", timeout=0) is None
         manager.note_user_input("t1")
         assert not manager.suspended("t1")
         self._finish_one(manager, session_starter)
-        assert manager.take_wake("t1") is not None
+        assert manager.wait_for_wake("t1", timeout=0) is not None
 
     def test_input_is_blocked_while_live_and_not_suspended(
             self, manager, session_starter, monkeypatch):
@@ -668,8 +668,9 @@ class TestWakingAndTheLimit:
         _start(manager)
         _process(session_starter, 0).exit(0)
         assert _until(lambda: manager.pending("t1"))
-        assert manager.take_wake("t1") is None
-        assert manager.live_for("t1") == 1 and not manager.blocks("t1")
+        assert manager.wait_for_wake("t1", timeout=0) is None
+        assert len([r for r in manager.live_rows()
+                    if r.owner_thread == "t1"]) == 1 and not manager.blocks("t1")
 
     def test_a_users_kill_waits_for_their_next_message(
             self, manager, session_starter):
@@ -689,9 +690,10 @@ class TestWakingAndTheLimit:
 
     def test_the_owner_agent_is_recorded_from_the_open_span(self, manager):
         with agent_activity.span(None, "build", 1):
+            span = agent_activity.current()
             _start(manager, owner="child")
         row = manager.row("s1")
-        assert (row.owner_agent, row.owner_depth) == ("build", 1)
+        assert (row.owner_span_id, row.owner_depth) == (span.id, 1)
 
 
 class TestWaiting:
@@ -971,7 +973,7 @@ class TestAConsumerThatStopsWaiting:
         assert manager.wait_for_wake("t1", timeout=1.0,
                                      stop=lambda: True) is None
         # Still there, for the wait the message's own turn ends in.
-        assert manager.take_wake("t1") is not None
+        assert manager.wait_for_wake("t1", timeout=0) is not None
 
     def test_a_stop_that_comes_true_is_read_at_the_nudge(self,
                                                           session_starter):
@@ -1016,13 +1018,13 @@ class TestAConsumerThatStopsWaiting:
         _start(manager, call_id="c2")
         _process(session_starter, 0).exit(0)
         assert _until(lambda: manager.pending("t1"))
-        first = manager.take_wake("t1")
+        first = manager.wait_for_wake("t1", timeout=0)
         _process(session_starter, 1).exit(3)
         assert _until(lambda: manager.pending("t1"))
 
         manager.put_back("t1", first)
 
-        assert [e.return_code for e in manager.take_wake("t1")] == [0, 3], \
+        assert [e.return_code for e in manager.wait_for_wake("t1", timeout=0)] == [0, 3], \
             "the result put back lost its place to one that came after it"
 
     def test_the_wake_it_was_counted_as_is_uncounted(
@@ -1035,9 +1037,9 @@ class TestAConsumerThatStopsWaiting:
         _process(session_starter).exit(0)
         assert _until(lambda: manager.pending("t1"))
 
-        manager.put_back("t1", manager.take_wake("t1"))
+        manager.put_back("t1", manager.wait_for_wake("t1", timeout=0))
 
-        assert manager.take_wake("t1") is not None
+        assert manager.wait_for_wake("t1", timeout=0) is not None
         assert manager.suspended("t1") is False
 
     def test_putting_back_nothing_uncounts_nothing(
@@ -1047,11 +1049,11 @@ class TestAConsumerThatStopsWaiting:
         _start(manager, call_id="c2")
         _process(session_starter, 0).exit(0)
         assert _until(lambda: manager.pending("t1"))
-        assert manager.take_wake("t1") is not None
+        assert manager.wait_for_wake("t1", timeout=0) is not None
 
         manager.put_back("t1", [])
 
         _process(session_starter, 1).exit(0)
         assert _until(lambda: manager.pending("t1"))
-        assert manager.take_wake("t1") is None
+        assert manager.wait_for_wake("t1", timeout=0) is None
         assert manager.suspended("t1") is True

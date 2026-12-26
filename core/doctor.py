@@ -833,6 +833,8 @@ def _section_sandbox(ctx: DoctorContext) -> list[str]:
         f"run_as_user={_fmt_bool(h.run_as_user)}, "
         f"read_only_root={_fmt_bool(h.read_only_root)}"
     )
+    lines.append("  Proxy settings passed to networked Podman commands: "
+                 f"{_fmt_bool(current_posture.sandbox_pass_proxy)}")
     growth = f"{d.max_growth_mb} MB" if d.max_growth_mb else "off"
     fsize = f"{d.max_file_mb} MB" if d.max_file_mb else "off"
     floor = f"{d.min_free_mb} MB" if d.min_free_mb else "off"
@@ -923,7 +925,17 @@ def _section_research_services(shared: bool) -> list[str]:
 
     lines.append(
         f"  Report style: {config.REPORT_STYLE} (config.yaml)  |  "
+        f"synthesis_outline: {_fmt_bool(config.SYNTHESIS_OUTLINE)}  |  "
         f"persist_source_text: {_fmt_bool(bool(config.PERSIST_SOURCE_TEXT))}"
+    )
+    no_lineage = config.COMPLETENESS_LINEAGE and not oa_enabled
+    lines.append(
+        f"  read_whole_sources: {_fmt_bool(config.READ_WHOLE_SOURCES)}  |  "
+        f"read_pages_together: {_fmt_bool(config.READ_PAGES_TOGETHER)}  |  "
+        f"recheck_conclusions: {_fmt_bool(config.RECHECK_CONCLUSIONS)}  |  "
+        f"plan_wider_queries: {_fmt_bool(config.PLAN_WIDER_QUERIES)}  |  "
+        f"completeness_lineage: {_fmt_bool(config.COMPLETENESS_LINEAGE)}"
+        + (", but does nothing while scholar_lookup is off" if no_lineage else "")
     )
 
     caps = []
@@ -1078,11 +1090,8 @@ def describe_provider_origin(
     settings: dict,
     *,
     remembered: bool = False,
-    session_switched: bool = False,
 ) -> str:
     """Human-readable origin for the active provider, from the real precedence."""
-    if session_switched:
-        return "session /model"
     if cli_provider:
         return "--provider flag"
     if remembered:
@@ -1098,11 +1107,8 @@ def describe_model_origin(
     settings: dict,
     *,
     remembered: bool = False,
-    session_switched: bool = False,
 ) -> str:
     """Human-readable origin for the active model, from the real precedence."""
-    if session_switched:
-        return "session /model"
     if cli_model:
         return "--model flag"
     if remembered:
@@ -1121,11 +1127,8 @@ def describe_effort_origin(
     settings: dict,
     *,
     tui_effort: Optional[str] = None,
-    session_switched: bool = False,
 ) -> str:
     """Human-readable origin for the active reasoning effort."""
-    if session_switched:
-        return "session /effort"
     if cli_effort is not None:
         return "--effort flag"
     sources = config_loader.settings_sources()

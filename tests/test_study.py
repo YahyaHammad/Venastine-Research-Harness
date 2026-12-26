@@ -29,6 +29,7 @@ from core.reasoning import (
     pipeline_storage,
     study,
     study_grading,
+    study_judge,
     study_run,
     thin_evidence,
     wanted_sources,
@@ -369,6 +370,24 @@ class TestTheRecord:
 # ===========================================================================
 # ---- The pipeline arm -----------------------------------------------------
 # ===========================================================================
+
+class TestARecordChangedWhileAStudyRuns:
+
+    def test_a_packet_made_meanwhile_is_kept(self, tmp_path, store):
+        """`--study packet` takes the cases that are ready while the rest
+        still run, and its key from code to arm is only in the record."""
+        st = _study(tmp_path, "arms: [pipeline]\ncases:\n  - id: a\n    question: Why?\n"
+                              "  - id: b\n    question: How?\n")
+        made = []
+        for event in study_run.run(st, provider_name="acme", model="model-1",
+                                   pipeline=_pipeline([], store), write_artifacts=lambda run: None):
+            if event.kind == "study_cell" and event.text == "b/pipeline":
+                made.append(study_grading.make_packet(st))
+        state = study.load_state(st)
+        assert "1 answer(s) to 1 question(s)" in made[0]
+        assert list(state["packets"][0]["key"].values()) == ["a/pipeline"]
+        assert study.missing_cells(st, state) == []
+
 
 class TestThePipelineArm:
 
@@ -1136,8 +1155,20 @@ class TestTheCli:
         """`act` is what both shells call, so it holds the rule itself
         rather than trusting each shell's own check, and refuses before it
         reads anything."""
-        with pytest.raises(study.StudyError, match="--held-out goes with packet or results"):
+        with pytest.raises(study.StudyError, match="--held-out goes with judge, packet or results"):
             study.act(arguments, held_out=True)
+
+    @pytest.mark.parametrize("arguments", [["status", "x"], ["grades", "x", "y"], ["results", "x"]])
+    def test_the_record_refuses_a_sample_of_anything_but_a_packet(self, arguments):
+        with pytest.raises(study.StudyError, match="--sample goes with packet"):
+            study.act(arguments, sample=2)
+
+    @pytest.mark.parametrize("action", study.SENDS)
+    def test_what_makes_model_calls_is_not_done_as_the_records_reading(self, tmp_path, action):
+        """`act` returns a report, so a shell that sent it `run` or `judge`
+        would show nothing of a run that takes hours."""
+        with pytest.raises(study.StudyError, match="^takes status <case-file> . packet"):
+            study.act([action, str(_write(tmp_path))])
 
     def test_the_record_takes_held_out_with_results(self, tmp_path):
         assert "Held-out cases (1):" in study.act(["results", str(_write(tmp_path))], held_out=True)
@@ -1154,12 +1185,32 @@ class TestTheCli:
         assert names.index("setup_mcp") < names.index("run_study")
         assert "run_research" not in names
 
+    def test_judge_goes_the_same_way_and_takes_no_session_model(self, launch, tmp_path, monkeypatch):
+        main, order = launch
+        for name in ("run_study", "run_study_judge"):
+            monkeypatch.setattr(main, name, lambda *a, _name=name, **k: order.append((_name, a, k)) or 0)
+        path = _write(tmp_path)
+        assert main.main(["--study", "judge", str(path), "--held-out"]) == 0
+        names = [entry[0] for entry in order]
+        assert "run_study" not in names and "run_research" not in names
+        assert names.index("setup_mcp") < names.index("run_study_judge")
+        (_name, args, kwargs), = [entry for entry in order if entry[0] == "run_study_judge"]
+        assert (args, kwargs) == ((str(path),), {"held_out": True})
+
     @pytest.mark.parametrize("argv, said", [
-        (["--study", "bogus", "x"], "--study takes one of: run, status, packet, grades, results"),
+        (["--study", "bogus", "x"], "--study takes one of: run, status, judge, packet, grades, results"),
+        (["--sample", "3"], "--held-out and --sample go with --study"),
+        (["--study", "results", "x", "--sample", "3"], "--sample goes with packet"),
+        (["--study", "judge", "x", "--sample", "3"], "--sample goes with packet"),
+        (["--study", "packet", "x", "--sample", "0"], "--sample takes how many questions"),
+        (["--study", "packet", "x", "--sample", "-2"], "--sample takes how many questions"),
+        (["--study", "packet", "x", "--sample", "two"], "argument --sample: invalid int value"),
+        (["--study", "run", "x", "--held-out"], "--held-out goes with judge, packet or results"),
+        (["--doctor", "--sample", "3"], "--sample"),
         (["--study", "grades", "x"], "Usage: --study grades <case-file> <grades.csv>"),
         (["--study", "status", "x", "y"], "Usage: --study status <case-file>"),
-        (["--held-out"], "--held-out goes with --study packet or --study results"),
-        (["--study", "status", "x", "--held-out"], "--held-out goes with --study packet"),
+        (["--held-out"], "--held-out and --sample go with --study"),
+        (["--study", "status", "x", "--held-out"], "--held-out goes with judge, packet or results"),
         (["a question", "--study", "run", "x"], "--study takes a case file and runs by itself"),
         # nargs="+" takes a question typed after the case file as one more
         # argument, which is refused as one too many.
@@ -1185,6 +1236,45 @@ class TestTheCli:
         assert "Held-out cases (1):" not in capsys.readouterr().out
         assert main.main(["--study", "results", str(path), "--held-out"]) == 0
         assert "Held-out cases (1):" in capsys.readouterr().out
+
+    def test_a_sample_reaches_the_packet(self, launch, tmp_path, monkeypatch, capsys):
+        main, _order = launch
+        seen = {}
+        monkeypatch.setattr(study_grading, "make_packet",
+                            lambda st, **kwargs: seen.update(kwargs) or "made")
+        assert main.main(["--study", "packet", str(_write(tmp_path)), "--sample", "2"]) == 0
+        assert (seen["sample"], seen["held_out"]) == (2, False)
+        assert "made" in capsys.readouterr().out
+
+    def test_a_judge_prints_as_a_run_does_and_says_how_to_go_on(self, tmp_path, monkeypatch, capsys):
+        import main
+
+        seen = {}
+
+        def run(st, **kwargs):
+            seen.update(kwargs, name=st.name)
+            yield PipelineEvent(kind="study_cell", text="roofs/pipeline")
+            yield PipelineEvent(kind="trace_line", text="Study trial: graded one.")
+            raise RuntimeError("the provider failed")
+
+        monkeypatch.setattr(study_judge, "run", run)
+        monkeypatch.setattr(main, "_ModelWait", lambda: Mock())
+        path = str(_write(tmp_path))
+        assert main.run_study_judge(path, held_out=True) == 1
+        out = capsys.readouterr().out
+        assert seen == {"held_out": True, "name": "trial"}
+        assert "- Study trial: graded one." in out
+        assert "every answer graded" in out and "pipeline cell" not in out
+        assert f"venastine --study judge {path} --held-out" in out
+
+    def test_a_refused_judge_is_on_stderr(self, tmp_path, monkeypatch, capsys):
+        import main
+
+        monkeypatch.setattr(main, "_ModelWait", lambda: Mock())
+        assert main.run_study_judge(str(_write(tmp_path))) == 1
+        assert "names no judge" in capsys.readouterr().err
+        assert main.run_study_judge(str(tmp_path / "none.yaml")) == 1
+        assert "No case file at" in capsys.readouterr().err
 
     def test_a_study_prints_as_a_research_run_does(self, tmp_path, monkeypatch, capsys):
         import main
@@ -1216,6 +1306,14 @@ class TestTheCli:
         out = capsys.readouterr().out
         assert "The study stopped: the provider failed" in out
         assert f"venastine --study run {path}" in out
+        # A path with a space is one argument only in quotes, and the command
+        # is there to be copied.
+        spaced = str(_write(tmp_path, name="my cases.yaml"))
+        assert main.run_study(spaced, "ACME", "model-1") == 1
+        assert f'venastine --study run "{spaced}"' in capsys.readouterr().out
+        monkeypatch.setattr(study_judge, "run", run)
+        assert main.run_study_judge(spaced) == 1
+        assert f'venastine --study judge "{spaced}"' in capsys.readouterr().out
 
     def test_a_refused_record_is_said_and_nothing_else(self, tmp_path, monkeypatch, capsys):
         import main
@@ -1252,7 +1350,8 @@ def tui(monkeypatch):
     import tui.app as tapp
 
     started = []
-    monkeypatch.setattr(tapp, "_start_study", lambda app, st, path: started.append((st.name, path)))
+    monkeypatch.setattr(tapp, "_start_study",
+                        lambda app, st, path, *how: started.append((st.name, path, *how)))
     monkeypatch.setattr(tapp.hosted, "is_shared", lambda: False)
     app = SimpleNamespace(
         _settings={}, _transcript=Mock(),
@@ -1268,8 +1367,20 @@ class TestTheTui:
         import tui.app as tapp
 
         assert tapp._study_arguments(r' results "C:\My Studies\cases.yaml" --held-out') == (
-            ["results", r"C:\My Studies\cases.yaml"], True)
-        assert tapp._study_arguments(" status cases.yaml") == (["status", "cases.yaml"], False)
+            ["results", r"C:\My Studies\cases.yaml"], True, None)
+        assert tapp._study_arguments(" status cases.yaml") == (["status", "cases.yaml"], False, None)
+
+    @pytest.mark.parametrize("text, sample", [
+        ("packet c.yaml --sample 3", 3), ("packet --sample 3 c.yaml", 3),
+        ("packet c.yaml --sample=3", 3), ("packet c.yaml", None),
+        # 0 is refused with what --sample takes, as each of these is.
+        ("packet c.yaml --sample", 0), ("packet c.yaml --sample three", 0),
+        ("packet c.yaml --sample -2", 0),
+    ])
+    def test_a_sample_is_read_wherever_it_is_typed(self, text, sample):
+        import tui.app as tapp
+
+        assert tapp._study_arguments(text) == (["packet", "c.yaml"], False, sample)
 
     def test_a_path_with_a_space_is_given_back_quoted(self):
         import tui.app as tapp
@@ -1293,7 +1404,23 @@ class TestTheTui:
         path = _write(tmp_path)
         tapp._cmd_research(app, f"--study run {path}")
         app.refuse_if_occupied.assert_called_once_with("run a study")
-        assert started == [("trial", str(path))]
+        assert started == [("trial", str(path), "run", False)]
+
+    def test_judge_starts_the_same_way(self, tui, tmp_path):
+        tapp, app, started = tui
+        path = _write(tmp_path)
+        tapp._cmd_research(app, f"--study judge {path} --held-out")
+        app.refuse_if_occupied.assert_called_once_with("grade a study")
+        assert started == [("trial", str(path), "judge", True)]
+
+    def test_a_sample_reaches_the_packet(self, tui, tmp_path, monkeypatch):
+        tapp, app, _started = tui
+        seen = {}
+        monkeypatch.setattr(study_grading, "make_packet",
+                            lambda st, **kwargs: seen.update(kwargs) or "made")
+        tapp._cmd_research(app, f"--study packet {_write(tmp_path)} --sample 2")
+        assert seen["sample"] == 2
+        app._transcript.write_system.assert_called_once_with("made")
 
     def test_run_is_refused_while_the_session_is_busy(self, tui, tmp_path):
         tapp, app, started = tui
@@ -1305,7 +1432,10 @@ class TestTheTui:
         ("--study", "Usage: /research --study run <case-file> | status"),
         ("--study bogus x", "Usage: /research --study"),
         ("--study grades x", "Usage: /research --study"),
-        ("--study status x --held-out", "--held-out goes with packet or results."),
+        ("--study status x --held-out", "--held-out goes with judge, packet or results."),
+        ("--study run x --held-out", "--held-out goes with judge, packet or results."),
+        ("--study results x --sample 2", "--sample goes with packet."),
+        ("--study packet x --sample two", "--sample takes how many questions to choose"),
     ])
     def test_what_it_refuses(self, tui, text, said):
         tapp, app, started = tui
@@ -1332,7 +1462,8 @@ class TestTheTui:
     def test_the_registry_usage_names_it(self):
         from tui.app import research_usage
 
-        assert "--study <run|status|packet|grades|results> <case-file>" in research_usage()
+        assert "--study <run|status|judge|packet|grades|results> <case-file>" in research_usage()
+        assert "[--sample N]" in research_usage()
 
     def test_a_quit_mid_study_is_reported_as_one(self, tmp_path, monkeypatch):
         import tui.app as tapp
@@ -1380,6 +1511,30 @@ class TestTheTui:
         assert app._busy is True
         app._research_progress.start_run.assert_called_once()
 
+    def test_the_worker_has_the_judge_grade_when_asked(self, tmp_path, monkeypatch):
+        import tui.app as tapp
+
+        posted, seen = [], {}
+        app = SimpleNamespace(
+            _busy=False, _research_run_id="x", _shutting_down=False, _settings={},
+            provider_name="ACME", model="model-1", effort="high", _activity="sink",
+            _transcript=Mock(), _raven=SimpleNamespace(state=None),
+            _research_progress=Mock(), post_message=posted.append,
+            run_worker=lambda worker, **_kwargs: worker())
+
+        def judge(st, **kwargs):
+            seen.update(kwargs)
+            yield PipelineEvent(kind="trace_line", text="a line")
+
+        monkeypatch.setattr(study_judge, "run", judge)
+        monkeypatch.setattr(study_run, "run", Mock(side_effect=AssertionError("ran the cells")))
+        tapp._start_study(app, _study(tmp_path), "cases.yaml", "judge", True)
+        assert seen == {"held_out": True, "activity": "sink"}
+        assert posted[-1].error is None
+        assert posted[-1].command == "/research --study judge cases.yaml --held-out"
+        app._transcript.write_user.assert_called_once_with(
+            "/research --study judge cases.yaml --held-out")
+
     def test_a_refused_record_is_an_answer_not_a_crash(self, tmp_path, monkeypatch):
         import tui.app as tapp
 
@@ -1415,6 +1570,18 @@ class TestTheTui:
         host._write_failure.assert_called_once()
         (text,), _ = host._transcript.write_system.call_args
         assert text.endswith('/research --study run "C:/a b/c.yaml"')
+
+    @pytest.mark.parametrize("how, said", [
+        ({"error": RuntimeError("boom")}, "Answers graded are kept, and the rest go on with"),
+        ({"abandoned": True}, "Answers graded are kept"),
+        ({}, '/research --study results "C:/a b/c.yaml" shows its grades'),
+    ])
+    def test_a_judge_s_ending_is_its_own(self, how, said):
+        host = self._finished(action="judge", **how)
+        (text,), _ = host._transcript.write_system.call_args
+        assert said in text and "pipeline cell" not in text
+        if how:
+            assert '/research --study judge "C:/a b/c.yaml"' in text
 
     def test_a_quit_keeps_the_finished_cells(self):
         host = self._finished(abandoned=True)

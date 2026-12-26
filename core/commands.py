@@ -152,8 +152,8 @@ _SPECS = (
                 "<run-id> <run-id> [...]|--settings <run-id>"
                 "|--sweep [run-id ...]|--models"
                 # ROADMAP_v3 §115 (ME3).
-                "|--study <run|status|packet|grades|results> <case-file> "
-                "[grades.csv] [--held-out]|--help",
+                "|--study <run|status|judge|packet|grades|results> <case-file> "
+                "[grades.csv] [--held-out] [--sample N]|--help",
                 absent={CLI: 'not yet; run venastine --mode research '
                              '"<query>".'}),
     CommandSpec("resume", "resume a thread by id, even an old one",

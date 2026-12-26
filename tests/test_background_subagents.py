@@ -616,7 +616,7 @@ class TestWhatTheChildInherits:
         with usage_view.counting(ledger):
             result = _spawn()
         assert result["kind"] == ss.KIND_SUBAGENT
-        assert ledger.calls == 0
+        assert ledger.snapshot()[0] == {}
         release.set()
         assert _until(child.returned.is_set)
         sections, _runs = ledger.snapshot()
@@ -840,7 +840,7 @@ class TestTheCliWakesWithTheAnswer:
 def _row(**overrides):
     fields = dict(id="a1", kind=ss.KIND_SUBAGENT, command="do it",
                   rationale="", pattern=None, owner_thread=PARENT,
-                  owner_agent=None, owner_depth=0, owner_span_id=None,
+                  owner_depth=0, owner_span_id=None,
                   call_id="c1", state=ss.RUNNING, started_wall=0.0,
                   timeout_s=3600, match_count=0, output_chars=0, ran_on="",
                   tier="", return_code=None, agent="worker",
@@ -942,3 +942,25 @@ class TestTheShippedDefaults:
                 and isinstance(node.func, ast.Attribute)}
             assert not called & {"start", "start_subagent", "send"}, (
                 handler.__name__)
+
+
+def test_a_yes_to_one_kind_of_spawn_is_not_a_yes_to_the_other(agent):
+    """The two notices ask about different things: the rest of this turn, and
+    the whole of a run that outlives it. So the memo keeps them apart."""
+    from tools.context import RunInfo
+    from tools.registry import registry
+
+    def _subject(**extra):
+        return registry.request_payload(
+            "spawn_subagent", {"agent_name": "worker", "task": "t", **extra},
+            ToolContext())
+
+    blocking, background = _subject(), _subject(background=True)
+    run_info = RunInfo(model="m", provider_name="p")
+    run_info.remember_signoff("spawn_subagent", blocking["subject"], {"x"})
+    assert run_info.recall_signoff(
+        "spawn_subagent", background["subject"]) == (False, None)
+    assert run_info.recall_signoff(
+        "spawn_subagent", _subject(background=False)["subject"]) == (True, {"x"})
+    assert (blocking["label"], background["label"]) == (
+        "worker", "worker in the background")

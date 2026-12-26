@@ -268,7 +268,14 @@ def request_payload(params: dict, context=None) -> dict:
     if agent is None:
         return {}
     child = manager.child_context(agent, context or ToolContext())
-    return {"subject": agent.name, "agent": agent.name,
+    # A BACKGROUND SPAWN IS ITS OWN SUBJECT. Its notice asks about the whole
+    # of the child's run and a blocking spawn's about the rest of this turn,
+    # so a yes to one is not an answer to the other. `label` is how the
+    # reuse notice names it.
+    subject, label = agent.name, agent.name
+    if params.get("background") is True:
+        subject, label = (agent.name, "background"), f"{agent.name} in the background"
+    return {"subject": subject, "label": label, "agent": agent.name,
             "candidates": manager.candidate_approvals(child)}
 
 
@@ -555,21 +562,21 @@ def _sleep_for_sessions(response, common: dict):
     while True:
         batch = sessions.wait_for_wake(thread_id)
         if batch:
-            response = _wake(response, thread_id, batch, common)
+            response = _wake(thread_id, batch, common)
             continue
         if not sessions.suspended(thread_id):
             return response
         sessions.kill_owned(thread_id, shell_sessions.KILL_WAKE_LIMIT)
         held = sessions.take_held(thread_id)
         if held:
-            response = _wake(response, thread_id, held, common)
+            response = _wake(thread_id, held, common)
         # Anything that last turn started has nobody left to report to,
         # and nothing after this point will ever wake this thread again.
         sessions.kill_owned(thread_id, shell_sessions.KILL_WAKE_LIMIT)
         return response
 
 
-def _wake(response, thread_id, events, common: dict):
+def _wake(thread_id, events, common: dict):
     """One wake turn in the child's own thread, under its own run."""
     from core.loop import RunAgentLoop
     from core.session_wake import build_wake

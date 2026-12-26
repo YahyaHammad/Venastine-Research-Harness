@@ -1,5 +1,9 @@
 # DEVLOG — Implementation Notes for Built Roadmap Sections
 
+> **Closed at pull request #394, and kept whole.** Every pull request opened after it records its decisions in a file of
+> its own, `docs/devlog/<GitHub username>/<short-name>.md` (`docs/CONTRIBUTING.md`, *The devlog entry*). One opened
+> before it still adds its entry here. "DEVLOG batch N" anywhere in the repository means an entry below.
+
 **Purpose of this document:** a complete account of what was implemented for each built ROADMAP section, what was followed verbatim, what was deviated from and why, and what was discovered during testing that the original spec did not anticipate. Companion to **ARCHITECTURE.md** (which describes the production code shape) and **ROADMAP.md** (which still holds the original specifications) — read both alongside this file.
 
 Section numbers below match ROADMAP.md's section numbers exactly. When a section is implemented, its corresponding ROADMAP.md entry gets a short "Built" subsection pointing here for full detail, and ARCHITECTURE.md gets a §4.N file-contract entry for any new file(s) created.
@@ -37876,7 +37880,7 @@ four tests, the one written for it among them. Results of the other checks:
 - gitleaks 8.30.1: no leaks, on an export of the tracked files with CI's config.
 
 The version is 0.3.52-b.2 (`knockout-arms`, r328b5722bc29). Not pushed. Not run against a real
-provider or the stand-in server, and ME4, a model grader, is not built. The two alerts that came
+provider or the stand-in server, and a model grader is not built. *(This entry said "ME4, a model grader". ME4 is the rule batch 375 built.)* The two alerts that came
 back in batch 352 (#253, #197) are still the owner's to rule on.
 
 ## Batch 354 -- the alerts left open after batch 352, dismissed on the owner's word (2026-12-22)
@@ -38062,56 +38066,974 @@ pip-audit on both requirements files and gitleaks are clean.
 The version is 0.3.54-b.1 (`neighbourhood-clusters`). Not pushed. No live research run has written the
 section into a finished report, and the wiki does not describe it.
 
-## Batch 359 -- the README and docs set out for researchers; the pipeline diagram drew a retired penalty (2026-12-12)
+## Batch 358 -- a program's name is looked up on PATH in the two places batch 334 missed (ROADMAP_v3 §146, BN6-BN9) (2026-12-22)
 
-The number is provisional: this batch takes the next free number on `main` when it merges, and the
-branches after it renumber when they rebase.
+**Two findings from another agent's work on the harness, checked first at the owner's request.** Both are
+about what §146 closed: on Windows a program named without a folder is found in the launch folder
+before PATH, unless `NoDefaultCurrentDirectoryInExePath` is set. Both are true. The real TUI and the real
+MCP transport were run from a launch folder holding a program that only writes down that it ran.
 
-**Found.** README opened with its badges, demo picture and premise, then went to *Try it online* and
-*Setup*. Nothing near the top told a researcher what the harness gives them, how to run a study in
-their own field, or where to share one, and its Status section was one paragraph of about 2,100
-words. The pipeline diagram in `docs/assets/research-mode-birds-eye.mermaid`
-still drew §10's ensemble penalty, `0.15 x (1 - consistency)`, which §90 retired, and its D1 branch
-routed only LOW and UNVERIFIED claims, though D1 has also routed contested ones since §90.
+**Python 3.11.** Its `shutil.which` never reads the variable; 3.12 is the first that does. The file
+index asks it for `git`, so opening the TUI was enough, on the default preset. The MCP SDK's lookup of a
+server's command and the installer's lookup of `uv` go through it as well. Batch 334 measured 3.13 only. Its own test fails on Windows with 3.11, and had since it was written:
+the suite's CI runs 3.11 on Linux, where that test skips, and the Windows job named two other files.
 
-**Decided with the owner.** Nothing moves: `docs/*.md` paths are named about 80 times across code,
-tests, AGENTS.md and llms.txt, and two other branches are changing code at the same time. README's
-reference sections stay where they are, since about 20 tests parse them. Study results are shared in
-GitHub Discussions, and on LinkedIn by tagging the project or its author. Example output waits, as a
-hidden marker, for a real run.
+**MCP servers, on every Python.** The SDK starts a server with twelve variables from the harness's
+environment and this is not among them. npm's launch script for a package names `node` without a folder
+when none is beside it, so the server's first step was the lookup §146 is about.
 
-**Built.**
-- **README's opening** says what the pipeline does in one sentence, then *What it gives a
-  researcher*, a quickstart, the pipeline diagram, and *For researchers*, which names research
-  suites, the benchmark runner and whole-experiment hand-off as planned and not built. Two LinkedIn
-  badges join the badge block.
-- **`docs/STATUS.md`** holds the status paragraph, unchanged but for its links. README's Status
-  points at it. The two batch 246 tests read it there, and a third holds README's pointer.
-- **`docs/README.md`** indexes the docs by reader: using the harness, judging the method, working
-  on the code.
-- **CONTRIBUTING's *Ways to contribute*** gives a study's four steps, and says benchmark adapters and
-  research suites are coming.
-- **The diagram** draws the contested mark in Pass 5 and the contested route at D1. README shows a
-  copy, because GitHub draws a `mermaid` block and not a `.mermaid` file, and
-  `test_readme_pipeline_diagram_is_the_asset_file` holds the copy to the file.
-- **CONTRIBUTING's link to the license** pointed at `docs/LICENSE`, which does not exist, since the guide moved
-  into `docs/`; it points at the root's `LICENSE` again.
-- **Keywords** `claim-verification`, `provenance`, `grounding` and `reproducibility`, in
-  package.json, pyproject.toml and CITATION.cff alike.
+**Decided with the owner:** on 3.11 the harness corrects `shutil.which` itself, once, at startup, rather
+than changing each call or requiring 3.12 (BN6); a server is given the variable and its `mcp.json` entry
+can take it out (BN7).
 
-**Verification.** On Linux:
-- Python 3.11: `test_docs_consistency.py` with `-n0`, 107 passed and 1 skipped. The full suite,
-  12,968 passed, 2 failed and 58 skipped. The two failures are `TestTheShellInstallerAsksUvForAPython`
-  tests, which fail on that machine and on `main` alike: its `rm` is a wrapper script that the test's
-  PATH-less fake bin cannot run. With `/usr/bin` first on PATH they pass.
-- Python 3.13, with `/usr/bin` first on PATH: 12,969 passed and 59 skipped.
-- `pytest -m integration -n0`: 9 passed. The bundle image test skipped, because that machine runs no
-  Docker daemon, and the PowerShell wait test skipped as it does on Linux.
-- ruff, bandit and its count check, gitleaks, and pip-audit on the three requirement files are clean.
-- After `main` took PR #327 (batches 338-346), merged into this branch, before batch 347 landed: Python 3.11 with `/usr/bin`
-  first on PATH, 13,502 passed and 61 skipped; ruff, bandit and gitleaks clean.
-- After `main` took 0.3.47 (batch 347 and PR #337), merged into this branch again: Python 3.11 with
-  `/usr/bin` first on PATH, 13,594 passed and 61 skipped.
-- No harness code changed.
+**Measuring the second answer changed how it was built.** Passing an entry's empty value on did not turn the
+variable off: in a child's environment an empty one still counts as set. The entry would have had a
+switch that does nothing, so an empty value removes the variable.
 
-The branch is docs/researcher-presentation.
+**Built.** `security/program_lookup.py` gains `following_the_variable` and `server_env`; the isolated tool
+child makes the startup call too; `scripts/install.py`, which cannot import the module, has
+`find_program`; and compat.yml's Windows job runs the test file on 3.11 (BN9).
+
+**Found while testing.** The installer's helper named the current folder itself when PATH was empty; a
+test caught it. And `%~dp0` is the current folder in a batch file started by a quoted name with no
+folder, so the server tests' first marker signed the wrong folder.
+
+**Left as it was, and measured:** an empty entry in PATH, a `;;` or a `;` at the end, still names the current
+folder for `shutil.which`, on both Pythons. §146 records PATH as the user's and not edited. The
+register now has the measurement, because such entries are common.
+
+**Checked.** After the change the same runs find PATH's program on 3.11.15 and 3.13.13. 29 new tests, run on
+both and in WSL. 30 reverts against a green control, 26 on Windows with 3.11 and 4 on Linux, all killed.
+
+The full suite on Windows, with `AGENT_WORKSPACE` unset: 14155 passed, 159 skipped on Python 3.13; 14152
+passed, 161 skipped, 1 failed on 3.11. The failure is
+`test_a_panel_that_grows_is_laid_out_again`, which reads the panel's height before its first layout: its
+class failed 3 runs of 8 on 3.11 with this change and 3 of 8 on main without it. It is not fixed
+here. The integration tests, run on 3.11: 10 passed, and the bundle image's skipped for want of Docker. Ruff,
+both bandit checks, pip-audit on both requirements files and gitleaks are clean.
+
+The version is 0.3.55-b.1 (`program-lookup-on-path`). Not pushed.
+
+## Batch 359 -- PATH keeps only its full paths, and a sidebar test waits for what it reads (ROADMAP_v3 §146, BN10) (2026-12-23)
+
+**The owner's answer to two things batch 358 had left:** close what §146's gap register recorded about PATH, and find
+out why `test_a_panel_that_grows_is_laid_out_again` fails, since either it or the panel is wrong.
+
+**The test was wrong; the panel is not.** The failure was `8 == (0 + 2)`: the panel ended at the right height, and
+the height read before it grew was 0. The panel was measured by itself first, 25 rounds in each of four processes, two on
+each Python: it settled at the right height every time, after a start, after growing, after a burst of redraws
+with no wait between them, and after being cleared and started again. The first reading, after one
+`pilot.pause()`, was 0 in 6 of 50 rounds on 3.11 and in none of 50 on 3.13.
+
+**Why only there.** The next full run on 3.11 failed two other tests instead, a modal's scroll read a row into its
+move and a thread view read before it was filled, and both fail on main too. asyncio runs a timer that is due
+within one step of its clock. Before Python 3.13 that clock steps in 15.6 ms on Windows, so on a loop with work to do a 20
+ms sleep lasted 6 to 17 ms on 3.11, 100 of 100 of them short, and 20 on 3.13. `pilot.pause()` is a 20 ms sleep.
+The three tests on main failed 10 times in 27 runs on 3.11, and not once in 27 with the finer clock and
+nothing else changed.
+
+**So two repairs, and either is enough for these three.** `tests/conftest.py` gives the suite's event loops the
+finer clock where theirs is coarse, for the tests nobody has seen fail yet, and a test holds it. And the three
+tests wait with `settle` for what they read, as TECHNICAL_DEBT 8 has it: with the panel's layout switched off the
+first still fails. The product is not changed: a timer 15 ms early harms nothing there.
+
+**PATH, measured, was a wider way back than the register said.** Not only an empty entry or `.`, and not only on
+Windows: `.\`, `"."` and `C:` do it for one lookup or another, and on Linux an empty entry does it for all of them.
+§146 has the table. With such a PATH the TUI ran the launch folder's `git` on 3.13 too.
+
+**Decided with the owner:** every relative entry goes, so `./node_modules/.bin` with them, not only those that are
+the current folder itself (BN10). A tool reached only that way is no longer found by bare name in a command run on
+the host.
+
+**Built.** `keep_current_folder_out()` first holds this process's PATH to `full_paths`, on every system. The npm
+launcher and the installer look programs up before that module can run, so each has the rule itself, and one
+table of entries is read against all three.
+
+**Checked.** 15 new tests, on Windows with both Pythons and in WSL. 68 reverts against a green control, batch 358's
+among them: 53 on Windows with 3.11 and 15 on Linux, all killed.
+
+The full suite on Windows, with `AGENT_WORKSPACE` unset: 14171 passed, 159 skipped on Python 3.13; 14169 passed,
+161 skipped on 3.11, twice, with none of the three failures left. On Linux with Python 3.11 and the pinned packages: 14257
+passed, 71 skipped, 2 failed, both in `test_confine.py` and both the same on main there, where the packages sit in a
+virtual environment. The integration tests, run on 3.11 before the clock repair: 10 passed, and the bundle image's
+skipped for want of Docker. Ruff, both bandit checks and gitleaks are clean. pip-audit now reports `pypdf` 6.21.4
+(CVE-2026-150312, published 2026-12-22, after batch 358's clean run); the pin moves on a branch of its own.
+
+The version is 0.3.55-b.2 (`program-lookup-on-path`).
+
+**Main 0.3.56 came in before the merge**, and with it batch 360, below. Only the test counts, the version and the
+place of these entries conflicted; no code did, and a branch keeps its version when it takes main in. The whole suite
+again, with pypdf 7.4.2: 14173 passed, 159 skipped on Windows with 3.13; 14171 passed, 161 skipped with 3.11; 14259
+passed, 71 skipped on Linux with 3.11, and the same 2 failed. Ruff, both bandit checks, gitleaks and pip-audit on both
+requirements files are clean.
+
+## Batch 360 -- pypdf 7.4.2, for an advisory and one more like it (ROADMAP_v3 §92, PT4) (2026-12-23)
+
+**pip-audit found it** in the checks of another batch: CVE-2026-150312 in pypdf 6.21.4, published the day
+before. A small PDF can make it take a great deal of memory while it reads a font's character map.
+`fetch_url` reads strangers' PDFs, so the harness was open to it. Batches 358 and 359 are on a branch of
+their own that main does not have yet.
+
+**Measured before choosing, through the harness's own reader.** The advisory names 7.2.0 as the fix, but a
+file built for it took 1.6 GB on 7.2.0 as on 6.21.4, and 0.17 GB from 7.3.1 on. The changelog showed a second
+way in, page streams in ASCII85: a 59 KB file took 5.8 GB on everything up to 7.3.1, and 0.22 GB on 7.4.2. No
+advisory covers that one yet. On Linux the child's 2 GB limit turned it into an error. On Windows the child
+has a clock and no memory limit.
+
+**Decided with the owner:** 7.4.2, though it is four days old and the rule is two weeks. 7.3.1, the newest the
+rule allows, satisfies pip-audit and keeps the second problem. The rule has given way to a security fix
+before, for mcp 2.2.0 and for 6.21.4. And the Windows child gets a memory limit, in a batch of its own.
+
+**Nothing else moved.** It is a new major version, but nothing the harness calls changed. Three papers
+read the same or slightly better, and encrypted, cut and broken files give the same answers. §92 has the
+figures.
+
+**Two tests hold it**, by measuring how much memory a file of under 10 KB takes against what it unpacks to.
+Both fail on 6.21.4 and one on 7.3.1. They take half a second together.
+
+The full suite, in environments built from the new pins with `AGENT_WORKSPACE` unset: 14129 passed, 158 skipped on
+Windows with Python 3.13; 14221 passed, 64 skipped, 2 failed on Linux with 3.11, both in `test_confine.py` and
+both the same on main in a virtual environment there. The test files that use the child process also pass on Windows
+with 3.11. Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+Dependabot's PR #342 moves twelve packages, pypdf to 7.4.1 among them, and was left alone.
+
+The version is 0.3.55-b.1 (`pypdf-advisory`). Not pushed.
+
+## Batch 361 -- Zotero through a read-only MCP server (ROADMAP_v3 §113, WT4) (2026-12-22)
+
+**The request** was to take an open roadmap item. §60 was left alone: batch 350's entry records an
+uncommitted branch on its slice 1. SO4, AD3, DG3, LG4, §114 and QA3 wait on §115. WT4 waited on nothing, and
+no branch or pull request had it.
+
+**Built as the proposal words it**: a documented, tested, read-only server config, and no code in the
+harness. `docs/ZOTERO.md` is the guide and `docs/zotero-mcp.json` the entry.
+
+**Chosen here, for the owner to confirm:** the server. `zotero-fulltext` over `kujenga/zotero-mcp`, because
+the second returns a paper whole and A79 cuts it. The cost is a young package with one author, so its
+version is pinned, what it depends on is held to a date, and its code was read: the client whole, the
+rest searched for network, process and file use. The published wheel matched the tag.
+
+**The measurement changed the entry.** Under the server's defaults the harness cut a page of 65,004
+characters to 49,998, and the page still said to go on from the end of the uncut one: paragraphs
+lost in the middle of a paper, with only the cut note to say so. And the server listed the whole library
+before it answered, inside the 20 seconds a server has to connect. Two settings answer both. §113 has
+the figures.
+
+**Not done:** no real Zotero was used, only a stand-in written from its documentation; and a paper read
+this way is not in the run's corpus, so its quotes are not checked. Both are in §113's gap register.
+
+**Tests.** 15 offline in `tests/test_zotero_config.py`, and 3 marked `integration` that run the real
+server. Eight breakages of the entry and the guide, one at a time against a green
+control, were each caught.
+
+## Batch 362 -- what the review of the Zotero entry found (ROADMAP_v3 §113, WT4) (2026-12-23)
+
+**The owner's review of the pull request** raised six points on batch 361. All six were right about what a
+user would meet, and all are fixed. §113 has the table of what was seen for each.
+
+**The entry changed twice.** It now carries `--offline`: `uvx` asks PyPI again when its cached answer is
+stale, so a computer with no network got no server, and the guide's remedy failed the same way. And its
+page is 36,000 characters, not 40,000, with the guide's rule for a lower `max_read_chars` a fixed
+14,000 less instead of four fifths.
+
+**One figure in the review came from another version.** It was measured with MCP SDK 2.3.0, which indents
+a result; the pinned server resolves 2.4.0, which does not, and 200 short paragraphs fitted at 40,000.
+Text full of quotes and backslashes did not, so the page is smaller all the same, and the tests now
+write it both ways: batch 361's test had only the compact one.
+
+**The guide and PRIVACY.md now say** what the server saves (abstracts and tags among it), that two
+libraries need two folders, that Zotero 8 and 9 hide a paper just added, and that a paper with several
+hundred authors loses text.
+
+**What `--offline` costs, found on Linux:** the fetch and the launch have to look in the same place. A
+server is not given the shell's variables, so with a `UV_` one set only there the launch chose another
+Python, whose packages were not in the cache, and failed. The guide says to copy such a variable, or
+`XDG_CACHE_HOME`, into `env`.
+
+**Not done:** still no real Zotero. The Zotero 8 and 9 case was run on the stand-in, holding the version
+still as Zotero's documentation describes.
+
+**Tests.** 12 more in `tests/test_zotero_config.py` (27). Seven reverts of the entry, the guide and
+PRIVACY.md, one at a time against a green control, were each caught.
+
+## Batch 364 -- a study can try a proposed change before it ships (ROADMAP_v3 §115, ME10-ME14) (2026-12-23)
+
+**Asked for:** one of the open roadmap items. Three were offered, and the owner chose §115's trial arms. The
+number skips 361 to 363: an open pull request and a branch not yet merged use them.
+
+**The gap.** Four proposals were parked "behind §115" (§106 SO4, §110 AD3, §112 LG4, §116 QA3), and §115 had no arm
+that could try one. Each adds something to what a pass is told; a study could only run the pipeline whole, with a
+pass taken out, or not at all. So each waited on a measurement that needed it shipped first.
+
+**One of them could not be built as written.** LG4 has the plan see the citation lineage, and the lineage is made
+from the papers the draft read, after the plan. The owner was asked, and it became two arms: the plan writes
+searches in another field's words, or the completeness pass is given the lineage.
+
+**Decided with the owner:** those two arms; SO4 in the three passes that read sources; no pass told it is on
+trial, where a knock-out's are; and one new results line, the tokens an arm spent beside what the pipeline run
+spent on the same passes.
+
+**Built.** Five arms, off unless a case file names them, each starting from its case's pipeline run at the last
+save point before the first pass it changes. Their words are files of their own that no other run is given. Two
+problems shaped the rest. A pass's prompt is built again for every call, so the words travel on the bundle every
+call already carries, or a retry and a resume would have run without them. And a case is graded only when every arm
+has run, so an arm with nothing to change would have held its case back for good: it is recorded as not
+applicable, and a study that could never have a lineage is refused before it spends anything.
+
+**Nothing ships by this.** An ordinary run sends what it sent before: the tests compare every prompt and every
+input of a whole run against a trial's, byte for byte. Whether any of the five earns its place takes a study
+on a real provider and a person to grade it, and neither has happened.
+
+**Checked.** 114 new tests, 90 of them in `test_trial_arms.py`, which drives the real pipeline and the real
+prompts with only the model scripted. 55 guards were each broken in a throwaway copy: 53 were caught, and the two
+that were not were gaps in the tests, one of which had compared two empty strings. Both are filled, and all 55 are
+caught.
+
+The full suite with `AGENT_WORKSPACE` unset: 14286 passed, 160 skipped on Windows with Python 3.13. On Linux with
+3.11: 14373 passed, 71 skipped, 2 failed, both in `test_confine.py` and both the same on main in a virtual
+environment there. The first run on Windows failed one test, and only because the batch was committed by then: a
+pass may read the project's documents, the five prompt files are five more, and AGENTS.md states the number. Through
+the real command line, a study naming `with-lineage` with `scholar_lookup` off is refused and nothing is run. Ruff,
+both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+The version is 0.3.57-b.1 (`trial-arms`).
+
+**Main 0.3.58 came in before the push**, and with it batches 361 and 362, above. The test counts, the count of
+readable documents, the version, the roadmap's index rows and the place of these entries conflicted; no code did, and
+a branch keeps its version when it takes main in. The whole suite again: 14313 passed, 160 skipped on Windows with 3.13.
+
+## Batch 365 -- the synthesis can follow the draft's outline (ROADMAP_v3 §110, AD3 and AD4) (2026-12-23)
+
+**Asked for:** §110, whose one part left was AD3: give final synthesis the draft's headings, with the claims made
+under each, so the report follows the argument the draft made.
+
+**The fork.** AD3 was held behind §115: ship it once a graded study shows it helps. Batch 364 built it as a study's
+arm, and no study has run. The owner was given three ways on: a setting that ships off, every run at once, or a
+study first. **The owner chose the setting** (AD4). What waits on a study now is the default.
+
+**Built.** `synthesis_outline` in `config.yaml`, false. With it on, final synthesis's prompt ends with batch 364's
+words and its input with the outline. The study's arm and the setting read one prompt file, moved out of
+`prompts/trials/` because that folder holds what no ordinary run can be given, and one function makes the block.
+
+- **The §20 review starts final synthesis a second time**, after an accepted correction, from another place. It is
+  given the outline when the first was; without it, one accepted correction would also have rearranged the report.
+- **A study cannot compare the arm with itself.** With the setting on every pipeline run would be the arm, so a
+  study naming it is refused before anything is spent, and a case whose pipeline run already had the outline
+  records the arm as not applicable. Which of a resumed run's attempts wrote the report is what decides.
+- **An outline that cannot be made costs the report its outline and nothing else**: a warning, a trace line, and
+  the usual input.
+- The run's settings record it only when it was on, so a run with it off records what it always did.
+
+**Checked.** 27 new tests in `test_synthesis_outline.py`, through the real pipeline and the real prompts with only
+the model scripted: a run with it on and a run of the arm sent the same calls, byte for byte. 18 guards were
+each broken in a throwaway copy; 17 were caught, and the case the other needed was only in another file, so it is
+here now as well.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13: 14341 passed, 158 skipped, 1 failed. The
+one was the total test count README, AGENTS.md and ARCHITECTURE.md state, which only a whole run can check; it is
+14500 now. Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** Nothing has run on a live provider, and nobody has judged a report written with it.
+
+The version is 0.3.59-b.1 (`synthesis-outline`).
+
+## Batch 366 -- §149 is built, and the roadmap's stale notes corrected (ROADMAP_v3 §149, ST45) (2026-12-23)
+
+**Asked for:** mark §149 built, and correct whatever else in the roadmap is out of date.
+
+**§149 is complete.** ST45 held the wiki's SSH setup for the release that ships `/ssh`. That was 0.3.46 (7dd08a6,
+2026-12-12), and the pages went live on 2026-12-20 (wiki commit ce8e716), read again for this batch. The index row,
+the section's opening, its register, README's Status and AGENTS.md's map say so. §60 is the one section of
+ROADMAP_v3 still to build. AGENTS.md's map also names §151, which batch 349 built and did not add.
+
+**Every section's gap register was read, 316 entries, and each one a later batch looked to have changed was checked
+against the code.** Ten had been. They are struck through or marked closed where the gap is gone, and corrected
+where only a figure moved:
+
+| entry | what changed it |
+|---|---|
+| §51, a fetched page readable past 65,536 bytes; §52 and §53, the 64 KB they rest on | batch 240 (§92): 200,000 characters of a page's text are held, and HTML and PDF downloads have bounds of their own |
+| §61, a stop during a retry's wait costs one more call | batch 284 (§102, MW4) |
+| §95, a reasoning-only reply the ceiling cut is asked again; §99, a cut JSON reply is corrected as malformed | batch 289 (§104) |
+| §98, 6a and 6b are one call each | batch 350 (§104, OC2 and OC11) |
+| §113, the corpus keeps a supplied file's first 20,000 characters | batch 324 (§106, SO1) |
+| §123, a nested repository's `.git` is not mounted read-only | batch 322 (§140, CD2), within bounds |
+| §135, a page fetched from arxiv.org is not paced | batches 313 and 323 (§136; §107, OA2) |
+
+**Eleven more said the wiki lacks something.** Read against the live pages, eight are closed (§102, §103, §104's
+stop, §105, §108, §109, §110, §113), one is half closed (§107: the key is described, `scholar_retry_base_delay_s`
+is not), and two still hold, for the `citations` tool and `research_claims_per_call`, which came in 0.3.51 while the
+pages are for 0.3.50. The pages in #359 describe both.
+
+**The feedback document's opening** said nothing in it was built but a list that left out §106, §113, §115 and §116.
+It says what is still open instead, which is the shorter list: SO4, DG3, LG4, §114, ME4 and QA3.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14342 passed, 158 skipped.
+Ruff and gitleaks are clean.
+
+No code changed. The version is 0.3.59-b.2 (`synthesis-outline`).
+
+## Batch 367 -- a session being reaped is a gone session (2026-12-24)
+
+**Asked for:** one of the checks on #368 failed. `py313-info` failed `test_a_session_does_not_outlive_its_bridge`
+with `ProcessLookupError` on the pull request's run, and passed on the push run of the same commit. Nothing on the
+branch touches the test or what it drives.
+
+**The session had died with its bridge, as it should.** The test polled `/proc/<pid>/status` until the session was
+gone, then asked a second time whether it was alive before killing it. A process on its way out reads `Z`, and for a
+moment while it is reaped `X`. The poll saw `Z` and stopped; the second look saw `X`, which the test did not count as
+gone, and the kill found no process. On Linux 6.6 under WSL a read after `Z` gave `X` 8 times in 63440 exits. Batch
+218 fixed another moment of the same reap, the read that fails with ESRCH.
+
+**Two changes to the test, none to the harness.** `X` counts as gone, as `Z` does. And the verdict is the poll's last
+answer, never a second look, since either one alone leaves a way to fail over a session that is gone. A session that
+does outlive its bridge still fails the test, and one that dies just before the kill now fails it with that message
+rather than with `ProcessLookupError`.
+
+**Checked** by feeding the test's own body scripted `/proc` answers: `Z` then `X` gives the old body CI's error and
+passes with the new one, and a session that stays alive fails both. The real test passed 20 of 20 under WSL.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14342 passed, 158 skipped.
+`test_hosted_mode.py` under WSL: 95 passed, 2 skipped. Ruff, bandit and gitleaks are clean.
+
+The version is 0.3.59-b.3 (`synthesis-outline`).
+
+## Batch 368 -- a run can look outside its own literature (ROADMAP_v3 §112, LG4 and LG21-LG23) (2026-12-24)
+
+**Asked for:** §112's LG4, the last of that section: the plan and the completeness pass see the citation lineage and
+are asked for searches outside the question's own network.
+
+**The fork.** It was held behind §115, and no study has run. Batch 364 had already split it into two study arms,
+because the lineage is made after the plan. The owner was given four ways on and **chose two settings that ship
+off** (LG21), as for AD3, and chose to have **Pass 1 told to try the plan's searches** (LG22), which until now it was
+only shown. What waits on a study is each default.
+
+**Built.** `plan_wider_queries`: the plan writes three to six searches for the same problem in other fields, and the
+draft is told to try them. `completeness_lineage`: Pass 3c is given the lineage and asked what is missing from it.
+Each setting and its arm read the same prompt files and the same function.
+
+- **Two changes can now meet in one pass.** `plan_wider_queries` changes Pass 1, and so do two arms. The bundle holds
+  one text a pass, so a study run under the setting would have lost one of them without a word. They are joined.
+- **A study asks the attempt that ran the pass**, not the run's last, whether its pipeline run already had a change.
+  A run resumed after its report was written could record a setting the report never saw; that was so for
+  `with-outline` as well.
+- **A setting with nothing to give changes nothing**: no lineage without `scholar_lookup`, no searches in a plan
+  written before the setting was turned on, no plan at all in a knock-out run. The trace says which.
+
+**The owner allowed a check on a live provider, and it changed the words of both halves** (LG23; the figures are in
+§112). Batch 364's words had never met a model. The plan, asked for another field's words, wrote its own field's: all
+six searches on phantom traffic jams were the traffic literature's own models. It is now told to take the question's
+subject out first. And Pass 3c, given the lineage, wrote gaps about the lineage, which the report would have disclosed
+to a reader who had never seen one. It is now told to write about the question only. The same check settled LG22:
+told, Pass 1 ran the plan's searches, and not told it ran none.
+
+**What it did not show.** In the one full run with the new words, Pass 1 ran all six outside searches and nothing from
+those fields reached the draft. The searches cost something and there, by what the draft says, bought nothing. The other
+half did better: given a lineage of ten papers, Pass 3c named works the field cites and the run had not used.
+
+**Checked.** 58 more tests: 55 in `test_out_of_network.py`, through the real pipeline and the real prompts with only the
+model scripted, where a run with a setting on and a run of its arm sent the same calls, byte for byte. 35 guards were
+each broken in a throwaway copy, against a green control, and all 35 were caught.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14399 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** Nobody has judged an answer written with either setting on.
+
+The version is 0.3.60-b.1 (`lineage-setting`).
+
+## Batch 369 -- 250 steps, and pages of 10,000 characters (ROADMAP_v3 §127, OC13 and OC14) (2026-12-24)
+
+**Asked for** in answer to a question about §116's QA3, the next batch. QA3 asks Pass 1 to read whole sources, and the
+question said what that meets: a page is 5,000 characters, a pass stops at 100 steps, and a Pass 1 that stops with
+nothing written fails the run, so six long papers read a page a step use it up. The owner's answer: 250 steps and pages
+of 10,000 characters, by default.
+
+**Built.** `max_iterations: 250`, and `fetch_url.MAX_CONTENT_CHARS` 10,000. What follows from them:
+
+- **The fetch cache's cap is 512** (208). RB6 derives it from the step ceiling. Its comment said a pass makes at most
+  one call a step; a reply can ask for several, so it now says which pass the cap covers. It also said
+  `MAX_CONTENT_BYTES` bounds an entry, which stopped being so in batch 240: `HELD_CHARS` does.
+- **`read_source` reads the page size from `fetch_url`.** It had its own copy of 5,000, and `wanted_sources.py` had a
+  third that nothing read, which is gone.
+- **A page lists 60 links, not 30.** It holds twice the text. My own call, told to the owner.
+- README said the step ceiling was 50, two changes out of date.
+
+**A size spelled out in a test hides a change.** 20 tests failed on the new page and more went on passing with nothing
+left to test: the split-credential tests put a secret across character 5,000, which is now the middle of page 1. With
+the old defect put back in a throwaway copy they caught it 11 times as written, and 24 times sized from the constant.
+
+**Checked.** Three more tests, for the page's length, `read_source`'s and the links. The full suite with
+`AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14402 passed, 159 skipped.
+
+The version is 0.3.61-b.1 (`whole-sources`).
+
+## Batch 370 -- a run can be told to read its sources whole (ROADMAP_v3 §116, QA3 and QA5) (2026-12-24)
+
+**Asked for:** §116's QA3, the last of that section: Pass 1 told to read whole sources, and to search for a citation
+rather than recall it.
+
+**The fork.** It was held behind §115, and no study has run. The owner chose **one setting that ships off** (QA3), over
+two settings, over always on, and over shipping only the half about citations. Batch 364's words said "this pass has no
+time limit" and nothing of the limits it does have, so the owner chose to have them **say how to read within those**
+(QA5), and raised them for every run, which is batch 369.
+
+**Built.** `read_whole_sources`, and one prompt file that the setting and the `with-whole-sources` arm both read. The
+rest was there: batch 368 made a setting and its arm one mechanism, and this is one more row in it.
+`test_all_three_settings_at_once` kept one text a pass and would have passed over the second setting that changes Pass
+1; it is keyed by setting now, and renamed.
+
+**The owner allowed a check on a live provider, and the words mostly do not work on that model** (the table is in
+§116). Two runs told to read whole sources opened 18 long documents and finished 1, where two that were not told opened
+7 and finished none. They read three times the pages for three times the input tokens. Citations from memory were rare
+either way, 1 in 37 without the words and 1 in 50 with them. No run came near the 250 steps.
+
+**Comparing wordings without whole runs.** A Pass 1 takes three to eight minutes. A finished run's thread, cut just
+before its answer, asks the one question that matters in a single reply: does it go back for what it left unread? 15
+such replies under five wordings took under a minute, and none did. A note at the end of the thread naming the unread
+pages sent it back in 2 of 3. That is a mechanism, not words, so it is not built; it is put to the owner.
+
+**A mistake on the way.** My first count of citations from memory matched an author and a year together, and gave 3 for
+a run that had 1: the other two authors were named in what it had read. Counted by author.
+
+**Checked.** 25 tests in `test_whole_sources.py`, through the real pipeline and the real prompts with only the model
+scripted, where a run with the setting on and a run of its arm sent the same calls, byte for byte. 16 guards of this
+batch and the last were each broken in a throwaway copy, against a green control, and all 16 were caught.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14427 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** Nobody has judged an answer written with it on, and no stronger model or higher effort has been tried.
+
+The version is 0.3.61-b.2 (`whole-sources`).
+
+## Batch 371 -- a draft is asked for the pages it left unread (ROADMAP_v3 §116, QA6) (2026-12-24)
+
+**Asked for:** the note batch 370 found and left to the owner. Told to read its sources whole, the model opened 18 long
+documents and finished 1, and five wordings did not change that; a note naming the unread pages did, in 2 of 3 tries.
+
+**The fork.** Those tries put the note just before the answer. The harness cannot stand there, because a reply with no
+tool call IS the draft. The owner was given the two places left: after the draft, once, which costs a second draft and
+which nobody had tried; or under every set of results, which is closer to what was tried and repeats through the whole
+pass. They chose **after the draft, once** (QA6), and allowed a second check on the live provider.
+
+**Built.** `core/reasoning/unread_pages.py`: what a thread's pages leave unread, the message, and `standing()`, which
+says which of the thread's two drafts its pass stands on. `_run_pass` asks through the turn a corrective retry already
+takes (§99), so the reading shows on screen and its pages reach the corpus as a retry's do. The row is stored as the
+harness's own, by a new `follow_up_record` on `stream_deep_research_mode`.
+
+**Found while building: a resume would have carried on with the wrong text.** It takes a pass's last reply as the pass's
+answer, and after this ask that can be "Nothing more to read.". So the rule that picks a draft reads the thread alone,
+and `resume.last_answer` and the live run both call it. The first draft stands unless the second read something,
+finished, and is at least half the length of the first. An ask that fails is a trace line: the draft was complete
+before anything was asked.
+
+**Checked on the live provider**, four runs of two questions stopped after Pass 1, as in batch 370. None of the 27 long
+documents had been read whole when the drafts were written, and 17 had after the ask. The drafts kept 82 of their 86
+citations and gained 44. The table and what it does not show are in §116.
+
+**A guard no test held, and a test that did not hold it.** 28 guards were each broken in a throwaway copy, against a
+green control, and all are caught. One was not at first: it asked a resumed draft although the setting was off, and the
+test then written for it passed over the same break. The scripted model recorded only the replies it had a script for,
+and the unwanted ask had none. It records every call now.
+
+**Missed until the code was read back:** the ask went to any draft with text in it, so also to one the spend cap had
+stopped, which §95 rules out (an exhausted turn is not asked), and to one the output ceiling had cut, which would be
+cut in the same place again (§104, OC1). Only a draft that finished is asked.
+
+**Checked.** 66 tests in `test_unread_pages.py`. The pages are made by the tools' own code, and one test reads a document
+by the offsets the ask names and finds nothing left.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14493 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**What the first full run caught.** Three failures, none in the pipeline: two tests replaced `resume._rows` by its name,
+which this batch made `thread_rows`, and `read_project_doc` reaches a 78th file, the new prompt.
+
+**Not done.** Nobody has judged an answer written with it on, and no stronger model or higher effort has been tried. The
+wiki does not describe the setting or the limits of batch 369.
+
+The version is 0.3.61-b.3 (`whole-sources`).
+
+## Batch 372 -- a pass can be told to ask for pages together (ROADMAP_v3 §106, SO4 and SO8) (2026-12-24)
+
+**Asked for:** §106's SO4, the last of that section: passes told to ask for a long document's pages in one reply.
+
+**Counted first.** The proposal's case was arithmetic, one page a reply. In the 17 runs stored on the owner's machine the
+three passes had asked for 233 later pages in 116 replies, and the replies that grouping would have saved were 4.9% of
+those passes' input. The owner was shown that with the question, and four ways on: a setting that ships off, `fetch_url`'s
+own message naming every offset left, both, or declining it. They chose **the setting** (SO8), kept the three passes, and
+allowed a check on the live provider.
+
+**Built.** `read_pages_together`, one more row in what batches 368 and 370 made. All five trial arms are settings now, and
+`prompts/trials/` is gone. The words were rewritten with the length of a page and a worked example, as QA5's were. That is
+my own call, and no study had run on the old ones.
+
+**A hole this setting would have opened in a study.** A case is graded without an arm its pipeline run was already given,
+and which attempt ran a pass was judged by the last one to start before it was done. Grounding runs in batches and
+re-validation in rounds, and a resume keeps the parts done, so an earlier attempt can have been given the words for a part
+that stands. Every arm with a setting until now changed passes done in one call. `study_run._settings_for` returns every
+attempt that may have run some of the pass, and one test drives a real run into that state: failed before grounding,
+resumed with the setting on, failed between two batches, resumed with it off.
+
+**Checked on the live provider.** Twelve points in stored threads where a pass had asked for one page with more than two
+left, one reply each. With nothing added it asked for two or more together in 0 of 12, with the words in 6, and with the
+message naming every offset in 4. The words also had it ask for more pages than the runs had gone on to read, so the first
+draft of the setting's comment, "it is meant to cost less", was wrong to say it and is gone. The table and its limits are
+in §106.
+
+**Seen on the way, and not touched.** The provider refused the first try: a thread another model wrote carries no
+reasoning the asked model may be sent, by design (§44), and in its thinking mode this provider refuses a tool call
+without any. *(Corrected in batch 373, which measured it: a person who switches a thread to it part way and sends a
+message does not meet the refusal. It refuses only a tool call it is answering at that moment, which is where these
+threads were cut, so a research pass resumed part way through on another model does.)* The check labelled the threads'
+reasoning as the asked model's own.
+
+**Checked.** 36 tests in `test_pages_together.py`, through the real pipeline and the real prompts with only the model
+scripted, where a run with the setting on and a run of its arm sent the same calls, byte for byte. 22 guards of this
+batch were each broken in a throwaway copy, against a green control, and all 22 were caught.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14530 passed, 158 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean.
+
+**Not done.** No whole run has been made with it on, so what it does to a run's cost or its answers is not known, and one
+model is all that has been given the words. The wiki does not describe the setting.
+
+The version is 0.3.62-b.1 (`pages-at-once`).
+
+## Batch 373 -- a turn that comes back without its reasoning (ROADMAP_v3 §152, RP1-RP5) (2026-12-24)
+
+**Asked for:** a fix for what batch 372, on another branch, saw and left. Stored research threads replayed on a second
+provider were refused with "The `reasoning_content` in the thinking mode must be passed back to the API.", and the same
+requests were accepted with the stored reasoning relabelled as that provider's.
+
+**The cause is WS4's one wrong sentence.** §44 sends reasoning only to the model that wrote it, and says that dropping
+the rest is always safe. A provider of this kind refuses a tool call that comes back with none.
+
+**The forks**, each put to the owner with what was measured. In place of the missing reasoning, **a blank** (RP1), over
+the other model's reasoning and over refusing the switch. **After a refusal, once** (RP3), over always where
+`echoes_reasoning` is on and over a new flag. With that flag off, **the error names it** (RP5), over turning it on
+unasked. And **yes to a short live check** with their key.
+
+**The live check changed what was thought to reach it.** The offline reproduction gave the server the rule as it was
+reported, and then a `/model` switch part way through a chat is refused. The provider refuses only the tool calls it is
+answering at that moment, so after a switch the next message puts them behind it and the request is taken. What does
+reach it is a research pass resumed mid-loop on another model, which is what batch 372's replays were, and a model's own
+call that came with no reasoning, with no switch at all. Its documentation says every turn, so the tests hold both rules.
+It also decided the shape after the fact: blanks sent up front would have changed requests this provider takes.
+
+**Built.** `_create_filling_reasoning` in `core/client.py`, the fourth resend there and the innermost, and
+`fill_reasoning` on `_messages_for_provider`. `provider_errors.wants_reasoning` reads the refusal and
+`explain_missing_reasoning` adds the way out where the flag is off. Three copies of "what does this refusal say" became
+one, `_refusal_words`, and §95's hint shares its wording with the new error through `credentials.turn_on`.
+
+**Before it, the refusal was taken for the effort's.** `refuses_effort` reads "reasoning" and "thinking", and this one
+has both, so with `default_effort` as shipped every such call was sent twice and refused twice. On a provider that thinks
+only when it is asked to, the second would have been accepted, and thinking switched off for the session with a warning
+that blamed the effort. The new resend goes first, so that is over where the flag is on. Where it is off, the effort
+resend goes first as it always has, and its warning now carries the flag as well.
+
+**Checked.** 56 tests in `test_missing_reasoning.py`, 51 of which fail on the code before it. 20 guards were each broken
+in a throwaway copy, against a green control, and all 20 were caught. 1,372 requests built by the code before and after
+are the same, byte for byte (§152 says how). The built code was then run on the live provider: refused, sent again and accepted, and the
+next step accepted at the first try. That made 19 requests in all, none holding anything from a stored thread.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14549 passed, 159 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on both requirements files are clean. Only this paragraph and one
+docstring's line breaks changed after that run.
+
+**Not done.** What a blank costs the answer was not measured. README's `echoes_reasoning` row had told a reader that the
+field must not be sent, which one provider's documentation no longer says, and is corrected; `ROADMAP_v2.md` keeps its
+wording of the day with a note. The wiki was not looked at.
+
+**Main merged in for the pull request** (0.3.63, batch 372). Seven documents and version files conflicted and no code did.
+Batch 372's entry above is as it was but for its one sentence on switching a thread, which the live check found wrong.
+The merged tree collects 14744 tests: 14585 passed and 159 skipped, on the merge commit, and the other checks are clean
+again.
+
+The version is 0.3.62-b.1 (`missing-reasoning`).
+
+## Batch 374 -- a conclusion on a weak premise is checked again (ROADMAP_v3 §111, DG3 and DG11-DG14) (2026-12-24)
+
+**Asked for:** §111's DG3, whether a claim's premise floor routes it to 6a or caps its tier. It was held until the
+premise links had been measured, and nothing had measured them: none of the 17 research runs in the owner's store holds
+a link.
+
+**Measured first**, with the owner's leave to use their key, by running Pass 2 again on three stored drafts, four times
+each. 1,385 claims, 1,938 links. Almost every conclusion was linked and factual claims were by chance. Of the links on a
+conclusion about four in five were a premise at least in part, and of those on a factual claim half were none, judged
+blind among as many made-up ones. The six stored runs that finished with claims said what the loop does without this: it
+cleared 26 of the 83 factual claims it was sent and none of the 80 conclusions.
+
+**The forks**, each put to the owner with those numbers. **It routes, as a setting that ships off** (DG11), over the
+same check in every run, over a cap, and over declining DG3. **After the revision loop, once** (DG12), over picking at
+gate D1, where most of the weak premises are ones the loop is about to repair. **The premises a conclusion names itself**
+(DG13), over the whole chain. And **yes to about 20 calls** to try the words on. That it takes conclusions and not
+factual claims, and that 6a is told which premise, followed from the numbers and from how the other settings work
+(DG13, DG14).
+
+**Why no cap.** About one link in five on a conclusion is wrong and nearly half name something it does not strictly
+need, so a cap would be wrong about as often as right. Nor could any rewording lift a capped claim, which is what §90
+took the disagreement penalty out for.
+
+**The words changed on trial.** With the premise in the input and no words, 6a left 2 of 16 made-up premises alone. The
+first wording raised that to 9 of 16 and had it write facts from the premise into claims that did not hold them. The one
+that ships asks first whether the claim uses the premise and forbids bringing anything else from it: 21 of 32, with 61
+of 72 real ones changed.
+
+**Built.** `claim_graph.to_recheck` picks, and the loop in the orchestrator asks it once, when nothing else is flagged.
+`rechecked` is on the run and in every resume point, so a resume finishes the round it was in and never looks twice. The
+words are in `prompts/revise_weak_premises.md` and join Pass 6a's prompt only once something has been sent back, so a
+run is what it was up to that round. The setting is in `config.yaml`, `/config` and `/doctor`. The study arm
+`with-rechecked-conclusions` shares its words, branches where its pipeline run's loop ended, and is not applicable where
+that run has nothing to send back. The trace, `02_claims.json` and the annotated draft say which claims were checked
+again and for what.
+
+**Checked.** 56 tests in `test_rechecked_conclusions.py`, and the arm in `test_trial_arms.py`. 26 guards were each broken
+in a throwaway copy, against a green control, and all 26 were caught, one of them by the run never ending.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14636 passed, 159 skipped, 7
+failed, in 39:48 on a machine too slow that day to import sympy in under 11 seconds. One failure was this batch's:
+AGENTS.md's map still ended §111 at DG10. It is corrected and that test passes. The other six are in files this batch
+does not touch: four in `test_tool_budgets.py`, one each in `test_page_text.py` and `test_agent_navigation.py`. Run
+again without the rest, five passed. `test_a_timed_out_call_is_STOPPED_not_merely_abandoned` still fails, and fails the
+same way on main at dda43cd on that machine. **The suite has not been run whole since**, so a clean run is owed before
+this is merged. Ruff, both bandit checks, gitleaks and pip-audit on all three requirements files are clean.
+
+**Not done.** Nobody has judged a report made with it, which is what the arm is for and why the setting is off. One
+inexpensive model wrote the links, judged them and was given the words. The measurement also found that one assumption
+flag leaves a conclusion LOW for good, because no round of the loop runs Pass 4 again. That is a known gap (AGENTS.md)
+and DG3 does not touch it. The wiki does not describe the setting.
+
+The version is 0.3.64-b.1 (`premise-floor`).
+
+## Batch 375 -- nothing ships unmeasured without saying so (ROADMAP_v3 §115, ME4 and ME15-ME17) (2026-12-24)
+
+**Asked for:** §115's ME4.
+
+**Which ME4.** The id is defined once, as a rule: no change to a score, a pass or a prompt ships without ME1, ME2 or ME3
+behind it. Batch 353's notes used it for a model that grades answers, and a gap in §116 followed them. The owner was
+shown both readings and chose both, the rule first. The model grader is the next batch and has ids of its own.
+
+**The forks**, each put to the owner with what was found. **Held by #334's ledger and a check** (ME16), over the ledger
+alone and over a check with no ledger. **Evidence or the owner's exception** (ME17), over evidence only, which would have
+stopped every change because no study has run, and over covering only a setting's default.
+
+**#334 was read first.** That open draft holds a change ledger decided with the owner on 2026-12-13, and leaves a missing
+entry to a reviewer, because no list of paths can tell a reworded prompt from a refactor. This batch brings its script and
+tests to main with the owner's word. What was missing is a comparison that does not read paths: the check runs the pipeline
+with a scripted model and compares what each call was sent. The draft is untouched, and will conflict where the two meet.
+
+**Built.** `scripts/change_ledger.py`, `tests/test_shipped_run.py`, `tests/shipped_run.json` and the first entry,
+`before-the-rule`: what a default run sent on the day the rule began, 93 parts, on an exception, because none of it had
+been measured.
+
+**Found while building.**
+
+- **The first version borrowed test_knockout_arms.py's scripted answers**, so an edit made there for that file's sake would
+  have read as a change to every run. The check has a script of its own, which also gives each later pass a fallacy, a
+  gap, a hidden premise, a claim that never finds support and a conclusion resting on it.
+- **The order tools are offered in is the order modules were imported in**, and in a full suite that is whatever ran
+  first. Seen because the recording command, in a process of its own, disagreed with the same check run after another
+  test. The set is compared.
+- **`revert` would have accepted a part it did not ship** that had moved at the same time. It names it and stops.
+
+**Two departures from #334:** a measurement counts its models, because #334's field asked for their names and no tracked
+file here names one, and it says which instrument it was.
+
+**Checked.** 112 tests: 77 of the ledger and 35 of the run. The 93 values are the same on Python 3.11, 3.13 and 3.14 on
+Windows and 3.11 on Linux. 28 guards were each broken in a throwaway copy, against a green control. 24 were caught at
+once. Two gaps in the tests of `revert` were closed, a rule that repeated another was removed, and the refusal to follow a
+link, which Windows skips, was broken and caught on Linux.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14752 passed, 162 skipped.
+Ruff, both bandit checks, gitleaks and pip-audit on all three requirements files are clean. Only this paragraph changed
+after that run.
+
+**Not done.** No measurement stands behind any of the 93 parts, which is what `list` now ends by saying. The check does not
+see chat's prompt, what a tool returns, or anything that ships off.
+
+The version is 0.3.65-b.1 (`evidence-rule`).
+
+## Batch 376 -- a model grades beside a person (ROADMAP_v3 §115, ME18-ME22) (2026-12-24)
+
+**Asked for:** the second half of what the owner chose with ME4: a model that grades a study's answers, under ids of its
+own.
+
+**The forks**, each put to the owner. **The case file names the judge** (ME18), over the critic model by default, which
+shaped every pipeline answer, and over whatever the session is on. **One answer a call and no tools** (ME19), over all of a
+question's answers together, which a judge would rank and whose order would count, and over the research tools. **The
+harness draws a person's sample** (ME21), over a person picking and over none. **Nothing ships on a model's grades alone**
+(ME22), over counting such a study like any other and over not recording it.
+
+**Built.** `core/reasoning/study_judge.py` and `prompts/study_judge.md`; `--study judge` and `--sample N` in both shells;
+the `judge` key of a case file; the judge's lines in `status` and `results`; `graded_by` in the change ledger. ROADMAP_v3
+§115 has the design.
+
+**Found while building.**
+
+- **A pass run without tools was still told to use one.** `pass_prompt` never saw the ToolContext, so a pass whose context
+  left out `load_skill` had the skill catalog telling it to call `load_skill`. Every pass of the pipeline runs with no
+  context, so nothing showed it. The context reaches the prompt now, only when there is one, and none of the 93 parts of a
+  default run moved.
+- **A branched run has two sets of authors.** Its record names the models of its own stages, and the draft it grades from
+  may have been another run's, under another critic. Reading one record would have let that critic grade its own work.
+- **A packet made while a study ran was lost, and its key with it.** `--study run` saved, after every cell, the whole
+  record it had read at the start, so a packet made or grades read in the meantime went. The folder stayed, and nothing was
+  left to say which arm wrote which answer. As old as batch 326, and found by asking it of the judge, which did the same.
+  Reproduced for both. Each saves its own part of the record over what is there now (`study.save_part`).
+- **The command a stopped study prints could not be pasted back** when the case file's path had a space in it. That is as old
+  as `--study run`, was seen by running the real command line, and is quoted now for both.
+- **`tools: null` was read again and left alone.** It is what the two SDKs send for a call with no tools, the compactor has
+  always sent it, and batch 163 recorded why it stays.
+
+**Checked.** 166 new tests, 116 of them the judge's own, on the real loop with a model scripted where the provider would
+be. Through the real command line against a local stand-in endpoint, with a home and a store of its own: a prose reply
+corrected in its thread, five calls for four answers, no tool offered, no harness tag sent, no arm named, and nothing sent
+the second time. The same command in the mounted TUI. 71 guards were each broken in a
+throwaway copy against a green control. One break got through, a failed corrective call read as a reply that was no grades,
+and has a test now.
+
+The full suite with `AGENT_WORKSPACE` unset, on Windows with Python 3.13, on the commit: 14918 passed, 162 skipped. The
+study and ledger tests also ran on Python 3.11 and 3.14 there and on 3.11 on Linux. Ruff, both bandit checks, gitleaks and
+pip-audit on all three requirements files are clean. An earlier full run found `--sample` missing from the table of what each
+flag does under `--tui`. Only this paragraph changed after the last one.
+
+**Not done.** No real provider has been asked, so nobody knows how well any model grades, and no study has been run at all.
+One model under two unrelated names is not caught. Agreement is counted and not tested for chance. The wiki does not
+describe studies' judges.
+
+The version is 0.3.65-b.2 (`evidence-rule`).
+
+## Batch (number set at merge) -- pyyaml and google-re2 move, so Python 3.15 installs from wheels (2026-12-24)
+
+**Asked for:** the owner asked whether Venastine runs on Python newer than 3.13. Of the 74 packages requirements.txt
+resolves to, two had no 3.15 wheel at their pins, so an install there built them from source, and google-re2's build needs
+a C++ toolchain, RE2 and Abseil. The owner asked for the two pins to move.
+
+**Built.** `pyyaml` 6.0.3 -> 6.0.5, in `requirements.txt` and the three installs of `deploy-demo.yml`. `google-re2`
+1.1.20251105 -> 1.1.20261208. Their rows in THIRD_PARTY_NOTICES.md, and the wheel list beside the google-re2 pin.
+Nothing else in the resolved set changes.
+
+**6.0.5 and not 6.0.4.** Both have 3.15 wheels. 6.0.4 rewrote how a merge key (`<<`) is resolved and 6.0.5 fixes what that
+broke. 6.0.5 was uploaded on 2026-12-15 UTC, so it is two weeks old, the owner's rule, on 2026-12-29. google-re2's release
+is from 2026-12-08.
+
+**What it costs.** google-re2 has no wheel for macOS 13 or 14 any more, on any Python, and none for Python 3.10, which is
+below this project's floor. An Apple silicon Mac on macOS 14 installed from wheels before and does not now. An Intel Mac
+already did not, because `cryptography>=50.0.2` has no wheel for one.
+
+**Measured again on the new google-re2**, on Python 3.11, 3.13 and 3.15 beside the old pin on 3.11, as the note at its pin
+asks:
+
+- `Options` still has `log_errors` and `max_mem`, 8 MiB by default. A compile error is `re2.error` with its reason as bytes,
+  and leaves 0 bytes on stderr with `log_errors` off against 171 with it on.
+- A backreference, a lookahead and a lookbehind are refused, and so is `"(" + "a|" * 5000 + "b){1000}"` as too large.
+- `(a+)+$` over 200,000 characters answers in about 0.1 ms, and a sibling thread keeps running through a search of 30
+  million characters as it did before: its longest stall was 18 to 20 ms on both.
+- `re2/__init__.py` is the same file in both releases, so `_assert_provenance` finds the module where it did.
+
+**pyyaml** gives the same result on every YAML file and every piece of frontmatter in the repository, on both versions,
+with both of its loaders.
+
+**Checked.** The full suite on Linux with `AGENT_WORKSPACE` unset and the new pins: 15006 passed, 71 skipped and 3 failed on
+Python 3.11.18 and on 3.14.6. The same 3 fail there on `main` with the old pins: two in `test_installers.py` and
+`test_a_memory_bomb_is_stopped_by_the_rlimit`. On 3.15.3 it was 14996 passed, 71 skipped and 13 failed: those 3, and 10 in
+`test_confine.py` because that Python had been installed in root's home, which the confined child, running as `nobody`,
+cannot read. With the same Python in a folder it can read, all 120 tests of that file pass. Each install took wheels only.
+ruff, bandit with its count check and pip-audit on all three requirements files are clean. Only this entry changed after
+those runs. gitleaks runs in CI.
+
+**Not done.** No Mac and no Windows was used: the wheels for both were resolved and not installed. Python 3.14 and 3.15 are
+not in the classifiers, the README's badge or CI, which is the owner's choice and was not asked for.
+
+The version is 0.3.66-b.1 (`claude-py315-pins`).
+
+## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
+
+**Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
+found that asking for the PDF after the abstract page gave the abstract page again, and the owner asked for that first.
+
+**The cause.** §45 gave every spelling of a paper one key, so that a claim citing `/abs/X` finds the text of `/pdf/X`.
+§106 then served a run's copy by the same key. One question is which paper an address names and the other is which text
+it names, and the one key answered both.
+
+**Built.** `arxiv_page` in `core/reasoning/source_corpus.py` says which page an address names, with its version. A
+`_Version` keeps the address it answered at and the pages it is the text of; `copy_at`, `hold` and the version bound look
+at one page's versions, and `main` picks the version the document's own figures describe, never the abstract page while
+the paper is held. `reading`, `whole`, `note_obtained` and `add_supplied` know an abstract page from a paper, and
+`_retry_fetches` asks for the PDF (`paper_url`). `/html/` is an arXiv paper everywhere, since every module asks this one.
+
+**Considered and not done.** A key for each page would have split a paper into two sources in the claim graph, the lists
+and lineage. Serving the abstract page's copy only for `/abs/` and fetching everything else each time would have undone
+SO3 for papers, which are what it was for.
+
+**A resumed run** is covered in §106: stored results name the address that answered, so an older run is read right.
+
+**Checked.** The branch collects 14812 tests: 14741 passed, 68 skipped and 3 failed on the machine that built it. The
+same 3 fail there on `main` without this change: two in `test_installers.py`, whose cut-down PATH finds no `rm` there,
+and `test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff, bandit with its count check and pip-audit found nothing. Of the
+new file's tests, 37 fail against the code before it given only its two new helpers, one of them through `fetch_url`
+itself. Each of the 22 rules in the change was then broken by hand: 20 failed a test, and the other two have one now.
+arXiv could not be reached from that machine, so its pages are stood in for.
+
+## Batch (number set at merge) -- equations are read, and an empty cell keeps its place (ROADMAP_v3 §92, PT11 and PT12) (2026-12-24)
+
+**Asked for:** found while looking at arXiv's HTML pages for the owner, who took both picks: the symbols a page shows, on
+every site, and cells that keep their place, as a change of its own before any reading of arXiv papers from HTML.
+
+**The cause.** Batch 240 dropped `<math>` with `<svg>`, as markup with no prose in it, and measured on pages with none. A
+run of empty cells was joined because layout tables are full of them.
+
+**Built.** `_math_text.py` is a table of what each MathML element means in one line. `_page_text` keeps the open parts of
+an equation on a stack beside the one it had, so what hides or drops an element does so inside an equation too. A part's
+text is cut as it closes, so nesting without end costs what one equation may hold.
+
+**Found on the way.** The separator between two cells was a `|` like any other until the text was tidied, so tidying
+rewrote a page's own: npm's documentation says `range1 || range2` and read `range1 | range2`. An absolute value at the
+start of a line would have lost its first bar, which is how it was seen.
+
+**And in the quote check**, which cleans held text of markup first and took `x<y ... z>w` for one long tag, so a genuine
+quote between the two was not found. Equations would have made that common. It was true of PDFs already.
+
+**One thing added to PT12 as it was put to the owner.** A row's first empty cells were to be dropped as before. A
+results table's corner is empty more often than not, and dropping it put every heading one column to the left of its
+numbers, so they are kept where a table has headings.
+
+**Checked.** The branch collects 14908 tests: 14837 passed, 68 skipped, and the same 3 failed as on `main` on that
+machine (named in the entry above). ruff, bandit with its count check and pip-audit found nothing. Each of 23 rules in
+the change was broken by hand: 19 failed a test, and the other four have one now.
+
+## Batch (number set at merge) -- Python 3.14 joins the checks and the badge (2026-12-24)
+
+**Asked for:** the owner, once the pins had moved for Python 3.15 and the suite had passed on 3.14: add 3.14 to the
+checks and the badge, in this pull request.
+
+**Built.** `compat.yml`'s `py313-info` job is `newer-python` now, one job with a matrix of two versions, and each run is
+a check named for its version: `py313-info`, as before, and `py314-info`. The README badge and `pyproject.toml`'s
+classifiers name 3.14. The floor stays 3.11, and `tests.yml` still runs there.
+
+**Informational, as 3.13 is.** Neither run fails the workflow, by the ruling that kept 3.13's flag: promoting them waits
+for sustained green. The demo's gate counts every check on `main`, so a failure on 3.14 there holds the next deploy, as
+one on 3.13 does.
+
+**Checked.** With `main`'s batches merged in, the tree collects 15244 tests. Python 3.14 is run by the pull request's
+own check and not on the machine that made this change.
+
+## Batch (number set at merge) -- the cloud install line, Python 3.14 in the npm launcher, and ten findings checked (2026-12-24)
+
+**Asked for:** the owner, three things on one branch: the install line of `.agents/environment.json` that edited the
+person's own `~/.bashrc`, `python3.14` in the npm launcher, and a list of ten findings from another review, each to be
+checked against the code first and fixed only where it held.
+
+**The install line** no longer touches the home folder. Nothing after it reads `~/.bashrc`: every command in the line
+runs in the shell the line is given.
+
+**The launcher** looks for 3.14 before 3.13, on Windows too, and a test holds its versions to `install.sh`'s.
+
+**What held, and what was built for it.** Each has a test that failed on `main`.
+
+- *A branch started with no sources.* A knock-out or trial arm continues another run past the passes that read, and the
+  block that reads their pages back was the resume's alone. It is both's now (ME6).
+- *The trust prompt* printed a project's files as they came and read each whole to show a few lines. It shows every
+  character that a terminal would act on or draw nothing for, and reads a bounded part. Shown and not removed, unlike an
+  approval's text: `for_display` drops a sequence whole, and here what is dropped is what was to be judged.
+- *A `/config` restart* repeated `--preset` and `--trust-project`. The first wrote the old preset over the change the
+  restart was for.
+- *`--preset` was written before some refusals.* CP9 says a refused command line writes nothing; four checks of the
+  mode's arguments and two of the folders sat below the write. The arguments are checked first now, and the write is last.
+- *The SSH targets file* takes the mode the stores beside it have.
+- *Two MCP servers that compose one tool name*: the user's own registers first, where the alphabet decided.
+- *A severity outside 0 to 1* is asked again, and `authority_full_credit` cannot be 0.
+- *A sign-off for a blocking spawn* no longer answers for a background one, whose notice asks for more.
+- *The hosted app's* privacy check takes a 404 only where it can mean private, its pages may be framed only by the
+  platform, and neither is stored.
+- *Smaller ones*: a call without an id, a grant by name with nobody there, a host field that held an address or a port,
+  a locked secrets store on a save or a delete, a cut error detail, a DOI that climbed out of its record, and a merge
+  that only filled preset keys. No shell reaches the first two, the locked store or the merge today.
+
+**What did not need a change**: an address counts as supplied without its scheme (UP1, the owner's choice), and
+`safety/policy_enforcement.py` already records the limit of its own check. Both are put to the owner again rather than
+changed here.
+
+**Considered and not done.** Capping a project file's size outright would have refused a long `AGENTS.md` that loads
+today, so only the prompt's read is bounded. Refusing a `/` or a `:` in an SSH user name as well would have refused
+login gateways that name the machine behind them there.
+
+**A default research run is unchanged**: `test_shipped_run.py` finds no part moved.
+
+**Checked.** The branch collects 15338 tests. On the machine that built it, the same three fail as on `main` there: two
+in `test_installers.py`, whose cut-down PATH finds no `rm`, and `test_a_memory_bomb_is_stopped_by_the_rlimit`. ruff,
+bandit with its count check and pip-audit found nothing. The changed tests were run against `main`'s code: every new
+rule has one that fails there.
+
+## Batch (number set at merge) -- http for an https address asks, and a request goes to the address checked (ROADMAP_v3 §148, UP7 and UP8) (2026-12-24)
+
+**Asked for:** the owner, after the batch above put both to them with their alternatives. They took the recommended
+answer to each: ask when the model wants http for an address that was given with https, and connect only to the address
+the URL policy checked, in a pull request of its own.
+
+**UP7.** `needle` drops the scheme before it looks an address up, so http and https matched alike. `question` now reads
+back from each place that holds the address to the scheme it was written with. One place that gave it with http, or with
+no scheme, is enough to run unasked, so a person who types `example.org/a` is not asked about either.
+
+**UP8.** The check looked a name up, and httpx then looked it up again. DEVLOG's table for the URL policy rejected
+connecting to the checked address, because it "fights SNI and certificate verification". That was right for a `Host`
+header alone. httpx documents an extension that names the host for TLS, and httpcore checks the certificate against
+that name, so nothing about the check is the harness's own code. The tests hold it to that with a server on this
+machine: the site's certificate is accepted, another site's is refused, and so is one for the address.
+
+*The rewrite is in the transport.* Put in the URL given to the client, the address would have become the base of a
+relative redirect, the URL in an error and the source a claim is credited to.
+
+*Several addresses* are tried in the resolver's order, and only when a connection fails, as a connection by name does.
+A request that was sent is never sent again.
+
+*Behind a proxy* nothing is pinned. httpx reads the environment's proxies only when it is given no transport, so a
+pinned request would have gone round the person's proxy, and a proxy that decides by name would have been handed an
+address.
+
+**Considered and not done.** Fetching the https address instead of asking would have fetched something the model did
+not ask for. Asking about a site's redirect from https to http would need a question in the middle of a fetch.
+
+**A default research run is unchanged**: `test_shipped_run.py` finds no part moved.
+
+## Batch (number set at merge) -- the demo's Gradio moves to 6.33.1, off orjson (2026-12-24)
+
+**Asked for:** the owner, after hearing that the demo had refused every deploy since 0.3.53 on 2026-12-22: move Gradio,
+and check first whether the other package the audit names can matter to the demo.
+
+**The cause.** The deploy audits what the bridge installs and stops on any finding. It names two packages, orjson 3.13.0
+and pillow 13.0.0, and neither has a fixed release. Gradio requires orjson up to 6.33.0.
+
+**Built.** `GRADIO_VERSION` is 6.33.1, the first release that requires meteorjson in its place: Trail of Bits' fork of
+orjson, under the same license, which they keep until 2027-05-31. The notices, `drop_spaces_flag`'s docstring and §79's
+record say so.
+
+**Considered and not done.** 6.34.0 is two days newer and changes only how Gradio's workflow pages download media, which
+the bridge has none of. 6.33.1 is nine days old, short of the owner's usual two weeks, and is taken early because the
+deploys wait on it. meteorjson 3.13.0 is fifteen.
+
+**pillow, the owner's call (2026-12-25).** The fixed release is planned for January 2, and until something deploys the
+demo keeps the orjson this change removes. So one finding is accepted by its ID, for pillow 13.0.0 alone: `ACCEPTED`'s
+reason says what was read. Nothing the bridge installs calls the part of pillow it is about, and a crafted image sent to a
+running bridge was never opened. The bridge's set is resolved again at each deploy, so the fixed release arrives without a
+change, and the run then calls the entry stale.
+
+**Considered and not done for it.** Waiting kept the older package up for at least nine more days. Pinning pillow back is
+no way out: 12.3.0 has the advisories 13.0.0 fixed.
+
+**Measured**, on Python 3.12 Linux:
+
+- **What installs.** The bridge's set (72 packages) and the Space's own line (112) resolve with 6.33.1 in them. Beside
+  Gradio, only orjson changes, for meteorjson. pip-audit 2.10.1 finds one thing in each, pillow's, and with
+  that accepted both platforms' bundles pass the deploy's own audit.
+- **Gradio's own diff.** `gr.Server` gains one optional argument, `trusted_origins`, and Gradio now drops the cookies of a
+  request another site's page makes. The bridge sets and reads no cookie. The `SYSTEM=spaces` read is unchanged.
+- **The bridge, run on 6.32.0 and on 6.33.1**, launched by `app.build` as a deployment does: 29 paths answered with the same
+  status on both, the `status` endpoint answered, a real session drew the shared demo's screen over `/ws/<ticket>`, and a
+  spent ticket and another site's origin were refused.
+
+**Not done here.** No Space or Studio was touched, and the ModelScope image was not built on the machine that made this;
+the pull request's `integration` job builds it.

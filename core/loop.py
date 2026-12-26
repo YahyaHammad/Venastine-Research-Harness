@@ -81,7 +81,7 @@ from storage import (
     THREAD_KIND_SUBAGENT,
 )
 from tools import url_supply
-from tools.base import GRANT_NEVER
+from tools.base import GRANT_ANYWHERE, GRANT_NEVER
 from tools.context import RunInfo, ToolContext
 from tools.registry import ToolCallDenied, registry
 
@@ -191,7 +191,7 @@ def with_todos(system_prompt: str, memory: ConversationMemory) -> str:
     return f"{system_prompt}\n\n" + "\n".join(lines)
 
 
-def with_memories(system_prompt: str, agent=None) -> str:
+def with_memories(system_prompt: str) -> str:
     """Append §21b's durable-memory tier to a prompt. No-op when this run
     is opted out or nothing is in scope.
 
@@ -206,7 +206,7 @@ def with_memories(system_prompt: str, agent=None) -> str:
     """
     from memories.manager import manager as memory_manager
 
-    fragment = memory_manager.prompt_fragment(agent)
+    fragment = memory_manager.prompt_fragment()
     if not fragment:
         return system_prompt
     return f"{system_prompt}\n\n{fragment}"
@@ -474,6 +474,17 @@ def clear_refs(memory: ConversationMemory) -> int:
     return len(refs)
 
 
+def _pass_addition(authorization, pass_id: str) -> dict:
+    """What a run adds to `pass_id`'s prompt, as `pass_prompt` takes it: a
+    study's trial arm (ROADMAP_v3 §115, ME11), or a setting that ships off
+    (§106, SO8; §110, AD4; §111, DG11; §112, LG21; §116, QA3). {} for every other pass and run,
+    which then calls it exactly as it did before there were additions. Only
+    text is an addition: a stand-in bundle answers every attribute."""
+    additions = getattr(authorization, "pass_additions", None)
+    text = additions.get(pass_id) if isinstance(additions, dict) else None
+    return {"addition": text} if isinstance(text, str) and text else {}
+
+
 def _authorization_kwargs(authorization) -> dict:
     """Unpack a RunAuthorization into _run()'s primitives.
 
@@ -529,7 +540,7 @@ def advertisement_facts(authorization=None, response_channel=None,
 
 
 def _denial_reason(tool_name: str, response_channel, context,
-                   composed: bool = False) -> str:
+                   asked: url_supply.Question | None = None) -> str:
     """Why a gated call was refused, in terms the model can act on (#158).
 
     The loop already learned this lesson one branch over -- see the
@@ -556,9 +567,9 @@ def _denial_reason(tool_name: str, response_channel, context,
     putting "try a path inside the workspace" in this file is the thing
     ToolSpec.grant_scope and request_kind exist to prevent.
 
-    ROADMAP_v3 §148 (UP4). `composed` says the gate was an address the model
-    composed; headless, the model is told which address it may fetch
-    instead, in `url_supply.HINT`, because "vary the arguments" does not
+    ROADMAP_v3 §148 (UP4). `asked` says the gate was the address itself, and
+    why; headless, the model is told which address it may fetch instead, in
+    that question's hint, because "vary the arguments" does not
     say that a page's own link is the argument to use.
     """
     if response_channel is not None:
@@ -570,9 +581,9 @@ def _denial_reason(tool_name: str, response_channel, context,
         return (f"{tool_name} requires approval and this run has no way to "
                 f"ask, so it is unavailable however it is called. Do not "
                 f"retry it.")
-    if composed:
+    if asked is not None:
         return (f"{tool_name} requires approval for this address and this "
-                f"run has no way to ask. {url_supply.HINT}")
+                f"run has no way to ask. {asked.hint}")
     return (f"{tool_name} requires approval for these arguments and this "
             f"run has no way to ask. It may not need approval with "
             f"different arguments.")
@@ -771,6 +782,19 @@ def _reasoning_only(response) -> bool:
             and bool(reasoning_text(response.thinking)))
 
 
+def _emit_empty_reply(memory, notices, *, nudge: bool, again: bool,
+                      kind: str, end_kind: str, header: str,
+                      nudge_text: str, again_text: str, last_step_text: str):
+    if nudge:
+        memory.add_harness_message(nudge_text, {"kind": kind, "mid_turn": True})
+        notice = {"kind": kind, "text": header}
+    else:
+        notice = {"kind": end_kind,
+                  "text": again_text if again else last_step_text}
+    notices.append(notice)
+    yield LoopEvent(notice=notice)
+
+
 def _reasoning_only_reply(memory, provider_name, model, notices, *,
                           nudge: bool, again: bool):
     """RO2/RO5. Ask the model once more, or say why the turn ends here.
@@ -786,30 +810,17 @@ def _reasoning_only_reply(memory, provider_name, model, notices, *,
     if key not in _reasoning_only_warned and reasoning_not_echoed(
             provider_name):
         _reasoning_only_warned.add(key)
-        # Batch 329: where the entry is, and in the store, the command that
-        # edits it -- the store is not a file anyone opens.
-        if credentials.using_store():
-            fix = (f"turn on echoes_reasoning for {provider_name} in "
-                   f"{credentials.location()} with /providers in the TUI")
-        else:
-            fix = (f"set \"echoes_reasoning\": true for {provider_name} in "
-                   f"{credentials.location()}")
         logger.warning(
             "%s/%s replied with reasoning only: no text and no tool call. "
             "Some models expect their earlier reasoning back during a tool "
-            "loop; if this one does, %s.", provider_name, model, fix)
-    if nudge:
-        memory.add_harness_message(
-            _REASONING_ONLY_NUDGE,
-            {"kind": HARNESS_REASONING_ONLY, "mid_turn": True})
-        notice = {"kind": HARNESS_REASONING_ONLY,
-                  "text": REASONING_ONLY_HEADER}
-    else:
-        notice = {"kind": REASONING_ONLY_END,
-                  "text": (_REASONING_ONLY_AGAIN if again
-                           else _REASONING_ONLY_LAST_STEP)}
-    notices.append(notice)
-    yield LoopEvent(notice=notice)
+            "loop; if this one does, %s.", provider_name, model,
+            credentials.turn_on("echoes_reasoning", provider_name))
+    yield from _emit_empty_reply(
+        memory, notices, nudge=nudge, again=again,
+        kind=HARNESS_REASONING_ONLY, end_kind=REASONING_ONLY_END,
+        header=REASONING_ONLY_HEADER, nudge_text=_REASONING_ONLY_NUDGE,
+        again_text=_REASONING_ONLY_AGAIN,
+        last_step_text=_REASONING_ONLY_LAST_STEP)
 
 
 # ROADMAP_v3 §126 (NR5). A BARE empty reply: the stream delivered something
@@ -848,22 +859,16 @@ def _empty_reply(response) -> bool:
                           response.tool_calls)
 
 
-def _empty_reply_reply(memory, provider_name, model, notices, *,
-                       nudge: bool, again: bool):
+def _empty_reply_reply(memory, notices, *, nudge: bool, again: bool):
     """NR5: `_reasoning_only_reply`'s two outcomes for a bare empty reply.
-    The same signature, so the loop picks one and calls it. No WARNING: RO7's
-    is about echoing reasoning back, and this reply had none to echo."""
-    if nudge:
-        memory.add_harness_message(
-            _EMPTY_REPLY_NUDGE,
-            {"kind": HARNESS_EMPTY_REPLY, "mid_turn": True})
-        notice = {"kind": HARNESS_EMPTY_REPLY, "text": EMPTY_REPLY_HEADER}
-    else:
-        notice = {"kind": EMPTY_REPLY_END,
-                  "text": (_EMPTY_REPLY_AGAIN if again
-                           else _EMPTY_REPLY_LAST_STEP)}
-    notices.append(notice)
-    yield LoopEvent(notice=notice)
+    No WARNING: RO7's is about echoing reasoning back, and this reply had
+    none to echo."""
+    yield from _emit_empty_reply(
+        memory, notices, nudge=nudge, again=again,
+        kind=HARNESS_EMPTY_REPLY, end_kind=EMPTY_REPLY_END,
+        header=EMPTY_REPLY_HEADER, nudge_text=_EMPTY_REPLY_NUDGE,
+        again_text=_EMPTY_REPLY_AGAIN,
+        last_step_text=_EMPTY_REPLY_LAST_STEP)
 
 
 def _compactor_depth(context) -> int:
@@ -980,9 +985,8 @@ def _maybe_compact(memory, model, provider_name, notices, mode,
             "kind": "compaction_failed",
             "text": f"Could not compact this conversation: {e}",
         }
-        if not _already_said(notices, notice["kind"]):
-            notices.append(notice)
-            yield LoopEvent(notice=notice)
+        notices.append(notice)
+        yield LoopEvent(notice=notice)
         return
 
     kind = outcome.get("kind")
@@ -1131,6 +1135,17 @@ def _parallel_groups(calls) -> list:
 
 
 
+def _name_grant_applies(policy: str, attended: bool) -> bool:
+    """Whether approving a tool by NAME answers for a call with this policy
+    (§25 R13). GRANT_SIGNOFF_ONLY is for an answer a person gave in the
+    moment, so without a channel it is worth nothing: the rule
+    `registry._answered_by_grant` advertises by, and one question has one
+    answer."""
+    if attended:
+        return policy != GRANT_NEVER
+    return policy == GRANT_ANYWHERE
+
+
 def _dispatch_one(call, *, context, run_info, response_channel, memory,
                   activity, cancel=None, gate=_NO_GATE):
     """Decide, ask about and dispatch ONE tool call.
@@ -1181,21 +1196,22 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
     # passphrase on behalf of a call that cannot run. Its refusal is the
     # call's result, and nothing is asked after it.
     prepared = None
-    if call.parse_error is None and registry.is_allowed(call.name, context):
+    allowed = registry.is_allowed(call.name, context)
+    if call.parse_error is None and allowed:
         prepared = registry.prepare(
             call.name, call.input, context, response_channel)
-    needs_approval = prepared is None and registry.approval_needed(
-        call.name, call.input, context, memory=memory)
-    # Reachability before approval. Asking first meant a
-    # context-excluded tool prompted the user, who clicked
-    # Allow, and was then denied anyway -- and headless, it
-    # reported "requires approval and was not given", telling
-    # the model to retry with approval when the actionable
-    # answer is "not available in this context". dispatch()
-    # still enforces the denial; this only stops asking a
-    # question whose answer cannot matter.
-    if needs_approval and not registry.is_allowed(call.name, context):
-        needs_approval = False
+    # Reachability before approval. Asking first meant a context-excluded tool
+    # or a call whose arguments never parsed (§33 W3) prompted the user, who
+    # clicked Allow, and was then denied anyway -- and headless, it reported
+    # "requires approval and was not given", telling the model to retry with
+    # approval when the actionable answer is "not available in this context"
+    # or a parse error. dispatch() still enforces the denial; this only stops
+    # asking a question whose answer cannot matter.
+    needs_approval = (
+        call.parse_error is None and allowed and prepared is None
+        and registry.approval_needed(
+            call.name, call.input, context, memory=memory)
+    )
     # §32 A7 (#70): the same rule for a refusal only the
     # TOOL can see. spawn_subagent's unknown-agent and
     # depth-limit checks lived inside run(), so both
@@ -1210,13 +1226,6 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
     # distinguish.
     if needs_approval and registry.refusal_reason(
             call.name, call.input, context):
-        needs_approval = False
-    # §33 W3 (#37): the same rule for a call whose arguments
-    # never parsed. Approving it could not make it runnable,
-    # so the question has no answer that changes anything --
-    # and headless it would report "requires approval and was
-    # not given", which is A7's exact wrong-cause failure.
-    if needs_approval and call.parse_error is not None:
         needs_approval = False
     # §18 sign-off (S1), narrowed by §25 (R2): a tool whose
     # grant_scope is "run" is asked about once per run, not
@@ -1336,8 +1345,9 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                 and remembered
                 and registry.grantable(call.name)
                 and not (answered_by_name
-                         and registry.grant_policy(call.name)
-                         == GRANT_NEVER)
+                         and not _name_grant_applies(
+                             registry.grant_policy(call.name),
+                             attended=response_channel is not None))
                 and (run_info.grant_budget is None
                      or run_info.grant_budget.take())):
             needs_approval = False
@@ -1381,7 +1391,8 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                     "before this run started." % call.name
                     if answered_by_name else
                     "Reusing your approval for %s, given earlier in "
-                    "this turn." % (subject or call.name)),
+                    "this turn." % (request_payload.get("label")
+                                    or subject or call.name)),
             })
             yield LoopEvent(notice=collected[-1])
         else:
@@ -1442,8 +1453,8 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
             else:
                 denial = _denial_reason(
                     call.name, response_channel, context,
-                    composed=registry.composed_url(
-                        call.name, call.input, memory) is not None)
+                    asked=registry.url_question(
+                        call.name, call.input, memory))
         elif call.parse_error is not None:
             # §33 W1 (#37). The loop is the only layer that can
             # see this: dispatch() takes (name, params, context)
@@ -1505,7 +1516,8 @@ def _dispatch_one(call, *, context, run_info, response_channel, memory,
                 call_id=call.id,
                 approval_callback=(
                     (lambda n, p: True)
-                    if authorized_call == call.id else None),
+                    if authorized_call is not None
+                    and authorized_call == call.id else None),
                 approval_prompt=approval_prompt,
                 parent_run=run_info,
                 response_channel=response_channel,
@@ -1872,7 +1884,7 @@ UNANSWERED_ON_RESUME = (
     "Call it again if you still need it.")
 
 
-def answer_unanswered_calls(memory, reason: str = UNANSWERED_ON_RESUME) -> int:
+def answer_unanswered_calls(memory) -> int:
     """Write an error result for every call of the thread's LAST assistant
     turn that has no result yet, and return how many (ROADMAP_v3 §98, RS4).
 
@@ -1895,7 +1907,7 @@ def answer_unanswered_calls(memory, reason: str = UNANSWERED_ON_RESUME) -> int:
     missing = [call["id"] for call in messages[last].get("tool_calls") or ()
                if call.get("id") not in answered]
     for call_id in missing:
-        memory.add_tool_result(call_id, {"error": reason})
+        memory.add_tool_result(call_id, {"error": UNANSWERED_ON_RESUME})
     return len(missing)
 
 
@@ -2143,8 +2155,7 @@ class RunAgentLoop:
         # the prompt, and clamping at zero keeps that shrink from being
         # read as negative growth). turn_billed/turn_new ride every
         # response; memory.record_billed accumulates thread-since-resume.
-        turn_baseline_input: Optional[int] = None
-        turn_prev_input = 0
+        turn_prev_input: Optional[int] = None
         turn_new_tokens = 0
         # Batch 61, the third instrument. Output ALONE -- see the field's
         # comment on ModelResponse for why neither of the two above can
@@ -2363,11 +2374,7 @@ class RunAgentLoop:
             usage_in = response.usage.get("input_tokens", 0)
             usage_out = response.usage.get("output_tokens", 0)
             total_tokens_used += usage_in + usage_out
-            if turn_baseline_input is None:
-                # First call of the turn: its prompt IS the inherited
-                # thread, so only this step's OUTPUT counts as new.
-                turn_baseline_input = usage_in
-            else:
+            if turn_prev_input is not None:
                 turn_new_tokens += max(0, usage_in - turn_prev_input)
             turn_new_tokens += usage_out
             turn_output_tokens += usage_out
@@ -2445,11 +2452,13 @@ class RunAgentLoop:
                 reasoning_only = _reasoning_only(response)
                 if reasoning_only or _empty_reply(response):
                     ask = not nudged and step < max_steps - 1
-                    reply = (_reasoning_only_reply if reasoning_only
-                             else _empty_reply_reply)
-                    yield from reply(
-                        memory, provider_name, model, notices,
-                        nudge=ask, again=nudged)
+                    if reasoning_only:
+                        yield from _reasoning_only_reply(
+                            memory, provider_name, model, notices,
+                            nudge=ask, again=nudged)
+                    else:
+                        yield from _empty_reply_reply(
+                            memory, notices, nudge=ask, again=nudged)
                     if ask:
                         nudged = True
                         continue
@@ -2641,12 +2650,8 @@ class RunAgentLoop:
         still going, and its result names the child's thread so the line
         that started it can open the run. `stream_deep_research_mode` has
         had the same argument since §98."""
-        if authorization is not None and granted_tools is not None:
-            raise ValueError(
-                "run_agent_conversation: pass authorization= or "
-                "granted_tools=, not both -- they set the same underlying "
-                "argument, so one would silently win."
-            )
+        RunAgentLoop._check_exclusive_auth(
+            "run_agent_conversation", authorization, granted_tools)
         memory = ConversationMemory(
             thread_id=thread_id, kind=thread_kind,
             parent_thread_id=thread_parent,
@@ -2662,8 +2667,44 @@ class RunAgentLoop:
         if on_thread is not None:
             on_thread(memory.thread_id)
         memory.add_user_message(user_goal)
-        # ROADMAP_v3 §49: shared with wake_conversation, so a turn a
-        # background session starts runs under the same prompt tiers.
+        return RunAgentLoop._run_conversation(
+            memory, model, provider_name,
+            max_steps, max_total_tokens, temperature, effort, context,
+            system_prompt, response_channel, granted_tools, authorization,
+            activity, cancel, observe, active_skills)
+
+    @staticmethod
+    def _check_exclusive_auth(caller_name: str, authorization,
+                              granted_tools) -> None:
+        if authorization is not None and granted_tools is not None:
+            raise ValueError(
+                f"{caller_name}: pass authorization= or "
+                "granted_tools=, not both -- they set the same underlying "
+                "argument, so one would silently win."
+            )
+
+    @staticmethod
+    def _run_conversation(
+        memory: ConversationMemory,
+        model: str,
+        provider_name: str,
+        max_steps: int,
+        max_total_tokens: Optional[int],
+        temperature: Optional[float],
+        effort: Optional[str],
+        context: Optional[ToolContext],
+        system_prompt: Optional[str],
+        response_channel,
+        granted_tools: Optional[set],
+        authorization,
+        activity,
+        cancel,
+        observe,
+        active_skills,
+    ) -> ModelResponse:
+        # ROADMAP_v3 §49: shared between run_agent_conversation and
+        # wake_conversation, so a turn a background session starts runs under
+        # the same prompt tiers and auth precedence.
         prompt = RunAgentLoop._conversation_prompt(
             memory, system_prompt, model=model, provider_name=provider_name,
             authorization=authorization,
@@ -2716,6 +2757,7 @@ class RunAgentLoop:
         resume_thread: Optional[UUID] = None,
         on_thread=None,
         follow_up: Optional[str] = None,
+        follow_up_record: Optional[dict] = None,
     ):
         """One research pass, as a generator of LoopEvents, RETURNING the
         ModelResponse (ROADMAP_v2 §26).
@@ -2739,6 +2781,9 @@ class RunAgentLoop:
         this prompt, backstop compaction, and events. The unanswered-call
         repair is §98's alone: a follow-up is added as a user row exactly as
         `continue_conversation` added it, so a retry sends what it sent.
+        `follow_up_record` (§116, QA6) marks that row as the harness's own,
+        for a message the thread has to be recognised by afterwards; the
+        model is sent the same row either way.
 
         Exists because §22's P2 -- "a pass's LoopEvents do not propagate
         up" -- made a pass opaque while it ran. The pipeline could say
@@ -2787,8 +2832,7 @@ class RunAgentLoop:
                 "thread, so it needs resume_thread=.")
         # Depth derived from the context the pass starts at rather than
         # written as a 1: `_compactor_depth`'s rule, one entry point over.
-        depth = (context.subagent_depth if context is not None else 0) + 1
-        with agent_activity.span(activity, pass_id, depth):
+        with agent_activity.span(activity, pass_id, _compactor_depth(context)):
             if resume_thread is None:
                 memory = ConversationMemory(
                     kind=THREAD_KIND_RESEARCH_PASS,
@@ -2811,6 +2855,8 @@ class RunAgentLoop:
                 on_thread(memory.thread_id)
             if resume_thread is None:
                 memory.add_user_message(pass_input)
+            elif follow_up_record is not None:
+                memory.add_harness_message(follow_up, follow_up_record)
             elif follow_up is not None:
                 memory.add_user_message(follow_up)
             else:
@@ -2820,7 +2866,11 @@ class RunAgentLoop:
             # be told to spawn a subagent it will not be given.
             _callable_only, _granted = advertisement_facts(authorization)
             system_prompt = system_prompts.pass_prompt(
-                pass_id, callable_only=_callable_only, granted=_granted)
+                pass_id, callable_only=_callable_only, granted=_granted,
+                # §115 (ME19): only where a pass runs restricted, so every
+                # pass of the pipeline is built by the call it always was.
+                **({} if context is None else {"context": context}),
+                **_pass_addition(authorization, pass_id))
             response = None
             for event in RunAgentLoop._run(
                 memory, system_prompt, provider_name, model, context,
@@ -2976,36 +3026,13 @@ class RunAgentLoop:
         NOT a second `_run`. tests/test_grants.py walks this module for
         exactly one function by that name, and this is a wrapper over it.
         """
-        if authorization is not None and granted_tools is not None:
-            raise ValueError(
-                "wake_conversation: pass authorization= or granted_tools=, "
-                "not both -- they set the same underlying argument, so one "
-                "would silently win."
-            )
+        RunAgentLoop._check_exclusive_auth(
+            "wake_conversation", authorization, granted_tools)
         memory = ConversationMemory(thread_id=thread_id)
         agent_activity.bind(activity, memory.thread_id)
         memory.add_harness_message(text, harness)
-        prompt = RunAgentLoop._conversation_prompt(
-            memory, system_prompt, model=model, provider_name=provider_name,
-            authorization=authorization,
-            response_channel=response_channel, granted_tools=granted_tools,
-            active_skills=active_skills)
-        auth_kwargs = (
-            _authorization_kwargs(authorization) if authorization is not None
-            else {"granted_tools": granted_tools}
-        )
-        # The explicit argument wins, and the key is popped unconditionally
-        # -- run_agent_conversation's reasoning, unchanged.
-        bundled_channel = auth_kwargs.pop("response_channel", None)
-        response_channel = response_channel or bundled_channel
-        response = run_to_completion(RunAgentLoop._run(
-            memory, prompt,
-            provider_name, model, context,
-            max_steps, _resolve_spend_cap(max_total_tokens),
-            temperature=temperature, effort=effort,
-            response_channel=response_channel, activity=activity,
-            cancel=cancel,
-            **auth_kwargs,
-        ), observe)
-        response.thread_id = memory.thread_id
-        return response
+        return RunAgentLoop._run_conversation(
+            memory, model, provider_name,
+            max_steps, max_total_tokens, temperature, effort, context,
+            system_prompt, response_channel, granted_tools, authorization,
+            activity, cancel, observe, active_skills)

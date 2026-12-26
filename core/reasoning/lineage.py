@@ -2,7 +2,7 @@
 core/reasoning/lineage.py
 
 ROADMAP_v3 §112 (LG1-LG3, LG5-LG10, batch 351; LG11-LG14, batch 355; LG15,
-batch 356; LG16-LG20, batch 357). The papers a research run read, with what
+batch 356; LG16-LG20, batch 357; LG21-LG23, batch 368). The papers a research run read, with what
 each one cites and what cites it, the works the field around them cites that
 none of them do, whether those papers are one literature or several that
 hardly meet, and the lines of work around them.
@@ -20,10 +20,11 @@ names, are the seeds (LG5); each one's references and its best citers are
 looked up through the run's own ScholarLookup, so the key, the pace, the
 cache and the failure state are §107's; and the works those citers cite
 most that no seed cites are listed. The record is `lineage.json` and a
-report section written here (LG7). NO PASS SEES IT and nothing is scored
-from it: citation counts choose what is read and never what is believed
-(LG3), and handing the lineage to the plan and completeness passes is LG4,
-which waits on §115.
+report section written here (LG7). NO PASS SEES IT unless
+`completeness_lineage` is on, which gives `completeness_input` to Pass 3c and
+asks what is missing from it (LG4's second half, LG21; off, because no graded
+study has shown it helps), and nothing is ever scored from it: citation counts
+choose what is read and never what is believed (LG3).
 
 ONE ORDER FOR A LIST OF WORKS (LG8, the owner's choice). OpenAlex's own
 field-and-age `citation_normalized_percentile` where a work has one; where
@@ -68,12 +69,14 @@ OpenAlex, and only through the ScholarLookup it is handed.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections import Counter
 from datetime import date
 
 from core.reasoning import citation_groups
+from core.reasoning.base import append_section, markdown_link
 from core.reasoning.payload_validation import finite_number
 from core.reasoning.scholar import _DOI_RE, _DOI_TRIM, doi_for, openalex_id
 from safety.policy_enforcement import redact_output_text
@@ -732,8 +735,8 @@ def build(scholar, candidates, *, max_seeds: int, citers_per_seed: int,
 # ---- What a person reads ----------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def _s(n: int, word: str, plural: str | None = None) -> str:
-    return f"{n} {word if n == 1 else (plural or word + 's')}"
+def _s(n: int, word: str) -> str:
+    return f"{n} {word if n == 1 else word + 's'}"
 
 
 def trace_line(record) -> str:
@@ -781,12 +784,6 @@ def _md(text: str) -> str:
     return _MD_SPECIAL.sub(r"\\\1", text)
 
 
-def _autolink(url: str) -> str:
-    if re.fullmatch(r"https?://[^\s<>`]+", url):
-        return f"<{url}>"
-    return f"`{url.replace('`', '')}`"
-
-
 def cite(entry: dict) -> str:
     """A work as one line of prose: title, year, venue, link."""
     title = entry.get("title")
@@ -798,7 +795,7 @@ def cite(entry: dict) -> str:
         text += f" ({detail})"
     if entry.get("retracted"):
         text += ", retracted"
-    return f"{text}. {_autolink(link(entry))}"
+    return f"{text}. {markdown_link(link(entry))}"
 
 
 def _placed(held: dict) -> int:
@@ -906,9 +903,8 @@ def literature_section(record) -> str:
             lines += ["", "Works near papers in more than one group, where "
                           "they may meet:", ""]
             for entry in held["between"]:
-                numbers = [str(n) for n in entry["groups"]]
                 lines.append(f"- {named(entry['id'])} Near groups "
-                             f"{', '.join(numbers[:-1])} and {numbers[-1]}.")
+                             f"{_listed(entry['groups'])}.")
     if held.get("not_placed") and _placed(held) >= 2:
         lines += ["", "Not placed, because OpenAlex holds too few works "
                       "around it to compare:", ""]
@@ -1041,13 +1037,99 @@ def field_section(record) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _brief(work: dict) -> dict:
+    """A work as `summary` names it. No link: the DOI is what the citations
+    tool takes, and a title is what a search takes."""
+    told = {"title": work.get("title") or f"OpenAlex work {work.get('id')}"}
+    for key in ("year", "venue", "doi"):
+        if work.get(key):
+            told[key] = work[key]
+    if work.get("retracted"):
+        told["retracted"] = True
+    return told
+
+
+def summary(record) -> dict:
+    """The lineage as Pass 3c can be given it (ROADMAP_v3 §112, LG4 and LG21;
+    `completeness_input` is what it reads), or {} when there is none to hand
+    over: the lookup was off, or OpenAlex knew no paper the run read or cited.
+
+    Data for a model rather than the report's prose, and the same facts: the
+    run's papers, whether they are one literature, the lines of work around
+    them and the works their field cites. Bounded by the caps the record was
+    built under, so it lists as many lines as the report does, and like the
+    report it says how many papers and lines it leaves out: a pass asked
+    what is missing must not take a cut list for a whole one."""
+    seeds = (record or {}).get("seeds") or []
+    if not seeds:
+        return {}
+    works = record.get("works") or {}
+
+    def brief(key):
+        return _brief(works.get(key) or {"id": key})
+
+    held = record.get("literatures") or {}
+    groups = held.get("groups") or []
+    if held.get("status") == ONE_PAPER:
+        one = "only one paper, so there is nothing to compare"
+    elif held.get("status") != COMPARED or _placed(held) < 2:
+        one = "not known: too little of what is around them could be read"
+    elif len(groups) > 1:
+        one = f"{len(groups)} groups whose citations hardly overlap"
+    elif held.get("bridges"):
+        one = "one connected literature, held together by one work"
+    else:
+        one = "one connected literature"
+    told = {"papers": [brief(seed["id"]) for seed in seeds],
+            "are_they_one_literature": one}
+    unlisted = (record.get("candidates") or 0) - len(seeds)
+    if unlisted > 0:
+        told["papers_read_or_cited_and_not_listed"] = unlisted
+    if len(groups) > 1:
+        told["groups"] = [[brief(key)["title"] for key in group]
+                          for group in groups]
+    if held.get("not_placed") and _placed(held) >= 2:
+        told["papers_with_too_little_around_them_to_compare"] = [
+            brief(key)["title"] for key in held["not_placed"]]
+    nearby_held = record.get("nearby") or {}
+    if nearby_held.get("status") == COMPARED:
+        lines = nearby_held.get("groups") or []
+        shown = lines[:max(0, (record.get("caps") or {}).get("nearby_groups") or 0)]
+        told["lines_of_work"] = [{
+            "topics": [topic["name"] for topic in group.get("topics") or ()],
+            "works": len(group["works"]),
+            "works_that_are_this_runs_papers": len(group["papers"]),
+            "most_cited_within_it": [brief(example["id"])
+                                     for example in group["examples"]],
+        } for group in shown]
+        if len(lines) > len(shown):
+            told["smaller_lines_of_work_not_listed"] = len(lines) - len(shown)
+    told["cited_by_their_field_and_not_by_them"] = [
+        {**brief(entry.get("id")), "citing_works": entry.get("citers")}
+        for entry in record.get("field") or ()]
+    if record.get("status") == STOPPED:
+        told["partial"] = "OpenAlex stopped answering part way"
+    return told
+
+
+def completeness_input(record) -> tuple[str, str]:
+    """(the block Pass 3c's input ends with, what the trace says was given),
+    or ("", why there is none).
+
+    ONE place, for `completeness_lineage` (LG21) and a study's `with-lineage`
+    arm (§115, ME10), so the arm measures exactly what the setting sends."""
+    held = summary(record)
+    if not held:
+        return "", "was given no citation lineage, because this run has none"
+    return ("Citation lineage of the papers this run read or cited, from "
+            f"OpenAlex:\n{json.dumps(held, ensure_ascii=False)}",
+            f"was given the citation lineage: {len(held['papers'])} paper(s), "
+            f"{len(held.get('lines_of_work') or ())} line(s) of work and "
+            f"{len(held['cited_by_their_field_and_not_by_them'])} work(s) the "
+            "field cites beyond them")
+
+
 def with_section(report: str, record) -> str:
     """`report` with the section after it, once: a resumed run reaches this
     again with the section already on a stored report."""
-    text = section(record)
-    if not text:
-        return report
-    body = (report or "").rstrip()
-    if body.endswith(text.rstrip()):
-        return report
-    return f"{body}\n\n{text}" if body else text
+    return append_section(report, section(record))

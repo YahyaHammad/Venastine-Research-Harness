@@ -1176,6 +1176,93 @@ class TestTheWords:
 
 
 # ---------------------------------------------------------------------------
+# ---- What a study's `with-lineage` arm hands to Pass 3c (§115, ME10) ----------
+# ---------------------------------------------------------------------------
+
+class TestTheSummary:
+    """The report's facts, as data. What the report counts as left out, the
+    summary counts too: a pass asked what is missing from a cut list must
+    know that it is one."""
+
+    def test_the_papers_and_what_their_field_cites(self):
+        told = lineage.summary(_build(_world()))
+        assert told["papers"][0] == {"title": "Work 1", "year": 2020,
+                                     "venue": "A Journal", "doi": "10.1111/a"}
+        assert [p["title"] for p in told["papers"]] == ["Work 1", "Work 2", "Work 3"]
+        assert [(w["title"], w["citing_works"]) for w in
+                told["cited_by_their_field_and_not_by_them"]] == [
+            ("A field's landmark", 4), ("Work 32", 3)]
+        assert "partial" not in told
+        assert "papers_read_or_cited_and_not_listed" not in told
+
+    def test_no_seed_is_nothing_to_hand_over(self):
+        assert lineage.summary({}) == {} and lineage.summary(None) == {}
+        assert lineage.summary(_build(_world(), candidates=[])) == {}
+
+    def test_groups_are_named_only_where_there_are_several(self):
+        record = _build(_two_fields())
+        told = lineage.summary(record)
+        assert told["are_they_one_literature"] == \
+            "2 groups whose citations hardly overlap"
+        assert told["groups"] == [["Work 1", "Work 2"], ["Work 3"]]
+        record["literatures"]["groups"] = [["W1", "W2", "W3"]]
+        told = lineage.summary(record)
+        assert told["are_they_one_literature"] == "one connected literature"
+        assert "groups" not in told
+
+    @pytest.mark.parametrize("held, said", [
+        ({"status": lineage.ONE_PAPER}, "only one paper"),
+        ({"status": lineage.NOT_COMPARED}, "not known"),
+        ({"groups": [["W1"]], "not_placed": ["W2", "W3"]}, "not known"),
+        ({"groups": [["W1", "W2", "W3"]], "bridges": [{"id": "W300"}]},
+         "held together by one work"),
+    ])
+    def test_what_it_says_of_them_is_what_the_report_would(self, held, said):
+        record = _build(_two_fields())
+        record["literatures"].update(held)
+        assert said in lineage.summary(record)["are_they_one_literature"]
+
+    def test_a_paper_it_could_not_place_is_named(self):
+        record = _build(_two_fields())
+        record["literatures"].update(groups=[["W1", "W2"]], not_placed=["W3"])
+        assert lineage.summary(record)[
+            "papers_with_too_little_around_them_to_compare"] == ["Work 3"]
+
+    def test_the_lines_of_work_and_which_hold_none_of_its_papers(self):
+        world, candidates = _lines()
+        told = lineage.summary(_build(world, candidates))
+        assert [(line["topics"], line["works"],
+                 line["works_that_are_this_runs_papers"])
+                for line in told["lines_of_work"]] == [
+            (["Near topic"], 9, 1), (["Far topic"], 9, 0)]
+        assert [w["title"] for w in told["lines_of_work"][1]["most_cited_within_it"]] \
+            == ["Work 101", "Work 102", "Work 103"]
+        assert "smaller_lines_of_work_not_listed" not in told
+
+    def test_what_the_caps_cut_is_counted(self):
+        told = lineage.summary(_nearby(12, 10, 9, cap=2))
+        assert len(told["lines_of_work"]) == 2
+        assert told["smaller_lines_of_work_not_listed"] == 1
+        record = _build(_world())
+        record["candidates"] = 9
+        assert lineage.summary(record)["papers_read_or_cited_and_not_listed"] == 6
+
+    def test_lines_nobody_looked_for_are_not_no_lines(self):
+        world, candidates = _lines()
+        off = lineage.summary(_build(world, candidates, nearby_groups=0))
+        assert "lines_of_work" not in off
+        assert lineage.summary(_nearby())["lines_of_work"] == []
+
+    def test_a_lookup_that_stopped_and_a_retraction_are_said(self):
+        record = _build(_world())
+        record["status"] = lineage.STOPPED
+        record["works"]["W3"]["retracted"] = True
+        told = lineage.summary(record)
+        assert "stopped answering part way" in told["partial"]
+        assert [p.get("retracted") for p in told["papers"]] == [None, None, True]
+
+
+# ---------------------------------------------------------------------------
 # ---- The pipeline -----------------------------------------------------------
 # ---------------------------------------------------------------------------
 

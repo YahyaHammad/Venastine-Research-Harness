@@ -84,6 +84,12 @@ class TestTheOneShotArgvIsUnchangedButForTheProcessLabel:
             # ROADMAP_v3 §140 (CD1): the second, and the two capabilities.
             "--cap-drop", "MKNOD", "--cap-drop", "SETFCAP",
             *protected_paths.readonly_mounts(real),
+            # No network, so no proxy: `sandbox._proxy_flags`.
+            *(part for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY",
+                                "https_proxy", "FTP_PROXY", "ftp_proxy",
+                                "ALL_PROXY", "all_proxy", "NO_PROXY",
+                                "no_proxy")
+              for part in ("-e", f"{name}=")),
             "-e", "PATH=/usr/bin:/bin:/usr/local/bin",
             config.SANDBOX_DOCKER_IMAGE, "bash", "-c", "echo hi"]
 
@@ -287,6 +293,16 @@ class TestHostSessions:
             sandbox.start_sandboxed(
                 "python x.py", ws, profile=_profile(SANDBOXED),
                 docker_available=False, timeout_s=60)
+        popen.assert_not_called()
+
+    def test_a_route_without_a_branch_is_refused(self, popen, ws, monkeypatch):
+        """Both functions name every route they serve and refuse the rest."""
+        monkeypatch.setattr(sandbox, "_route", lambda *_: "unlisted")
+        call = {"profile": _profile(SANDBOXED), "docker_available": True}
+        with pytest.raises(SandboxUnavailable):
+            sandbox.start_sandboxed("pytest -x", ws, timeout_s=60, **call)
+        with pytest.raises(SandboxUnavailable):
+            sandbox.run_sandboxed("pytest -x", ws, **call)
         popen.assert_not_called()
 
     def test_a_refused_workspace_starts_nothing(self, popen, ws):

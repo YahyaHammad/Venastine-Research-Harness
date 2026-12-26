@@ -24,10 +24,10 @@ counts the changes that cross that line.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 
-from core.reasoning import confidence_scoring, knockout, pipeline_storage
-from core.reasoning.base import Claim
+from core.reasoning import confidence_scoring, pipeline_storage, trial_arms
+from core.reasoning.base import CLAIM_TIERS, Claim, claim_from_dict
 from core.reasoning.run_variance import ComparisonError, stored_run
 
 #: How far each constant moves, on the 0-1 scale the constants and the tier
@@ -52,8 +52,7 @@ CONSTANTS = (
 )
 
 #: Lowest first, so a change can be read as raised or lowered.
-_ORDER = ("UNVERIFIED", "LOW", "MEDIUM", "HIGH")
-_CLAIM_FIELDS = frozenset(f.name for f in fields(Claim))
+_ORDER = tuple(reversed(CLAIM_TIERS))
 _SCALARS = ("grounding_weight_factor", "critic_weight_factor",
             "assumption_flag_penalty", "non_factual_score_cap",
             "source_quality_floor", "authority_full_credit")
@@ -136,7 +135,7 @@ def _load(run: dict) -> _Run:
         if not isinstance(raw, dict):
             continue
         try:
-            claim = Claim(**{k: v for k, v in raw.items() if k in _CLAIM_FIELDS})
+            claim = claim_from_dict(raw)
         except TypeError:
             loaded.unreproduced += 1
             continue
@@ -208,7 +207,7 @@ def _cell(runs: list[_Run], path: tuple, step: float) -> _Cell:
 
 
 def _select(run_ids) -> tuple[list[dict], int]:
-    """(the runs to sweep, how many knock-out runs were left out)."""
+    """(the runs to sweep, how many of a study's arms were left out)."""
     if run_ids:
         runs = [stored_run(run_id) for run_id in run_ids]
         if len({run["id"] for run in runs}) != len(runs):
@@ -222,12 +221,13 @@ def _select(run_ids) -> tuple[list[dict], int]:
     ids = pipeline_storage.completed_run_ids()
     if not ids:
         raise ComparisonError("No completed research runs are stored.")
-    # ROADMAP_v3 §115 (ME8): a study's knock-out run is the pipeline with a
-    # pass removed, so "every completed run" means every full one, and the
+    # ROADMAP_v3 §115 (ME8, ME10): a study's knock-out run is the pipeline with
+    # a pass removed and its trial run one with a change added, so "every
+    # completed run" means every one of the pipeline as it ships, and the
     # report says how many it left. Named, one is swept like any other.
     runs = [stored_run(str(run_id)) for run_id in ids]
     full = [run for run in runs
-            if knockout.recorded_arm(run.get("settings_history")) is None]
+            if trial_arms.study_arm(run.get("settings_history")) is None]
     return full, len(runs) - len(full)
 
 
@@ -263,11 +263,12 @@ def sweep(run_ids=None) -> str:
     """The sensitivity report for the named completed runs, or for every
     completed run when none is named. Raises ComparisonError, run_variance's,
     so both shells report it the way they report a comparison."""
-    selected, knocked_out = _select(run_ids)
+    selected, from_arms = _select(run_ids)
     if not selected:
         raise ComparisonError(
-            "Every completed research run is a study's knock-out run, the "
-            "pipeline with one pass removed; name one to sweep it.")
+            "Every completed research run is one of a study's arms, the "
+            "pipeline with one pass removed or one change added; name one to "
+            "sweep it.")
     runs = [_load(run) for run in selected]
     total = sum(len(run.claims) for run in runs)
     if not total:
@@ -296,10 +297,11 @@ def sweep(run_ids=None) -> str:
                      "280, which published a claim that ran out of rounds "
                      "UNVERIFIED, or when the scoring has changed since the "
                      "run.")
-    if knocked_out:
-        lines.append(f"{knocked_out} knock-out run{'s' if knocked_out != 1 else ''} "
-                     f"from studies left out: each is the pipeline with one "
-                     f"pass removed. Name one to sweep it.")
+    if from_arms:
+        lines.append(f"{from_arms} run{'s' if from_arms != 1 else ''} "
+                     f"of studies' arms left out: each is the pipeline with "
+                     f"one pass removed or one change added. Name one to "
+                     f"sweep it.")
     if defaults:
         lines.append(f"{defaults} run{'s' if defaults != 1 else ''} recorded no "
                      f"confidence settings and {'are' if defaults != 1 else 'is'} "

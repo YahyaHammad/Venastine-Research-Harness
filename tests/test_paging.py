@@ -73,6 +73,13 @@ def _blocklist(monkeypatch):
         lambda host, port, *a, **kw: [(None, None, None, "", ("93.184.216.34", 0))])
 
 
+#: One page of fetch_url's, and a document two pages and a part long. Sized
+#: from the constant: spelled out, a page made longer leaves these passing
+#: inside page 1, testing nothing.
+PAGE = fetch_url.MAX_CONTENT_CHARS
+LENGTH = 2 * PAGE + 2000
+
+
 def _body(n):
     """A body whose every page is distinguishable from every other, so a
     test cannot pass by returning the wrong page of the right document."""
@@ -89,12 +96,12 @@ class TestAPageDoesNotRefetch:
     whole of PG5 is decoration."""
 
     def test_a_second_page_issues_no_request(self, http):
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
 
         first = fetch_url.run({"url": URL})
         assert len(http.requests) == 1
 
-        second = fetch_url.run({"url": URL, "offset": 5000})
+        second = fetch_url.run({"url": URL, "offset": PAGE})
 
         # THE assertion: nothing left the process for page 2.
         assert len(http.requests) == 1, (
@@ -103,13 +110,13 @@ class TestAPageDoesNotRefetch:
         assert second["content"] == first["content"].replace("a", "b")
 
     def test_every_page_of_one_document_costs_one_request(self, http):
-        http.respond(text=_body(20000), url=URL)
+        http.respond(text=_body(4 * PAGE), url=URL)
 
         pages = [fetch_url.run({"url": URL, "offset": off})["content"]
-                 for off in (0, 5000, 10000, 15000)]
+                 for off in (0, PAGE, 2 * PAGE, 3 * PAGE)]
 
         assert len(http.requests) == 1
-        assert "".join(pages) == _body(20000)
+        assert "".join(pages) == _body(4 * PAGE)
 
     def test_offset_zero_always_refetches(self, http):
         """A fresh read is a fresh read. Every caller that passes no offset
@@ -123,12 +130,12 @@ class TestAPageDoesNotRefetch:
         assert len(http.requests) == 2
 
     def test_a_page_after_a_refetch_reads_the_newer_body(self, http):
-        http.respond(text="A" * 12000, url=URL)
-        http.respond(text="B" * 12000, url=URL)
+        http.respond(text="A" * LENGTH, url=URL)
+        http.respond(text="B" * LENGTH, url=URL)
 
         fetch_url.run({"url": URL})
         fetch_url.run({"url": URL})
-        page2 = fetch_url.run({"url": URL, "offset": 5000})
+        page2 = fetch_url.run({"url": URL, "offset": PAGE})
 
         assert set(page2["content"]) == {"B"}, (
             "page 2 came from the body the FIRST fetch held, so a refresh "
@@ -138,9 +145,9 @@ class TestAPageDoesNotRefetch:
         """A model may page a URL this process never fetched -- a resumed
         conversation, or an offset it worked out. That is a fetch, not an
         error."""
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
 
-        result = fetch_url.run({"url": URL, "offset": 5000})
+        result = fetch_url.run({"url": URL, "offset": PAGE})
 
         assert len(http.requests) == 1
         assert set(result["content"]) == {"b"}
@@ -151,13 +158,13 @@ class TestAPageDoesNotRefetch:
         with either. Both reach the same held body."""
         final = "https://example.com/final"
         http.redirect(to=final)
-        http.respond(text=_body(12000), url=final)
+        http.respond(text=_body(LENGTH), url=final)
 
         first = fetch_url.run({"url": URL})
         assert first["url"] == final
 
-        by_requested = fetch_url.run({"url": URL, "offset": 5000})
-        by_answering = fetch_url.run({"url": final, "offset": 5000})
+        by_requested = fetch_url.run({"url": URL, "offset": PAGE})
+        by_answering = fetch_url.run({"url": final, "offset": PAGE})
 
         assert len(http.requests) == 2, "paging re-walked the redirect chain"
         assert by_requested["content"] == by_answering["content"]
@@ -170,7 +177,7 @@ class TestThePolicyCheckSurvivesTheCache:
     rather than by a redirect -- which is #54 one layer up."""
 
     def test_a_blocked_url_is_refused_on_a_page_as_well_as_a_fetch(self, http):
-        result = fetch_url.run({"url": BLOCKED, "offset": 5000})
+        result = fetch_url.run({"url": BLOCKED, "offset": PAGE})
 
         assert "error" in result
         assert not http.requests
@@ -179,13 +186,13 @@ class TestThePolicyCheckSurvivesTheCache:
             self, http, monkeypatch):
         """The case a cache makes possible and nothing else does: the body
         was permitted when it was fetched, and is not permitted now."""
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
         assert "error" not in fetch_url.run({"url": URL})
 
         import safety.policy_enforcement as policy
         monkeypatch.setattr(policy, "BLOCKED_DOMAINS", {"example.com"})
 
-        result = fetch_url.run({"url": URL, "offset": 5000})
+        result = fetch_url.run({"url": URL, "offset": PAGE})
 
         assert "error" in result, (
             "the held body was served without re-checking policy")
@@ -198,7 +205,7 @@ class TestThePolicyCheckSurvivesTheCache:
         import safety.policy_enforcement as policy
         monkeypatch.setattr(policy, "BLOCKED_DOMAINS", {"example.com"})
 
-        result = fetch_url.run({"url": URL, "offset": 5000})
+        result = fetch_url.run({"url": URL, "offset": PAGE})
         assert "SENSITIVE" not in repr(result)
 
 
@@ -219,7 +226,7 @@ class TestNothingMovesForACallerThatDoesNotPage:
         (fetch_url.MAX_CONTENT_CHARS - 1, False),
         (fetch_url.MAX_CONTENT_CHARS, False),
         (fetch_url.MAX_CONTENT_CHARS + 1, True),
-        (12000, True),
+        (LENGTH, True),
     ])
     def test_truncated_answers_exactly_what_it_answered_before(
             self, http, size, expected_truncated):
@@ -235,13 +242,13 @@ class TestNothingMovesForACallerThatDoesNotPage:
 
     def test_the_old_keys_keep_their_values_and_the_result_only_grew(
             self, http):
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
 
         result = fetch_url.run({"url": URL})
 
         assert {k: result[k] for k in self.OLD_KEYS} == {
             "url": URL,
-            "content": _body(12000)[:fetch_url.MAX_CONTENT_CHARS],
+            "content": _body(LENGTH)[:fetch_url.MAX_CONTENT_CHARS],
             "truncated": True,
         }
         assert set(self.OLD_KEYS) <= set(result), "a key a consumer reads went missing"
@@ -254,24 +261,63 @@ class TestNothingMovesForACallerThatDoesNotPage:
 
 
 # ===========================================================================
+# ---- OC14: how long a page is ----------------------------------------------
+# ===========================================================================
+
+class TestHowLongAPageIs:
+
+    def test_a_page_is_ten_thousand_characters(self, http):
+        http.respond(text="x" * 80_000, url=URL)
+        # The fake transport serves plain text, read to 64 KB: seven pages.
+        assert len(fetch_url.run({"url": URL})["content"]) == 10_000
+
+    def test_a_supplied_file_is_paged_by_the_same_length(self):
+        from types import SimpleNamespace
+
+        from core.reasoning.wanted_sources import Supplied
+        from tools.builtin import read_source
+
+        text = _body(LENGTH)
+        paper = Supplied(name="paper.txt", text=text, sha256="", kind="text",
+                         total=LENGTH)
+        page = read_source.run({"name": "paper.txt"}, parent_run=SimpleNamespace(
+            supplied={"paper.txt": paper}))
+        assert page["content"] == text[:PAGE]
+        assert page["next_offset"] == PAGE
+        assert f"up to {PAGE} characters" in read_source.TOOL_SCHEMA["description"]
+
+    def test_a_page_lists_as_many_of_its_links_as_two_old_ones_did(self):
+        """A page is twice what it was, so at the old 30 a page of links
+        would name half of the addresses it cites."""
+        cited = "".join(f"[L{n}] " for n in range(1, 71))
+        held = fetch_url._Held(
+            url=URL, text=cited, start=0, total=len(cited), more=False,
+            read_limit=fetch_url.MAX_CONTENT_BYTES,
+            links={n: f"https://example.com/{n}" for n in range(1, 71)})
+        page = fetch_url._held_page(held, 0)
+        assert len(page["links"]) == 60
+        assert page["links_omitted"] == 10
+
+
+# ===========================================================================
 # ---- PG1/PG4: a page says how to reach the next ---------------------------
 # ===========================================================================
 
 class TestTheMessageNamesTheNextOffset:
 
     def test_a_page_with_more_after_it_names_the_offset_to_use(self, http):
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
 
         result = fetch_url.run({"url": URL})
 
         assert result["truncated"] is True
-        assert "offset=5000" in result["message"]
+        assert f"offset={PAGE}" in result["message"]
 
     def test_the_last_page_names_no_offset(self, http):
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
         fetch_url.run({"url": URL})
 
-        result = fetch_url.run({"url": URL, "offset": 10000})
+        result = fetch_url.run({"url": URL, "offset": 2 * PAGE})
 
         assert result["truncated"] is False
         assert "offset=" not in result["message"], (
@@ -279,9 +325,9 @@ class TestTheMessageNamesTheNextOffset:
             "nothing, which is the burn-a-turn class")
 
     @pytest.mark.parametrize("offset,expected_range", [
-        (0, "0-5000"),
-        (5000, "5000-10000"),
-        (10000, "10000-12000"),
+        (0, f"0-{PAGE}"),
+        (PAGE, f"{PAGE}-{2 * PAGE}"),
+        (2 * PAGE, f"{2 * PAGE}-{LENGTH}"),
     ])
     def test_the_range_a_message_states_is_the_range_it_returned(
             self, http, offset, expected_range):
@@ -289,10 +335,10 @@ class TestTheMessageNamesTheNextOffset:
         as `offset + MAX_CONTENT_CHARS` instead of `offset + len(chunk)`
         and every assertion still passed, because only the LAST page is
         short enough to tell the difference. The message then reported
-        characters 10000-15000 of a 12000-character document -- a range
+        a full page past the end of the document -- a range
         that does not exist, in the one sentence the model uses to decide
         whether it has read the whole thing."""
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
 
         result = fetch_url.run({"url": URL, "offset": offset})
         start, _, end = expected_range.partition("-")
@@ -309,20 +355,20 @@ class TestTheMessageNamesTheNextOffset:
         assert "message" not in result
 
     def test_the_offset_and_the_total_are_on_every_page(self, http):
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
 
-        for offset in (0, 5000, 10000):
+        for offset in (0, PAGE, 2 * PAGE):
             result = fetch_url.run({"url": URL, "offset": offset})
             assert result["offset"] == offset
-            assert result["chars_available"] == 12000
+            assert result["chars_available"] == LENGTH
 
     def test_an_offset_past_the_end_is_empty_rather_than_an_error(self, http):
         """`read`'s behaviour, for `read`'s reason: a model that walked one
         page too far should be told where the end was."""
-        http.respond(text=_body(12000), url=URL)
+        http.respond(text=_body(LENGTH), url=URL)
         fetch_url.run({"url": URL})
 
-        last = fetch_url.run({"url": URL, "offset": 10000})
+        last = fetch_url.run({"url": URL, "offset": 2 * PAGE})
         result = fetch_url.run({"url": URL, "offset": 99000})
 
         assert "error" not in result
@@ -337,7 +383,7 @@ class TestTheMessageNamesTheNextOffset:
         # empty page described as a normal one.
         assert "past the end" in result["message"].lower()
         assert result["message"] != last["message"]
-        assert "12000" in result["message"]
+        assert str(LENGTH) in result["message"]
 
     def test_a_negative_offset_is_refused_by_the_schema(self):
         with pytest.raises(Exception):
@@ -359,24 +405,31 @@ class TestTheByteCapEdgeIsHonest:
             "PG6 declined to raise this. Raising it weakens §31 H7 (#55), "
             "and the decision to do so is the owner's, not a batch's")
 
+    @staticmethod
+    def _page(url, body, more, offset):
+        return fetch_url._held_page(
+            fetch_url._Held(url=url, text=body, start=0, total=len(body),
+                            more=more, read_limit=fetch_url.MAX_CONTENT_BYTES),
+            offset)
+
     def test_the_last_reachable_page_says_the_rest_was_never_retrieved(self):
-        body = _body(12000)
-        result = fetch_url._page(URL, body, True, 10000)
+        body = _body(LENGTH)
+        result = self._page(URL, body, True, 2 * PAGE)
 
         assert result["truncated"] is True
         assert "offset=" not in result["message"]
         assert str(fetch_url.MAX_CONTENT_BYTES) in result["message"]
 
     def test_a_cut_body_still_pages_through_what_it_reached(self):
-        body = _body(12000)
-        assert fetch_url._page(URL, body, True, 0)["message"].count("offset=5000") == 1
+        body = _body(LENGTH)
+        assert self._page(URL, body, True, 0)["message"].count(f"offset={PAGE}") == 1
 
     def test_truncated_is_true_at_the_edge_even_on_the_last_page(self):
         """`or more` -- the term whose deletion survived until a test moved
         the constants to reach it. At the last page `beyond` is False, so
         `more` is the only thing that can carry it."""
-        assert fetch_url._page(URL, "x" * 100, True, 0)["truncated"] is True
-        assert fetch_url._page(URL, "x" * 100, False, 0)["truncated"] is False
+        assert self._page(URL, "x" * 100, True, 0)["truncated"] is True
+        assert self._page(URL, "x" * 100, False, 0)["truncated"] is False
 
 
 # ===========================================================================
@@ -402,7 +455,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         assert corpus.add("fetch_url", self._page(0, "A")) == 1
         assert corpus.add("fetch_url", self._page(5000, "B")) == 1
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert len(held) == 10000
         assert held == "A" * 5000 + "B" * 5000
 
@@ -415,7 +468,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": "B" * 5001,
                                  "offset": 5000})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert held.startswith("A" * 5000)
         assert len(held) == 10001
 
@@ -428,7 +481,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
 
         assert corpus.add("fetch_url", self._page(5000, "B")) == 0
         assert corpus.add("fetch_url", self._page(0, "A")) == 0
-        assert len(corpus.text_for(URL)) == 10000
+        assert len(corpus.get(URL).text) == 10000
 
     def test_a_page_that_overlaps_contributes_only_its_tail(self):
         corpus = SourceCorpus()
@@ -437,7 +490,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": DOCUMENT[3000:8000],
                                  "offset": 3000, "truncated": True})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert len(held) == 8000
         assert held == DOCUMENT[:8000]
 
@@ -468,7 +521,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         for i in range(MAX_DOCUMENT_CHARS // 5000 + 2):
             corpus.add("fetch_url", self._page(i * 5000, chr(ord("A") + i % 26)))
 
-        assert len(corpus.text_for(URL)) == MAX_DOCUMENT_CHARS
+        assert len(corpus.get(URL).text) == MAX_DOCUMENT_CHARS
 
     def test_a_page_past_the_bound_reports_that_it_added_nothing(self):
         """The return value is what the stage's trace line counts. A page
@@ -478,7 +531,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         pages = MAX_DOCUMENT_CHARS // 5000
         for i in range(pages):
             corpus.add("fetch_url", self._page(i * 5000, chr(ord("A") + i % 26)))
-        assert len(corpus.text_for(URL)) == MAX_DOCUMENT_CHARS
+        assert len(corpus.get(URL).text) == MAX_DOCUMENT_CHARS
 
         assert corpus.add("fetch_url", self._page(pages * 5000, "Z")) == 0
 
@@ -488,7 +541,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
 
         assert corpus.add("fetch_url", {"url": URL, "offset": 5000,
                                         "content": "   \n  "}) == 0
-        assert corpus.text_for(URL) == "A" * 5000
+        assert corpus.get(URL).text == "A" * 5000
 
     def test_a_page_stored_without_its_predecessor_still_knows_where_it_sits(
             self):
@@ -506,7 +559,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", self._page(5000, "B"))
         corpus.add("fetch_url", self._page(10000, "C"))
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert held == "B" * 5000 + "C" * 5000
         assert corpus.get(URL).next_offset == 15000
 
@@ -529,7 +582,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
                                  "content": DOCUMENT[8000:13000],
                                  "truncated": True})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert len(held) == 8000, "the overlapping 2000 characters were doubled"
         assert held == DOCUMENT[5000:13000]
 
@@ -545,7 +598,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": "F" * 5000,
                                  "offset": 5000})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert "s" not in held, "a page was appended to a snippet"
         assert held == "F" * 5000
 
@@ -555,7 +608,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": "G" * 4000})
         corpus.add("fetch_url", {"url": URL, "content": "H" * 6000})
 
-        assert corpus.text_for(URL) == "H" * 6000
+        assert corpus.get(URL).text == "H" * 6000
 
     def test_a_snippet_and_a_page_still_compete_on_length(self):
         """Different tools cannot continue one another -- a page 2 cannot be
@@ -567,7 +620,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": "F" * 5000,
                                  "offset": 0})
 
-        assert corpus.text_for(URL) == "F" * 5000
+        assert corpus.get(URL).text == "F" * 5000
 
     def test_the_held_text_is_what_a_grounding_pass_would_score(self):
         """The whole point, stated as the consumer sees it: a claim that
@@ -578,7 +631,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "offset": 10000,
                                  "content": "the melting point is 1085 C" + "z" * 100})
 
-        assert "1085" in corpus.text_for(URL)
+        assert "1085" in corpus.get(URL).text
 
 
 # ===========================================================================

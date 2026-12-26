@@ -1117,7 +1117,7 @@ def _real_plan(monkeypatch, *answers):
     monkeypatch.setattr("core.client.load_provider_data",
                         lambda: {"CHATGPT": {"supports_stream_usage": True}})
     monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-        signed_in=True, plan_usage=True, registered=True, expires_at=None))
+        signed_in=True, plan_usage=True, registered=True))
     with real_package("openai", "httpx"):
         # httpx2 is not one of the root conftest's fakes, so this is the
         # same module the real openai just imported.

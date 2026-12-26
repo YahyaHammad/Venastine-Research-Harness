@@ -41,7 +41,7 @@ def _event(**overrides):
 def _row(**overrides):
     fields = dict(id="s3", kind="monitor", command="tail -f log",
                   rationale="", pattern="ERROR", owner_thread="t1",
-                  owner_agent=None, owner_depth=0, owner_span_id=None,
+                  owner_depth=0, owner_span_id=None,
                   call_id="call_9", state=KILLED, started_wall=0.0,
                   timeout_s=600, match_count=0, output_chars=0,
                   ran_on="container", tier="SANDBOXED", return_code=137)

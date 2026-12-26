@@ -794,7 +794,7 @@ class TestTheSupervisorStopsASession:
                       not in ss.LIVE_STATES)
         assert manager.row(started["session"]).state == ss.KILLED
         assert _until(lambda: manager.pending("t1"))
-        (event,) = manager.take_wake("t1")
+        (event,) = manager.wait_for_wake("t1", timeout=0)
         assert event.kill_reason == ss.KILL_DISK
         assert event.kill_detail == \
             "the disk holding the workspace fell below it"
