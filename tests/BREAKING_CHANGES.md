@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## Two contributed fixes: the critic's severity note and the supplied-file cap (`docs/devlog/YahyaHammad/contributor-fixes-402-428.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`score_claim` keeps the share of agreeing candidates under the name that holds the critic's severity** | `test_critic_warning_uses_severity_not_agreement` | Give the share a name of its own (#399). The out-of-range note compares the severity with what the critic sent |
+| **`load_supplied` counts a file the run already holds against `MAX_SUPPLIED_FILES`** | `test_known_files_at_the_cap_are_rescanned_not_skipped`, `test_an_edit_and_a_new_file_within_the_cap_are_both_read` | Count new names only (#416). A folder at the cap must still be read again |
+| **15483 tests** | `test_the_documented_count_is_the_real_one` | Nine more in `test_confidence_scoring.py` and two in `test_wanted_sources.py` |
+
 ## The sandbox no longer receives the host's proxy settings (docs/devlog/YahyaHammad/sandbox-proxy-setting.md)
 
 | Change | Test | Fix |
