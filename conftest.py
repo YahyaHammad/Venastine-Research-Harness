@@ -999,25 +999,13 @@ else:
         detector so that spelling keeps meaning "every core". That leaves
         four dials, all in xdist's own vocabulary and none invented here:
 
-            -n auto      70% of what this process may use  (the default,
-                         and what CI runs -- see pytest.ini)
-            -n logical   all of them; measured NOT faster, twice
-            -n <N>       exactly N
+            -n auto      70% of what this process may use  (the default)
+            -n logical   all of them; measured NOT faster on 16 cores
+            -n <N>       exactly N; CI's full runs ask for 5 on 4 cores,
+                         and tests.yml has the measurement
             -n0          serial -- the escape hatch for a debugger, for
                          the mutation harness, and for anything that reads
                          pytest's output
-
-        THAT ANNOTATION USED TO SAY CI RAN `-n logical`, AND IT DOES NOT
-        (batch 151). It runs `python -m pytest -q` in both
-        workflows, under a comment in `tests.yml` that carries three runs
-        of paired measurements and concludes "So CI runs exactly what a
-        contributor runs". So the one file that owns this decision was the
-        one file describing CI as taking the other branch, in the line a
-        reader opens to find out what the dials mean -- and `AGENTS.md`
-        names that conclusion as something not to re-derive from the
-        measurements, which is precisely what a reader would do from here.
-        The invocation is stated in `pytest.ini` and in the workflows; this
-        table points at them rather than becoming a fourth copy.
         """
         if config.option.numprocesses != "auto":
             return None

@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
@@ -67,6 +66,7 @@ class _Server:
         self.body: object = {}
         self.headers: dict = {}
         self.delay = 0.0
+        self.closing = threading.Event()
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -91,7 +91,7 @@ class _Server:
                     "raw": raw.decode("utf-8", "replace"),
                 })
                 if outer.delay:
-                    time.sleep(outer.delay)
+                    outer.closing.wait(outer.delay)
                 payload = (outer.body if isinstance(outer.body, (bytes, str))
                            else json.dumps(outer.body))
                 if isinstance(payload, str):
@@ -108,6 +108,10 @@ class _Server:
                 pass
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        # So that `close` waits for them. A late answer to a caller that has
+        # gone fails, and http.server prints that failure to the stderr of
+        # whichever test is running by then.
+        self.httpd.daemon_threads = False
         self.thread = threading.Thread(target=self.httpd.serve_forever,
                                        args=(0.01,), daemon=True)
         self.thread.start()
@@ -119,6 +123,7 @@ class _Server:
         self.headers, self.delay = dict(headers or {}), delay
 
     def close(self) -> None:
+        self.closing.set()
         self.httpd.shutdown()
         self.httpd.server_close()
 
@@ -312,6 +317,10 @@ class TestTheSystemOneWire:
                               settings(server.url, timeout_s=0.3))
         assert verdict.outcome == dc.ERROR
         assert "no answer within 0.3 s" in verdict.error
+        # The answer it did not wait for is not left to a later test.
+        server.close()
+        assert not [thread.name for thread in threading.enumerate()
+                    if "process_request_thread" in thread.name]
 
     def test_nothing_listening_asks(self, key_entry):
         closed = _Server()
