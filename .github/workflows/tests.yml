@@ -1,235 +1,28 @@
-# Issue #11 -- nothing ran the test suite automatically.
-#
-# The suite is fully offline by design (the root conftest.py stubs six SDK
-# packages into sys.modules at import time), so this needs no secrets, no
-# network at test time, and no services. It is `uv pip install` + `pytest`.
-#
-# Two things a fresh clone needs that a working copy already has, both
-# documented in AGENTS.md and both easy to lose in CI:
-#
-#   * providers.json. Gitignored, template at providers.json.example.
-#     api_initialization() needs the provider ENTRY to exist even though the
-#     key inside it stays empty -- without it, tests in
-#     test_loop_stop_conditions, test_loop_tool_dispatch and test_agents fail
-#     with `ValueError: Unknown provider: ANTHROPIC`. "Offline, no API keys"
-#     is true; "no config file" is not.
-#   * Python 3.11. mcp_client/client.py uses asyncio.timeout, which is 3.11+.
-#     Declared in pyproject.toml's requires-python since #144 -- the pin below
-#     matches it rather than being the only record of it.
-#
-# Two jobs below are NOT offline, and that is why they are their own jobs
-# rather than flags on `pytest`, whose premise is pytest.ini's "no process,
-# no socket" (batch 226):
-#
-#   * `integration` runs `-m integration`, the tests that need a real
-#     process (#230). This comment used to say they were not run until
-#     issue #10 closed; it closed on 2026-08-24, and nothing was added.
-#   * `live-ssh` stands up a throwaway SSH host on the runner and runs the
-#     SSH and sudo tests that skip without one (#234).
-#
-# Each fails when one of its tests skips for want of what the job provides,
-# because a skip is how the gap went unnoticed in the first place.
-
-name: tests
-
+# Throwaway branch: how many workers the suite wants on a GitHub runner.
+name: timing
 on:
   push:
-  pull_request:
-
-# Least privilege: this workflow only reads the checkout.
+    branches: [claude/ci-timing]
 permissions:
   contents: read
-
-# A second push to the same branch makes the first run's result irrelevant.
-concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  # Fast gate (~10s): doc drift fails here instead of after the full
-  # 15-minute suite below. Same fresh-clone steps, same `python -m pytest`
-  # rule (see the comment on the full job).
-  #
-  # It runs ONE narrowed invocation, which is why the two count checks used
-  # to skip in it and this gate could not fail on the drift it exists for --
-  # c5fd7c2 passed here at 09:47 and failed the full suite on exactly those
-  # two tests at 09:53. test_docs_consistency.py collects the suite in a
-  # subprocess for this shape alone; ~4.6s of the runtime below is that.
-  docs-consistency:
+  suite:
+    name: n${{ matrix.n }}-${{ matrix.round }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with:
-          python-version: "3.11"
-
-      # uv, not pip (ROADMAP_v3 §93). This step took 18-29 s on every
-      # Ubuntu job and 49-54 s on Windows. On a 4-core Ubuntu box uv
-      # installed the same 76 distributions at the same versions --
-      # compared, not assumed -- in 2.6 s against pip's 14. With
-      # --compile-bytecode it does what pip did, so the suite's first
-      # collection pays nothing back; without it, 2-4 s came back there.
-      #
-      # uv comes from PyPI at the repo's one pin (a docs-consistency test
-      # holds every `uv==` to it), and nothing is cached: the set is all
-      # wheels, and a uv cache pruned the way astral advises for CI keeps
-      # only wheels built from source -- none of these. The test packages
-      # stopped being runtime dependencies in batch 136 (S18-07).
-      - name: Install dependencies
-        run: |
-          python -m pip install "uv==0.13.4"
-          python -m uv pip install --system --compile-bytecode -r requirements.txt -r requirements-test.txt
-
-      - name: Provide providers.json
-        run: cp providers.json.example providers.json
-
-      # `-n0`: pytest.ini turns parallelism on by default (batch 109), and
-      # this job runs ONE file, so every worker but one would idle while
-      # each still paid its own interpreter start and collection. On a gate
-      # whose whole value is ~10s, that is the wrong trade.
-      - name: Run docs-consistency
-        run: python -m pytest tests/test_docs_consistency.py -q -n0
-
-  pytest:
-    runs-on: ubuntu-latest
-    # Measured at ~15 min on ~4200 tests (DEVLOG Batch 75); 15 left no
-    # headroom and a loaded runner read as a hang.
     timeout-minutes: 30
-
+    strategy:
+      fail-fast: false
+      matrix:
+        n: ["3", "4", "5", "6"]
+        round: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.11"
-
-      # uv, for the reason tests.yml's docs-consistency job gives
-      # (ROADMAP_v3 §93).
-      - name: Install dependencies
-        run: |
+      - run: |
           python -m pip install "uv==0.13.4"
           python -m uv pip install --system --compile-bytecode -r requirements.txt -r requirements-test.txt
-
-      - name: Provide providers.json
-        run: cp providers.json.example providers.json
-
-      # `python -m pytest`, not a bare `pytest`: AGENTS.md records that a
-      # pytest on PATH from a separate tool install runs in its own
-      # environment and sees none of the project's dependencies.
-      #
-      # NO `-n` HERE, AND THAT WAS MEASURED RATHER THAN ASSUMED (batch 109,
-      # re-measured under loadscope in batch 110). pytest.ini's `-n auto`
-      # gives 70% of the cores; the obvious CI move is `-n logical` for the
-      # other 30%, since a runner has nothing else to do with itself. It
-      # buys nothing, under EITHER distribution mode.
-      #
-      # Measured twice. Under loadfile: `-n auto` 2:15 / 2:17 / 2:18 / 2:21
-      # against `-n logical` 2:37 / 3:01 / 3:06. Under loadscope, alternated
-      # on the same commit: `-n auto` 2:09 / 2:10 against `-n logical`
-      # 2:13 / 2:13 / 2:14. So CI runs exactly what a contributor runs.
-      #
-      # THE FLOOR THAT USED TO BIND IS GONE, AND THIS RUNNER NEVER FELT IT
-      # (batch 114; TECHNICAL_DEBT 30 closed, and this comment said
-      # otherwise until batch 116). Until then the slowest single GROUP set
-      # the wall time, and under `--dist loadscope` that was test_tui.py's
-      # 183 module-level tests as ONE group -- a test outside a class is
-      # grouped by its MODULE -- at 292 node ids. (This comment used to say
-      # "28", which was the sync-only count and was wrong before 114 made
-      # it obsolete.) They are 41 classes now, and the developer-machine
-      # suite went 138.1s -> 85.9s, 1.61x, alternated three runs a side.
-      #
-      # DO NOT READ THAT 1.61x AS A CI NUMBER. `-n auto` is 70% of the
-      # cores, so this 4-core runner takes 3 workers and its ideal share
-      # was already above the old floor -- CI was worker-bound, not
-      # floor-bound, and gained nothing from the change. What it did gain
-      # is more concurrency between TUI groups that used to be serialised
-      # on one worker, which is how batch 116's flake surfaced here first.
-      - name: Run the suite
-        run: python -m pytest -q
-
-  # #230 (batch 226). The tests pytest.ini's default run excludes because
-  # each needs a real process: three spawn a stdio MCP server and prove its
-  # child is reaped (§17 AC8), one builds the hosted bundle's Docker
-  # image to prove its .dockerignore, and three run the installers' uv path
-  # against the uv the install step pins (ROADMAP_v3 §93). The eighth is
-  # Windows-only and runs in compat.yml's Windows job, which is the one
-  # skip allowed here. Three more run the Zotero server docs/ZOTERO.md sets
-  # up, fetched from PyPI at its pin, against a stand-in for Zotero
-  # (ROADMAP_v3 §113, WT4).
-  integration:
-    runs-on: ubuntu-latest
-    # The image build pulls python:3.12-slim and installs the bridge lock.
-    timeout-minutes: 30
-
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with:
-          python-version: "3.11"
-
-      # uv, for the reason the docs-consistency job gives (ROADMAP_v3
-      # §93). The image test compiles the bundle's locks with this uv, and
-      # tests/test_installers.py runs the installers' real uv path with it.
-      - name: Install dependencies
-        run: |
-          python -m pip install "uv==0.13.4"
-          python -m uv pip install --system --compile-bytecode -r requirements.txt -r requirements-test.txt
-
-      - name: Provide providers.json
-        run: cp providers.json.example providers.json
-
-      # `-n0`: a few tests, one of them an image build, so a worker per core
-      # would idle.
-      - name: Run the integration tests
-        shell: bash
-        run: |
-          python -m pytest -m integration -q -n0 -rs | tee integration.txt
-          if grep "^SKIPPED" integration.txt | grep -v "the defect was powershell's"; then
-            echo "::error::an integration test skipped on the runner set up to run it"
-            exit 1
-          fi
-
-  # #234 (batch 226). 24 tests in test_ssh_backend.py and test_sudo.py skip
-  # unless VEN_TEST_* names a real host, and no run set them. The setup
-  # script makes the runner that host: an account with a password, a key,
-  # a passphrase-protected key and a sudo rule, and two sshd daemons on
-  # 127.0.0.1, the second requiring `publickey,password`. Its secrets are
-  # random per run and masked in the log.
-  live-ssh:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with:
-          python-version: "3.11"
-
-      # uv, for the reason tests.yml's docs-consistency job gives
-      # (ROADMAP_v3 §93).
-      - name: Install dependencies
-        run: |
-          python -m pip install "uv==0.13.4"
-          python -m uv pip install --system --compile-bytecode -r requirements.txt -r requirements-test.txt
-
-      - name: Provide providers.json
-        run: cp providers.json.example providers.json
-
-      - name: Start a throwaway SSH host
-        run: bash scripts/live-ssh-setup.sh "$GITHUB_ENV"
-
-      # `-n0`: the tests share two servers, and the files take about a
-      # minute serially.
-      - name: Run the live SSH and sudo tests
-        shell: bash
-        run: |
-          python -m pytest tests/test_ssh_backend.py tests/test_sudo.py -q -n0 -rs | tee live-ssh.txt
-          if grep "^SKIPPED" live-ssh.txt; then
-            echo "::error::a live SSH test skipped, so the host the setup step built is not the one it needs"
-            exit 1
-          fi
+      - run: cp providers.json.example providers.json
+      - run: nproc; lscpu | grep -E "Model name|Thread|Core"; free -g | head -2
+      - run: python -m pytest -q -n ${{ matrix.n }} --ignore=tests/test_docs_consistency.py --durations=25
