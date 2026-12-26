@@ -45,6 +45,12 @@ other name.
 | **`generate` writes its `Wrote` line when it wrote nothing** | `test_only_directories_created_omits_the_wrote_line` | Leave the line out, so the receipt starts at `Created:` (#419) |
 | **15487 tests** | `test_the_documented_count_is_the_real_one` | Nine more in `test_confidence_scoring.py`, two in `test_wanted_sources.py` and one in `test_project_init.py`, after the three #430 added to `test_meters.py` |
 
+## Checks on pull requests and `main` only (`docs/devlog/YahyaHammad/checks-once.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A CI workflow's `push` trigger loses `branches: [main]`, or a new one lacks `pull_request`** | `test_the_repositorys_own_push_workflows` | Give it both. With a bare `push` every commit of a pull request runs the job twice |
+
 ## The sandbox no longer receives the host's proxy settings (docs/devlog/YahyaHammad/sandbox-proxy-setting.md)
 
 | Change | Test | Fix |

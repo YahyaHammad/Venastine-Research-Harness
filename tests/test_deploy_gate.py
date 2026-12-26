@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location(
@@ -451,6 +452,13 @@ class TestWhichWorkflowsAreRequired:
         assert "publish (npm)" not in names
         assert all(wf.path != gate.DEPLOY_WORKFLOW
                    for wf in gate.required_workflows())
+        for wf in gate.required_workflows():
+            on = gate._triggers(yaml.safe_load(
+                (gate.ROOT / wf.path).read_text(encoding="utf-8")))
+            assert "pull_request" in on, f"{wf.path} skips pull requests"
+            assert (on["push"] or {}).get("branches") == ["main"], (
+                f"{wf.path} runs on every branch push, so each commit of a "
+                f"pull request runs it twice")
 
     def test_the_bare_on_key_yaml_reads_as_true_is_understood(self, tmp_path):
         self._write(tmp_path, "a.yml", "name: a\non:\n  push:\n")

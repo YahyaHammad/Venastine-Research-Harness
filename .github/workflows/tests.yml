@@ -32,8 +32,14 @@
 
 name: tests
 
+# Pull requests and `main`, not every branch push: with both, a commit on a
+# pull request's branch ran every job twice, and the two runs shared the
+# account's queue. A branch is checked from the moment it has a pull request,
+# a draft one included, and a push to `main` is what the demo's deploy waits
+# for (scripts/deploy_gate.py).
 on:
   push:
+    branches: [main]
   pull_request:
 
 # Least privilege: this workflow only reads the checkout.
