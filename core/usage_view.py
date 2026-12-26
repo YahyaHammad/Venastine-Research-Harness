@@ -179,11 +179,6 @@ class UsageLedger:
         with self._lock:
             self._runs[source] = self._runs.get(source, 0) + 1
 
-    @property
-    def calls(self) -> int:
-        with self._lock:
-            return sum(tally.calls for tally in self._tallies.values())
-
     def snapshot(self):
         """({source: [((provider, model), tally copy), ...]}, {source: runs}).
 
@@ -347,17 +342,25 @@ def report_lines(ledger) -> list:
             prefix = ("1 run, " if started_runs == 1
                       else f"{started_runs:,} runs, ")
         lines.append(f"{heading} · {prefix}{_calls(calls)}")
-        for (provider, model), tally in blocks:
-            label = _model_label(provider, model)
-            if len(blocks) > 1:
-                label += f" · {_calls(tally.calls)}"
-            lines.append(f"  {label}")
-            lines.extend(_rows(tally, "    "))
-            cached = cached or any(tally.reported.get(key)
-                                   for key in CACHE_KEYS)
+        cached = _append_blocks(lines, blocks) or cached
     if cached:
         lines.append("  cache read and cache write are part of input")
     return lines
+
+
+def _append_blocks(lines: list[str], blocks) -> bool:
+    """Append per-model usage rows to `lines` and return whether any block
+    reported cache counts."""
+    cached = False
+    for (provider, model), tally in blocks:
+        label = _model_label(provider, model)
+        if len(blocks) > 1:
+            label += f" · {_calls(tally.calls)}"
+        lines.append(f"  {label}")
+        lines.extend(_rows(tally, "    "))
+        cached = cached or any(tally.reported.get(key)
+                               for key in CACHE_KEYS)
+    return cached
 
 
 # ---------------------------------------------------------------------------
@@ -704,27 +707,15 @@ def run_report_lines(record) -> list:
     calls, seconds, total_blocks = run_totals(data)
     lines = [f"{head} · {_calls(calls)} · {duration(seconds)}"] + asked
     cached = False
-
-    def add_blocks(blocks) -> None:
-        nonlocal cached
-        for (provider, model), tally in blocks:
-            label = _model_label(provider, model)
-            if len(blocks) > 1:
-                label += f" · {_calls(tally.calls)}"
-            lines.append(f"  {label}")
-            lines.extend(_rows(tally, "    "))
-            cached = cached or any(tally.reported.get(key)
-                                   for key in CACHE_KEYS)
-
     for label, runs, pass_seconds, blocks in passes(data):
         pass_calls = sum(tally.calls for _key, tally in blocks)
         ran = f"{runs:,} runs, " if runs > 1 else ""
         lines.append(f"{label} · {ran}{_calls(pass_calls)} · "
                      f"{duration(pass_seconds)}")
-        add_blocks(blocks)
+        cached = _append_blocks(lines, blocks) or cached
     if total_blocks:
         lines.append(f"run total · {_calls(calls)} · {duration(seconds)}")
-        add_blocks(total_blocks)
+        cached = _append_blocks(lines, total_blocks) or cached
     if cached:
         lines.append("  cache read and cache write are part of input")
     return lines

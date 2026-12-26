@@ -62,8 +62,15 @@ def on(monkeypatch):
 # ---- What the thread was given --------------------------------------------------
 # ===========================================================================
 
+def _page(url, body, offset=0):
+    return fetch_url._held_page(
+        fetch_url._Held(url=url, text=body, start=0, total=len(body),
+                        more=False, read_limit=fetch_url.MAX_CONTENT_BYTES),
+        offset)
+
+
 def _served(url, offset=0):
-    return fetch_url._page(url, DOCUMENTS[url], False, offset)
+    return _page(url, DOCUMENTS[url], offset)
 
 
 def _thread(*steps):
@@ -137,8 +144,8 @@ class TestWhatIsUnread:
 
     def test_a_paper_s_abstract_page_is_not_the_paper(self):
         """arXiv's two addresses share one key, and one is a page long."""
-        abstract = fetch_url._page("https://arxiv.org/abs/2401.00001", "a" * 900, False, 0)
-        paper = fetch_url._page("https://arxiv.org/pdf/2401.00001", "p" * 40_000, False, 0)
+        abstract = _page("https://arxiv.org/abs/2401.00001", "a" * 900)
+        paper = _page("https://arxiv.org/pdf/2401.00001", "p" * 40_000)
         (document,) = unread_pages.part_read(
             _thread(("fetch_url", abstract), ("fetch_url", paper)))
         assert document.url.endswith("pdf/2401.00001")
@@ -183,7 +190,7 @@ class TestTheWords:
         assert "{documents}" not in said
 
     def test_a_long_document_s_offsets_are_named_by_where_they_end(self):
-        page = fetch_url._page(LONG, "x" * 200_000, False, 0)
+        page = _page(LONG, "x" * 200_000)
         said = unread_pages.ask_text(unread_pages.part_read(_thread(("fetch_url", page))))
         (line,) = [each for each in said.splitlines() if each.startswith("- ")]
         first = ", ".join(str(n * PAGE) for n in range(1, unread_pages.OFFSETS_NAMED + 1))

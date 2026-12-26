@@ -128,7 +128,7 @@ def signed_in(monkeypatch):
                     "is_v1_compatible": False,
                     "supports_stream_usage": True}})
     monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-        signed_in=True, plan_usage=True, registered=True, expires_at=None))
+        signed_in=True, plan_usage=True, registered=True))
     monkeypatch.setattr(client, "_ineligible_explained", False)
 
 
@@ -481,8 +481,7 @@ class TestTheErrorTable:
     def test_a_sign_in_without_the_plan_sends_nothing(self, monkeypatch):
         """CG6: the sign-in was kept, the plan was not shared."""
         monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-            signed_in=True, plan_usage=False, registered=True,
-            expires_at=None))
+            signed_in=True, plan_usage=False, registered=True))
         plan = Plan(answer())
         with pytest.raises(ChatGPTNotEligible,
                            match="chatgpt.tokens.use.direct"):

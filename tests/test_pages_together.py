@@ -91,7 +91,10 @@ class TestTheSetting:
         assert "offset" in offered["fetch_url"]["input_schema"]["properties"]
         page = fetch_url.MAX_CONTENT_CHARS
         assert f"`fetch_url` gives a document in pages of {page:,} characters" in WORDS
-        first = fetch_url._page("https://example.com/a", "x" * 48_000, False, 0)
+        first = fetch_url._held_page(
+            fetch_url._Held(url="https://example.com/a", text="x" * 48_000,
+                            start=0, total=48_000, more=False,
+                            read_limit=fetch_url.MAX_CONTENT_BYTES), 0)
         assert "`chars_available`" in WORDS and first["chars_available"] == 48_000
         *others, last = range(page, 48_000, page)
         assert ("a document of 48,000 characters that is the offsets "

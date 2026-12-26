@@ -816,15 +816,7 @@ def _type_ok(value, expected) -> bool:
     expecteds = expected if isinstance(expected, tuple) else (expected,)
     if isinstance(value, bool):
         return bool in expecteds
-    ok = False
-    for e in expecteds:
-        if e is bool:
-            continue          # a non-bool value can never match bool
-        if e is int:
-            ok = ok or isinstance(value, int)
-        else:
-            ok = ok or isinstance(value, e)
-    return ok
+    return any(e is not bool and isinstance(value, e) for e in expecteds)
 
 
 def _validate_settings(data, source: str) -> None:
@@ -932,9 +924,6 @@ def _validate_settings(data, source: str) -> None:
         block = data.get(section)
         if block is None:
             continue
-        if not isinstance(block, dict):
-            raise ValueError(
-                f"settings.json at {source}: {section!r} must be an object")
         for key, value in block.items():
             if section == "research" and key == "granted_tools":
                 # §25 R12: rejected BY NAME, not as an unknown key. The
@@ -1003,6 +992,12 @@ _COMPACTION_DEFAULTS = {
 }
 
 
+def _compaction_defaults() -> dict:
+    cfg = config_schema.current()
+    return {key: getattr(cfg, field)
+            for key, field in _COMPACTION_DEFAULTS.items()}
+
+
 def shipped_defaults() -> dict:
     """Every nested knob at the value it takes when no settings.json
     speaks. `{section: {key: default}}`, sections only -- the top-level
@@ -1019,10 +1014,8 @@ def shipped_defaults() -> dict:
     resolved at call time, which is why this can sit beside the compaction
     map it also reads.
     """
-    cfg = config_schema.current()
     return {
-        "compaction": {key: getattr(cfg, field)
-                       for key, field in _COMPACTION_DEFAULTS.items()},
+        "compaction": _compaction_defaults(),
         "confidence": _confidence_defaults(),
         "source_scoring": _source_scoring_defaults(),
     }
@@ -1145,7 +1138,7 @@ def _compaction_merge(overrides: Optional[dict] = None) -> tuple[dict, dict]:
     answers "did anything override this", which absence can express, and
     this one answers "where did this number come from", which it cannot.
     """
-    values = shipped_defaults()["compaction"]
+    values = _compaction_defaults()
     sources = dict.fromkeys(values, "config.yaml")
 
     tiers = settings_sources()
@@ -2024,8 +2017,7 @@ def _apply_grounding_weights(values, supplied, warn):
                     "-- expected one of %s. Ignored for this run.",
                     status, ", ".join(sorted(GROUNDING_STATUSES)))
             continue
-        if isinstance(weight, NUMBER_TYPES) and not isinstance(weight, bool) \
-                and 0.0 <= weight <= 1.0:
+        if _UNIT[1](weight):
             merged[status] = weight
         elif warn:
             logger.warning(
@@ -2061,8 +2053,7 @@ def _apply_tier_thresholds(values, supplied, warn):
                     "expected one of %s. Ignored for this run.",
                     name, ", ".join(merged))
             continue
-        if isinstance(value, NUMBER_TYPES) and not isinstance(value, bool) \
-                and 0.0 <= value <= 1.0:
+        if _UNIT[1](value):
             merged[name] = value
         elif warn:
             logger.warning(
@@ -2126,9 +2117,7 @@ def effective_source_scoring(warn: bool = False) -> dict:
     if isinstance(overrides, dict):
         kept = {}
         for host, score in overrides.items():
-            if isinstance(host, str) and host and \
-                    isinstance(score, NUMBER_TYPES) and \
-                    not isinstance(score, bool) and 0.0 <= score <= 1.0:
+            if isinstance(host, str) and host and _UNIT[1](score):
                 kept[host.lower().lstrip(".")] = float(score)
             elif warn:
                 logger.warning(

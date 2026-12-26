@@ -155,7 +155,7 @@ def run(params: dict) -> dict:
                      if parsed.point is not None else 0)
             result = expr.series(var, point, parsed.order).removeO()
 
-        elif op == "solve":
+        else:  # op == "solve"
             if parsed.equations:
                 extra = [safe_parse(e, symbols=syms, rewritten=rewritten)
                          for e in parsed.equations]
@@ -166,9 +166,6 @@ def run(params: dict) -> dict:
                 result = sympy.solve(all_exprs, symbols_found)
             else:
                 result = sympy.solve(expr, var)
-
-        else:
-            return {"error": f"Unknown operation: {op}"}
 
     except MathParseError as e:
         return {"error": str(e)}

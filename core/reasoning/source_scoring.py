@@ -39,7 +39,6 @@ from __future__ import annotations
 import functools
 import hashlib
 import html
-import logging
 import math
 import re
 
@@ -47,8 +46,6 @@ import config
 from core.reasoning import workspace_evidence
 from core.reasoning.payload_validation import finite_number
 from safety.policy_enforcement import redact_output_text
-
-logger = logging.getLogger(__name__)
 
 # Country-code second-level registries that gate registration the way the
 # bare TLDs do -- `gov.uk`, `ac.uk`, `edu.au`, `mil.br`. DERIVED rather
@@ -497,14 +494,13 @@ def split_sentences(text: str) -> list:
 
 
 def chunk_text(text: str, window_chars: int = WINDOW_CHARS,
-               max_windows: int | None = MAX_WINDOWS,
-               overlap: int = WINDOW_OVERLAP_SENTENCES) -> list:
+               max_windows: int | None = MAX_WINDOWS) -> list:
     """`text` as overlapping windows of about `window_chars`, the first
     `max_windows` of them, or all of them for None.
 
-    Sentences are packed greedily and windows overlap by `overlap`
-    sentences, so a claim stated across a boundary still lands whole
-    inside some window. A single sentence longer than the budget is hard
+    Sentences are packed greedily and windows overlap by
+    WINDOW_OVERLAP_SENTENCES, so a claim stated across a boundary still lands
+    whole inside some window. A single sentence longer than the budget is hard
     split rather than emitted oversized -- one 4000-character
     "sentence" (an unpunctuated navigation blob, which raw HTML produces
     constantly) would otherwise become one diluted window and crowd out
@@ -521,8 +517,6 @@ def chunk_text(text: str, window_chars: int = WINDOW_CHARS,
             sentence = sentence[window_chars:]
         if sentence:
             sentences.append(sentence)
-    if not sentences:
-        return []
 
     windows = []
     start = 0
@@ -540,7 +534,7 @@ def chunk_text(text: str, window_chars: int = WINDOW_CHARS,
             break
         # At least one sentence forward, so an overlap wider than the
         # window cannot stall the loop.
-        start = max(start + 1, end - overlap)
+        start = max(start + 1, end - WINDOW_OVERLAP_SENTENCES)
     return windows
 
 

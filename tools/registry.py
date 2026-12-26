@@ -555,6 +555,15 @@ class ToolRegistry:
         spec = self._tools.get(tool_name)
         return spec.rationale_param if spec is not None else None
 
+    @staticmethod
+    def _string_param(key: Optional[str], params: dict) -> Optional[str]:
+        if not key or not isinstance(params, dict):
+            return None
+        value = params.get(key)
+        if not isinstance(value, str) or not value.strip():
+            return None
+        return value.strip()
+
     def rationale_for(self, tool_name: str, params: dict):
         """The agent's stated reason for THIS call, or None.
 
@@ -568,13 +577,7 @@ class ToolRegistry:
         it is -- the prompt says so rather than showing a blank space
         where a reason should be.
         """
-        key = self.rationale_param(tool_name)
-        if not key or not isinstance(params, dict):
-            return None
-        value = params.get(key)
-        if not isinstance(value, str) or not value.strip():
-            return None
-        return value.strip()
+        return self._string_param(self.rationale_param(tool_name), params)
 
     def headline_param(self, tool_name: str) -> Optional[str]:
         """Which param is the SUBJECT of this tool's approval question,
@@ -609,13 +612,7 @@ class ToolRegistry:
         `rationale_for`'s reason: a key supplied with nothing in it is
         the omission it looks like.
         """
-        key = self.headline_param(tool_name)
-        if not key or not isinstance(params, dict):
-            return None
-        value = params.get(key)
-        if not isinstance(value, str) or not value.strip():
-            return None
-        return value.strip()
+        return self._string_param(self.headline_param(tool_name), params)
 
     def call_digest(self, tool_name: str, params) -> str:
         """The transcript's one-line summary of a tool call.
@@ -815,14 +812,6 @@ class ToolRegistry:
             logger.warning("request_payload for %r failed", tool_name,
                            exc_info=True)
             return {}
-
-    def approval_notice(
-        self, tool_name: str, params: dict,
-        context: Optional["ToolContext"] = None,
-        memory=None,
-    ) -> Optional[str]:
-        """The public text only, for callers that just display a notice."""
-        return self.approval_prompt(tool_name, params, context, memory).text
 
     def approval_prompt(
         self, tool_name: str, params: dict,

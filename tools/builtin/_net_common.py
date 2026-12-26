@@ -550,9 +550,6 @@ class Ledger:
 
     # -- reading ---------------------------------------------------------
 
-    def now(self) -> float:
-        return self._clock()
-
     def path(self) -> str:
         """Resolved at CALL time, so a redirected HOME is honoured."""
         return self._path or os.path.join(
@@ -619,13 +616,6 @@ class Ledger:
                 self._pending = {key: value
                                  for key, value in self._pending.items()
                                  if key[1] > edge}
-
-    def cancel(self) -> None:
-        """Stop a scheduled flush. For tests, which replace the ledger."""
-        with self._lock:
-            if self._timer is not None:
-                self._timer.cancel()
-                self._timer = None
 
     # -- the file --------------------------------------------------------
 
@@ -728,16 +718,11 @@ class Ledger:
 LEDGER = Ledger()
 
 
-def _ledger() -> Ledger:
-    """The CURRENT ledger, looked up at call time so a test's swap is seen."""
-    return LEDGER
-
-
 @atexit.register
 def _flush_at_exit() -> None:
     """The last minute's counts, written as the process leaves (IO12)."""
     with contextlib.suppress(Exception):
-        _ledger().flush()
+        LEDGER.flush()
 
 
 class Meter:
@@ -779,7 +764,7 @@ class Meter:
         if not ceiling:
             return MeterState(self.name, self.label, 0, 0, 0, window,
                               None, None), []
-        ledger = _ledger()
+        ledger = LEDGER
         buckets = ledger.usage(self.name)
         used = sum(nbytes for _, nbytes, _ in buckets)
         estimated = sum(part for _, _, part in buckets)
@@ -809,7 +794,7 @@ class Meter:
 
     def record(self, nbytes: int, estimated: bool = False) -> None:
         if nbytes > 0 and self.enabled():
-            _ledger().add(self.name, int(nbytes), estimated)
+            LEDGER.add(self.name, int(nbytes), estimated)
 
     def _refusal(self, state: MeterState, buckets: list, outgoing: int) -> str:
         ceiling, window = state.ceiling, describe_window(state.window_s)
@@ -845,16 +830,11 @@ class Meter:
 TOOLS = Meter("tools")
 PROVIDER = Meter("provider")
 MCP = Meter("mcp")
-_BY_NAME = {meter.name: meter for meter in (TOOLS, PROVIDER, MCP)}
-
-
-def meter(name: str) -> Meter:
-    return _BY_NAME[name]
 
 
 def states() -> list:
     """Every meter's state, in METERS order."""
-    return [_BY_NAME[name].state() for name in METERS]
+    return [meter.state() for meter in (TOOLS, PROVIDER, MCP)]
 
 
 # ---- Sizing an exchange ----------------------------------------------------
@@ -1225,7 +1205,7 @@ def network_report() -> list:
     if note:
         lines.append(f"Ledger: {note}.")
     else:
-        lines.append(f"Ledger: {_ledger().path()}, shared by every harness "
+        lines.append(f"Ledger: {LEDGER.path()}, shared by every harness "
                      "process and written at most once a minute.")
     lines.append(NOT_COUNTED)
     return lines

@@ -879,7 +879,6 @@ class Status:
     signed_in: bool
     plan_usage: bool
     registered: bool
-    expires_at: Optional[float]
     # §137: whose, and how many accounts this install keeps.
     email: str = ""
     saved: int = 0
@@ -894,7 +893,6 @@ def status() -> Status:
     return Status(signed_in=bool(session.get("refresh_token")),
                   plan_usage=bool(session.get("plan_usage")),
                   registered=bool(entry.get("client_id")),
-                  expires_at=session.get("expires_at"),
                   email=str(entry.get("email") or ""),
                   saved=len(data.get("accounts") or {}))
 

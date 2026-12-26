@@ -325,14 +325,14 @@ class Posture:
     # and edit do with a path that is inside the workspace as written and
     # outside it once its links are followed. Defaulted to the shipped value
     # for the classifier's reason; `_from_config` always supplies it.
-    file_link_escape: str = "ask"
+    file_link_escape: str = LINK_ESCAPE_ASK
     # ROADMAP_v3 §142 (LE4). Whether every file prompt about a path outside
     # the workspace carries the warning, link or not.
     file_outside_warning: bool = False
     # ROADMAP_v3 §143 (HK2). "ask" or "refuse": what write and edit do with
     # a file git runs on this machine (security/git_hooks.py). Defaulted to
     # the shipped value for the classifier's reason.
-    file_hook_write: str = "ask"
+    file_hook_write: str = HOOK_WRITE_ASK
     allow_host_backend: bool = False
     auto_approve_wsl_commands: bool = False
     allow_unisolated_host_commands: bool = False

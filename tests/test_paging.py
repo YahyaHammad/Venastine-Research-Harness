@@ -405,9 +405,16 @@ class TestTheByteCapEdgeIsHonest:
             "PG6 declined to raise this. Raising it weakens §31 H7 (#55), "
             "and the decision to do so is the owner's, not a batch's")
 
+    @staticmethod
+    def _page(url, body, more, offset):
+        return fetch_url._held_page(
+            fetch_url._Held(url=url, text=body, start=0, total=len(body),
+                            more=more, read_limit=fetch_url.MAX_CONTENT_BYTES),
+            offset)
+
     def test_the_last_reachable_page_says_the_rest_was_never_retrieved(self):
         body = _body(LENGTH)
-        result = fetch_url._page(URL, body, True, 2 * PAGE)
+        result = self._page(URL, body, True, 2 * PAGE)
 
         assert result["truncated"] is True
         assert "offset=" not in result["message"]
@@ -415,14 +422,14 @@ class TestTheByteCapEdgeIsHonest:
 
     def test_a_cut_body_still_pages_through_what_it_reached(self):
         body = _body(LENGTH)
-        assert fetch_url._page(URL, body, True, 0)["message"].count(f"offset={PAGE}") == 1
+        assert self._page(URL, body, True, 0)["message"].count(f"offset={PAGE}") == 1
 
     def test_truncated_is_true_at_the_edge_even_on_the_last_page(self):
         """`or more` -- the term whose deletion survived until a test moved
         the constants to reach it. At the last page `beyond` is False, so
         `more` is the only thing that can carry it."""
-        assert fetch_url._page(URL, "x" * 100, True, 0)["truncated"] is True
-        assert fetch_url._page(URL, "x" * 100, False, 0)["truncated"] is False
+        assert self._page(URL, "x" * 100, True, 0)["truncated"] is True
+        assert self._page(URL, "x" * 100, False, 0)["truncated"] is False
 
 
 # ===========================================================================
@@ -448,7 +455,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         assert corpus.add("fetch_url", self._page(0, "A")) == 1
         assert corpus.add("fetch_url", self._page(5000, "B")) == 1
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert len(held) == 10000
         assert held == "A" * 5000 + "B" * 5000
 
@@ -461,7 +468,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": "B" * 5001,
                                  "offset": 5000})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert held.startswith("A" * 5000)
         assert len(held) == 10001
 
@@ -474,7 +481,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
 
         assert corpus.add("fetch_url", self._page(5000, "B")) == 0
         assert corpus.add("fetch_url", self._page(0, "A")) == 0
-        assert len(corpus.text_for(URL)) == 10000
+        assert len(corpus.get(URL).text) == 10000
 
     def test_a_page_that_overlaps_contributes_only_its_tail(self):
         corpus = SourceCorpus()
@@ -483,7 +490,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": DOCUMENT[3000:8000],
                                  "offset": 3000, "truncated": True})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert len(held) == 8000
         assert held == DOCUMENT[:8000]
 
@@ -514,7 +521,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         for i in range(MAX_DOCUMENT_CHARS // 5000 + 2):
             corpus.add("fetch_url", self._page(i * 5000, chr(ord("A") + i % 26)))
 
-        assert len(corpus.text_for(URL)) == MAX_DOCUMENT_CHARS
+        assert len(corpus.get(URL).text) == MAX_DOCUMENT_CHARS
 
     def test_a_page_past_the_bound_reports_that_it_added_nothing(self):
         """The return value is what the stage's trace line counts. A page
@@ -524,7 +531,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         pages = MAX_DOCUMENT_CHARS // 5000
         for i in range(pages):
             corpus.add("fetch_url", self._page(i * 5000, chr(ord("A") + i % 26)))
-        assert len(corpus.text_for(URL)) == MAX_DOCUMENT_CHARS
+        assert len(corpus.get(URL).text) == MAX_DOCUMENT_CHARS
 
         assert corpus.add("fetch_url", self._page(pages * 5000, "Z")) == 0
 
@@ -534,7 +541,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
 
         assert corpus.add("fetch_url", {"url": URL, "offset": 5000,
                                         "content": "   \n  "}) == 0
-        assert corpus.text_for(URL) == "A" * 5000
+        assert corpus.get(URL).text == "A" * 5000
 
     def test_a_page_stored_without_its_predecessor_still_knows_where_it_sits(
             self):
@@ -552,7 +559,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", self._page(5000, "B"))
         corpus.add("fetch_url", self._page(10000, "C"))
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert held == "B" * 5000 + "C" * 5000
         assert corpus.get(URL).next_offset == 15000
 
@@ -575,7 +582,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
                                  "content": DOCUMENT[8000:13000],
                                  "truncated": True})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert len(held) == 8000, "the overlapping 2000 characters were doubled"
         assert held == DOCUMENT[5000:13000]
 
@@ -591,7 +598,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": "F" * 5000,
                                  "offset": 5000})
 
-        held = corpus.text_for(URL)
+        held = corpus.get(URL).text
         assert "s" not in held, "a page was appended to a snippet"
         assert held == "F" * 5000
 
@@ -601,7 +608,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": "G" * 4000})
         corpus.add("fetch_url", {"url": URL, "content": "H" * 6000})
 
-        assert corpus.text_for(URL) == "H" * 6000
+        assert corpus.get(URL).text == "H" * 6000
 
     def test_a_snippet_and_a_page_still_compete_on_length(self):
         """Different tools cannot continue one another -- a page 2 cannot be
@@ -613,7 +620,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "content": "F" * 5000,
                                  "offset": 0})
 
-        assert corpus.text_for(URL) == "F" * 5000
+        assert corpus.get(URL).text == "F" * 5000
 
     def test_the_held_text_is_what_a_grounding_pass_would_score(self):
         """The whole point, stated as the consumer sees it: a claim that
@@ -624,7 +631,7 @@ class TestTheCorpusHoldsWhatTheModelRead:
         corpus.add("fetch_url", {"url": URL, "offset": 10000,
                                  "content": "the melting point is 1085 C" + "z" * 100})
 
-        assert "1085" in corpus.text_for(URL)
+        assert "1085" in corpus.get(URL).text
 
 
 # ===========================================================================

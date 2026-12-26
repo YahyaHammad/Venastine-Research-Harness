@@ -83,8 +83,8 @@ def write_version(version, root=ROOT):
         updated, count = re.subn(pattern, lambda m, new=new: m[1] + new + m[2], text, flags=re.MULTILINE)
         if count != 1:
             raise ValueError(f"Expected exactly one version in {file}")
-        changes.append((path, text, updated))
-    for path, _text, updated in changes:
+        changes.append((path, updated))
+    for path, updated in changes:
         with path.open("w", encoding="utf-8", newline="") as handle:
             handle.write(updated)
 

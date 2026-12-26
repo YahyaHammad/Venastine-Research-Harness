@@ -410,17 +410,6 @@ def child_threads(parent_thread_id: UUID) -> list[dict]:
         ]
 
 
-def get_thread_extra(thread_id: UUID) -> dict[str, Any]:
-    """Copy of the thread's extra_data JSON column (goal mode §18, todo
-    list §23). Raises ValueError for an unknown thread, same contract as
-    the other accessors."""
-    with Session(engine) as session:
-        thread = session.get(ConversationThread, thread_id)
-        if thread is None:
-            raise ValueError(f"No conversation thread found with id {thread_id}")
-        return dict(thread.extra_data or {})
-
-
 def update_thread_extra(thread_id: UUID, key: str, value: Any) -> None:
     """Set one key of the thread's extra_data; value=None deletes it.
     Reassigns a fresh dict rather than mutating in place so SQLModel sees
@@ -443,7 +432,6 @@ def save_message(
     thread_id: UUID,
     role: str,
     content: Any,
-    name: Optional[str] = None,
     tool_call_id: Optional[str] = None,
     thinking: Optional[dict] = None,
     harness: Optional[dict] = None,
@@ -464,7 +452,6 @@ def save_message(
             thread_id=thread_id,
             role=role,
             content=json.dumps(content),
-            name=name,
             tool_call_id=tool_call_id,
             # Encoded separately from `content` and stored as NULL when
             # absent, so "this turn did no reasoning" costs no bytes and
@@ -630,6 +617,17 @@ def _first_user_messages(session, thread_ids: list[UUID]) -> dict[UUID, str]:
     return out
 
 
+def _decode_json_dict(raw, required_key: str):
+    """Parse a JSON dict column carrying *required_key*, or None if unusable."""
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) and value.get(required_key) else None
+
+
 def _decode_thinking(raw):
     """A stored thinking record, or None for anything unusable.
 
@@ -638,26 +636,14 @@ def _decode_thinking(raw):
     model that wrote them, and a row whose JSON cannot be parsed must cost
     that convenience rather than the ability to resume the thread at all.
     """
-    if not raw:
-        return None
-    try:
-        value = json.loads(raw)
-    except (TypeError, ValueError):
-        return None
-    return value if isinstance(value, dict) and value.get("blocks") else None
+    return _decode_json_dict(raw, "blocks")
 
 
 def _decode_harness(raw):
     """A stored harness record (ROADMAP_v3 §49, SS5), or None for anything
     unusable -- `_decode_thinking`'s rule for `_decode_thinking`'s reason: a
     mark that cannot be read costs the mark, never the thread."""
-    if not raw:
-        return None
-    try:
-        value = json.loads(raw)
-    except (TypeError, ValueError):
-        return None
-    return value if isinstance(value, dict) and value.get("kind") else None
+    return _decode_json_dict(raw, "kind")
 
 
 def starts_turn(row: dict) -> bool:
@@ -1119,12 +1105,6 @@ def mark_turn_failed(thread_id: UUID, error: str) -> bool:
     return True
 
 
-def _current_watermark(thread_id: UUID) -> Optional[UUID]:
-    """The live checkpoint's watermark, or None if never compacted."""
-    checkpoint = latest_checkpoint(thread_id)
-    return checkpoint["covers_up_to_message_id"] if checkpoint else None
-
-
 def advances(thread_id: UUID, current: Optional[UUID], proposed: UUID) -> bool:
     """Is `proposed` strictly later in this thread than `current`?
 
@@ -1215,9 +1195,10 @@ def save_checkpoint(
     """
     with Session(engine) as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        if not advances(thread_id, _current_watermark(thread_id),
-                        covers_up_to_message_id):
-            existing = latest_checkpoint(thread_id)
+        existing = latest_checkpoint(thread_id)
+        current = (existing["covers_up_to_message_id"]
+                   if existing is not None else None)
+        if not advances(thread_id, current, covers_up_to_message_id):
             logger.warning(
                 "Refused a compaction checkpoint for thread %s whose "
                 "watermark does not advance on the existing one; keeping "

@@ -31,9 +31,7 @@ to grade a sample is not told what the model thought.
 
 from __future__ import annotations
 
-import hashlib
 import json
-import logging
 import secrets
 import time
 from collections import Counter
@@ -47,8 +45,6 @@ from core.reasoning.payload_validation import PayloadShapeError
 from prompts import system_prompts
 from tools.context import ToolContext
 
-logger = logging.getLogger(__name__)
-
 #: How many answers a refusal or a line names before it says how many more.
 _NAMED = 6
 
@@ -61,8 +57,7 @@ def _line(text: str) -> PipelineEvent:
     return PipelineEvent(kind="trace_line", text=text)
 
 
-def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+_digest = study.question_digest
 
 
 def _some(keys) -> str:
@@ -98,7 +93,7 @@ def _models_of_run(record: dict | None) -> set | None:
     return {_name(model) for model in models if model} or None
 
 
-def _authors(st, state, case, arm, load) -> set | None:
+def _authors(state, case, arm, load) -> set | None:
     """Every model that wrote or shaped a cell's answer, or None when the
     record does not say. A branched run's earlier stages are its case's
     pipeline run's, so that run's models are its authors too."""
@@ -240,7 +235,7 @@ def run(st: study.Study, *, held_out: bool = False, activity=None, load=None,
             if answer is None:
                 gone.append(key)
                 continue
-            authors = _authors(st, state, case, arm, load)
+            authors = _authors(state, case, arm, load)
             if authors is None:
                 unknown.append(key)
                 continue

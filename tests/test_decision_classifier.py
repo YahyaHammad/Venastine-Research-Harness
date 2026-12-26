@@ -42,8 +42,12 @@ from tools.builtin import shell, shell_sessions
 from tools.builtin.shell import (
     _interactive_approval_check,
     _shell_approval_check,
-    _shell_approval_notice,
+    shell_approval_prompt,
 )
+
+
+def _shell_approval_notice(params, context=None):
+    return shell_approval_prompt(params, context).text
 
 KEY = "ts-test-key-not-real-0123"
 

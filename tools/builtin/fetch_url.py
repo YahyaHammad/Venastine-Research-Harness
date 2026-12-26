@@ -277,36 +277,38 @@ def _bounded_body(response, url: str) -> tuple:
     runs once, on the whole decoded text, above both the cache and the
     slice.
     """
-    declared = _kind_from_type(_content_type(response))
+    content_type = _content_type(response)
+    declared = _kind_from_type(content_type)
     if declared == "pdf":
+        pdf_limit = _limit_for("pdf")
         length = _header(response, "content-length")
-        if length.isdigit() and int(length) > _limit_for("pdf"):
-            raise _Refused(_too_large(url, int(length), _limit_for("pdf")))
+        if length.isdigit() and int(length) > pdf_limit:
+            raise _Refused(_too_large(url, int(length), pdf_limit))
     if declared == "binary":
-        raise _Refused(_binary(url, _content_type(response)))
+        raise _Refused(_binary(url, content_type))
+
+    def _classify(sample: bytes) -> tuple[str, int]:
+        sniffed = _sniff(sample, declared)
+        if sniffed == "binary":
+            raise _Refused(_binary(url, content_type))
+        return sniffed, _limit_for(sniffed)
+
     chunks, total, kind, limit = [], 0, None, MAX_CONTENT_BYTES
     for chunk in response.iter_bytes():
         chunks.append(chunk)
         total += len(chunk)
         if kind is None and (total >= 1024 or not chunk):
-            kind = _sniff(b"".join(chunks), declared)
-            if kind == "binary":
-                raise _Refused(_binary(url, _content_type(response)))
-            limit = _limit_for(kind)
+            kind, limit = _classify(b"".join(chunks))
         if kind is not None and total > limit:
             if kind == "pdf":
                 raise _Refused(_too_large(url, total, limit))
-            raw = b"".join(chunks)[:limit]
-            return kind, raw, True
+            return kind, b"".join(chunks)[:limit], True
     raw = b"".join(chunks)
     if kind is None:
         # A body shorter than the sniff window is typed here, after the
         # loop -- and must still meet its limit, which a short limit can
         # make shorter than the window (the test that moves the constants).
-        kind = _sniff(raw, declared)
-        if kind == "binary":
-            raise _Refused(_binary(url, _content_type(response)))
-        limit = _limit_for(kind)
+        kind, limit = _classify(raw)
         if len(raw) > limit:
             if kind == "pdf":
                 raise _Refused(_too_large(url, len(raw), limit))
@@ -337,8 +339,8 @@ def _keep_link(third: ThirdPartyText):
     """The link filter `_page_text` applies: a URL this tool would refuse,
     or one too long for it to accept, is not offered as a route (A58)."""
     def keep(url: str) -> Optional[str]:
-        kept, withheld = third.url(url)
-        if kept is None or withheld:
+        kept, _ = third.url(url)
+        if kept is None:
             return None
         if is_url_permitted(kept, resolve=False):
             return None
@@ -406,16 +408,6 @@ def _held_pdf(url: str, raw: bytes, start: int):
 
 # ---- One page of a held document -------------------------------------------
 
-def _page(url: str, body: str, more: bool, offset: int) -> dict:
-    """One page of a whole held body, plus how to reach the next (§51).
-
-    The shape every caller before batch 240 used, kept for them: it is a
-    held document whose window is the whole body.
-    """
-    return _held_page(_Held(url=url, text=body, start=0, total=len(body),
-                            more=more, read_limit=MAX_CONTENT_BYTES), offset)
-
-
 def _held_page(held: _Held, offset: int, changed: bool = False) -> dict:
     """One page of a held document, plus how to reach the next (§51, PG1/PG4).
 
@@ -456,9 +448,10 @@ def _held_page(held: _Held, offset: int, changed: bool = False) -> dict:
         result["pages"] = held.pages
     cited = _page_text.markers_in(chunk)
     if cited:
-        listed = [n for n in cited if n in held.links][:LINKS_PER_PAGE]
+        present = [n for n in cited if n in held.links]
+        listed = present[:LINKS_PER_PAGE]
         result["links"] = {f"L{n}": held.links[n] for n in listed}
-        omitted = len([n for n in cited if n in held.links]) - len(listed)
+        omitted = len(present) - len(listed)
         if omitted:
             result["links_omitted"] = omitted
 

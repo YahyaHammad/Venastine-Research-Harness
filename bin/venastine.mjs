@@ -117,7 +117,7 @@ function readPackageVersion() {
  */
 function pythonCandidates() {
   if (process.env.VENASTINE_PYTHON) {
-    return [{ cmd: process.env.VENASTINE_PYTHON, args: [], explicit: true }];
+    return [{ cmd: process.env.VENASTINE_PYTHON, args: [] }];
   }
   if (process.platform === 'win32') {
     // `py -3` is the launcher's newest install; the explicit ones are the

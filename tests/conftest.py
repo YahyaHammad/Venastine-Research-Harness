@@ -2069,11 +2069,6 @@ class FakeStorage:
             for tid in kids
         ]
 
-    def get_thread_extra(self, thread_id):
-        if thread_id not in self._threads:
-            raise ValueError(f"No conversation thread found with id {thread_id}")
-        return dict(self._thread_extra.get(thread_id, {}))
-
     def update_thread_extra(self, thread_id, key, value):
         if thread_id not in self._threads:
             raise ValueError(f"No conversation thread found with id {thread_id}")
@@ -2124,7 +2119,7 @@ class FakeStorage:
         this method and is the fake's documented simplification."""
         return self._first_user_message(thread_id)
 
-    def save_message(self, thread_id, role, content, name=None,
+    def save_message(self, thread_id, role, content,
                      tool_call_id=None, thinking=None, harness=None,
                      images=None):
         # Stores content exactly as given -- production's save_message
@@ -2135,12 +2130,12 @@ class FakeStorage:
         # for real -- that part isn't just a serialization round trip,
         # it's role-specific shape-building that has to match production.
         from datetime import datetime
-        self.saved_messages.append((thread_id, role, content, name, tool_call_id))
+        self.saved_messages.append((thread_id, role, content, None, tool_call_id))
         self._messages_by_thread.setdefault(thread_id, []).append({
             "id": uuid4(),
             "role": role,
             "content": content,
-            "name": name,
+            "name": None,
             "tool_call_id": tool_call_id,
             "pinned": False,
             # §44. Held as the DICT, where production holds the JSON text

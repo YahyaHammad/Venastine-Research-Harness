@@ -616,7 +616,7 @@ class TestWhatTheChildInherits:
         with usage_view.counting(ledger):
             result = _spawn()
         assert result["kind"] == ss.KIND_SUBAGENT
-        assert ledger.calls == 0
+        assert ledger.snapshot()[0] == {}
         release.set()
         assert _until(child.returned.is_set)
         sections, _runs = ledger.snapshot()
@@ -840,7 +840,7 @@ class TestTheCliWakesWithTheAnswer:
 def _row(**overrides):
     fields = dict(id="a1", kind=ss.KIND_SUBAGENT, command="do it",
                   rationale="", pattern=None, owner_thread=PARENT,
-                  owner_agent=None, owner_depth=0, owner_span_id=None,
+                  owner_depth=0, owner_span_id=None,
                   call_id="c1", state=ss.RUNNING, started_wall=0.0,
                   timeout_s=3600, match_count=0, output_chars=0, ran_on="",
                   tier="", return_code=None, agent="worker",

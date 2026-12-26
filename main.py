@@ -1454,7 +1454,6 @@ class _StdinReader:
 
     def __init__(self):
         import queue
-        import threading
         self._lines = queue.Queue()
         self._thread = None
         self._eof = threading.Event()
@@ -1507,7 +1506,6 @@ class _StdinReader:
         if self._released:
             return
         if self._thread is None:
-            import threading
             self._thread = threading.Thread(target=self._pump, daemon=True)
             self._thread.start()
 
@@ -2479,7 +2477,7 @@ def run_secrets_command(args) -> int:
             return 1
         print(f"Saved {name}.")
         # SS58's reuse offer, in the CLI's own idiom.
-        twin = _secret_twin_name(name)
+        twin = secrets.twin_name(name)
         if twin:
             answer = _ask(f"Also save the same value as {twin}? [y/N]: ")
             if answer.strip().lower().startswith("y"):
@@ -2493,20 +2491,6 @@ def run_secrets_command(args) -> int:
 
     print("Usage: --secrets status | list | set <name> | delete <name>")
     return 2
-
-
-def _secret_twin_name(name: str):
-    """`ssh.<host>.login` <-> `ssh.<host>.sudo` (SS58).
-
-    Mirrors `tui/app.py`'s `_secret_twin` rather than importing it: main.py
-    does not import the TUI module at all, and doing so to share nine lines
-    would pull Textual into every CLI run. `tests/test_secrets.py` holds
-    the two against each other, so drift is a failure rather than a hole.
-    """
-    for left, right in (("login", "sudo"), ("sudo", "login")):
-        if name.endswith("." + left):
-            return name[: -len(left)] + right
-    return None
 
 
 _SSH_USAGE = "Usage: --ssh list | use NAME | add | edit NAME | delete NAME"
@@ -2954,7 +2938,6 @@ class _SshPrompts:
                 self._fields["host_key"] = ""
                 print("  The pin is removed when you save.")
                 return
-            line = None
             if how == "fetch":
                 line = self._fetch(host, port, user, where)
             elif how == "copy":
@@ -3214,9 +3197,8 @@ def run_init_command(args, provider_name: str, model: str) -> int:
     there is no consent route, so `confirm` stays None and the generator
     reports what it WOULD write without writing it (I5/V6).
     """
-    from core import interaction
     from project_init import doc_sets
-    from project_init.generator import InitError, generate
+    from project_init.generator import InitError, channel_callbacks, generate
 
     kind = None
     if args.research_project and args.software_project:
@@ -3247,28 +3229,17 @@ def run_init_command(args, provider_name: str, model: str) -> int:
     # away mid-decision and came back, and there is nothing it would keep
     # moving in the meantime.
     channel = build_attended_provider(timeout=None) if interactive else None
-
-    def _confirm(summary: str) -> bool:
-        return interaction.ask(channel, interaction.Request(
-            kind=interaction.CONFIRM,
-            payload={"title": "Write these files?", "body": summary,
-                     "confirm_label": "Write"}))
-
-    def _choose_kind(proposal, reason, blank):
-        return interaction.ask(channel, interaction.Request(
-            kind=interaction.CHOICE,
-            payload={"options": list(doc_sets.PROJECT_KINDS),
-                     "proposal": proposal, "reason": reason,
-                     "blank": blank}))
+    confirm_cb, choose_cb = (channel_callbacks(channel) if interactive
+                             else (None, None))
 
     try:
         notice = generate(
             model=model,
             provider_name=provider_name,
             kind=kind,
-            confirm=_confirm if interactive else None,
+            confirm=confirm_cb,
             notify=print,
-            choose_kind=_choose_kind if interactive else None,
+            choose_kind=choose_cb,
             scaffold_docs=scaffold_docs,
             scaffold_config=args.project_config,
         )
@@ -4444,24 +4415,6 @@ def _confirm_user_level_servers(configs: dict) -> dict:
     return approved
 
 
-def _ensure_user_mcp_config():
-    """Create the user-level mcp.json when there isn't one. Owner request.
-
-    Returns the path it created, or None. The file is EMPTY -- no example
-    server, no commented-out entry -- because mcp.json is JSON and cannot
-    carry a comment, and a disabled example in a file whose whole purpose
-    is naming a local command to execute is a worse kind of help.
-
-    Here rather than inside setup_mcp() so the created path can become a
-    startup notice: setup_mcp returns the client, and its one except
-    clause reports "setup failed, continuing without MCP", which a file
-    that could not be created is not.
-    """
-    from mcp_client import config as mcp_config
-
-    return mcp_config.ensure_user_config()
-
-
 def setup_mcp(project_path: str):
     """Discover, confirm, connect and register MCP servers (§17).
 
@@ -4714,8 +4667,6 @@ def _check_doctor_args(parser, args) -> None:
         (args.sweep_constants is not None, "--sweep-constants"),
         (bool(args.model_table), "--model-table"),
         (bool(args.study), "--study"),
-        (bool(args.held_out), "--held-out"),
-        (args.sample is not None, "--sample"),
     )
     for present, label in incompatible:
         if present:
@@ -4991,8 +4942,7 @@ def _check_mode_args(parser, args) -> None:
         # §16 ships the chat shell; research mode's coarse progress view
         # is driven from inside the TUI, not from a launch flag.
         parser.error("--tui does not take --mode research; use /research inside the TUI.")
-    if (args.mode == "research" and not args.tui and not args.query
-            and args.resume is None):
+    if args.mode == "research" and not args.query and args.resume is None:
         parser.error("--mode research requires a positional query argument "
                      "(or --resume, to pick up a run that stopped).")
     if args.tui and args.query:
@@ -5081,13 +5031,11 @@ def main(argv=None) -> int:
         parser.error("Research run inspection takes stored run IDs and runs by itself.")
     if not args.doctor:
         _check_mode_args(parser, args)
-
-    # Below parse_args for #101's other half: this creates the log
-    # DIRECTORY, so --help left one behind too. Nothing above logs
-    # anything -- argparse reports its own errors on stderr and exits.
-    # ROADMAP_v3 §109 (LC5): `--doctor` writes nothing to disk, log directory
-    # included.
-    if not args.doctor:
+        # Below parse_args for #101's other half: this creates the log
+        # DIRECTORY, so --help left one behind too. Nothing above logs
+        # anything -- argparse reports its own errors on stderr and exits.
+        # ROADMAP_v3 §109 (LC5): `--doctor` writes nothing to disk, log directory
+        # included.
         configure_logging()
 
     # A workspace overlapping the harness's own tree -- or the user-tier
@@ -5321,11 +5269,9 @@ def main(argv=None) -> int:
     if not (args.memories or args.forget or args.secrets or args.ssh):
         import credentials
         store_lines = credentials.prepare_store(ask=_store_passphrase_ask())
-    if not (args.memories or args.forget or args.secrets or args.ssh
-            or args.tui):
-        import credentials
-        for warning in credentials.provider_startup_issues(provider):
-            print(f"[warning] {ansi.for_display(warning)}")
+        if not args.tui:
+            for warning in credentials.provider_startup_issues(provider):
+                print(f"[warning] {ansi.for_display(warning)}")
 
     # §21b M15. AFTER load_project_config, because scoping needs the
     # resolved project path -- and before any MCP setup, since neither
@@ -5385,25 +5331,15 @@ def main(argv=None) -> int:
     # were made first, and one may say a key is not available.
     startup_notices = list(store_lines)
 
-    # ROADMAP_v3 §141 (CP7). Every launch names its preset, and a custom
-    # one the preset it came from and the keys that moved. Here, on the
-    # channel both shells write, so the TUI does not erase it. Not in a
-    # shared deployment, where nobody can pass a flag or edit the file.
+    # ROADMAP_v3 §141 (CP7) & §149 (ST8, ST9, ST14). Every launch names its
+    # preset, imports retired `ssh_*` keys if needed, and names the active SSH
+    # target while the backend is on. Not in a shared deployment, where nobody
+    # can pass a flag or edit the image's config.yaml.
     if not hosted.is_shared():
         preset_line = presets.launch_line()
         logger.info("%s", preset_line)
         startup_notices.append(preset_line)
-
-    # ROADMAP_v3 §149 (ST9, ST14). The retired `ssh_*` keys become a saved
-    # target the first launch they name a host while none is saved, and are
-    # cleared; after that, a launch that finds one set says it is not read.
-    # On this channel for the preset line's reason, and not in a shared
-    # deployment either, whose config.yaml is the image's.
-    if not hosted.is_shared():
         startup_notices.extend(_import_retired_ssh_keys())
-        # ST8. While the backend is on, every launch says which target SSH
-        # commands go to: AFTER the import, so an imported target is the
-        # one named, and on this channel for the preset line's reason.
         ssh_line = _ssh_target_line()
         if ssh_line:
             logger.info("%s", ssh_line)
@@ -5414,7 +5350,8 @@ def main(argv=None) -> int:
     # is real, so an edit goes into a file the harness never reads. Owner
     # request: create the real one, empty, and name it. The skeleton is
     # §24's own render_mcp(), not a second copy of it.
-    created = _ensure_user_mcp_config()
+    from mcp_client import config as mcp_config
+    created = mcp_config.ensure_user_config()
     # §79 (batch 168): not in a shared deployment, where the file is in a
     # session directory deleted with the tab and no tool there can edit it
     # -- the notice only printed a temporary path at every visitor.

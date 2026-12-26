@@ -843,14 +843,16 @@ class TestThePipelineToolLine:
             "belongs to the report")
         assert label < report
 
-    def test_a_pipeline_tool_line_renders_with_the_tool_style(self):
+    def test_a_pipeline_tool_line_renders_with_the_tool_style(self, monkeypatch):
         """The alias is the whole point of the dedicated branch: the
         else-branch styles by the role's own name, and `pipeline_tool`
         has no palette entry of its own -- without the branch the line
         would go out unstyled. A marker palette makes the difference
         visible outside a running app."""
+        import tui.widgets as widgets_mod
         transcript, written = _recording_objects()
-        transcript._styles = lambda: {"tool": "bold cyan"}
+        monkeypatch.setattr(
+            widgets_mod, "_styles_for", lambda _w: {"tool": "bold cyan"})
 
         transcript.write_role("pipeline_tool", "  ▸ web_search  q")
 

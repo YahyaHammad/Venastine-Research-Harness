@@ -179,7 +179,7 @@ class ReachabilityGate:
         return self._allowed
 
 
-def unlock_config(write: bool = True) -> list:
+def unlock_config() -> list:
     """Turn on what single-user mode offers, in `config.yaml` itself.
 
     Returns the names that changed. Each goes through `config_edit.propose`,
@@ -195,7 +195,6 @@ def unlock_config(write: bool = True) -> list:
         if config_edit.file_value(name) is True:
             continue
         proposal = config_edit.propose(name, True)
-        if write:
-            config_edit.commit(proposal)
+        config_edit.commit(proposal)
         changed.append(name)
     return changed

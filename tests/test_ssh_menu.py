@@ -985,7 +985,6 @@ class TestTheTargetIsNamed:
         monkeypatch.setattr(config, "SSH_BINARY", "/usr/bin/ssh")
         set_posture(monkeypatch, allow_ssh_backend=True)
         probe = sandbox.SshProbe(f"{USER}@{HOST}", binary="/usr/bin/ssh",
-                                 version="OpenSSH_9.5",
                                  remote="Linux bash timeout",
                                  known_hosts="/run/venastine-kh")
         monkeypatch.setattr(sandbox, "_ssh_probe", probe)
@@ -993,8 +992,8 @@ class TestTheTargetIsNamed:
     def test_the_approval_names_it(self, ssh_on):
         from tools.builtin import shell
 
-        notice = shell._shell_approval_notice({"command": "ls",
-                                               "backend": "ssh"})
+        notice = shell.shell_approval_prompt({"command": "ls",
+                                              "backend": "ssh"}).text
         assert f"on box ({USER}@{HOST}) over SSH" in notice
 
     def test_the_result_names_it(self, ssh_on, monkeypatch, tmp_path):

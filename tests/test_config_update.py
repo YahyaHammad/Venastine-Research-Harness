@@ -441,14 +441,14 @@ class TestAValueTheNewVersionWillNotTake:
         is a lie about the schema, and it hides the honest failure, the
         write, behind a wall of wrong ones."""
         import tempfile
-        real = tempfile.NamedTemporaryFile
+        real = tempfile.mkstemp
 
         def refuse_the_install_directory(*args, **kwargs):
-            if kwargs.get("dir"):
+            if kwargs.get("dir") and kwargs.get("suffix") == ".proposed.yaml":
                 raise OSError(13, "Permission denied")
             return real(*args, **kwargs)
 
-        monkeypatch.setattr(tempfile, "NamedTemporaryFile",
+        monkeypatch.setattr(tempfile, "mkstemp",
                             refuse_the_install_directory)
         report, _ = self._updated(install, {"max_tokens": 31337})
         assert not report.dropped

@@ -25,6 +25,19 @@ other name.
 | **`plugin_store.on_disk()` flags NTFS junctions/reparse surrogates, opens with `O_NOFOLLOW`, and verifies `fstat` inode parity** | `test_on_disk_flags_ntfs_junction_as_link`, `test_on_disk_flags_junction_root_as_link`, `test_on_disk_uses_o_nofollow_and_reports_eloop_as_link`, `test_on_disk_flags_inode_swap_between_lstat_and_open`, `test_on_disk_flags_reparse_surrogate_on_any_platform` | PN50. A fake `os.open` or `os.lstat` in a test that mocks `on_disk()`'s I/O must accept `O_NOFOLLOW` and preserve `(st_dev, st_ino)` across `lstat` and `fstat`. |
 | **`plugin_scan.py` flags `providers.db`, `secrets.json`, and `chatgpt_auth.json` as high-severity credential targets** | `test_code_reading_venastine_secret_files_is_high`, `test_skill_naming_or_exfiltrating_venastine_secret_files_is_high` | PN51. Added to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS` alongside `providers.json` and `.env`. |
 
+## Every route is named, and any other is refused (`docs/devlog/YahyaHammad/harness-cleanup.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`run_sandboxed` or `start_sandboxed` stops refusing a route it has no branch for** | `test_a_route_without_a_branch_is_refused` | Keep the refusal at the end of both, and give a new route a branch of its own |
+| **15434 tests** | `test_the_documented_count_is_the_real_one` | One more in `test_session_backends.py` |
+
+## Reasoning and answer text in one OpenAI-compatible delta (#372)
+
+| Change | Test | Fix |
+|---|---|---|
+| Yield `content` before the reasoning in the same delta | `test_openai_compatible_reads_either_reasoning_field` | The live transcript splits one thought into two. Yield `thinking_delta` before `text_delta` for both field names. |
+
 ## A devlog entry for every pull request (`docs/devlog/YahyaHammad/devlog-per-pr.md`)
 
 | Change | Test | Fix |

@@ -212,7 +212,7 @@ class TestWaitingBetweenTurns:
         main.run_chat(None, "ANTHROPIC", "m")
 
         assert len(calls) == 2, "the prompt came back and took another turn"
-        assert manager.live_for(THREAD) == 0
+        assert not [r for r in manager.live_rows() if r.owner_thread == str(THREAD)]
         assert manager.row("s1").state == ss.KILLED
         assert "stopped 1 background session" in capsys.readouterr().out
 
@@ -285,7 +285,8 @@ class TestQuitting:
 
         asked = [p for p in reader.prompts if "still running" in p]
         assert len(asked) == 2, "declining must not exit"
-        assert manager.live_for(THREAD) == 1, "the session was left alone"
+        assert len([r for r in manager.live_rows()
+                    if r.owner_thread == str(THREAD)]) == 1, "the session was left alone"
 
     def test_with_nothing_running_quitting_asks_nothing(
             self, manager, cli_stdin, fake_storage, mocker):
@@ -312,7 +313,7 @@ class TestQuittingTheProcess:
 
         main._close_sessions()
 
-        assert manager.live_for(THREAD) == 0
+        assert not [r for r in manager.live_rows() if r.owner_thread == str(THREAD)]
         assert list(rows[0]) == [THREAD]
         assert swept.called
 

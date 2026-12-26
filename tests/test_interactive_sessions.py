@@ -1125,7 +1125,7 @@ class TestTheTwoCountsAreNotTheSameQuestion:
 
     def test_it_counts_toward_the_cap(self, manager):
         _open(manager)
-        assert manager.live_for("t1") == 1
+        assert len([r for r in manager.live_rows() if r.owner_thread == "t1"]) == 1
 
     def test_it_does_not_block_the_users_prompt(self, manager):
         _open(manager)
@@ -1198,7 +1198,7 @@ class TestItsEndIsHeldNotWokenFor:
         assert _until(lambda: manager.row(opened["session"]).state
                       not in ss.LIVE_STATES)
 
-        assert manager.take_wake("t1") is None
+        assert manager.wait_for_wake("t1", timeout=0) is None
         assert [e.session_id for e in manager.take_held("t1")] == [
             opened["session"]]
 
@@ -1209,7 +1209,7 @@ class TestItsEndIsHeldNotWokenFor:
         started = _background(manager)
         _process(interactive_starter).exit(0)
 
-        assert _until(lambda: manager.take_wake("t1") is not None
+        assert _until(lambda: manager.wait_for_wake("t1", timeout=0) is not None
                       or manager.row(started["session"]).state
                       not in ss.LIVE_STATES)
 

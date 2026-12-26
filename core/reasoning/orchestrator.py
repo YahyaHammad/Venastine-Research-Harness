@@ -2270,9 +2270,8 @@ def stream_deep_research_pipeline(
     # writers of related data is the bug shape §22 warns about by name.
     # A resumed run's earlier calls go to the FRONT of the shared list, so
     # its granted_calls.json is the whole run's trail, in order.
-    if authorization is not None:
-        authorization.granted_calls[:0] = run.granted_calls
-        run.granted_calls = authorization.granted_calls
+    authorization.granted_calls[:0] = run.granted_calls
+    run.granted_calls = authorization.granted_calls
 
     # ROADMAP §11: resolve critic provider/model once. When no critic is
     # configured these fall back to the main provider/model — no-op
@@ -2569,20 +2568,21 @@ def stream_deep_research_pipeline(
             yield from progress.checkpoint()
 
         # --- Pass 0: preliminary plan ---
-        if not done("Pass 0") and removed("Pass 0"):
-            # §115 (ME5): no plan, and the passes after are told so.
-            run.plan = {}
-            yield from _stage("Pass 0")
-            yield from progress.checkpoint(knockout.removed_line(knock, "Pass 0"),
-                                           done=mark("Pass 0"))
-        if not done("Pass 0") and not removed("Pass 0"):
-            run.plan = _parse_json_response((yield from _run_pass_with_json_retry("Pass 0", user_query, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 0"))))
-            if widened or trial == trial_arms.WITH_WIDER_QUERIES:
-                said = trial_arms.plan_said(run.plan)
-                run.log(f"Trial: {said}." if not widened
-                        else f"Pass 0: {said}.")
-            yield from progress.checkpoint(f"Pass 0: plan produced ({len(run.plan.get('key_entities_or_subjects', []))} key entities anticipated).", done=(kept := mark("Pass 0")))
-            keep(kept)
+        if not done("Pass 0"):
+            if removed("Pass 0"):
+                # §115 (ME5): no plan, and the passes after are told so.
+                run.plan = {}
+                yield from _stage("Pass 0")
+                yield from progress.checkpoint(knockout.removed_line(knock, "Pass 0"),
+                                               done=mark("Pass 0"))
+            else:
+                run.plan = _parse_json_response((yield from _run_pass_with_json_retry("Pass 0", user_query, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 0"))))
+                if widened or trial == trial_arms.WITH_WIDER_QUERIES:
+                    said = trial_arms.plan_said(run.plan)
+                    run.log(f"Trial: {said}." if not widened
+                            else f"Pass 0: {said}.")
+                yield from progress.checkpoint(f"Pass 0: plan produced ({len(run.plan.get('key_entities_or_subjects', []))} key entities anticipated).", done=(kept := mark("Pass 0")))
+                keep(kept)
 
         # --- Pass 1: initial generation (ensemble mode: N candidates) ---
         if not done("Pass 1") or resuming_scout:
@@ -2657,7 +2657,8 @@ def stream_deep_research_pipeline(
                         # §98: which thread holds this candidate's text, for a
                         # resume to read back. The newest Pass 1 entry is this
                         # candidate's: it was recorded as the pass opened.
-                        pass1_threads.append(_last_thread(run.pass_threads, "Pass 1"))
+                        pass1_threads.append(
+                            resume_module._last_thread_of(run.pass_threads, "Pass 1"))
                         # E13/#77: the record keeps every surviving candidate.
                         # The metadata half sits beside the trace's candidate-N
                         # lines so a stored asserted_by_candidates tag names
@@ -2709,7 +2710,7 @@ def stream_deep_research_pipeline(
                             )
                 else:
                     run.raw_response = yield from _run_pass("Pass 1", told("Pass 1", pass1_input), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, finish_reading=finish_reading, **via("Pass 1"))
-                    pass1_threads = [_last_thread(run.pass_threads, "Pass 1")]
+                    pass1_threads = [resume_module._last_thread_of(run.pass_threads, "Pass 1")]
                     run.log("Pass 1: initial generation complete.")
                 if scout:
                     # §113 (WT2): a scout asks nothing; it ends on the list.
@@ -2720,8 +2721,7 @@ def stream_deep_research_pipeline(
         if scout:
             run.scouted = True
             run.wanted_sources = wanted_sources.record(
-                corpus, run.claims, run.source_asks,
-                authorization.supplied if authorization is not None else {})
+                corpus, run.claims, run.source_asks, authorization.supplied)
             run.final_report = wanted_sources.scout_report(
                 run.wanted_sources["sources"],
                 supplied_folder or wanted_sources.folder(run.run_id),
@@ -2790,148 +2790,144 @@ def stream_deep_research_pipeline(
 
         # --- Pass 3a + 3b: only for factual claims, batched by deduplicated entity ---
         if factual_claims:
-            unique_entities = sorted({e for c in factual_claims for e in c.entities})
-            if not done("Pass 3a") and removed("Pass 3a"):
-                # §115 (ME5): the factual claims stay ungrounded, so Pass 5
-                # tiers them on that and D1 sends them to the loop, as an
-                # ungrounded claim always goes.
-                yield from _stage("Pass 3a")
-                yield from progress.checkpoint(
-                    knockout.removed_line(knock, "Pass 3a"), done=mark("Pass 3a"))
-            if not done("Pass 3a") and not removed("Pass 3a"):
-                def ask_3a(batch):
+            if not done("Pass 3a"):
+                if removed("Pass 3a"):
+                    # §115 (ME5): the factual claims stay ungrounded, so Pass 5
+                    # tiers them on that and D1 sends them to the loop, as an
+                    # ungrounded claim always goes.
+                    yield from _stage("Pass 3a")
+                    yield from progress.checkpoint(
+                        knockout.removed_line(knock, "Pass 3a"), done=mark("Pass 3a"))
+                else:
                     # A batch researches its own claims' entities (§104,
                     # OC2); one batch of every claim is the pass as before.
-                    entities = sorted({e for c in batch for e in c.entities})
-                    return (
-                        f"Factual claims:\n{json.dumps([vars(c) for c in batch])}\n\n"
-                        f"Deduplicated entities to research (search each ONCE, map results back "
-                        f"to every claim referencing it):\n{json.dumps(entities)}"
-                    )
+                    ask_3a = partial(_reground_input, pending="")
 
-                dropped_3a = []
+                    dropped_3a = []
 
-                def apply_3a(batch, grounding_json):
-                    # SCOPED TO THE BATCH, like 6b to its batch (batch 220,
-                    # #247): 3a is shown the factual claims and nothing
-                    # else, so an entry naming another claim is dropped and
-                    # traced rather than marking a claim grounded that
-                    # gate D0 routed past grounding -- or one another batch
-                    # answers for.
-                    grounded = _ground_and_score(run, grounding_json, corpus,
-                                                 scorer, scoring_knobs,
-                                                 scholar, claims=batch)
-                    dropped_note(
-                        dropped_3a, batch, grounding_json, pass_id="Pass 3a",
-                        every=factual_claims, scope="the factual claims",
-                        asked="factual claim(s)",
-                        why="Gate D0 routes every other claim past 3a/3b, so "
-                            "grounding one would record a check gate D0 says "
-                            "never ran.")
-                    return grounded
+                    def apply_3a(batch, grounding_json):
+                        # SCOPED TO THE BATCH, like 6b to its batch (batch 220,
+                        # #247): 3a is shown the factual claims and nothing
+                        # else, so an entry naming another claim is dropped and
+                        # traced rather than marking a claim grounded that
+                        # gate D0 routed past grounding -- or one another batch
+                        # answers for.
+                        grounded = _ground_and_score(run, grounding_json, corpus,
+                                                     scorer, scoring_knobs,
+                                                     scholar, claims=batch)
+                        dropped_note(
+                            dropped_3a, batch, grounding_json, pass_id="Pass 3a",
+                            every=factual_claims, scope="the factual claims",
+                            asked="factual claim(s)",
+                            why="Gate D0 routes every other claim past 3a/3b, so "
+                                "grounding one would record a check gate D0 says "
+                                "never ran.")
+                        return grounded
 
-                grounded = yield from batched(
-                    "Pass 3a", factual_claims, ask_3a, apply_3a,
-                    model=critic_model, provider_name=critic_provider,
-                    did="grounded", noun="factual claim(s)")
-                yield from progress.checkpoint(f"Pass 3a: grounded {grounded} of {len(factual_claims)} factual claim(s), across {len(unique_entities)} deduplicated entities.")
-                # ROADMAP_v3 §113 (WT5). What grounding could not read and
-                # claims cite, asked once; an answer that brings something
-                # grounds those claims again, and nothing else.
-                answered = _asked(run, wanted_sources.AFTER_GROUNDING)
-                pending = answered.get("pending") if answered else ""
-                if answered is None:
-                    authorization, pending = yield from _ask_about_sources(
-                        wanted_sources.AFTER_GROUNDING, run, corpus, ask,
-                        unattended, authorization, supplied_folder, progress)
-                    if _asked(run, wanted_sources.AFTER_GROUNDING) is not None:
-                        progress.save_point(mark("D0"))
-                if pending:
-                    # The claims the question named, as it named them: read
-                    # now, a source the answer made readable would leave its
-                    # claims out.
-                    needing = set(_asked(run, wanted_sources.AFTER_GROUNDING)
-                                  .get("citing") or ())
-                    regrounded = [c for c in factual_claims if c.id in needing]
-                    if regrounded:
-                        regrounding_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3a", told("Pass 3a", _reground_input(regrounded, pending)), critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in regrounded], effort=effort, activity=activity, **via("Pass 3a"))))
-                        again = _ground_and_score(run, regrounding_json, corpus,
-                                                  scorer, scoring_knobs, scholar,
-                                                  claims=regrounded)
-                        yield from progress.checkpoint(
-                            f"Pass 3a: grounded {again} of {len(regrounded)} "
-                            f"claim(s) again with what the answer brought.")
-                yield from progress.checkpoint(done=(kept := mark("Pass 3a")))
-                keep(kept)
-                for note in dropped_3a:
-                    note()
+                    unique_entities = sorted({e for c in factual_claims for e in c.entities})
+                    grounded = yield from batched(
+                        "Pass 3a", factual_claims, ask_3a, apply_3a,
+                        model=critic_model, provider_name=critic_provider,
+                        did="grounded", noun="factual claim(s)")
+                    yield from progress.checkpoint(f"Pass 3a: grounded {grounded} of {len(factual_claims)} factual claim(s), across {len(unique_entities)} deduplicated entities.")
+                    # ROADMAP_v3 §113 (WT5). What grounding could not read and
+                    # claims cite, asked once; an answer that brings something
+                    # grounds those claims again, and nothing else.
+                    answered = _asked(run, wanted_sources.AFTER_GROUNDING)
+                    pending = answered.get("pending") if answered else ""
+                    if answered is None:
+                        authorization, pending = yield from _ask_about_sources(
+                            wanted_sources.AFTER_GROUNDING, run, corpus, ask,
+                            unattended, authorization, supplied_folder, progress)
+                        if _asked(run, wanted_sources.AFTER_GROUNDING) is not None:
+                            progress.save_point(mark("D0"))
+                    if pending:
+                        # The claims the question named, as it named them: read
+                        # now, a source the answer made readable would leave its
+                        # claims out.
+                        needing = set(_asked(run, wanted_sources.AFTER_GROUNDING)
+                                      .get("citing") or ())
+                        regrounded = [c for c in factual_claims if c.id in needing]
+                        if regrounded:
+                            regrounding_json = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3a", told("Pass 3a", _reground_input(regrounded, pending)), critic_model, critic_provider, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, claim_ids=[c.id for c in regrounded], effort=effort, activity=activity, **via("Pass 3a"))))
+                            again = _ground_and_score(run, regrounding_json, corpus,
+                                                      scorer, scoring_knobs, scholar,
+                                                      claims=regrounded)
+                            yield from progress.checkpoint(
+                                f"Pass 3a: grounded {again} of {len(regrounded)} "
+                                f"claim(s) again with what the answer brought.")
+                    yield from progress.checkpoint(done=(kept := mark("Pass 3a")))
+                    keep(kept)
+                    for note in dropped_3a:
+                        note()
 
-            if not done("Pass 3b") and removed("Pass 3b"):
-                # §115 (ME5): no claim carries a critique.
-                yield from _stage("Pass 3b")
-                yield from progress.checkpoint(
-                    knockout.removed_line(knock, "Pass 3b"),
-                    done=(kept := mark("Pass 3b")))
-                keep(kept)
-            if not done("Pass 3b") and not removed("Pass 3b"):
-                # E13/#77. Two or more survivors: the claims were extracted
-                # from the UNION of the candidates, so the critic sees every
-                # candidate under the labels Pass 2 used -- a claim only
-                # candidate 3 asserted is checked against text that actually
-                # contains it, and contradictions ACROSS candidates are
-                # findable. Handing it bare `raw_response` (candidate 1)
-                # asked an ill-posed question: find conflicts within a text
-                # much of your input did not come from.
-                if len(run.candidates) >= 2:
-                    source_text = "\n\n".join(
-                        f"Candidate {entry['candidate']}:\n{entry['text']}"
-                        for entry in run.candidates)
+            if not done("Pass 3b"):
+                if removed("Pass 3b"):
+                    # §115 (ME5): no claim carries a critique.
+                    yield from _stage("Pass 3b")
+                    yield from progress.checkpoint(
+                        knockout.removed_line(knock, "Pass 3b"),
+                        done=(kept := mark("Pass 3b")))
+                    keep(kept)
                 else:
-                    source_text = f"Raw response:\n{run.raw_response}"
+                    # E13/#77. Two or more survivors: the claims were extracted
+                    # from the UNION of the candidates, so the critic sees every
+                    # candidate under the labels Pass 2 used -- a claim only
+                    # candidate 3 asserted is checked against text that actually
+                    # contains it, and contradictions ACROSS candidates are
+                    # findable. Handing it bare `raw_response` (candidate 1)
+                    # asked an ill-posed question: find conflicts within a text
+                    # much of your input did not come from.
+                    if len(run.candidates) >= 2:
+                        source_text = "\n\n".join(
+                            f"Candidate {entry['candidate']}:\n{entry['text']}"
+                            for entry in run.candidates)
+                    else:
+                        source_text = f"Raw response:\n{run.raw_response}"
 
-                def ask_3b(batch):
-                    if len(batch) == len(factual_claims):
-                        return (source_text + "\n\nFactual claims with grounding:\n"
-                                + json.dumps([vars(c) for c in factual_claims]))
-                    # §104 (OC3): a batch is checked against the run's other
-                    # factual claims, by their words alone, so a
-                    # contradiction across two batches is still found.
-                    asked = {c.id for c in batch}
-                    others = [c for c in factual_claims if c.id not in asked]
-                    return (
-                        source_text
-                        + f"\n\nFactual claims with grounding -- answer for these "
-                        f"{len(batch)}:\n{json.dumps([vars(c) for c in batch])}"
-                        + f"\n\nThe run's other {len(others)} factual claims, to "
-                        f"check the claims above against. Context only: return "
-                        f"no entry for any of these:\n"
-                        + json.dumps(claim_batches.context_listing(others)))
+                    def ask_3b(batch):
+                        if len(batch) == len(factual_claims):
+                            return (source_text + "\n\nFactual claims with grounding:\n"
+                                    + json.dumps([vars(c) for c in factual_claims]))
+                        # §104 (OC3): a batch is checked against the run's other
+                        # factual claims, by their words alone, so a
+                        # contradiction across two batches is still found.
+                        asked = {c.id for c in batch}
+                        others = [c for c in factual_claims if c.id not in asked]
+                        return (
+                            source_text
+                            + f"\n\nFactual claims with grounding -- answer for these "
+                            f"{len(batch)}:\n{json.dumps([vars(c) for c in batch])}"
+                            + f"\n\nThe run's other {len(others)} factual claims, to "
+                            f"check the claims above against. Context only: return "
+                            f"no entry for any of these:\n"
+                            + json.dumps(claim_batches.context_listing(others)))
 
-                dropped_3b = []
+                    dropped_3b = []
 
-                def apply_3b(batch, critic_json):
-                    # The same scope as 3a, for a stronger reason: a
-                    # non-factual claim's score IS its capped critic
-                    # component, so a severity landing on one moved its tier
-                    # (measured, batch 220).
-                    critiqued = _apply_critic(batch, critic_json)
-                    dropped_note(
-                        dropped_3b, batch, critic_json, pass_id="Pass 3b",
-                        every=factual_claims, scope="the factual claims",
-                        asked="factual claim(s)",
-                        why="Gate D0 routes every other claim past 3a/3b, and "
-                            "a severity on one would lower the score Pass 5 "
-                            "gives it.")
-                    return critiqued
+                    def apply_3b(batch, critic_json):
+                        # The same scope as 3a, for a stronger reason: a
+                        # non-factual claim's score IS its capped critic
+                        # component, so a severity landing on one moved its tier
+                        # (measured, batch 220).
+                        critiqued = _apply_critic(batch, critic_json)
+                        dropped_note(
+                            dropped_3b, batch, critic_json, pass_id="Pass 3b",
+                            every=factual_claims, scope="the factual claims",
+                            asked="factual claim(s)",
+                            why="Gate D0 routes every other claim past 3a/3b, and "
+                                "a severity on one would lower the score Pass 5 "
+                                "gives it.")
+                        return critiqued
 
-                critiqued = yield from batched(
-                    "Pass 3b", factual_claims, ask_3b, apply_3b,
-                    model=critic_model, provider_name=critic_provider,
-                    did="critique applied to", noun="factual claim(s)")
-                yield from progress.checkpoint(f"Pass 3b: critique applied to {critiqued} of {len(factual_claims)} factual claim(s).", done=(kept := mark("Pass 3b")))
-                keep(kept)
-                for note in dropped_3b:
-                    note()
+                    critiqued = yield from batched(
+                        "Pass 3b", factual_claims, ask_3b, apply_3b,
+                        model=critic_model, provider_name=critic_provider,
+                        did="critique applied to", noun="factual claim(s)")
+                    yield from progress.checkpoint(f"Pass 3b: critique applied to {critiqued} of {len(factual_claims)} factual claim(s).", done=(kept := mark("Pass 3b")))
+                    keep(kept)
+                    for note in dropped_3b:
+                        note()
         elif not done("Pass 3b"):
             # A stage, not a silence. "3a/3b did not run" is a fact about
             # the run's shape -- it means nothing was factual -- and a
@@ -2942,86 +2938,87 @@ def stream_deep_research_pipeline(
             keep(kept)
 
         # --- Pass 3c: completeness, independent of Pass 1's raw_response ---
-        if not done("Pass 3c") and removed("Pass 3c"):
-            # §115 (ME5): no gaps were looked for, so Pass 4 is handed none.
-            run.completeness = {}
-            yield from _stage("Pass 3c")
-            yield from progress.checkpoint(knockout.removed_line(knock, "Pass 3c"),
-                                           done=(kept := mark("Pass 3c")))
-            keep(kept)
-        if not done("Pass 3c") and not removed("Pass 3c"):
-            pass3c_input = f"Original query:\n{user_query}\n\nPreliminary plan:\n{json.dumps(run.plan)}"
-            pass3c_input = tried("Pass 3c", told("Pass 3c", pass3c_input))
-            if asked_lineage:
-                # §112 (LG4, LG21). What is around the papers the answer drew
-                # on, for the pass that asks what a complete one would need.
-                # It still sees nothing of the answer itself.
-                pass3c_input = _with_block(
-                    run, "Pass 3c", pass3c_input,
-                    lambda: lineage.completeness_input(run.lineage),
-                    "citation lineage",
-                    "" if scholar.enabled else ": scholar_lookup is off")
-            run.completeness = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3c", pass3c_input, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 3c"))))
-            yield from progress.checkpoint(
-                f"Pass 3c: coverage_score={run.completeness.get('coverage_score')}, "
-                f"{len(run.completeness.get('gaps', []))} gap(s) identified.",
-                done=(kept := mark("Pass 3c")))
-            keep(kept)
+        if not done("Pass 3c"):
+            if removed("Pass 3c"):
+                # §115 (ME5): no gaps were looked for, so Pass 4 is handed none.
+                run.completeness = {}
+                yield from _stage("Pass 3c")
+                yield from progress.checkpoint(knockout.removed_line(knock, "Pass 3c"),
+                                               done=(kept := mark("Pass 3c")))
+                keep(kept)
+            else:
+                pass3c_input = f"Original query:\n{user_query}\n\nPreliminary plan:\n{json.dumps(run.plan)}"
+                pass3c_input = tried("Pass 3c", told("Pass 3c", pass3c_input))
+                if asked_lineage:
+                    # §112 (LG4, LG21). What is around the papers the answer drew
+                    # on, for the pass that asks what a complete one would need.
+                    # It still sees nothing of the answer itself.
+                    pass3c_input = _with_block(
+                        run, "Pass 3c", pass3c_input,
+                        lambda: lineage.completeness_input(run.lineage),
+                        "citation lineage",
+                        "" if scholar.enabled else ": scholar_lookup is off")
+                run.completeness = _parse_json_response((yield from _run_pass_with_json_retry("Pass 3c", pass3c_input, model, provider_name, run.trace, authorization=authorization, corpus=corpus, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Pass 3c"))))
+                yield from progress.checkpoint(
+                    f"Pass 3c: coverage_score={run.completeness.get('coverage_score')}, "
+                    f"{len(run.completeness.get('gaps', []))} gap(s) identified.",
+                    done=(kept := mark("Pass 3c")))
+                keep(kept)
 
         # --- Pass 4: assumption audit -- ALL claims, plus completeness ---
-        if not done("Pass 4") and removed("Pass 4"):
-            # §115 (ME5): no claim is flagged for an assumption.
-            run.assumptions = {}
-            yield from _stage("Pass 4")
-            yield from progress.checkpoint(knockout.removed_line(knock, "Pass 4"),
-                                           done=mark("Pass 4"))
-        if not done("Pass 4") and not removed("Pass 4"):
-            def ask_4(batch):
-                if len(batch) == len(run.claims):
-                    heading = "All claims"
-                else:
-                    heading = (f"Claims -- {len(batch)} of this run's "
-                               f"{len(run.claims)}; the others are audited in "
-                               f"their own batches")
-                return (
-                    f"Original query:\n{user_query}\n\n"
-                    f"{heading}:\n{json.dumps([vars(c) for c in batch])}\n\n"
-                    f"Completeness findings:\n{json.dumps(run.completeness)}"
-                )
-
-            def apply_4(batch, answer):
-                # §104 (OC10). One batch of every claim is the answer as
-                # before. Several are folded together: the lists each batch
-                # found concatenated with exact repeats kept once, and the
-                # flags each batch gave its own claims -- a flag for a
-                # claim in another batch is dropped and traced, the rule
-                # every other batched pass follows.
-                if len(batch) == len(run.claims):
-                    run.assumptions = claim_batches.merge_answers({}, answer)
-                    return _apply_assumption_flags(batch, run.assumptions)
-                asked = {c.id for c in batch}
-                flags = answer.get("per_claim_flags") or {}
-                dropped_note(
-                    dropped_4, batch, [{"claim_id": key} for key in flags],
-                    pass_id="Pass 4", every=run.claims, scope="the claims",
-                    asked="claim(s)", why="")
-                scoped = dict(answer)
-                scoped["per_claim_flags"] = {key: value for key, value in flags.items()
-                                             if key in asked}
-                run.assumptions = claim_batches.merge_answers(run.assumptions, scoped)
-                return _apply_assumption_flags(batch, scoped)
-
-            dropped_4 = []
-            if not (point is not None and point.answered("Pass 4")[0]):
+        if not done("Pass 4"):
+            if removed("Pass 4"):
+                # §115 (ME5): no claim is flagged for an assumption.
                 run.assumptions = {}
-            yield from batched(
-                "Pass 4", run.claims, ask_4, apply_4, model=model,
-                provider_name=provider_name, did="flags for",
-                noun="claim(s)")
-            flagged_count = _apply_assumption_flags(run.claims, run.assumptions)
-            yield from progress.checkpoint(f"Pass 4: assumption audit complete, {flagged_count} of {len(run.claims)} claim(s) flagged.", done=mark("Pass 4"))
-            for note in dropped_4:
-                note()
+                yield from _stage("Pass 4")
+                yield from progress.checkpoint(knockout.removed_line(knock, "Pass 4"),
+                                               done=mark("Pass 4"))
+            else:
+                def ask_4(batch):
+                    if len(batch) == len(run.claims):
+                        heading = "All claims"
+                    else:
+                        heading = (f"Claims -- {len(batch)} of this run's "
+                                   f"{len(run.claims)}; the others are audited in "
+                                   f"their own batches")
+                    return (
+                        f"Original query:\n{user_query}\n\n"
+                        f"{heading}:\n{json.dumps([vars(c) for c in batch])}\n\n"
+                        f"Completeness findings:\n{json.dumps(run.completeness)}"
+                    )
+
+                def apply_4(batch, answer):
+                    # §104 (OC10). One batch of every claim is the answer as
+                    # before. Several are folded together: the lists each batch
+                    # found concatenated with exact repeats kept once, and the
+                    # flags each batch gave its own claims -- a flag for a
+                    # claim in another batch is dropped and traced, the rule
+                    # every other batched pass follows.
+                    if len(batch) == len(run.claims):
+                        run.assumptions = claim_batches.merge_answers({}, answer)
+                        return _apply_assumption_flags(batch, run.assumptions)
+                    asked = {c.id for c in batch}
+                    flags = answer.get("per_claim_flags") or {}
+                    dropped_note(
+                        dropped_4, batch, [{"claim_id": key} for key in flags],
+                        pass_id="Pass 4", every=run.claims, scope="the claims",
+                        asked="claim(s)", why="")
+                    scoped = dict(answer)
+                    scoped["per_claim_flags"] = {key: value for key, value in flags.items()
+                                                 if key in asked}
+                    run.assumptions = claim_batches.merge_answers(run.assumptions, scoped)
+                    return _apply_assumption_flags(batch, scoped)
+
+                dropped_4 = []
+                if not (point is not None and point.answered("Pass 4")[0]):
+                    run.assumptions = {}
+                flagged_count = yield from batched(
+                    "Pass 4", run.claims, ask_4, apply_4, model=model,
+                    provider_name=provider_name, did="flags for",
+                    noun="claim(s)")
+                yield from progress.checkpoint(f"Pass 4: assumption audit complete, {flagged_count} of {len(run.claims)} claim(s) flagged.", done=mark("Pass 4"))
+                for note in dropped_4:
+                    note()
 
         # --- Pass 5: confidence tiering (0 LLM calls) ---
         if not done("Pass 5"):
@@ -3284,23 +3281,30 @@ def stream_deep_research_pipeline(
             keep(kept)
 
         # --- Final synthesis ---
-        if not done("Final synthesis") and removed("Final synthesis"):
-            # §115 (ME5): the report is the annotated draft, drawn below once
-            # the run knows which sources it could not read.
-            run.final_report = ""
-            yield from _stage("Final synthesis")
-            yield from progress.checkpoint(
-                knockout.removed_line(knock, "Final synthesis"),
-                done=mark("Final synthesis"))
-        if not done("Final synthesis") and not removed("Final synthesis"):
-            run.final_report = yield from _run_pass("Final synthesis", _with_outline(run, tried("Final synthesis", told("Final synthesis", _synthesis_input(run))), outlined), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Final synthesis"))
-            yield from progress.checkpoint("Final synthesis complete.", done=mark("Final synthesis"))
+        if not done("Final synthesis"):
+            if removed("Final synthesis"):
+                # §115 (ME5): the report is the annotated draft, drawn below once
+                # the run knows which sources it could not read.
+                run.final_report = ""
+                yield from _stage("Final synthesis")
+                yield from progress.checkpoint(
+                    knockout.removed_line(knock, "Final synthesis"),
+                    done=mark("Final synthesis"))
+            else:
+                run.final_report = yield from _run_pass("Final synthesis", _with_outline(run, tried("Final synthesis", told("Final synthesis", _synthesis_input(run))), outlined), model, provider_name, authorization=authorization, corpus=corpus, trace=run.trace, pass_threads=run.pass_threads, effort=effort, activity=activity, **via("Final synthesis"))
+                yield from progress.checkpoint("Final synthesis complete.", done=mark("Final synthesis"))
 
         # --- §20: review, consent, correct ---
         yield from _review_stage(run, progress, model, provider_name,
                                  authorization, review,
                                  enabled=subagent_review, effort=effort,
                                  activity=activity, outlined=outlined)
+
+        # --- §113 (WT1): the sources it could not read (pure code) ---
+        # Computed once here (after the review, which can alter claims) so both
+        # the no-synthesis annotated draft and the closing section read it.
+        run.wanted_sources = wanted_sources.record(
+            corpus, run.claims, run.source_asks, authorization.supplied)
 
         # --- §105 (XR4): where the evidence is thin (pure code) ---
         # AFTER the review, which can change a claim's tier and regenerate
@@ -3311,20 +3315,13 @@ def stream_deep_research_pipeline(
         if removed("Final synthesis"):
             # §115 (ME5, §110 AD1): with no synthesis the annotated draft is
             # the report, marked with what the run could not read.
-            run.wanted_sources = wanted_sources.record(
-                corpus, run.claims, run.source_asks,
-                authorization.supplied if authorization is not None else {})
             run.final_report = annotated_draft.render(
                 run, annotated_draft.NO_SYNTHESIS, confidence_weights)
         run.final_report = thin_evidence.with_section(
             run.final_report, run.claims, confidence_weights)
 
-        # --- §113 (WT1): the sources it could not read (pure code) ---
         # After the thin-evidence section, for the same reason it is where
         # it is: every shell's copy of the report then carries it.
-        run.wanted_sources = wanted_sources.record(
-            corpus, run.claims, run.source_asks,
-            authorization.supplied if authorization is not None else {})
         run.final_report = wanted_sources.with_section(
             run.final_report, run.wanted_sources["sources"])
         closing = wanted_sources.summary(run.wanted_sources["sources"])
@@ -3392,10 +3389,3 @@ def _pass2_input(run: PipelineRun, effective_n: int) -> str:
             f"Candidate {entry['candidate']}:\n{entry['text']}"
             for entry in run.candidates)
     return f"Response to extract claims from:\n{run.raw_response}"
-
-
-def _last_thread(pass_threads, pass_id: str):
-    """The newest thread recorded for `pass_id`, or None (a test double
-    that reports no thread)."""
-    return next((e.get("thread_id") for e in reversed(pass_threads or ())
-                 if isinstance(e, dict) and e.get("pass") == pass_id), None)
