@@ -97,7 +97,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 15492 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 15494 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -509,6 +509,7 @@ for seven weeks after its fix had shipped. Say what the code does and cite the
 issue for why; `test_no_production_comment_says_an_issue_is_open` refuses "tracked
 in #N", "#N is still open" and "when #N closes" in the `.py` and `.mjs` files.
 - **CONFIG_ARCHITECTURE.md** — why every value in `config.yaml` is what it is. `config.py`'s 788 lines of rationale, carried over verbatim when the values moved into YAML, keyed by the YAML's own names. Read the entry for a key before changing it; several of these numbers have already been "corrected" back to a value they were deliberately moved away from.
+- **docs/STATUS.md** — what is built, what is left, and where the audits stand; README's § *Status* points here. **docs/README.md** indexes `docs/` by reader and is not the record.
 - **docs/devlog/** — why each change was made: what was decided, what was rejected and why, one file per pull request in a folder named by the GitHub username that opened it. **Every pull request opened after #394 adds one**, `docs/devlog/<username>/<short-name>.md`; `docs/CONTRIBUTING.md` § *The devlog entry* has the format. The folder is the person's, never an agent's: whoever opens a pull request answers for it, whatever wrote it. An entry carries no batch number and is cited by its path. Every deviation from a roadmap was an explicit user decision — do not silently override.
 - **docs/DEVLOG.md** — the same record up to #394, kept whole and **closed**. "DEVLOG batch N", in this file or a comment, means an entry in it. Do not append to it from a pull request opened after #394.
 - **docs/TECHNICAL_DEBT.md** — the register: what a review found and what was deliberately left, each item open or closed with the batch that closed it. Cite an item as `TECHNICAL_DEBT 42`, bare — one form, since three were in use. An entry is evidence, not instruction: batches 126 and 127 each found the ENTRY itself wrong about where its own defect came from, so measure the claim before building the fix it proposes.
@@ -3498,7 +3499,7 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   and source files are out of scope entirely — widening to those turns it into
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
-  named build files, which on a clean checkout of this repository is **80 files
+  named build files, which on a clean checkout of this repository is **82 files
   and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. **The
   devlog entries in `docs/devlog/` are on top of the 80 and inside the
@@ -3542,7 +3543,11 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   (batch 374) is `prompts/revise_weak_premises.md`, what Pass 6a is told of a
   claim sent back for a weak premise. The 80th (batch 376) is
   `prompts/study_judge.md`, what a study's judge is told, written in that
-  batch and of the same kind. **It said 40
+  batch and of the same kind. The 81st and 82nd are `docs/STATUS.md`,
+  the status record that was README's Status section, and
+  `docs/README.md`, an index of `docs/` by reader; each is prose about
+  this repository, with no configuration or executable content, and each
+  was read before it was counted. **It said 40
   files and ~1.1 MB until batch 128**, when it was re-measured through the
   tool's own `is_readable_doc` at 60 files and 3.58 MB -- a 3.3x
   understatement, and almost all of the growth is this record: `DEVLOG.md`
