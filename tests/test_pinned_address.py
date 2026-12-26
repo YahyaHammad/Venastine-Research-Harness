@@ -121,7 +121,8 @@ def _server(certificate=None):
         context.load_cert_chain(*map(str, certificate))
         context.sni_callback = lambda sock, name, ctx: names.append(name)
         server.socket = context.wrap_socket(server.socket, server_side=True)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,),
+                              daemon=True)
     thread.start()
     try:
         yield server.server_address[1], seen

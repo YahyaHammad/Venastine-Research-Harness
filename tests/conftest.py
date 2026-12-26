@@ -11,12 +11,14 @@ behavior.
 
 import asyncio
 import functools
+import gc
 import ipaddress
 import itertools
 import json
 import os
 import shutil
 import socket
+import threading
 import time
 import types
 from datetime import UTC
@@ -24,6 +26,7 @@ from uuid import uuid4
 
 import pytest
 
+from core import shell_sessions
 from core.client import ModelResponse, StreamToken, ToolCallRequest
 
 # ---------------------------------------------------------------------------
@@ -61,6 +64,29 @@ def _give_event_loops_a_fine_clock() -> None:
 
 
 _give_event_loops_a_fine_clock()
+
+
+# ---------------------------------------------------------------------------
+# ---- The collector, told what will not go away ---------------------------
+# ---------------------------------------------------------------------------
+
+def pytest_collection_finish() -> None:
+    """Keep the garbage collector off what lives as long as the worker.
+
+    Collecting 15,000 tests leaves each worker about 820,000 objects that
+    stay until it ends: the tests, the modules, SymPy. Python's collector
+    walks them all again each time it runs in full, and its first threshold
+    of 700 objects is met many times in one Textual test. Measured over the
+    suite with 4 workers: 215 s of the 895 s of CPU went on it.
+
+    `freeze()` leaves what is there out of every later walk, and the higher
+    thresholds make the walks fewer. Nothing is switched off: a cycle a test
+    makes is still collected, and a test that needs that at a given moment
+    calls `gc.collect()`, as before.
+    """
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(50_000, 20, 20)
 
 
 # ---------------------------------------------------------------------------
@@ -1406,6 +1432,60 @@ def isolate_sandbox_probes():
         sandbox._ssh_probe = defaults.ssh
 
     install()
+
+
+#: How `core/shell_sessions.py` names a session's threads, and how long they
+#: get to end once the session is closed.
+_SESSION_THREADS = ("shell-session-", "subagent-session-")
+_SESSION_THREAD_GRACE_S = 5.0
+
+
+@pytest.fixture(autouse=True)
+def sessions_end_with_their_test(request, monkeypatch):
+    """Close every session manager a test made, once the test is over.
+
+    A session's supervisor thread asks its process whether it has ended, and
+    the suite's managers ask every 10 ms so that a test does not wait on one.
+    A fake process ends only when the test says so, and most of the tests that
+    start one have no reason to. So the threads stayed for the rest of the
+    worker's life, 55 of them on one worker by the end of a run.
+
+    That made every later Textual test slow. `pilot.pause()` waits until the
+    process uses under 1 ms of CPU in a 20 ms step, or for 1 s. A handful of
+    those threads is enough to keep it above that, so each pause took the full
+    second. Measured on 4 cores with 3 workers: 13:30 for the suite with the
+    threads left running and 7:38 with them ended, the same tests passing.
+
+    FAILS A TEST WHOSE SESSION OUTLIVES IT EVEN SO, by name: a process whose
+    `kill` does not end it, or one started on the process-wide manager, which
+    is not closed here because closing is for good. End that one in the test.
+    """
+    made = []
+    original = shell_sessions.SessionManager.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        made.append(self)
+
+    monkeypatch.setattr(shell_sessions.SessionManager, "__init__", init)
+    yield
+    deadline = time.monotonic() + _SESSION_THREAD_GRACE_S
+    for manager in made:
+        if manager.live_rows():
+            # The test's sink may be an app that is gone by now.
+            manager.set_sink(None)
+            manager.close(budget_s=max(0.0, deadline - time.monotonic()))
+    left = []
+    for thread in threading.enumerate():
+        if thread.name.startswith(_SESSION_THREADS):
+            thread.join(max(0.0, deadline - time.monotonic()))
+            if thread.is_alive():
+                left.append(thread.name)
+    if left:
+        pytest.fail(
+            f"{request.node.nodeid} left {left} running. A session that "
+            f"outlives its test slows every Textual test after it on the "
+            f"same worker: end its process in the test.", pytrace=False)
 
 
 @pytest.fixture(autouse=True)

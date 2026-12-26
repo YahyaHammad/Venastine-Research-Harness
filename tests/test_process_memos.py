@@ -30,6 +30,7 @@ which its own reset helpers own.
 """
 
 import ast
+import functools
 import os
 
 from tests import conftest
@@ -88,6 +89,7 @@ def _memos(path):
             if not (name.startswith("__") and name.endswith("__"))}
 
 
+@functools.cache
 def _census():
     """{(relative path, name)} across production. The root `conftest.py`
     is the suite's fake-SDK installer, not production, and is skipped."""
