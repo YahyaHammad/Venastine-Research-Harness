@@ -894,6 +894,7 @@ def run_chat(
         # What cli_commands needs from this module, handed over rather
         # than imported: this file runs as __main__ (see its docstring).
         ask=lambda prompt: _stdin_reader().readline(prompt),
+        ask_masked=lambda prompt: _stdin_reader().readline_masked(prompt),
         replay=_print_replay, show=_print_entry,
         provider_origin=provider_origin,
         model_origin=model_origin,
@@ -5370,6 +5371,12 @@ def main(argv=None) -> int:
         startup_notices.append(f"[workspace] {workspace_notice}")
 
     mcp = setup_mcp(project_path)
+    # ROADMAP_v4 §166, slice 2 (PN20). A plugin's tools, beside MCP's and for
+    # the same reason as there: before any grant is asked for, so the tools
+    # a research grant can cover are already named. Registering starts no
+    # runner; each plugin's starts on its first call.
+    from core import plugin_tools
+    plugin_tools.setup(project_path)
     # Batch 84. Set only by a `/config` write the user chose to apply. The
     # relaunch happens AFTER the teardown below, never from inside the TUI:
     # the MCP servers are subprocesses of this one and the database is open,
@@ -5531,6 +5538,14 @@ def main(argv=None) -> int:
         _close_sessions()
         from tools.registry import registry
         teardown_mcp(mcp, registry)
+        # The plugins' runners (§166 PN24). Their containers carry this
+        # process's label, so _close_sessions' sweep above has already
+        # ended them; this reaps the processes and removes their temporary
+        # folders.
+        try:
+            plugin_tools.teardown()
+        except Exception:          # noqa: BLE001 -- on the way out
+            logger.exception("Could not stop the plugins' runners")
     if isinstance(restart, config_edit.RestartRequest):
         # Everything this process held is closed. `replace_process` does
         # not return on POSIX.

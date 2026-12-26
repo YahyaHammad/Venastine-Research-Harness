@@ -431,7 +431,9 @@ class TestNothingReachableChangesIt:
         # (ROADMAP_v3 §142, LE2, LE4). 34 since batch 331:
         # `file_hook_write` (ROADMAP_v3 §143, HK2). 35:
         # `allow_unisolated_host_commands`.
-        assert len(keys) == 37
+        # 40 with ROADMAP_v4 §166's `plugins_enabled`, `plugin_marketplace`
+        # and `plugin_tool_isolation` (PN10, PN11, PN25).
+        assert len(keys) == 40
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "

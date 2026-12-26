@@ -48,7 +48,14 @@ USERNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 #: that puts no spaces between words. "Only one sensible way" has 18.
 ENOUGH = {"decided": 20, "rejected": 8}
 
+#: Plugins. A change to one is not a change to the harness, so whoever makes
+#: it records it in the plugin's own folder, or nowhere (ROADMAP_v4 §166,
+#: PN58). Told from the files, not from a label: a label another workflow
+#: adds is not there yet when this one looks.
+PLUGINS = "plugins/"
+
 FOUND, MISSING, ELSEWHERE, THIN = "found", "missing", "elsewhere", "thin"
+PLUGIN = "plugin"
 
 
 # ---------------------------------------------------------------------------
@@ -110,10 +117,20 @@ def _added_text(entry):
                      if line.startswith("+"))
 
 
+def _only_plugins(files):
+    """Whether every path is under plugins/, both of a renamed file's."""
+    paths = [entry.get(key) for entry in files
+             for key in ("filename", "previous_filename") if entry.get(key)]
+    return bool(paths) and all(path.startswith(PLUGINS) for path in paths)
+
+
 def verdict(files, login, is_app=False):
     """FOUND, MISSING, ELSEWHERE or THIN for the files a pull request
-    changes. `is_app`: an app opened it, so there is no username to hold the
-    folder to and any person's folder will do."""
+    changes, or PLUGIN when it changes nothing but plugins. `is_app`: an app
+    opened it, so there is no username to hold the folder to and any person's
+    folder will do."""
+    if _only_plugins(files):
+        return PLUGIN
     mine, others = [], 0
     for entry in files:
         parts = entry.get("filename", "").split("/")
@@ -165,12 +182,16 @@ blocks a merge, and a reviewer will get back to you. It updates itself when \
 you push. [More about the devlog]({how})"""
 
 _DONE = "The devlog entry is here now. Thank you!"
+_NOT_NEEDED = ("This pull request only changes a plugin now, so it needs no "
+               "devlog entry here.")
 
 
 def comment(result, login, is_app=False):
     """The whole comment, in this file's own words."""
     if result == FOUND:
         return f"{MARKER}\n{_DONE}"
+    if result == PLUGIN:
+        return f"{MARKER}\n{_NOT_NEEDED}"
     if is_app:
         name = "<GitHub username>"
         whose = ("An app opened this one, so the entry goes in the folder of "
@@ -217,7 +238,7 @@ def run(repository, number, login, is_app):
             and (c.get("body") or "").startswith(MARKER)]
     body = comment(result, login, is_app)
     if not ours:
-        if result != FOUND:
+        if result not in (FOUND, PLUGIN):
             _gh("--method", "POST", "--input", "-",
                 f"repos/{repository}/issues/{number}/comments", body=body)
     elif ours[0]["body"] != body:

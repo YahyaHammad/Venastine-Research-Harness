@@ -14,6 +14,10 @@ writes `action`, `version` and `allocate` to GITHUB_OUTPUT when that is set:
   * skip    -- the pull request is labelled release:skip, or main's tip
                already carries a release tag: a re-run after the release,
                or a run that found an earlier merge's release already there.
+               Or every file it changed is under plugins/ and no
+               release:* label asks for a part (ROADMAP_v4 §166, PN38): the
+               harness did not change. PR_FILES names the list, one path a
+               line, and PR_CHANGED_FILES GitHub's count of them.
   * refuse  -- an unknown release:* label, two parts asked for at once, or
                a version this cannot read. It exits 1 and nothing is pushed.
   * release -- one part above the newer of main's base version and the
@@ -64,6 +68,9 @@ ROOT = versions.ROOT
 PREFIX = "release:"
 PARTS = ("patch", "minor", "major")
 SKIP = "skip"
+MARKETPLACE = "plugins/"
+#: The most files GitHub's pull request file list returns.
+MAX_LISTED_FILES = 3000
 VERSION_FILES = ("package.json", "pyproject.toml")
 BOT = ("github-actions[bot]",
        "41898282+github-actions[bot]@users.noreply.github.com")
@@ -110,6 +117,31 @@ def requested_part(labels) -> str:
     return parts[0] if parts else "patch"
 
 
+def plugin_only(paths, changed_files: int = 0) -> bool:
+    """Whether every path is under plugins/ (PN38). An empty list, or one
+    GitHub cut short, is not: what it left out could be anything."""
+    paths = [p for p in paths if p]
+    if not paths or changed_files >= MAX_LISTED_FILES:
+        return False
+    return all(p.startswith(MARKETPLACE) for p in paths)
+
+
+def changed_since_release(root: Path, tags) -> list:
+    """Every path changed since the newest release tag. [] when there is
+    no tag or git cannot say, which `plugin_only` reads as not plugin-only,
+    so the merge is released. A plugin-only merge decided on its own file
+    list skipped a core release an earlier run had failed to make (batch
+    275): the files since the last release are what a release would hold."""
+    newest = max(_released(tags), key=_triple, default=None)
+    if newest is None:
+        return []
+    try:
+        return _git(root, "diff", "--name-only", f"v{newest}", "HEAD"
+                    ).splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        return []
+
+
 def bumped(base: str, part: str) -> str:
     major, minor, patch = _triple(base)
     if part == "major":
@@ -119,13 +151,15 @@ def bumped(base: str, part: str) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
-def decide(labels, current: str, tags, tip_tags, covered=None) -> Plan:
+def decide(labels, current: str, tags, tip_tags, covered=None, *,
+           plugins_only: bool = False) -> Plan:
     """What a merge into main gets. `current` is main's package.json version,
     `tags` every tag in the repository, `tip_tags` the tags on main's tip.
 
     `covered` is every pull request a release made now would cover, as
     (number, label names), from `covered_pull_requests` (ROADMAP_v3 §122,
-    RC1). None means the triggering pull request alone, named by `labels`."""
+    RC1). None means the triggering pull request alone, named by `labels`.
+    `plugins_only` is whether every file changed is under plugins/ (PN38)."""
     entries = [(None, list(labels))] if covered is None else list(covered)
     asked = []
     for number, names in entries:
@@ -140,6 +174,13 @@ def decide(labels, current: str, tags, tip_tags, covered=None) -> Plan:
                  "would cover")
         return Plan("skip", f"labelled {PREFIX}{SKIP}{whose}: the version is "
                             f"yours to set")
+    explicit = any(label.strip().lower().startswith(PREFIX)
+                   for _, names in entries for label in names)
+    if plugins_only and not explicit:
+        return Plan("skip", f"every file it changed is under {MARKETPLACE}, "
+                            f"so the harness did not change; a "
+                            f"{PREFIX}patch, minor or major label asks for a "
+                            f"release anyway")
     on_tip = sorted(_released(tip_tags), key=_triple)
     if on_tip:
         return Plan("skip", f"main's tip is already released as v{on_tip[-1]}")
@@ -276,15 +317,22 @@ def main(argv=None, root: Path = ROOT) -> int:
                 raise ValueError("PR_LABELS is not a JSON list of names")
             labels = [str(label) for label in labels]
             tip = _git(root, "tag", "--points-at", "HEAD").splitlines()
+            tags = _git(root, "tag", "--list").splitlines()
             covered = None
             merge = os.environ.get("PR_MERGE_SHA")
             if merge and not _released(tip):
                 covered = covered_pull_requests(
                     root, labels, int(os.environ.get("PR_NUMBER") or ""),
                     merge)
+            files_path = os.environ.get("PR_FILES") or ""
+            paths = (Path(files_path).read_text(encoding="utf-8").splitlines()
+                     if files_path else [])
+            changed = int(os.environ.get("PR_CHANGED_FILES") or 0)
             plan = decide(labels, versions.read_versions(root)[0],
-                          _git(root, "tag", "--list").splitlines(), tip,
-                          covered)
+                          tags, tip, covered,
+                          plugins_only=(plugin_only(paths, changed) and
+                                        plugin_only(changed_since_release(
+                                            root, tags))))
             _write_outputs(plan)
             print(f"{plan.action}: {plan.reason}"
                   + (f" -> {plan.version}" if plan.version else ""))
