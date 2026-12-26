@@ -278,6 +278,23 @@ class TestTheLinks:
         doc = html_document("<main><a href='/x'><img src='a.png'></a>"
                             "<p>Text.</p></main>", BASE)
         assert doc.text == "Text."
+        assert doc.links == {}
+
+    def test_empty_links_do_not_advance_the_next_number(self):
+        doc = html_document(
+            "<main><a href='/empty'></a><a href='/blank'> </a>"
+            "<a href='/hidden'><span hidden>Hidden</span></a>"
+            "<a href='/y'>Text</a>.</main>", BASE)
+        assert doc.text == "Text[L1]."
+        assert doc.links == {1: "https://example.com/y"}
+
+    def test_image_links_do_not_exhaust_the_cap(self):
+        icons = "".join(f"<a href='/icon/{n}'><img src='a.png'></a>"
+                        for n in range(_page_text.MAX_LINKS))
+        doc = html_document(
+            f"<main>{icons}<p><a href='/y'>Text</a>.</p></main>", BASE)
+        assert doc.text == "Text[L1]."
+        assert doc.links == {1: "https://example.com/y"}
 
     def test_the_filter_decides_and_may_rewrite(self):
         doc = html_document(

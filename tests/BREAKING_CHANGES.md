@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## A link gets its number when it closes (`docs/devlog/CyberKun/visible-link-numbers.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_Render._open` numbers a link before its text is read** | `test_an_image_link_with_no_text_gets_no_marker`, `test_empty_links_do_not_advance_the_next_number`, `test_image_links_do_not_exhaust_the_cap` | Call `_link` in `_close`, and only when the link held visible text (#415). A number given earlier is spent on a link nobody sees, and 200 of them leave the article with none |
+| **15493 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_page_text.py` |
+
 ## `httpx2` is a declared dependency (`docs/devlog/YahyaHammad/declare-httpx2.md`)
 
 | Change | Test | Fix |
@@ -28,7 +35,7 @@ other name.
 |---|---|---|
 | **`_fence_line_count` stops matching `_is_fence_line`, or a line ending is missing from `_LINE_ENDS`** | `test_the_fence_count_is_the_line_by_line_one`, `test_every_line_ending_splitlines_knows_is_one_here` | Change the two together. They decide whether a streamed answer is inside a code block |
 | **The ChatGPT sign-in listener goes back to looking up every half second** | `test_closing_it_does_not_keep_the_person_waiting` | Keep the interval `serve_forever` is given |
-| **15494 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_markdown_render.py` and one in `test_chatgpt_auth.py` |
+| **15496 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_markdown_render.py` and one in `test_chatgpt_auth.py` |
 
 ## Contributed fixes: a severity note, the supplied-file cap and the `/init` receipt (`docs/devlog/YahyaHammad/contributor-fixes-402-428-429.md`)
 
