@@ -338,6 +338,19 @@ _NO_REASONING = " "
 #: ACCEPTED.
 _wants_every_reasoning: set = set()
 
+# ---------------------------------------------------------------------------
+# ---- Reasoning written before the conversation was edited ------------------
+# ---------------------------------------------------------------------------
+
+#: The beta that lets a request say what happens to a thinking block that no
+#: longer matches the conversation it was written in.
+_BLOCK_BINDING_BETA = "thinking-binding-controls-2026-08-01"
+
+#: (provider, model) pairs that refused a request for reasoning written
+#: before the conversation changed, and took it with that reasoning left out,
+#: for the life of the process. Written only when the resend was ACCEPTED.
+_leaves_out_unmatched: set = set()
+
 
 # ============================================================================
 # ---- Normalized response shape ---------------------------------------------
@@ -400,6 +413,74 @@ def ceiling_for(provider_name: str, model: str) -> int:
     lower one this model took in its place this session (§127, OC8)."""
     learned = _output_ceilings.get((provider_name, model))
     return min(config.MAX_TOKENS, learned) if learned else config.MAX_TOKENS
+
+
+def _leaving_out_unmatched(kwargs: dict) -> dict:
+    """An Anthropic request that has the API leave out the thinking blocks
+    which no longer match their conversation, in place of refusing it.
+
+    `block_binding` goes on adaptive thinking only. That is what every model
+    that makes the check runs when `thinking` is left out, so naming it
+    changes nothing else about a request that set no effort.
+    """
+    return {
+        **kwargs,
+        "thinking": {
+            **(kwargs.get("thinking") or {"type": "adaptive"}),
+            "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+        "extra_headers": {"anthropic-beta": _BLOCK_BINDING_BETA},
+    }
+
+
+def _open_leaving_out(open_request, kwargs: dict, provider_name: str,
+                      model: str):
+    """Make an Anthropic request; if the model refuses it because the
+    conversation was edited under its reasoning, make it once more with the
+    reasoning that no longer matches left out.
+
+    WHY THERE IS SUCH REASONING. A turn's system prompt holds the goal, the
+    notes, the skills and the memories as they stand, so it can differ from
+    the one an earlier turn was written under, and a fold replaces the
+    messages in front of the ones it keeps. Anthropic's newest models refuse
+    the request for it, and a retry of the same request fails the same way,
+    so the thread was stuck.
+
+    The fifth resend this file makes, and `_resend_without_effort`'s kind: a
+    different request, never the same one again. AFTER A REFUSAL AND NOT
+    BEFORE ONE, so a model that makes no such check, or a gateway that does
+    not know the beta, is never sent a field it might refuse. Only the API
+    can tell which blocks match, so it is asked to leave them out rather than
+    guessing here, which keeps the reasoning of the turn being worked on.
+
+    Believed only if the resend is accepted, and then remembered. One refused
+    too raises the FIRST refusal, unless it failed the way a retry is for.
+    """
+    if (provider_name, model) in _leaves_out_unmatched:
+        _research_adjustment(provider_name, model, "thinking_blocks", "all",
+                             "matching", "remembered_unmatched_left_out")
+        return open_request(_leaving_out_unmatched(kwargs))
+    try:
+        return open_request(kwargs)
+    except Exception as refusal:
+        if not provider_errors.refuses_edited_history(refusal):
+            raise
+        try:
+            opened = open_request(_leaving_out_unmatched(kwargs))
+        except Exception as failure:
+            if provider_errors.is_transient(failure):
+                raise failure from refusal
+            raise refusal from None
+        _leaves_out_unmatched.add((provider_name, model))
+        _research_adjustment(provider_name, model, "thinking_blocks", "all",
+                             "matching", "provider_accepted_unmatched_left_out")
+        logger.warning(
+            "%s/%s refused a request because this conversation changed after "
+            "some of its reasoning was written: the system prompt was "
+            "updated, or older messages were summarized. Sent again without "
+            "the reasoning that no longer matches, which it accepted, so this "
+            "model is sent that from now on this session. The messages "
+            "themselves are all sent.", provider_name, model)
+        return opened
 
 
 def _research_adjustment(provider, model, setting, requested, applied, reason) -> None:
@@ -3178,10 +3259,14 @@ def call_model_stream(
         # ENTERED, so the manager is entered through a stack the lower resend
         # can enter a second one on; the stack exits whichever was opened.
         with contextlib.ExitStack() as opened:
-            stream, ceiling = _open_lowering(
-                lambda value: opened.enter_context(client.messages.stream(
-                    **{**stream_kwargs, "max_tokens": value})),
-                provider_name, model, ceiling)
+            def enter(kwargs):
+                return _open_lowering(
+                    lambda value: opened.enter_context(client.messages.stream(
+                        **{**kwargs, "max_tokens": value})),
+                    provider_name, model, ceiling)
+
+            stream, ceiling = _open_leaving_out(
+                enter, stream_kwargs, provider_name, model)
             # §38 O3. Iterating the STREAM rather than stream.text_stream,
             # because text_stream yields text deltas only and there is no
             # way to have both: `text_stream` is an instance attribute

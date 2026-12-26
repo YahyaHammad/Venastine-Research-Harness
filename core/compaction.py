@@ -1042,6 +1042,27 @@ def _target_chars(original_chars: int, strength: int) -> int:
     return int(original_chars * config.COMPACTION_TARGET_RATIOS[strength])
 
 
+#: How much of the output ceiling a summary may be asked to fill. Reasoning
+#: is billed against the same ceiling, and `CHARS_PER_TOKEN` is a guess that
+#: runs high on code and on scripts other than Latin, so half is kept back.
+_SUMMARY_SHARE_OF_REPLY = 0.5
+
+#: What a stored summary ends with when every attempt was cut. The reader is
+#: a model that would take the last sentence for the end of the story.
+CUT_SUMMARY_NOTICE = (
+    "[This summary was cut off at the model's output limit, so whatever came "
+    "after this point is missing from it. The conversation itself is kept "
+    "whole in the thread's archive.]")
+
+
+def _longest_summary_chars(provider_name: str, model: str) -> int:
+    """The longest summary one reply of *model* can be asked for."""
+    from core.client import ceiling_for
+
+    return max(1, int(ceiling_for(provider_name, model)
+                      * _SUMMARY_SHARE_OF_REPLY * CHARS_PER_TOKEN))
+
+
 def _instruction(segment_text: str, target: int, original: int) -> str:
     return (
         f"Summarize the conversation excerpt below.\n\n"
@@ -1708,8 +1729,17 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
     warning. It is smaller than what it replaces, which is the whole point;
     discarding it would spend the calls and keep the full history, leaving
     the thread exactly as stuck as before with less budget to fix it.
+
+    A REPLY THE OUTPUT CEILING ENDED IS NOT A SUMMARY, however short it is.
+    Its end is missing, and the end is the newest and least repeated part of
+    what it replaces. On a 1M window the default strength asked for about
+    135,000 tokens of a reply that stops at 32,000, and the piece that came
+    back was under the target, so it was stored as whole. So the target
+    never asks for more than one reply holds, a cut reply is asked for again
+    at half the length, and one that is cut to the last says so in the
+    stored text. A whole summary that is too long beats a cut one.
     """
-    from core.loop import advertisement_facts
+    from core.loop import MAX_TOKENS_STOP, advertisement_facts
 
     context = manager.active_context(agent)
     # #228: the catalogs this prompt carries are decided by the run it is
@@ -1722,12 +1752,15 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
     system_prompt = manager.system_prompt_for(
         agent, base_prompt, context=context,
         callable_only=callable_only, granted=granted)
+    run_model = agent.model or model
+    run_provider = agent.provider or provider_name
+    target = min(target, _longest_summary_chars(run_provider, run_model))
     tolerance = int(target * (1 + config.COMPACTION_RATIO_TOLERANCE))
 
     response = loop_cls.run_agent_conversation(
         user_goal=_instruction(segment_text, target, original),
-        model=agent.model or model,
-        provider_name=agent.provider or provider_name,
+        model=run_model,
+        provider_name=run_provider,
         max_steps=1,
         context=context,
         system_prompt=system_prompt,
@@ -1747,29 +1780,53 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
         thread_agent=agent.name,
     )
     summary = (response.text or "").strip()
+    cut = getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
+    whole = None if cut else summary
+    asked = target
 
     for _ in range(max_retries):
-        if not summary:
+        if cut:
+            asked = max(1, asked // 2)
+            message = (
+                f"That summary reached the limit on one reply before it was "
+                f"finished, so its end is missing. Write the whole summary "
+                f"again from the start, in at most {asked} characters -- "
+                f"drop the least important material rather than making the "
+                f"remaining facts vaguer. Output only the summary.")
+        elif not summary:
             logger.warning("Compactor returned nothing; compaction skipped.")
             return None
-        if len(summary) <= tolerance:
+        elif len(summary) <= tolerance:
             return summary
-        response = loop_cls.continue_conversation(
-            thread_id=response.thread_id,
-            message=(
+        else:
+            message = (
                 f"That summary is {len(summary)} characters; the target is "
                 f"{target}. Tighten it -- drop the least important material "
                 f"rather than making the remaining facts vaguer. Output only "
-                f"the summary."),
+                f"the summary.")
+        response = loop_cls.continue_conversation(
+            thread_id=response.thread_id,
+            message=message,
             system_prompt=system_prompt,
-            model=agent.model or model,
-            provider_name=agent.provider or provider_name,
+            model=run_model,
+            provider_name=run_provider,
             max_steps=1,
             context=context,
             authorization=authorization,
         )
         summary = (response.text or "").strip()
+        cut = getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
+        if not cut:
+            whole = summary
 
+    if cut and summary and not whole:
+        logger.warning(
+            "Every summary the compactor wrote was cut off at the output "
+            "ceiling (`max_tokens` in config.yaml), the last at %s "
+            "characters; using it, marked as cut.", len(summary))
+        return f"{summary}\n\n{CUT_SUMMARY_NOTICE}"
+    if cut:
+        summary = whole
     if not summary:
         logger.warning("Compactor returned nothing; compaction skipped.")
         return None

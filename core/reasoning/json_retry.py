@@ -62,6 +62,7 @@ arithmetic, the corrective wording and the trace line keep one copy (SR6).
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from typing import Any, Optional
 
@@ -134,6 +135,45 @@ def _used_although_cut(label: str, trace: Optional[list],
             f"it returned still parses and passes its check; using it.")
 
 
+#: A fence that opens a block, with its `json` tag if it has one.
+_FENCE = re.compile(r"`{3,}(?:json)?", re.IGNORECASE)
+#: The same on a line of its own, which is where one stands after a sentence.
+_FENCE_LINE = re.compile(r"^[ \t]*`{3,}(?:json)?[ \t]*$",
+                         re.IGNORECASE | re.MULTILINE)
+#: A line that begins like a JSON object or array.
+_JSON_LINE = re.compile(r"^[ \t]*[\[{]", re.MULTILINE)
+
+
+def _fence_after_a_sentence(text: str):
+    """The fence that opens the answer when words come before it ("Here is
+    the JSON:"), or None. Not when a line before it begins like JSON: that
+    may be the answer, or the first part of it. Nor when nothing follows
+    it, because that is a closing fence."""
+    fence = _FENCE_LINE.search(text)
+    if (fence is None or fence.end() == len(text)
+            or _JSON_LINE.search(text[:fence.start()])):
+        return None
+    return fence
+
+
+def _fenced_value(text: str, fence, one_block: bool) -> Any:
+    """The JSON value that begins after `fence`.
+
+    The DECODER finds where the value ends, not the next three backticks:
+    a quote copied from a README holds some of its own. What follows the
+    value has to be the closing fence, or nothing. `one_block` refuses a
+    second block after that one, because with words around them nothing
+    says which of the two is the answer."""
+    body = text[fence.end():].lstrip()
+    value, end = json.JSONDecoder().raw_decode(body)
+    rest = body[end:].lstrip()
+    if rest and not rest.startswith("```"):
+        raise json.JSONDecodeError("Extra data", body, end)
+    if one_block and "```" in rest.lstrip("`"):
+        raise json.JSONDecodeError("Extra data", body, end)
+    return value
+
+
 def parse_json_response(text: str) -> Any:
     """Callers are instructed (via the universal preamble, or an agent's
     own output-format section) to emit clean JSON, optionally in a code
@@ -146,16 +186,23 @@ def parse_json_response(text: str) -> Any:
     per factual claim followed by a newline and a closing fence, and it
     failed a run that had spent 4h53m. Only the fence is taken. Any other
     text after the value still fails and is corrected as before, because
-    a second value there could be the rest of the answer."""
+    a second value there could be the rest of the answer.
+
+    Two more shapes are read since the audit before 0.4.0. Backticks INSIDE
+    the value: the text used to be split at every fence, so an answer that
+    quoted a code block was cut there, and again on every retry, because a
+    quote has to be copied exactly. And a sentence before the fence, which
+    cost a whole corrective turn for an answer that was already right."""
     cleaned = text.strip()
-    if cleaned.startswith("```"):
-        cleaned = cleaned.split("```")[1]
-        if cleaned.lower().startswith("json"):
-            cleaned = cleaned[4:]
-        cleaned = cleaned.strip()
-    elif cleaned.endswith("```"):
-        cleaned = cleaned[:-3].rstrip()
     try:
+        fence = _FENCE.match(cleaned)
+        if fence is not None:
+            return _fenced_value(cleaned, fence, one_block=False)
+        fence = _fence_after_a_sentence(cleaned)
+        if fence is not None:
+            return _fenced_value(cleaned, fence, one_block=True)
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3].rstrip()
         return json.loads(cleaned)
     except json.JSONDecodeError as e:
         # Caller-neutral wording: this module also serves §20's reviewer,

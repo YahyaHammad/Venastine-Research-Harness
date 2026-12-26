@@ -1366,7 +1366,8 @@ compaction_max_retries: 2
 
 # Strength -> the fraction of the original character count a fold aims
 # for. INTEGER keys, and they are the closed set a settings.json
-# `compaction.strength` is checked against.
+# `compaction.strength` is checked against. A summary has to fit one reply,
+# so a fold never aims for more than half of `max_tokens`.
 compaction_target_ratios:
   1: 0.4
   2: 0.25

@@ -467,6 +467,20 @@ def wants_reasoning(exc: BaseException) -> bool:
             and "reasoning_content" in _refusal_words(exc))
 
 
+def refuses_edited_history(exc: BaseException) -> bool:
+    """Whether a refusal says that a thinking block came back in another
+    conversation than the one it was written in.
+
+    Anthropic's newest models check that everything before a block is what it
+    was when the block was written: the system prompt, the tools and every
+    earlier message. NARROW, unlike `refuses_effort`: a block whose signature
+    was damaged is refused with the same first sentence, and leaving blocks
+    out is no answer to that.
+    """
+    return (_as_status(getattr(exc, "status_code", None)) == 400
+            and "bound to a different conversation" in _refusal_words(exc))
+
+
 def explain_missing_reasoning(exc: BaseException,
                               provider_name: str) -> BaseException:
     """Add the way out to a refusal of a turn sent without its reasoning, in

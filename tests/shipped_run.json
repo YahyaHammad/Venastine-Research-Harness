@@ -43,7 +43,7 @@
  "prompt/Pass 3c": "before-the-rule",
  "prompt/Pass 4": "before-the-rule",
  "prompt/Pass 6a": "before-the-rule",
- "prompt/Pass 6b": "before-the-rule",
+ "prompt/Pass 6b": "recheck-support-example",
  "score/claims": "before-the-rule",
  "score/confidence.assumption_flag_penalty": "before-the-rule",
  "score/confidence.authority_full_credit": "before-the-rule",
