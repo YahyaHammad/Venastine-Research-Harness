@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## A link gets its number when it closes (`docs/devlog/CyberKun/visible-link-numbers.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_Render._open` numbers a link before its text is read** | `test_an_image_link_with_no_text_gets_no_marker`, `test_empty_links_do_not_advance_the_next_number`, `test_image_links_do_not_exhaust_the_cap` | Call `_link` in `_close`, and only when the link held visible text (#415). A number given earlier is spent on a link nobody sees, and 200 of them leave the article with none |
+| **15493 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_page_text.py` |
+
 ## `httpx2` is a declared dependency (`docs/devlog/YahyaHammad/declare-httpx2.md`)
 
 | Change | Test | Fix |
