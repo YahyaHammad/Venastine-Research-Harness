@@ -25,6 +25,13 @@ other name.
 | **`plugin_store.on_disk()` flags NTFS junctions/reparse surrogates, opens with `O_NOFOLLOW`, and verifies `fstat` inode parity** | `test_on_disk_flags_ntfs_junction_as_link`, `test_on_disk_flags_junction_root_as_link`, `test_on_disk_uses_o_nofollow_and_reports_eloop_as_link`, `test_on_disk_flags_inode_swap_between_lstat_and_open`, `test_on_disk_flags_reparse_surrogate_on_any_platform` | PN50. A fake `os.open` or `os.lstat` in a test that mocks `on_disk()`'s I/O must accept `O_NOFOLLOW` and preserve `(st_dev, st_ino)` across `lstat` and `fstat`. |
 | **`plugin_scan.py` flags `providers.db`, `secrets.json`, and `chatgpt_auth.json` as high-severity credential targets** | `test_code_reading_venastine_secret_files_is_high`, `test_skill_naming_or_exfiltrating_venastine_secret_files_is_high` | PN51. Added to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS` alongside `providers.json` and `.env`. |
 
+## What made the suite slow (`docs/devlog/YahyaHammad/faster-suite.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A test leaves a shell session that does not end when it is killed, or starts one on the process-wide manager** | `test_each_guard_fails_exactly_the_test_that_crossed_it` | The error names the test and the thread. End the fake process in the test: `process.exit()` |
+| **`core/shell_sessions.py` names its threads something else** | `test_each_guard_fails_exactly_the_test_that_crossed_it` | Change `_SESSION_THREADS` in `tests/conftest.py` with it, or the guard finds nothing |
+
 ## A link gets its number when it closes (`docs/devlog/CyberKun/visible-link-numbers.md`)
 
 | Change | Test | Fix |
@@ -39,6 +46,14 @@ other name.
 | **`httpx2` leaves `requirements.txt`, or its range moves without its row in the notices** | `test_the_same_packages_in_both`, `test_each_row_states_its_declared_version` | Change both together. The harness imports it itself, so it stays declared whatever the SDKs require |
 | **15489 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_dependency_notices.py`, which checks each declared package's version and license |
 
+## Two waits in the harness (`docs/devlog/YahyaHammad/two-waits.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_fence_line_count` stops matching `_is_fence_line`, or a line ending is missing from `_LINE_ENDS`** | `test_the_fence_count_is_the_line_by_line_one`, `test_every_line_ending_splitlines_knows_is_one_here` | Change the two together. They decide whether a streamed answer is inside a code block |
+| **The ChatGPT sign-in listener goes back to looking up every half second** | `test_closing_it_does_not_keep_the_person_waiting` | Keep the interval `serve_forever` is given |
+| **15496 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_markdown_render.py` and one in `test_chatgpt_auth.py` |
+
 ## Contributed fixes: a severity note, the supplied-file cap and the `/init` receipt (`docs/devlog/YahyaHammad/contributor-fixes-402-428-429.md`)
 
 | Change | Test | Fix |
@@ -47,6 +62,12 @@ other name.
 | **`load_supplied` counts a file the run already holds against `MAX_SUPPLIED_FILES`** | `test_known_files_at_the_cap_are_rescanned_not_skipped`, `test_an_edit_and_a_new_file_within_the_cap_are_both_read` | Count new names only (#416). A folder at the cap must still be read again |
 | **`generate` writes its `Wrote` line when it wrote nothing** | `test_only_directories_created_omits_the_wrote_line` | Leave the line out, so the receipt starts at `Created:` (#419) |
 | **15487 tests** | `test_the_documented_count_is_the_real_one` | Nine more in `test_confidence_scoring.py`, two in `test_wanted_sources.py` and one in `test_project_init.py`, after the three #430 added to `test_meters.py` |
+
+## Checks on pull requests and `main` only (`docs/devlog/YahyaHammad/checks-once.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A CI workflow's `push` trigger loses `branches: [main]`, or a new one lacks `pull_request`** | `test_the_repositorys_own_push_workflows` | Give it both. With a bare `push` every commit of a pull request runs the job twice |
 
 ## The sandbox no longer receives the host's proxy settings (docs/devlog/YahyaHammad/sandbox-proxy-setting.md)
 

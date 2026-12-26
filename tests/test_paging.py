@@ -1137,6 +1137,8 @@ class TestArxivBoundsWhatItReadsOffTheWire:
 
         mocker.patch.object(arxiv.httpx, "stream",
                             side_effect=lambda *a, **kw: _Streamed())
+        # The retries are the point, not arXiv's 3 s between them.
+        mocker.patch.object(arxiv, "ARXIV_MIN_INTERVAL_S", 0)
 
         result = arxiv.run({"keywords": "hostile"})
 

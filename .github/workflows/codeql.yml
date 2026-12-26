@@ -45,8 +45,10 @@
 
 name: codeql
 
+# Pull requests and `main` only: tests.yml says why.
 on:
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: "0 5 * * 1"

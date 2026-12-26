@@ -253,6 +253,18 @@ class TestStartingASignIn:
         assert _query(sign_in.url)["code_challenge"] == expected
         assert 43 <= len(sign_in.verifier) <= 128
 
+    def test_closing_it_does_not_keep_the_person_waiting(self, home, openai):
+        """The listener's loop looks up every half second unless it is told
+        otherwise, and closing waits for it. The quickest of three, so that a
+        busy machine does not decide it."""
+        def closing():
+            sign_in = chatgpt_auth.start(get=openai.get)
+            began = time.monotonic()
+            sign_in.close()
+            return time.monotonic() - began
+
+        assert min(closing() for _ in range(3)) < 0.3
+
     def test_the_host_id_is_made_once_and_kept(self, home, openai):
         first = chatgpt_auth.start(get=openai.get)
         first.close()

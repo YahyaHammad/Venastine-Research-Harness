@@ -75,6 +75,7 @@ class FakeZotero:
 
     def __enter__(self):
         threading.Thread(target=self._server.serve_forever,
+                         args=(0.01,),
                          daemon=True).start()
         return self
 

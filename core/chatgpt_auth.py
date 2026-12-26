@@ -382,7 +382,9 @@ class _Listener:
         self._server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         self.port = self._server.server_address[1]
         self._closed = False
-        threading.Thread(target=self._server.serve_forever,
+        # `close()` waits for this loop to look up, which by default is every
+        # half second.
+        threading.Thread(target=self._server.serve_forever, args=(0.05,),
                          name="chatgpt-sign-in", daemon=True).start()
 
     def close(self) -> None:

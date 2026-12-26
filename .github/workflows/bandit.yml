@@ -64,8 +64,10 @@
 
 name: bandit
 
+# Pull requests and `main` only: tests.yml says why.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
