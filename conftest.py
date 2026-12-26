@@ -1001,8 +1001,8 @@ else:
 
             -n auto      70% of what this process may use  (the default)
             -n logical   all of them; measured NOT faster on 16 cores
-            -n <N>       exactly N; CI's full runs ask for 5 on 4 cores,
-                         and tests.yml has the measurement
+            -n <N>       exactly N -- what CI's full runs use; tests.yml
+                         has the number and why
             -n0          serial -- the escape hatch for a debugger, for
                          the mutation harness, and for anything that reads
                          pytest's output
