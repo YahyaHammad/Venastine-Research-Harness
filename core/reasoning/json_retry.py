@@ -176,7 +176,6 @@ def retry_until_json(
     on_response: Optional[Callable] = None,
     context=None,
     max_total_tokens: Optional[int] = None,
-    validate: Optional[Callable] = None,
     effort: Optional[str] = None,
     activity=None,
 ) -> str:
@@ -211,10 +210,6 @@ def retry_until_json(
     effort        batch 25 (#139): the caller's effort level. A retry is
                   the same pass continuing, so it carries the same level;
                   effort_for() re-validates against this thread's model.
-    validate      §30 (B2). Applied to the PARSED payload; raising
-                  PayloadShapeError re-enters this same loop. None means
-                  "parse is the only contract", which is what the reviewer
-                  wants and what every caller had before §30.
     activity      §47's agent-activity sink, forwarded for the same reason
                   as everything above it: a retry is the same run
                   continuing. It matters MORE here than elsewhere, not
@@ -237,8 +232,7 @@ def retry_until_json(
             provider_name=provider_name, temperature=temperature,
             authorization=authorization, context=context, effort=effort,
             activity=activity, max_total_tokens=max_total_tokens),
-        trace=trace, max_retries=max_retries, on_response=on_response,
-        validate=validate))
+        trace=trace, max_retries=max_retries, on_response=on_response))
 
 
 def stream_until_json(

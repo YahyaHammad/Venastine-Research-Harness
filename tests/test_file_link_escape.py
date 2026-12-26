@@ -110,9 +110,13 @@ posix_only = pytest.mark.skipif(
 
 class TestTheOnePredicate:
 
+    @staticmethod
+    def _escape(path: str):
+        return file_ops._escape_of(file_ops._written_and_resolved(path))
+
     def test_a_link_out_of_the_workspace_is_an_escape(self, workspace,
                                                       notes_link):
-        written, resolved = file_ops.link_escape("notes/bashrc")
+        written, resolved = self._escape("notes/bashrc")
         assert written == os.path.normpath(
             os.path.join(file_ops.WORKSPACE_ROOT, "notes", "bashrc"))
         assert resolved == os.path.realpath(
@@ -122,13 +126,13 @@ class TestTheOnePredicate:
     def test_a_link_that_stays_inside_is_not(self, workspace):
         (workspace / "docs").mkdir()
         _link(workspace / "alias", workspace / "docs")
-        assert file_ops.link_escape("alias/x.md") is None
+        assert self._escape("alias/x.md") is None
         assert file_ops._file_approval_check(
             "write", {"path": "alias/x.md"}) is False
 
     def test_a_path_written_outside_is_not_an_escape_and_still_asks(
             self, workspace):
-        assert file_ops.link_escape("../outside/bashrc") is None
+        assert self._escape("../outside/bashrc") is None
         assert file_ops._file_approval_check(
             "write", {"path": "../outside/bashrc"}) is True
 
@@ -139,7 +143,7 @@ class TestTheOnePredicate:
         is the outside folder's parent -- while as written it is `ws/x`."""
         (workspace.parent / "outside" / "deeper").mkdir()
         _link(workspace / "notes", workspace.parent / "outside" / "deeper")
-        escape = file_ops.link_escape("notes/../bashrc")
+        escape = self._escape("notes/../bashrc")
         assert escape is not None
         assert escape[1] == os.path.realpath(
             workspace.parent / "outside" / "bashrc")
@@ -147,8 +151,8 @@ class TestTheOnePredicate:
     def test_a_dangling_link_and_a_missing_name_count(self, workspace,
                                                       notes_link):
         _link(workspace / "ghost", workspace.parent / "outside" / "nothing")
-        assert file_ops.link_escape("ghost") is not None
-        assert file_ops.link_escape("notes/new/file.txt") is not None
+        assert self._escape("ghost") is not None
+        assert self._escape("notes/new/file.txt") is not None
 
     def test_resolve_path_is_the_second_half_of_the_one_computation(
             self, workspace, notes_link):
@@ -158,8 +162,8 @@ class TestTheOnePredicate:
                 file_ops._written_and_resolved(path)[1]
 
     def test_anything_but_a_string_is_no_escape(self):
-        assert file_ops.link_escape(None) is None
-        assert file_ops.link_escape(["notes"]) is None
+        assert file_ops.approval_view("write", {"path": None}) == (None, False)
+        assert file_ops.approval_view("write", {"path": ["notes"]}) == (None, False)
 
     @pytest.mark.skipif(os.name != "nt", reason="names fold case on Windows")
     def test_a_written_path_is_compared_the_way_the_filesystem_compares(
@@ -222,7 +226,7 @@ class TestTheWarning:
 
         params = _params(tool, "notes/bashrc")
         with posture.override_for_tests(file_link_escape="ask"):
-            notice = registry.approval_notice(tool, params)
+            notice = registry.approval_prompt(tool, params).text
             payload = registry.request_payload(tool, params)
         assert payload == {"warning": True}
         assert notice.startswith("WARNING:")
@@ -294,7 +298,7 @@ class TestTheWarning:
         params = _params("write", "notes/bashrc")
         loop._obtain_approval(
             Channel(), "write", params,
-            registry.approval_notice("write", params),
+            registry.approval_prompt("write", params).text,
             registry.request_payload("write", params))
         assert asked[0].kind == interaction.APPROVAL
         assert asked[0].payload["warning"] is True

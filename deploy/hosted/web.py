@@ -312,7 +312,6 @@ class Bridge:
                  tickets_per_minute: int = 10,
                  forwarded_for: str = "last",
                  framed_by: str = "'none'",
-                 trust_forwarded_host: bool = False,
                  unlock=single_user.unlock_config) -> None:
         if forwarded_for not in ("first", "last"):
             raise ValueError(f"forwarded_for is 'first' or 'last', not "
@@ -326,7 +325,6 @@ class Bridge:
         self.tickets_per_minute = tickets_per_minute
         self.forwarded_for = forwarded_for
         self.framed_by = framed_by
-        self.trust_forwarded_host = bool(trust_forwarded_host)
         self._unlock = unlock
         self._unlocked = False
         self._tickets: dict = {}
@@ -383,15 +381,9 @@ class Bridge:
         if not host:
             return False
         allowed = set(self.allowed_hosts)
-        names = (
-            ("host", "x-forwarded-host")
-            if self.trust_forwarded_host
-            else ("host",)
-        )
-        for name in names:
-            value = headers.get(name)
-            if value:
-                allowed.add(value.split(",")[0].strip().lower())
+        value = headers.get("host")
+        if value:
+            allowed.add(value.split(",")[0].strip().lower())
         return host in allowed
 
     # -- routes --------------------------------------------------------------
@@ -569,8 +561,7 @@ class Bridge:
             return self._notice("Too many sessions from here",
                                 "Wait a minute before starting another.", 429)
         return self._html(_page("terminal.html", ticket=ticket,
-                                static=STATIC_PREFIX, privacy=PRIVACY_URL,
-                                build=self.build))
+                                static=STATIC_PREFIX, privacy=PRIVACY_URL))
 
     def _callback_for(self, path):
         async def callback(request):

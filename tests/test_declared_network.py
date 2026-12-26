@@ -34,7 +34,11 @@ from security.sandbox import (
 )
 from tests.conftest import set_posture
 from tools.builtin import shell, shell_sessions
-from tools.builtin.shell import _shell_approval_check, _shell_approval_notice
+from tools.builtin.shell import _shell_approval_check, shell_approval_prompt
+
+
+def _shell_approval_notice(params, context=None):
+    return shell_approval_prompt(params, context).text
 
 WS = config.WORKSPACE_DIR
 

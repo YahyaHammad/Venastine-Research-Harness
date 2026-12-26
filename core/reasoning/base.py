@@ -13,7 +13,8 @@ corresponding PipelineRun fields directly.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, fields
 from typing import Literal, Optional, get_args
 from uuid import UUID
 
@@ -30,6 +31,7 @@ GroundingStatus = Literal["grounded", "partial", "ungrounded"]
 # second hand-typed copy of a vocabulary is a second thing to keep in
 # step. Derived from the Literal, beside the Literal.
 CLAIM_TYPES = frozenset(get_args(ClaimType))
+CLAIM_TIERS = ("HIGH", "MEDIUM", "LOW", "UNVERIFIED")
 GROUNDING_STATUSES = frozenset(get_args(GroundingStatus))
 
 
@@ -275,3 +277,35 @@ class PipelineRun:
 
     def claim_by_id(self, claim_id: str) -> Optional[Claim]:
         return resolve_by_id(self.claims).get(claim_id)
+
+
+_CLAIM_FIELDS = frozenset(f.name for f in fields(Claim))
+_AUTOLINK_RE = re.compile(r"https?://[^\s<>`]+")
+
+
+def claim_from_dict(data: dict) -> Claim:
+    """Reconstruct a Claim from a stored dict, ignoring unknown keys."""
+    return Claim(**{k: v for k, v in data.items() if k in _CLAIM_FIELDS})
+
+
+def one_line(text) -> str:
+    """`text` collapsed onto one line so it cannot break Markdown lists or tables."""
+    return " ".join(str(text or "").split())
+
+
+def markdown_link(url: str) -> str:
+    """`url` as a safe Markdown autolink when valid, else a code span."""
+    cleaned = one_line(url)
+    if _AUTOLINK_RE.fullmatch(cleaned):
+        return f"<{cleaned}>"
+    return f"`{cleaned.replace('`', '')}`"
+
+
+def append_section(report: str, text: str) -> str:
+    """Append Markdown section `text` to `report` idempotently."""
+    if not text:
+        return report
+    body = (report or "").rstrip()
+    if body.endswith(text.rstrip()):
+        return report
+    return f"{body}\n\n{text}" if body else text

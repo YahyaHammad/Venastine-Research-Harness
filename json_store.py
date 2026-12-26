@@ -390,8 +390,7 @@ def _parent_beneath(root: str, resolved: str, *, create: bool):
     return handle, parts[-1]
 
 
-def write_text_beneath(root: str, resolved: str, text: str, *,
-                       newline: str = "") -> None:
+def write_text_beneath(root: str, resolved: str, text: str) -> None:
     """`write_text_atomic` for a file inside `root`, through handles: every
     folder from `root` down is opened without following a link, and the
     temp file and the rename are made in the last one. A link swapped into
@@ -400,11 +399,24 @@ def write_text_beneath(root: str, resolved: str, text: str, *,
     handle, name = _parent_beneath(root, resolved, create=True)
     try:
         _replace_through_temp(name, lambda f: f.write(text),
-                              newline=newline, dir_fd=handle)
+                              newline="", dir_fd=handle)
     except OSError as error:
         raise _as_link_in_path(error, resolved) from error
     finally:
         os.close(handle)
+
+
+def _require_regular_fd(fd: int, path: str) -> int:
+    """Verify *fd* refers to a regular file, closing it on failure."""
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except BaseException:
+        os.close(fd)
+        raise
+    if not regular:
+        os.close(fd)
+        raise OSError(errno.EINVAL, "not a regular file", path)
+    return fd
 
 
 def open_beneath(root: str, resolved: str) -> int:
@@ -423,19 +435,10 @@ def open_beneath(root: str, resolved: str) -> int:
             raise _as_link_in_path(error, resolved) from error
     finally:
         os.close(handle)
-    try:
-        regular = stat.S_ISREG(os.fstat(fd).st_mode)
-    except BaseException:
-        os.close(fd)
-        raise
-    if not regular:
-        os.close(fd)
-        raise OSError(errno.EINVAL, "not a regular file", resolved)
-    return fd
+    return _require_regular_fd(fd, resolved)
 
 
-def read_regular_text(path: str, encoding: str = "utf-8-sig",
-                      limit: Optional[int] = None) -> str:
+def read_regular_text(path: str, limit: Optional[int] = None) -> str:
     """The whole text of `path`, which must be a regular file, or its first
     `limit` characters. Raises OSError.
 
@@ -461,16 +464,8 @@ def read_regular_text(path: str, encoding: str = "utf-8-sig",
     `open()` would have done for itself.
     """
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(path, flags)
-    try:
-        regular = stat.S_ISREG(os.fstat(fd).st_mode)
-    except BaseException:
-        os.close(fd)
-        raise
-    if not regular:
-        os.close(fd)
-        raise OSError(errno.EINVAL, "not a regular file", path)
-    with open(fd, encoding=encoding) as f:
+    fd = _require_regular_fd(os.open(path, flags), path)
+    with open(fd, encoding="utf-8-sig") as f:
         return f.read() if limit is None else f.read(limit)
 
 

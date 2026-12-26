@@ -1053,14 +1053,13 @@ class TestAVersionOneFile:
 
 class TestStatus:
     def test_it_follows_the_file(self, home, openai):
-        assert chatgpt_auth.status() == chatgpt_auth.Status(False, False,
-                                                            False, None)
+        assert chatgpt_auth.status() == chatgpt_auth.Status(False, False, False)
         _sign_in(openai)
         now = chatgpt_auth.status()
         assert now.signed_in and now.plan_usage and now.registered
         chatgpt_auth.sign_out(post=openai.post)
         assert chatgpt_auth.status() == chatgpt_auth.Status(False, False,
-                                                            True, None, "", 1)
+                                                            True, "", 1)
 
     def test_connected_providers_names_the_plan_while_signed_in(self, home,
                                                                 openai):

@@ -662,7 +662,7 @@ def _write(envelope: dict, path: str) -> None:
     """Write the envelope to a file created 0600, ATOMICALLY.
 
     0600 AT CREATION, never `open()` then `os.chmod` -- the same rule and
-    the same reason as `credentials._write_secret_json`, whose comment
+    the same reason as `credentials._write_provider_data`, whose comment
     records that a post-write chmod leaves a window in which the file is on
     disk with the umask's permissions. On Windows the mode is a no-op and
     the protection is the ACL on the user profile directory; that is
@@ -764,42 +764,21 @@ def value_problem(value: str) -> str:
     return ""
 
 
+def twin_name(name: str) -> Optional[str]:
+    """`ssh.<host>.login` <-> `ssh.<host>.sudo` (SS58), or None."""
+    for left, right in (("login", "sudo"), ("sudo", "login")):
+        if name.endswith("." + left):
+            return name[:-len(left)] + right
+    return None
+
+
 def put(name: str, value: str) -> None:
     """Add or replace one entry and rewrite the file.
 
     Named `put` rather than `set` so the module does not shadow the
     builtin at every internal call site.
     """
-    if not name or not name.strip():
-        raise SecretsError("a secret needs a name")
-    problem = value_problem(value)
-    if problem:
-        raise SecretsError(problem)
-    with _state_lock:
-        state = _require_unlocked()
-        previous = state.entries.get(name)
-        state.entries[name] = Secret(value)
-        try:
-            _flush(state)
-        except BaseException:
-            # MEMORY FOLLOWS DISK (batch 108). This used to zero the old
-            # Secret and install the new one BEFORE the write, so a flush
-            # that failed left the process holding a value that is not in
-            # the file -- reported as an error to the user and usable for
-            # the rest of the run, then gone at restart. `_require_unlocked`
-            # cannot notice: it compares the stamp against the file, and a
-            # failed write leaves both unchanged.
-            if previous is None:
-                state.entries.pop(name, None)
-            else:
-                state.entries[name] = previous
-            raise
-        # AFTER the write, and only on success: zeroing the old value is
-        # the irreversible half, so it waits until the new one is really
-        # on disk.
-        if previous is not None:
-            previous.zero()
-    _notify()
+    update(values={name: value})
 
 
 def update(values: Optional[dict] = None, copies: Optional[dict] = None,

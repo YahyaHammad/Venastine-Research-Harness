@@ -171,10 +171,7 @@ class _TrackClose:
         return await self._inner.__aenter__()
 
     async def __aexit__(self, *exc):
-        try:
-            result = await self._inner.__aexit__(*exc)
-        except BaseException:
-            raise
+        result = await self._inner.__aexit__(*exc)
         self._closed.add(self._name)
         return result
 
@@ -795,17 +792,10 @@ class MCPClient:
 
     # -- calling ---------------------------------------------------------
 
-    def list_tools(self, server_name: str, timeout: float = 30.0):
-        """The server's tool catalogue. Serves the connect-time cache
-        (F8) -- the one MCP call that had no protocol timeout -- and
-        crosses the bridge only on a miss. A copy comes back, so a
-        caller cannot mutate the cache."""
-        cached = self._catalogs.get(server_name)
-        if cached is not None:
-            return list(cached)
-        client = self.clients[server_name]
-        fut = asyncio.run_coroutine_threadsafe(client.list_tools(), _ensure_loop())
-        return fut.result(timeout=timeout).tools
+    def list_tools(self, server_name: str):
+        """The server's tool catalogue from the connect-time cache (F8).
+        A copy comes back, so a caller cannot mutate the cache."""
+        return list(self._catalogs[server_name])
 
     def call_tool(self, server_name: str, tool_name: str, params: dict,
                   timeout: float = DEFAULT_CALL_TIMEOUT_S) -> dict:

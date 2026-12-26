@@ -578,6 +578,16 @@ WRITE_PROTECTED_SEGMENTS = frozenset({".git"})
 WRITE_PROTECTED_SEGMENTS_FOLDED = folded_segments(WRITE_PROTECTED_SEGMENTS)
 
 
+def _matching_segment(resolved_path: str,
+                      folded: frozenset[str]) -> str | None:
+    for part in re.split(r"[\\/]", resolved_path):
+        if normalize_segment(part) in folded:
+            # The spelling from the PATH, not from the list, so the refusal
+            # names what the caller actually wrote.
+            return part
+    return None
+
+
 def write_protected_segment(resolved_path: str) -> str | None:
     """The write-protected segment *resolved_path* carries, or None.
 
@@ -586,10 +596,7 @@ def write_protected_segment(resolved_path: str) -> str | None:
     `.gitignore`, `.github` and `.gitattributes` are names of their own
     and are not `.git`.
     """
-    for part in re.split(r"[\\/]", resolved_path):
-        if normalize_segment(part) in WRITE_PROTECTED_SEGMENTS_FOLDED:
-            return part
-    return None
+    return _matching_segment(resolved_path, WRITE_PROTECTED_SEGMENTS_FOLDED)
 
 
 def git_readonly_mounts(workspace_real: str) -> list[str]:
@@ -666,7 +673,7 @@ def nested_git_dirs(workspace_real: str) -> list[str]:
     found: list[str] = []
     budget = NESTED_GIT_SCAN_ENTRIES
     level = [workspace_real]
-    for depth in range(1, NESTED_GIT_DEPTH + 1):
+    for _ in range(1, NESTED_GIT_DEPTH + 1):
         following: list[str] = []
         for parent in level:
             try:
@@ -702,13 +709,34 @@ def nested_git_dirs(workspace_real: str) -> list[str]:
     return sorted(found)
 
 
-_SKIP_FOLDED = frozenset(name.casefold() for name in NESTED_GIT_SKIP)
+_SKIP_FOLDED = folded_segments(NESTED_GIT_SKIP)
 
 
 def _is_junction(entry: os.DirEntry) -> bool:
     """`DirEntry.is_junction`, which Python has had since 3.12."""
     check = getattr(entry, "is_junction", None)
     return bool(check()) if check is not None else False
+
+
+def bounded_readonly_mounts(workspace_real: str, paths: list[str],
+                            limit: int, what: str) -> list[str]:
+    """Docker `-v` arguments binding up to *limit* *paths* read-only at their
+    place under `/workspace`. A path with a `:` in it is left out and logged:
+    `-v` splits on the colon, and a destination cut there would be a mount
+    somewhere else."""
+    args: list[str] = []
+    for real in paths:
+        if len(args) // 2 >= limit:
+            logger.warning("More than %d %s; the rest are not mounted "
+                           "read-only", limit, what)
+            break
+        relative = os.path.relpath(real, workspace_real).replace(os.sep, "/")
+        if ":" in relative or ":" in os.path.splitdrive(real)[1]:
+            logger.warning("Not mounting %s read-only: its path has a colon",
+                           relative)
+            continue
+        args += ["-v", f"{real}:/workspace/{relative}:ro"]
+    return args
 
 
 def nested_git_readonly_mounts(workspace_real: str,
@@ -722,21 +750,10 @@ def nested_git_readonly_mounts(workspace_real: str,
     *found* is `nested_git_dirs`' answer when the caller already has it
     (ROADMAP_v3 §143: the hook mounts read the same search).
     """
-    args: list[str] = []
     if found is None:
         found = nested_git_dirs(workspace_real)
-    for real in found:
-        if len(args) // 2 >= MAX_NESTED_GIT_MOUNTS:
-            logger.warning("More than %d nested repositories; the rest are "
-                           "not mounted read-only", MAX_NESTED_GIT_MOUNTS)
-            break
-        relative = os.path.relpath(real, workspace_real).replace(os.sep, "/")
-        if ":" in relative or ":" in os.path.splitdrive(real)[1]:
-            logger.warning("Not mounting %s read-only: its path has a colon",
-                           relative)
-            continue
-        args += ["-v", f"{real}:/workspace/{relative}:ro"]
-    return args
+    return bounded_readonly_mounts(
+        workspace_real, found, MAX_NESTED_GIT_MOUNTS, "nested repositories")
 
 
 def named_in_place(path: str) -> bool:
@@ -789,9 +806,4 @@ def protected_segment(resolved_path: str) -> str | None:
     deny rather than a reason to ask. The shell consumer only ever ASKS, so
     there the same fold costs one prompt.
     """
-    for part in re.split(r"[\\/]", resolved_path):
-        if normalize_segment(part) in PROTECTED_SEGMENTS_FOLDED:
-            # The spelling from the PATH, not from the list, so the refusal
-            # names what the caller actually wrote.
-            return part
-    return None
+    return _matching_segment(resolved_path, PROTECTED_SEGMENTS_FOLDED)

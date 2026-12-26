@@ -296,7 +296,7 @@ class TestWhatTheRunRead:
                 _hold(corpus, each, ABSTRACT if each == ABS else PAPER)
             assert corpus.reading(ABS) == "full"
             assert corpus.get(ABS).whole() is True
-            assert corpus.text_for(ABS) == PAPER
+            assert corpus.get(ABS).text == PAPER
 
     def test_an_abstract_page_answering_does_not_settle_a_failed_pdf(self):
         corpus = SourceCorpus()
@@ -463,14 +463,14 @@ class TestGettingThePaper:
         corpus = SourceCorpus()
         _hold(corpus, ABS, ABSTRACT)
         corpus.add_supplied("2005.14165.pdf", PAPER, url=ABS, whole=True)
-        assert corpus.text_for(ABS) == PAPER.strip()
+        assert corpus.get(ABS).text == PAPER.strip()
         assert corpus.reading(ABS) == "full"
 
     def test_and_never_the_paper_a_fetch_read(self):
         corpus = SourceCorpus()
         _hold(corpus, PDF, PAPER)
         corpus.add_supplied("2005.14165.pdf", WEB, url=ABS, whole=True)
-        assert corpus.text_for(ABS) == PAPER
+        assert corpus.get(ABS).text == PAPER
 
 
 # ===========================================================================

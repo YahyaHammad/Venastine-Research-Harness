@@ -63,7 +63,7 @@ import ast
 from typing import Optional
 from uuid import UUID
 
-from core.session_view import ViewEntry, output_lines, tail_chars
+from core.session_view import ViewEntry, _as_text, output_lines, tail_chars
 from safety.policy_enforcement import check_output_policy
 from storage import archive_history
 
@@ -320,19 +320,6 @@ def _read(thread_id: UUID, call_id: str):
                 result_text = _as_text(message.get("content"))
                 has_result = True
     return name, params, result_text, has_result
-
-
-def _as_text(value: object) -> str:
-    """core/session_view.py's `_as_text`, for the one shape this file reads.
-
-    A tool row's content is written as a string by
-    `memory.add_tool_result`, so nothing else should arrive -- but a
-    stored row is data, and reading it as though its shape were
-    guaranteed is how a display surface raises on somebody else's thread.
-    """
-    if isinstance(value, str):
-        return value
-    return "" if value is None else str(value)
 
 
 def call_entries(thread_id: UUID, call_id: str) -> list[ViewEntry]:

@@ -65,7 +65,6 @@ def ssh_on(monkeypatch):
     monkeypatch.setattr(config, "SSH_BINARY", "/usr/bin/ssh")
     set_posture(monkeypatch, allow_ssh_backend=True)
     probe = sandbox.SshProbe(f"{USER}@{HOST}", binary="/usr/bin/ssh",
-                             version="OpenSSH_9.5",
                              remote="Linux bash timeout",
                              known_hosts="/run/venastine-kh")
     monkeypatch.setattr(sandbox, "_ssh_probe", probe)

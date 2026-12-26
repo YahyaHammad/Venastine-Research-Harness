@@ -708,8 +708,6 @@ class QuestionScreen(ModalScreen[object]):
             widgets.append(SelectionList(
                 *[Selection(shown(o), o, False) for o in self._options],
                 id="question-list"))
-            widgets.append(
-                Button("Answer", variant="success", id="question-ok"))
         elif self._options:
             # Bounded and scrollable, like the multi-select branch's
             # SelectionList beside it (batch 49). Unbounded, four options
@@ -738,26 +736,18 @@ class QuestionScreen(ModalScreen[object]):
             widgets.append(Input(
                 placeholder="…or write your own answer",
                 id="question-text"))
-            if not (self._options and self._multi):
-                # A submit button for the typed answer. The multi-select
-                # branch already has one, and the single-select branch's
-                # option Buttons read the Input too -- but an open question
-                # with no options at all would otherwise have no way to
-                # submit anything.
-                widgets.append(
-                    Button("Answer", variant="success", id="question-ok"))
 
         # Always last, always available: the spec's escape is an answer the
         # user can give on purpose, not only a thing that happens when they
         # close the window. In the bar rather than beside it, so it cannot
         # be the child that falls off the bottom -- which is exactly what
-        # it was.
-        trailing = [w for w in widgets if getattr(w, "id", "") == "question-ok"]
-        for widget in trailing:
-            widgets.remove(widget)
+        # it was. Multi-select and open-text questions carry a submit button
+        # alongside it; single-select without text submits via option buttons.
+        ok = ([Button("Answer", variant="success", id="question-ok")]
+              if (self._options and self._multi) or self._allow_text else [])
         widgets.extend(shown.warnings())
         widgets.append(Horizontal(
-            *trailing,
+            *ok,
             Button("Discuss instead", variant="default", id="question-defer"),
             id="question-buttons"))
         yield Vertical(*widgets, id="question-dialog")
@@ -1136,7 +1126,22 @@ class ProjectKindScreen(ModalScreen[object]):
         self.dismiss(None)
 
 
-class AgentPickerScreen(ModalScreen[object]):
+class _ListPicker:
+    """Shared list-selection and cancel handlers for ListView picker modals.
+    Plain mixin so the modal table lists only concrete ModalScreen subclasses."""
+
+    def _pick_item(self, index: int):
+        raise NotImplementedError
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        index = event.list_view.index
+        self.dismiss(None if index is None else self._pick_item(index))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class AgentPickerScreen(_ListPicker, ModalScreen[object]):
     """Pick a run to read. Dismisses with a thread id, or None (§47).
 
     THE KEYBOARD ROUTE to what the sidebar offers on a click. The
@@ -1187,18 +1192,13 @@ class AgentPickerScreen(ModalScreen[object]):
         children.extend(shown.warnings())
         yield Vertical(*children, id="agent-picker-dialog")
 
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is not None and 0 <= index < len(self._runs):
-            self.dismiss(self._runs[index]["thread_id"])
-        else:
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+    def _pick_item(self, index: int):
+        if 0 <= index < len(self._runs):
+            return self._runs[index]["thread_id"]
+        return None
 
 
-class SessionKillScreen(ModalScreen[object]):
+class SessionKillScreen(_ListPicker, ModalScreen[object]):
     """Pick a background session to stop. Dismisses with a session id, or
     None to cancel (ROADMAP_v3 §49, SS2).
 
@@ -1237,18 +1237,13 @@ class SessionKillScreen(ModalScreen[object]):
         children.extend(shown.warnings())
         yield Vertical(*children, id="session-kill-dialog")
 
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is not None and 0 <= index < len(self._rows):
-            self.dismiss(self._rows[index]["id"])
-        else:
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+    def _pick_item(self, index: int):
+        if 0 <= index < len(self._rows):
+            return self._rows[index]["id"]
+        return None
 
 
-class ThreadPickerScreen(ModalScreen[object]):
+class ThreadPickerScreen(_ListPicker, ModalScreen[object]):
     """Pick a thread to resume. Dismisses with a UUID, or None to cancel.
 
     Reads storage.list_threads(), which since §27 returns CONVERSATIONS only
@@ -1289,15 +1284,26 @@ class ThreadPickerScreen(ModalScreen[object]):
         children.extend(shown.warnings())
         yield Vertical(*children, id="thread-dialog")
 
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is not None and 0 <= index < len(self._threads):
-            self.dismiss(self._threads[index]["id"])
-        else:
-            self.dismiss(None)
+    def _pick_item(self, index: int):
+        if 0 <= index < len(self._threads):
+            return self._threads[index]["id"]
+        return None
 
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+
+def _run_row_parts(run: dict, running_label: str, *,
+                   sanitize_query: bool = False) -> tuple[str, str]:
+    status = (running_label if run.get("status") == "running"
+              else str(run.get("status")))
+    started = run.get("started_at")
+    when = (started.strftime("%Y-%m-%d %H:%M")
+            if hasattr(started, "strftime") else str(started or ""))
+    raw_query = str(run.get("user_query") or "")
+    if sanitize_query:
+        raw_query = ansi.for_display(raw_query)
+    query = " ".join(raw_query.split())
+    if len(query) > 70:
+        query = query[:69] + "…"
+    return f"{str(run.get('id'))[:8]}  {when}  {status}", query
 
 
 def resume_run_row(run: dict) -> str:
@@ -1306,34 +1312,21 @@ def resume_run_row(run: dict) -> str:
     its query on the line below -- the query is what a person recognises.
     A run that is still 'running' may be live in another process sharing
     app.db, and nothing in the record can tell, so the row says both."""
-    status = ("stopped, or still running elsewhere"
-              if run.get("status") == "running" else str(run.get("status")))
-    started = run.get("started_at")
-    when = (started.strftime("%Y-%m-%d %H:%M")
-            if hasattr(started, "strftime") else str(started or ""))
+    head, query = _run_row_parts(run, "stopped, or still running elsewhere")
     where = (f"cannot resume: {run['note']}" if run.get("note")
              else f"resumes {run.get('stage')}")
-    query = " ".join(str(run.get("user_query") or "").split())
-    if len(query) > 70:
-        query = query[:69] + "…"
-    return f"{str(run.get('id'))[:8]}  {when}  {status}  {where}\n  {query}"
+    return f"{head}  {where}\n  {query}"
 
 
 def usage_run_row(run: dict) -> str:
     """One research run in `/usage --run`'s picker (ROADMAP_v3 §108, PW5):
     `resume_run_row`'s first three columns and its query, for any status."""
-    status = ("running, or stopped" if run.get("status") == "running"
-              else str(run.get("status")))
-    started = run.get("started_at")
-    when = (started.strftime("%Y-%m-%d %H:%M")
-            if hasattr(started, "strftime") else str(started or ""))
-    query = " ".join(ansi.for_display(str(run.get("user_query") or "")).split())
-    if len(query) > 70:
-        query = query[:69] + "…"
-    return f"{str(run.get('id'))[:8]}  {when}  {status}\n  {query}"
+    head, query = _run_row_parts(run, "running, or stopped",
+                                 sanitize_query=True)
+    return f"{head}\n  {query}"
 
 
-class _RunPicker:
+class _RunPicker(_ListPicker):
     """What both research-run pickers share: pick a stored run, dismiss
     with its id, or None to cancel. A mixin rather than a base screen, so
     the modal table in test_tui.py has a row for each screen a person can
@@ -1368,15 +1361,10 @@ class _RunPicker:
         children.extend(shown.warnings())
         yield Vertical(*children, id="thread-dialog")
 
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is not None and 0 <= index < len(self._runs):
-            self.dismiss(self._runs[index]["id"])
-        else:
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+    def _pick_item(self, index: int):
+        if 0 <= index < len(self._runs):
+            return self._runs[index]["id"]
+        return None
 
 
 class ResumeRunPickerScreen(_RunPicker, ModalScreen[object]):
@@ -1547,18 +1535,62 @@ class SourcesScreen(ModalScreen[object]):
             self.dismiss({"choice": None, "text": self._typed()})
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        if self._typed():
-            self.dismiss({"choice": None, "text": self._typed()})
+        typed = self._typed()
+        if typed:
+            self.dismiss({"choice": None, "text": typed})
 
     def action_dismiss_unanswered(self) -> None:
         self.dismiss(None)
+
+
+class _NewItemPicker(_ListPicker):
+    """Shared mixin for pickers that offer existing `(key, label)` rows plus
+    a trailing "+ New ..." row (ProviderPickerScreen, AccountPickerScreen,
+    SshPickerScreen). A plain mixin so the modal table lists only concrete
+    ModalScreen subclasses."""
+
+    TITLE_TEXT = ""
+    NEW_LABEL = ""
+    NEW_CLASS = ""
+    NEW_VALUE = None
+    ID_PREFIX = ""
+    WRAP_ROWS = False
+
+    def __init__(self, rows: list):
+        super().__init__()
+        self._rows = list(rows)
+
+    def compose(self) -> ComposeResult:
+        shown = Shown()
+        if self.WRAP_ROWS:
+            items = [ListItem(Static(shown(label)))
+                     for _key, label in self._rows]
+            items.append(ListItem(Static(shown(self.NEW_LABEL)),
+                                  classes=self.NEW_CLASS))
+        else:
+            items = [ListItem(Label(shown(label)))
+                     for _key, label in self._rows]
+            items.append(ListItem(Label(shown(self.NEW_LABEL)),
+                                  classes=self.NEW_CLASS))
+        yield Vertical(
+            Label(shown(self.TITLE_TEXT), id=f"{self.ID_PREFIX}-title"),
+            ListView(*items, id=f"{self.ID_PREFIX}-list"),
+            *shown.warnings(),
+            id=f"{self.ID_PREFIX}-dialog")
+
+    def _pick_item(self, index: int):
+        if index == len(self._rows):
+            return self.NEW_VALUE
+        if 0 <= index < len(self._rows):
+            return self._rows[index][0]
+        return None
 
 
 #: What a ProviderPickerScreen answers for its last row.
 NEW_PROVIDER = object()
 
 
-class ProviderPickerScreen(ModalScreen[object]):
+class ProviderPickerScreen(_NewItemPicker, ModalScreen[object]):
     """Pick a provider to edit, or make a new one (ROADMAP_v3 §125, PE1).
 
     Dismisses with a provider's name, NEW_PROVIDER, or None. The rows are
@@ -1567,42 +1599,18 @@ class ProviderPickerScreen(ModalScreen[object]):
     """
 
     BINDINGS = [("escape", "cancel", "Cancel")]
-
-    def __init__(self, rows: list):
-        super().__init__()
-        self._rows = list(rows)
-
-    def compose(self) -> ComposeResult:
-        shown = Shown()
-        items = [ListItem(Label(shown(label))) for _name, label in self._rows]
-        items.append(ListItem(Label(shown("+ New provider")),
-                              classes="new-provider"))
-        yield Vertical(
-            Label("Edit which provider?", id="provider-picker-title"),
-            ListView(*items, id="provider-picker-list"),
-            *shown.warnings(),
-            id="provider-picker-dialog")
-
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is None:
-            self.dismiss(None)
-        elif index == len(self._rows):
-            self.dismiss(NEW_PROVIDER)
-        elif 0 <= index < len(self._rows):
-            self.dismiss(self._rows[index][0])
-        else:
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+    TITLE_TEXT = "Edit which provider?"
+    NEW_LABEL = "+ New provider"
+    NEW_CLASS = "new-provider"
+    NEW_VALUE = NEW_PROVIDER
+    ID_PREFIX = "provider-picker"
 
 
 #: The account picker's last row: register another ChatGPT account.
 NEW_ACCOUNT = object()
 
 
-class AccountPickerScreen(ModalScreen[object]):
+class AccountPickerScreen(_NewItemPicker, ModalScreen[object]):
     """Pick a saved ChatGPT account, or add another (ROADMAP_v3 §137, MA3).
 
     Dismisses with an account id, NEW_ACCOUNT, or None. The rows are the
@@ -1611,36 +1619,11 @@ class AccountPickerScreen(ModalScreen[object]):
     """
 
     BINDINGS = [("escape", "cancel", "Cancel")]
-
-    def __init__(self, rows: list):
-        super().__init__()
-        self._rows = list(rows)
-
-    def compose(self) -> ComposeResult:
-        shown = Shown()
-        items = [ListItem(Label(shown(label)))
-                 for _account, label in self._rows]
-        items.append(ListItem(Label(shown("+ Add another account")),
-                              classes="new-account"))
-        yield Vertical(
-            Label("Use which ChatGPT account?", id="account-picker-title"),
-            ListView(*items, id="account-picker-list"),
-            *shown.warnings(),
-            id="account-picker-dialog")
-
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is None:
-            self.dismiss(None)
-        elif index == len(self._rows):
-            self.dismiss(NEW_ACCOUNT)
-        elif 0 <= index < len(self._rows):
-            self.dismiss(self._rows[index][0])
-        else:
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+    TITLE_TEXT = "Use which ChatGPT account?"
+    NEW_LABEL = "+ Add another account"
+    NEW_CLASS = "new-account"
+    NEW_VALUE = NEW_ACCOUNT
+    ID_PREFIX = "account-picker"
 
 
 #: The flags a provider's form offers, with the words it offers them in.
@@ -1790,7 +1773,7 @@ class ProviderFormScreen(ModalScreen[object]):
 NEW_SSH_TARGET = object()
 
 
-class SshPickerScreen(ModalScreen[object]):
+class SshPickerScreen(_NewItemPicker, ModalScreen[object]):
     """Pick an SSH target to edit, or make a new one (ROADMAP_v3 §149, ST1).
 
     ProviderPickerScreen's shape. Dismisses with a target's name,
@@ -1800,40 +1783,17 @@ class SshPickerScreen(ModalScreen[object]):
     """
 
     BINDINGS = [("escape", "cancel", "Cancel")]
-
-    def __init__(self, rows: list):
-        super().__init__()
-        self._rows = list(rows)
-
-    def compose(self) -> ComposeResult:
-        shown = Shown()
-        # Static, not Label: a row names an address, a folder and what is
-        # held, and a Label is cut at the dialog's edge where Static wraps.
-        items = [ListItem(Static(shown(label))) for _name, label in self._rows]
-        items.append(ListItem(Static(shown("+ New target")),
-                              classes="new-target"))
-        yield Vertical(
-            Label("Edit which SSH target?", id="ssh-picker-title"),
-            ListView(*items, id="ssh-picker-list"),
-            *shown.warnings(),
-            id="ssh-picker-dialog")
-
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is None:
-            self.dismiss(None)
-        elif index == len(self._rows):
-            self.dismiss(NEW_SSH_TARGET)
-        elif 0 <= index < len(self._rows):
-            self.dismiss(self._rows[index][0])
-        else:
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+    TITLE_TEXT = "Edit which SSH target?"
+    NEW_LABEL = "+ New target"
+    NEW_CLASS = "new-target"
+    NEW_VALUE = NEW_SSH_TARGET
+    ID_PREFIX = "ssh-picker"
+    # Static, not Label: a row names an address, a folder and what is
+    # held, and a Label is cut at the dialog's edge where Static wraps.
+    WRAP_ROWS = True
 
 
-class SshAliasScreen(ModalScreen[object]):
+class SshAliasScreen(_ListPicker, ModalScreen[object]):
     """Pick an alias of `~/.ssh/config` to fill the SSH form from
     (ROADMAP_v3 §149, ST6, ST29).
 
@@ -1864,18 +1824,11 @@ class SshAliasScreen(ModalScreen[object]):
             *shown.warnings(),
             id="ssh-alias-dialog")
 
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is not None and 0 <= index < len(self._aliases):
-            self.dismiss(self._aliases[index])
-        else:
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+    def _pick_item(self, index: int):
+        return self._aliases[index] if 0 <= index < len(self._aliases) else None
 
 
-class SshHostKeyScreen(ModalScreen[object]):
+class SshHostKeyScreen(_ListPicker, ModalScreen[object]):
     """Confirm one host key for the SSH form to pin (ROADMAP_v3 §149, ST7,
     ST28, ST31, ST33).
 
@@ -1913,15 +1866,8 @@ class SshHostKeyScreen(ModalScreen[object]):
             *shown.warnings()]
         yield Vertical(*widgets, id="ssh-keys-dialog")
 
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = event.list_view.index
-        if index is not None and 0 <= index < len(self._keys):
-            self.dismiss(self._keys[index].line)
-        else:
-            self.dismiss(None)
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
+    def _pick_item(self, index: int):
+        return self._keys[index].line if 0 <= index < len(self._keys) else None
 
 
 #: A target's three secrets (ST4), in `ssh_targets.SECRET_SUFFIXES`' order,
@@ -2253,7 +2199,7 @@ class SshFormScreen(ModalScreen[object]):
         answer = self._answer(use)
         problem = self._validate(answer)
         if problem:
-            self.query_one("#ssh-error", Static).update(Shown()(problem))
+            self._say(problem)
             return
         self.dismiss(answer)
 

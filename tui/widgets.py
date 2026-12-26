@@ -77,6 +77,16 @@ def as_content(text: Text) -> Content:
     return Content.from_rich_text(text)
 
 
+def _styles_for(widget) -> dict:
+    """Resolve the active theme's role styles for *widget*, or ``{}`` when
+    built bare outside a running app (``self.app`` raises NoActiveAppError)."""
+    try:
+        app = widget.app
+    except Exception:  # noqa: BLE001 -- no running app; render unstyled
+        return {}
+    return themes.styles_for(app)
+
+
 # Animation cadence. Slow enough to read, and paused outright while tokens
 # are streaming -- a redraw loop competing with token deltas is the one
 # place the mascot can cost responsiveness rather than just effort.
@@ -441,12 +451,7 @@ class ThinkingIndicator(Static):
         self._redraw()
 
     def _redraw(self) -> None:
-        # Same guard as Transcript._styles: self.app RAISES outside a
-        # running app, and this widget is built bare in the suite.
-        try:
-            style = themes.styles_for(self.app).get("thinking", "")
-        except Exception:  # noqa: BLE001 -- no running app; render unstyled
-            style = ""
+        style = _styles_for(self).get("thinking", "")
         frame = self.FRAMES[self._frame] if self._animations else self.FRAMES[-1]
         self.update(as_content(Text(f"{THINKING_INDENT}{frame}", style)))
 
@@ -591,15 +596,6 @@ class UsageLine(Static):
         self.display = False
         self._last = None
 
-    def _styles(self) -> dict:
-        # TodoPanel/Transcript shape (#116): resolve per draw against the
-        # active theme; bare-built widgets render unstyled.
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- no running app; render unstyled
-            return {}
-        return themes.styles_for(app)
-
     def _reset(self) -> None:
         """A thread switch: hide until the new thread's first turn.
         Session billing restarts at zero by construction; showing the
@@ -671,7 +667,7 @@ class UsageLine(Static):
         self.update(as_content(
             Text(f"usage · ctx {approx}{short_count(ctx)}{scale}{note} · "
                  f"billed {short_count(billed)}",
-                 style=self._styles().get("system", ""))))
+                 style=_styles_for(self).get("system", ""))))
 
 
 class NetworkLine(Static):
@@ -694,13 +690,6 @@ class NetworkLine(Static):
         self.display = False
         self._last = None
 
-    def _styles(self) -> dict:
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- no running app; render unstyled
-            return {}
-        return themes.styles_for(app)
-
     def update_meters(self, states: list) -> None:
         from tools.builtin import _net_common
 
@@ -719,7 +708,7 @@ class NetworkLine(Static):
         # what the harness will do next.
         role = "warning" if full else "system"
         self.update(as_content(
-            Text(text, style=self._styles().get(role, ""))))
+            Text(text, style=_styles_for(self).get(role, ""))))
 
 
 class GoalBanner(Static):
@@ -728,16 +717,6 @@ class GoalBanner(Static):
     oriented toward, fed by app.py from ConversationThread.extra_data."""
 
     goal = reactive(None, always_update=True)
-
-    def _styles(self) -> dict:
-        # TodoPanel's shape, and Transcript._styles' guard: resolved per
-        # update rather than cached, and bare-built test widgets render
-        # unstyled rather than raising (self.app raises NoActiveAppError).
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- no running app; render unstyled
-            return {}
-        return themes.styles_for(app)
 
     def watch_goal(self) -> None:
         if self.goal:
@@ -749,7 +728,7 @@ class GoalBanner(Static):
             # over a plain hue, which now yields "bold bold #d9a441" and
             # is the second place a weight would be decided. Guarded still,
             # because a bare-built widget has no styles dict at all.
-            style = self._styles().get("warning", "") or "bold"
+            style = _styles_for(self).get("warning", "") or "bold"
             self.update(as_content(Text(f"goal  {self.goal}", style=style)))
         else:
             self.display = False
@@ -798,13 +777,6 @@ class TodoPanel(Static):
         # app.py refreshes it during on_mount.
         self.display = False
 
-    def _styles(self) -> dict:
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- see Transcript._styles
-            return {}
-        return themes.styles_for(app)
-
     def watch_todos(self) -> None:
         items = self.todos or []
         if not items:
@@ -812,7 +784,7 @@ class TodoPanel(Static):
             self.update("")
             return
 
-        styles = self._styles()
+        styles = _styles_for(self)
         done = sum(1 for i in items if i.get("status") == "completed")
         body = Text()
         body.append(f"todo {done}/{len(items)}\n\n")
@@ -1185,13 +1157,6 @@ class AgentPanel(Static):
         # yet must not be a visible empty box before its first update.
         self.display = False
 
-    def _styles(self) -> dict:
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- see Transcript._styles
-            return {}
-        return themes.styles_for(app)
-
     def show(self, agent_name, stack, root_thread=None,
              finished=()) -> None:
         """Draw the active agent and the spans currently open under it.
@@ -1258,9 +1223,6 @@ class AgentPanel(Static):
             kept.append(char)
         return "".join(kept) + "\u2026"
 
-    #: Shared with ThreadCrumb -- see armed_style.
-    _armed = staticmethod(armed_style)
-
     def on_click(self, event) -> None:
         """Open the run this row is about.
 
@@ -1284,7 +1246,7 @@ class AgentPanel(Static):
             self._drawn_shape = None
             return
 
-        styles = self._styles()
+        styles = _styles_for(self)
         body = Text()
         body.append("agent\n\n")
         # The root row is drawn whenever anything is: the indented rows
@@ -1301,7 +1263,7 @@ class AgentPanel(Static):
             # The root row stands for the conversation itself, so it is
             # armed like any other -- "back to the main agent" is then a
             # click rather than a special case somebody has to remember.
-            self._armed(styles.get("assistant_label", ""), self._root))
+            armed_style(styles.get("assistant_label", ""), self._root))
         for row, level in lineage_rows(self._stack):
             # THE WALK'S LEVEL, not `row.depth`. The two agree for a chat
             # turn's spawns and part company wherever a span adds a display
@@ -1323,7 +1285,7 @@ class AgentPanel(Static):
             body.append(
                 f"{pad}{running_mark(self._frame)} "
                 f"{self._fit(row.name, room)}\n",
-                self._armed(styles.get("tool", ""), row.thread_id))
+                armed_style(styles.get("tool", ""), row.thread_id))
         # §108 (PW4). Under the running tree, ONE LEVEL IN and in the order
         # they ended: a finished run's parent may be finished too, or still
         # running above, and drawing it in a lineage it no longer has a
@@ -1334,7 +1296,7 @@ class AgentPanel(Static):
             pad = " " * self.INDENT
             room = self.WIDTH - len(pad) - 2
             body.append(f"{pad}{mark} {self._fit(row.name, room)}\n",
-                        self._armed(styles.get(role, ""), row.thread_id))
+                        armed_style(styles.get(role, ""), row.thread_id))
         # Batch 55's reason -- a row this widget already sized must not be
         # re-wrapped by the Static underneath it, and a miscalculation
         # should clip visibly rather than reflow invisibly -- but the rule
@@ -1411,13 +1373,6 @@ class SessionPanel(Static):
         if self.running():
             self._redraw()
 
-    def _styles(self) -> dict:
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- see Transcript._styles
-            return {}
-        return themes.styles_for(app)
-
     def show(self, rows) -> None:
         """Draw the sessions. `rows` is [{"id", "label", "status",
         "outcome"}], already redacted and in the order to draw: the
@@ -1455,7 +1410,7 @@ class SessionPanel(Static):
             self._drawn_shape = None
             return
 
-        styles = self._styles()
+        styles = _styles_for(self)
         body = Text()
         body.append("sessions\n\n")
         for row in self._rows:
@@ -1503,13 +1458,6 @@ class ThreadCrumb(Static):
         self._steps: list = []
         self.display = False
 
-    def _styles(self) -> dict:
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- see Transcript._styles
-            return {}
-        return themes.styles_for(app)
-
     def show(self, steps) -> None:
         """Draw the trail. `steps` is [(label, thread_id)], root first.
 
@@ -1534,7 +1482,7 @@ class ThreadCrumb(Static):
             self.update("")
             return
 
-        styles = self._styles()
+        styles = _styles_for(self)
         body = Text()
         for index, (label, thread_id) in enumerate(self._steps):
             if index:
@@ -1803,15 +1751,8 @@ class ResearchProgress(Static):
         self._retries += 1
         self._redraw()
 
-    def _styles(self) -> dict:
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- see Transcript._styles
-            return {}
-        return themes.styles_for(app)
-
     def _redraw(self) -> None:
-        styles = self._styles()
+        styles = _styles_for(self)
         body = Text()
         body.append("research\n\n")
         now = self._clock()
@@ -2996,25 +2937,11 @@ class Transcript(RichLog):
 
     # -- styling -----------------------------------------------------------
 
-    def _styles(self) -> dict:
-        # Resolved per write rather than cached at mount: /theme switches
-        # the palette under a live widget, and a cache would leave every
-        # subsequent line in the old theme's colours.
-        #
-        # self.app RAISES (NoActiveAppError) rather than returning None
-        # outside a running app, and widgets are built bare in tests, so
-        # the guard is around the attribute access itself.
-        try:
-            app = self.app
-        except Exception:  # noqa: BLE001 -- no running app; render unstyled
-            return {}
-        return themes.styles_for(app)
-
     def _style(self, role: str) -> str:
-        return self._styles().get(role, "")
+        return _styles_for(self).get(role, "")
 
     def _syntax_theme(self) -> str:
-        # The guard is at the attribute access, like _styles: self.app
+        # The guard is at the attribute access, like _styles_for: self.app
         # RAISES outside a running app, and syntax_theme_for can only help
         # once it has been handed one.
         try:
@@ -3024,7 +2951,7 @@ class Transcript(RichLog):
 
     # -- writing -----------------------------------------------------------
 
-    def _emit(self, role: str, text: str, record: bool = True,
+    def _emit(self, role: str, text: str,
               links=(), opens: tuple = ()) -> None:
         """Render one entry and remember it. THE single write path.
 
@@ -3054,12 +2981,11 @@ class Transcript(RichLog):
         # flush discards it rather than releasing it as text.
         text = self._strip(self._entry_ansi, text)
         self._entry_ansi.flush()
-        if record:
-            self._entries.append((role, text))
-            if links:
-                self._links[len(self._entries) - 1] = tuple(links)
-            if opens:
-                self._opens[len(self._entries) - 1] = tuple(opens)
+        self._entries.append((role, text))
+        if links:
+            self._links[len(self._entries) - 1] = tuple(links)
+        if opens:
+            self._opens[len(self._entries) - 1] = tuple(opens)
         self._render_entry(role, text, links, opens)
 
     def _render_entry(self, role: str, text: str, links=(),
@@ -3147,7 +3073,7 @@ class Transcript(RichLog):
         URL instead of on it.
         """
         out = Text(style=self._style(role))
-        self._append_spans(out, f"     {text}", self._styles(),
+        self._append_spans(out, f"     {text}", _styles_for(self),
                            block=False, links_only=True, targets=targets)
         if opens:
             self._arm_call(out, opens)
@@ -3251,7 +3177,7 @@ class Transcript(RichLog):
         path, rows = diffs.parse(block)
         if not path and not rows:
             return
-        styles = self._styles()
+        styles = _styles_for(self)
         total = self._wrap_width()
         gutter_width = max((len(gutter) for _k, gutter, _t in rows), default=0)
 
@@ -3364,7 +3290,7 @@ class Transcript(RichLog):
         -- nothing is pre-wrapped and the item draws flat, which is
         `_write_padded`'s guard rule applied to the same geometry.
         """
-        styles = self._styles()
+        styles = _styles_for(self)
         base = styles.get("assistant", "")
         out = Text(style=base)
         width = self._wrap_width()
@@ -3461,7 +3387,7 @@ class Transcript(RichLog):
         pre-wrap uses, so a table and the paragraph above it break at one
         width rather than two.
         """
-        styles = self._styles()
+        styles = _styles_for(self)
         table = Table(box=TABLE_BOX,
                       border_style=styles.get("table_border") or None,
                       header_style=styles.get("table_header") or None)
@@ -4029,16 +3955,6 @@ class Transcript(RichLog):
             self._unseen = 0
             self._show_marker()
             self._drop_selection()
-
-    def opens_at(self, index: int) -> tuple:
-        """The `(kind, call id)` recorded for entry `index`, or `()`
-        (§47, widened by §49 SS14).
-
-        An accessor because the app resolves at press time and has no
-        business reading a private table -- and because `_opens` is
-        keyed by entry index, which is this widget's own bookkeeping.
-        """
-        return self._opens.get(index, ())
 
     def rerender(self) -> None:
         """Redraw every entry under the current theme.

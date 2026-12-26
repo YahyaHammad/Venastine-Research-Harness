@@ -64,14 +64,12 @@ TOOL_SCHEMA = {
 }
 
 
-def _to_matrix(rows: list[list[str]], symbols=None, rewritten=None) -> sympy.Matrix:
-    return sympy.Matrix([[safe_parse(cell, symbols=symbols, rewritten=rewritten)
-                          for cell in row] for row in rows])
-
-
-def _to_vector(values: list[str], symbols=None, rewritten=None) -> sympy.Matrix:
-    return sympy.Matrix([safe_parse(v, symbols=symbols, rewritten=rewritten)
-                         for v in values])
+_SQUARE_MATRIX_OPS = {
+    "determinant": lambda m: m.det(),
+    "inverse": lambda m: m.inv(),
+    "eigenvalues": lambda m: m.eigenvals(),
+    "eigenvectors": lambda m: m.eigenvects(),
+}
 
 
 def run(params: dict) -> dict:
@@ -86,11 +84,13 @@ def run(params: dict) -> dict:
     rewritten: set = set()
     syms = parsed.symbols or None
 
-    def to_matrix(rows):
-        return _to_matrix(rows, syms, rewritten)
+    def to_matrix(rows: list[list[str]]) -> sympy.Matrix:
+        return sympy.Matrix([[safe_parse(cell, symbols=syms, rewritten=rewritten)
+                              for cell in row] for row in rows])
 
-    def to_vector(values):
-        return _to_vector(values, syms, rewritten)
+    def to_vector(values: list[str]) -> sympy.Matrix:
+        return sympy.Matrix([safe_parse(v, symbols=syms, rewritten=rewritten)
+                             for v in values])
 
     try:
         op = parsed.operation
@@ -118,34 +118,13 @@ def run(params: dict) -> dict:
             if parsed.matrix_a is None:
                 return {"error": "transpose requires 'matrix_a'."}
             result = to_matrix(parsed.matrix_a).T
-        elif op == "determinant":
+        elif op in _SQUARE_MATRIX_OPS:
             if parsed.matrix_a is None:
-                return {"error": "determinant requires 'matrix_a'."}
+                return {"error": f"{op} requires 'matrix_a'."}
             m = to_matrix(parsed.matrix_a)
             if m.rows != m.cols:
-                return {"error": f"determinant requires a square matrix (got {m.rows}x{m.cols})."}
-            result = m.det()
-        elif op == "inverse":
-            if parsed.matrix_a is None:
-                return {"error": "inverse requires 'matrix_a'."}
-            m = to_matrix(parsed.matrix_a)
-            if m.rows != m.cols:
-                return {"error": f"inverse requires a square matrix (got {m.rows}x{m.cols})."}
-            result = m.inv()
-        elif op == "eigenvalues":
-            if parsed.matrix_a is None:
-                return {"error": "eigenvalues requires 'matrix_a'."}
-            m = to_matrix(parsed.matrix_a)
-            if m.rows != m.cols:
-                return {"error": f"eigenvalues requires a square matrix (got {m.rows}x{m.cols})."}
-            result = m.eigenvals()
-        elif op == "eigenvectors":
-            if parsed.matrix_a is None:
-                return {"error": "eigenvectors requires 'matrix_a'."}
-            m = to_matrix(parsed.matrix_a)
-            if m.rows != m.cols:
-                return {"error": f"eigenvectors requires a square matrix (got {m.rows}x{m.cols})."}
-            result = m.eigenvects()
+                return {"error": f"{op} requires a square matrix (got {m.rows}x{m.cols})."}
+            result = _SQUARE_MATRIX_OPS[op](m)
         elif op == "rank":
             if parsed.matrix_a is None:
                 return {"error": "rank requires 'matrix_a'."}
@@ -169,20 +148,14 @@ def run(params: dict) -> dict:
             if len(va) != 3 or len(vb) != 3:
                 return {"error": "cross_product requires 3-dimensional vectors"}
             result = va.cross(vb)
-        elif op == "norm":
+        else:  # op == "norm"
             if parsed.vector_a is None:
                 return {"error": "norm requires 'vector_a'."}
             result = to_vector(parsed.vector_a).norm()
-        else:
-            return {"error": f"Unknown operation: {op}"}
 
     except MathParseError as e:
         return {"error": str(e)}
     except Exception as e:
-        # SymPy's NonSquareMatrixError has an empty string, which previously
-        # surfaced as "Computation failed: " with nothing after the colon.
-        if type(e).__name__ == "NonSquareMatrixError" or "NonSquareMatrix" in type(e).__name__:
-            return {"error": "Computation failed: determinant/inverse/eigen requires a square matrix — the supplied matrix is not square."}
         return {"error": f"Computation failed: {e}"}
 
     # H6, one batch late (batch 143). `determinant([["factorial(3000)","0"],["0","1"]])` is a

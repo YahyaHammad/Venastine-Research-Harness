@@ -127,6 +127,20 @@ BUDGETS = frozenset({BUDGET_COMPUTE, BUDGET_IO, BUDGET_HUMAN})
 # name is what makes a refusal actionable and the value never was.
 # ===========================================================================
 
+def parse_params(tool_name: str, model, params):
+    """Validate `params` against `model`, returning `(parsed, None)` or
+    `(None, one_line_error)` without echoing input values."""
+    if not isinstance(params, dict):
+        return None, f"Invalid arguments for {tool_name}: expected an object."
+    try:
+        return model(**params), None
+    except ValidationError as e:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in err['loc']) or 'arguments'}: "
+            f"{err['msg']}" for err in e.errors())
+        return None, f"Invalid arguments for {tool_name}: {problems}."
+
+
 def invalid_params(tool_name: str, model, params) -> Optional[str]:
     """Why `params` would not validate against `model`, in one line, or None.
 
@@ -140,16 +154,7 @@ def invalid_params(tool_name: str, model, params) -> Optional[str]:
     and the block above says why that matters: this string becomes the tool
     result without passing the redactor.
     """
-    if not isinstance(params, dict):
-        return f"Invalid arguments for {tool_name}: expected an object."
-    try:
-        model(**params)
-    except ValidationError as e:
-        problems = "; ".join(
-            f"{'.'.join(str(part) for part in err['loc']) or 'arguments'}: "
-            f"{err['msg']}" for err in e.errors())
-        return f"Invalid arguments for {tool_name}: {problems}."
-    return None
+    return parse_params(tool_name, model, params)[1]
 
 
 @dataclass(frozen=True)

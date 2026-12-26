@@ -95,9 +95,8 @@ def _build_distribution_with_warnings(name: str, dp_orig: Optional[dict]):
     if name == "binomial":
         # No defaults — caller validates presence
         return sstats.Binomial("X", int(dp["n"]), dp["p"]), warnings
-    if name == "poisson":
-        return sstats.Poisson("X", dp["lambda"]), warnings
-    raise ValueError(f"Unsupported distribution: {name}")
+    # name == "poisson"
+    return sstats.Poisson("X", dp["lambda"]), warnings
 
 
 def _maybe_evalf(value, do_eval: bool, precision: int):
@@ -130,18 +129,13 @@ def _cdf_at(dist, x):
                 if key in table:
                     return table[key]
                 # find greatest key <= x
-                sorted_keys = sorted(table.keys())
                 candidate = None
-                for k in sorted_keys:
+                for k in sorted(table.keys()):
                     if k <= key:
                         candidate = table[k]
                     else:
                         break
-                if candidate is not None:
-                    return candidate
-                if key < sorted_keys[0]:
-                    return sympy.Integer(0)
-                return sympy.Integer(1)
+                return candidate if candidate is not None else sympy.Integer(0)
             return table
         raise
 
@@ -184,36 +178,26 @@ def run(params: dict) -> dict:
 
         if parsed.operation == "distribution_stats":
             mean_v = _maybe_evalf(sstats.E(dist), parsed.evaluate, parsed.precision)
-            var_v = _maybe_evalf(sstats.variance(dist), parsed.evaluate, parsed.precision)
-            # std is sqrt(var) — eval the sqrt when numeric
             raw_var = sstats.variance(dist)
+            var_v = _maybe_evalf(raw_var, parsed.evaluate, parsed.precision)
+            # std is sqrt(var) — eval the sqrt when numeric
             std_v = _maybe_evalf(sympy.sqrt(raw_var), parsed.evaluate, parsed.precision)
             result = {
                 "mean": str(mean_v),
                 "variance": str(var_v),
                 "std": str(std_v),
             }
-        elif parsed.operation == "distribution_pdf":
+        else:  # distribution_pdf or distribution_cdf
             if parsed.x is None:
-                return {"error": "x is required for distribution_pdf"}
+                return {"error": f"x is required for {parsed.operation}"}
             x_arg = parsed.x
             # Discrete distributions expect int; float 5.0 should be treated as 5
             if parsed.distribution in ("binomial", "poisson") and isinstance(x_arg, float) and x_arg.is_integer():
                 x_arg = int(x_arg)
-            raw = sstats.density(dist)(x_arg)
-            val = _maybe_evalf(raw, parsed.evaluate, parsed.precision)
-            result = str(val)
-        elif parsed.operation == "distribution_cdf":
-            if parsed.x is None:
-                return {"error": "x is required for distribution_cdf"}
-            x_arg = parsed.x
-            if parsed.distribution in ("binomial", "poisson") and isinstance(x_arg, float) and x_arg.is_integer():
-                x_arg = int(x_arg)
-            raw = _cdf_at(dist, x_arg)
-            val = _maybe_evalf(raw, parsed.evaluate, parsed.precision)
-            result = str(val)
-        else:
-            return {"error": f"Unknown operation: {parsed.operation}"}
+            raw = (sstats.density(dist)(x_arg)
+                   if parsed.operation == "distribution_pdf"
+                   else _cdf_at(dist, x_arg))
+            result = str(_maybe_evalf(raw, parsed.evaluate, parsed.precision))
 
     except Exception as e:
         return {"error": f"Computation failed: {e}"}

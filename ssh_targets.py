@@ -259,7 +259,7 @@ def _host_problem(value: Any) -> str:
     of its own, so a `/`, or a `:` outside an IPv6 address, is a second
     answer to a question this record already answers."""
     problem = _token_problem("host", value, required=True, at_sign=False)
-    if problem or not isinstance(value, str):
+    if problem:
         return problem
     if "/" in value:
         return "its host contains `/`; write the host name or address alone"
@@ -600,12 +600,12 @@ def pinned_among(pinned: str, keys: list) -> Optional[bool]:
 def changed_key_warning(pinned: str, keys: list) -> str:
     """The sentence above a list of offered keys when a key is pinned and
     none of them is it, or "" (ST33). Both shells print it."""
-    if pinned_among(pinned, keys) is not False:
+    held = {(k.kind, k.fingerprint) for k in host_keys(pinned)}
+    if not held or any((k.kind, k.fingerprint) in held for k in keys):
         return ""
-    held = "; ".join(f"{kind} {fingerprint}" for kind, fingerprint in
-                     sorted({(k.kind, k.fingerprint)
-                             for k in host_keys(pinned)}))
-    return (f"None of these is the key pinned now ({held}). The server's key "
+    listed = "; ".join(f"{kind} {fingerprint}"
+                       for kind, fingerprint in sorted(held))
+    return (f"None of these is the key pinned now ({listed}). The server's key "
             f"has changed since it was pinned -- a reinstall, or someone in "
             f"the middle -- so check on the server before you pick one.")
 
@@ -987,17 +987,6 @@ def _alias(reader: _ConfigReader, name: str) -> Alias:
     notes += reader.unread
     return Alias(name=name, host=host, user=user, port=port,
                  identity_file=identity, refusal=refusal, notes=tuple(notes))
-
-
-def resolve_alias(name: str, path: Optional[str] = None,
-                  texts: Optional[dict] = None) -> Alias:
-    """What `ssh NAME` would connect to, read from *path* (`~/.ssh/config`)
-    by ssh's rules (ST6). `OSError` when the file cannot be read."""
-    path = path or ssh_config_path()
-    reader = _ConfigReader(name, os.path.dirname(path),
-                           {} if texts is None else texts)
-    reader.read(path)
-    return _alias(reader, name)
 
 
 def config_aliases(path: Optional[str] = None) -> list:
