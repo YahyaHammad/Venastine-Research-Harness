@@ -1,6 +1,6 @@
 # The README and docs set out for researchers
 
-2026-12-12, brought up to date with 0.3.78 on 2026-12-27. This entry was batch 359 in `docs/DEVLOG.md` until that file
+2026-12-12, brought up to date with 0.3.79 on 2026-12-27. This entry was batch 359 in `docs/DEVLOG.md` until that file
 closed with #394.
 
 **Found.** The README opened with its badges, a demo picture and the premise, then went to *Try it online* and *Setup*.
