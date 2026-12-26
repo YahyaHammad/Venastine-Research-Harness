@@ -3539,9 +3539,6 @@ def call_model_stream(
                 choice = chunk.choices[0]
                 finish_reason = getattr(choice, "finish_reason", None) or finish_reason
                 delta = choice.delta
-                if delta.content:
-                    text_parts.append(delta.content)
-                    yield StreamToken(text_delta=delta.content)
                 # §38 O3. Reasoning text, where the provider sends any. There
                 # is no standard field: DeepSeek, Qwen and Z.AI use
                 # `reasoning_content`, OpenRouter and Groq use `reasoning`,
@@ -3562,6 +3559,11 @@ def call_model_stream(
                 if isinstance(reasoning, str) and reasoning:
                     reasoning_parts.append(reasoning)
                     yield StreamToken(thinking_delta=reasoning)
+                # Answer text closes the thinking span, so yield it last
+                # when a single delta carries both fragments (#372).
+                if delta.content:
+                    text_parts.append(delta.content)
+                    yield StreamToken(text_delta=delta.content)
                 if delta.tool_calls:
                     for tc_delta in delta.tool_calls:
                         idx = tc_delta.index

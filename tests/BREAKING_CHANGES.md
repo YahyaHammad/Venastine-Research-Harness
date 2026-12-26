@@ -15,6 +15,12 @@ other name.
 
 ---
 
+## Reasoning and answer text in one OpenAI-compatible delta (#372)
+
+| Change | Test | Fix |
+|---|---|---|
+| Yield `content` before the reasoning in the same delta | `test_openai_compatible_reads_either_reasoning_field` | The live transcript splits one thought into two. Yield `thinking_delta` before `text_delta` for both field names. |
+
 ## A devlog entry for every pull request (`docs/devlog/YahyaHammad/devlog-per-pr.md`)
 
 | Change | Test | Fix |
