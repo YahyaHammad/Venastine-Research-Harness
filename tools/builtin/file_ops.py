@@ -237,10 +237,6 @@ def _inside(resolved: str) -> bool:
     return resolved == WORKSPACE_ROOT or resolved.startswith(WORKSPACE_ROOT + os.sep)
 
 
-def _is_within_workspace(user_path: str) -> bool:
-    return _inside(resolve_path(user_path))
-
-
 def _written_inside(written: str) -> bool:
     """`_inside` for a path as WRITTEN, compared the way the filesystem
     compares names. A resolved path is canonical already; a written one is
@@ -251,23 +247,15 @@ def _written_inside(written: str) -> bool:
     return path == root or path.startswith(root + os.sep)
 
 
-def link_escape(user_path: str) -> Optional[tuple[str, str]]:
-    """`(written, resolved)` when *user_path* leaves the workspace through a
-    link, else None (ROADMAP_v3 §142, LE1).
+def _escape_of(paths: tuple[str, str]) -> Optional[tuple[str, str]]:
+    """`(written, resolved)` when a path leaves the workspace through a link,
+    else None (ROADMAP_v3 §142, LE1).
 
     Inside as WRITTEN and outside once its links are followed. `link/../x`
     counts, since POSIX follows the link before the `..`. A path written
     outside the workspace (`/data/x`, `../x`) is not this case: a person can
     see where it goes, and it asks as §6 always had it ask.
     """
-    if not isinstance(user_path, str):
-        return None
-    return _escape_of(_written_and_resolved(user_path))
-
-
-def _escape_of(paths: tuple[str, str]) -> Optional[tuple[str, str]]:
-    """`link_escape`'s answer for a `(written, resolved)` already computed,
-    so a handler asks it of the one resolution it then uses."""
     written, resolved = paths
     if _written_inside(written) and not _inside(resolved):
         return written, resolved
@@ -726,7 +714,7 @@ def _refusal_for(tool_name: str):
         model = _PARAM_MODELS[tool_name]
         if isinstance(params, dict) and isinstance(params.get("path"), str):
             refused = _protected_path_error(
-                params["path"], writing=tool_name in ("write", "edit"))
+                params["path"], writing=tool_name in _WRITING_TOOLS)
             if refused is not None:
                 return refused
         return invalid_params(tool_name, model, params)
@@ -950,12 +938,13 @@ def workspace_text(user_path: str) -> tuple[str, str]:
     inside it that is not read: a folder, a protected file, one over the
     ceiling, or a file the reader cannot open.
     """
-    resolved = resolve_path(user_path)
+    paths = _written_and_resolved(user_path)
+    resolved = paths[1]
     if (resolved == WORKSPACE_ROOT or not _inside(resolved)
             or not os.path.exists(resolved)):
         raise NotInWorkspace(user_path)
     relative = os.path.relpath(resolved, WORKSPACE_ROOT).replace(os.sep, "/")
-    if _protected_path_error(user_path) is not None:
+    if _protected_path_error(user_path, paths=paths) is not None:
         raise WorkspaceFileNotRead(
             relative, "a protected file the harness does not read")
     if os.path.isdir(resolved):

@@ -195,8 +195,7 @@ def stored_entries(thread_id: UUID, call_id: str) -> list[ViewEntry]:
                 continue
             session_id = str(named.get("id") or "") or session_id
             shape = str(named.get("shape") or "") or shape
-            rows.append((harness.get("kind", ""),
-                         _as_text(message.get("content"))))
+            rows.append(_as_text(message.get("content")))
     if call is None and not rows:
         return []
 
@@ -224,7 +223,7 @@ def stored_entries(thread_id: UUID, call_id: str) -> list[ViewEntry]:
         # broken feature.
         entries.append(("system", "It never reported back."))
         return entries
-    for _kind, text in rows:
+    for text in rows:
         head, _, body = text.partition("\n")
         entries.append(("wake", head.strip()))
         if body.strip():
@@ -233,19 +232,15 @@ def stored_entries(thread_id: UUID, call_id: str) -> list[ViewEntry]:
 
 
 def _as_text(value: object) -> str:
-    """core/replay.py's `_as_text`, for the one shape this file reads.
+    """Message content as a displayable string without stripping.
 
-    A harness row's content is written as a string by
-    `memory.add_harness_message`, so the list-of-blocks case replay
-    handles cannot arise here -- but a stored row is data, and reading
-    it as though its shape were guaranteed is how a display surface
-    raises on somebody else's thread.
+    A harness or tool row's content is written as a string, so nothing
+    else should arrive -- but a stored row is data, and reading it as
+    though its shape were guaranteed is how a display surface raises on
+    somebody else's thread.
     """
     if isinstance(value, str):
         return value
-    if isinstance(value, list):
-        return "\n".join(part.get("text", "") for part in value
-                         if isinstance(part, dict))
     return "" if value is None else str(value)
 
 

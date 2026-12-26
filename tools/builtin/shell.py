@@ -441,16 +441,14 @@ def classifier_refusal(command, backend: str | None, network: bool = False,
     return None
 
 
-def classifier_network_known(command, network: bool = False) -> bool:
-    """Whether the harness knows *command* uses the network: the call
-    declared it, or `_needs_network` recognises the command (ROADMAP_v3
-    §144, NK1). The profile's one network fact, read the way the gate reads
-    it, for `/classifier test`, which has no call to read a declaration
-    from."""
+def classifier_network_known(command) -> bool:
+    """Whether the harness knows *command* uses the network via
+    `_needs_network` (ROADMAP_v3 §144, NK1). The profile's one network fact,
+    read the way the gate reads it, for `/classifier test`, which has no call
+    to read a declaration from."""
     if not isinstance(command, str):
         return False
-    return classify_command(command, config.WORKSPACE_DIR,
-                            requires_network=bool(network)).network
+    return classify_command(command, config.WORKSPACE_DIR).network
 
 
 def _shell_approval_check(tool_name: str, params: dict) -> bool:
@@ -572,11 +570,6 @@ class _HostExecution:
                    declared_backend(params) is None, config.WORKSPACE_DIR)
 
 
-def _shell_approval_notice(params: dict, _context=None) -> str:
-    """Text-only view for callers that do not dispatch the call."""
-    return shell_approval_prompt(params, _context).text
-
-
 def shell_approval_prompt(params: dict, _context=None, *, tool="shell") -> ApprovalPrompt:
     """What the person answering the prompt is being asked to allow.
 
@@ -593,24 +586,7 @@ def shell_approval_prompt(params: dict, _context=None, *, tool="shell") -> Appro
     # ran, never re-probed: the person answering should see WHICH runtime
     # isolates the command, since Podman and Docker are not the same
     # product (ROADMAP_v3 §49, SS22).
-    where = {
-        "contained": (f"in a {known_runtime().capitalize()} container, "
-                      "workspace mounted at /workspace"),
-        "uncontained": "on the HOST, with your own file access",
-        "unavailable": "nowhere -- no sandbox backend is available",
-    }.get(containment, containment)
     scope = None
-    if _on_host(backend, containment):
-        scope = _HostExecution.for_call(tool, params)
-        reason = "fallback without a container" if scope.fallback else "explicit request"
-        where = (f"on the HOST via {_SHELL_DISPLAY} ({reason}), with your own "
-                 "file access and unrestricted networking")
-        if scope.unisolated:
-            where += (", your host environment and PATH including possible "
-                      "credentials, and no Unix CPU, memory, or file-size "
-                      "rlimits (allow_unisolated_host_commands is on)")
-        else:
-            where += ", with a scrubbed environment"
     # SS41. "uncontained" is true of WSL and nowhere near enough: the
     # person answering has to know it is not a weaker container but their
     # own machine, and that the two protections they may be picturing --
@@ -631,7 +607,7 @@ def shell_approval_prompt(params: dict, _context=None, *, tool="shell") -> Appro
     # here -- and because a prompt that does not say which machine is
     # about to run something is not a prompt anyone can answer.
     # ROADMAP_v3 §149 (ST8): by the target's name as well as its address.
-    if backend == BACKEND_SSH:
+    elif backend == BACKEND_SSH:
         where = (f"on {ssh_target_named() or 'the active SSH target'} "
                  f"over "
                  f"SSH -- ANOTHER MACHINE, not a sandbox and not this "
@@ -639,6 +615,24 @@ def shell_approval_prompt(params: dict, _context=None, *, tool="shell") -> Appro
                  f"network on, and nothing here can see its filesystem, "
                  f"so no argument of this command has been checked "
                  f"against anything")
+    elif _on_host(backend, containment):
+        scope = _HostExecution.for_call(tool, params)
+        reason = "fallback without a container" if scope.fallback else "explicit request"
+        where = (f"on the HOST via {_SHELL_DISPLAY} ({reason}), with your own "
+                 "file access and unrestricted networking")
+        if scope.unisolated:
+            where += (", your host environment and PATH including possible "
+                      "credentials, and no Unix CPU, memory, or file-size "
+                      "rlimits (allow_unisolated_host_commands is on)")
+        else:
+            where += ", with a scrubbed environment"
+    elif containment == "contained":
+        where = (f"in a {known_runtime().capitalize()} container, "
+                 "workspace mounted at /workspace")
+    elif containment == "unavailable":
+        where = "nowhere -- no sandbox backend is available"
+    else:
+        where = containment
     notice = f"{profile.tier}: {profile.reason}. Runs {where}."
     # Slice 5b. The person is answering for a privilege level, not only a
     # machine, and "uncontained" does not say which. Two sentences, because

@@ -44,6 +44,7 @@ from core.reasoning import (
     run_settings,
     wanted_sources,
 )
+from core.reasoning.base import CLAIM_TIERS
 from security import protected_paths
 
 if TYPE_CHECKING:
@@ -56,7 +57,7 @@ def _tier_counts(run: PipelineRun) -> tuple[list[str], list[int]]:
     """Returns (tier_labels, counts) for the confidence chart. Extracted
     as a pure function so the counting logic can be unit-tested without
     rendering the chart."""
-    tiers = ["HIGH", "MEDIUM", "LOW", "UNVERIFIED"]
+    tiers = list(CLAIM_TIERS)
     counts = [sum(1 for c in run.claims if c.confidence_tier == t) for t in tiers]
     tiers.append("UNVERIFIED_COVERAGE")
     counts.append(len(run.coverage_gaps))

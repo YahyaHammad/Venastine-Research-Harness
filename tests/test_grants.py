@@ -207,7 +207,7 @@ class TestGrantBudget:
     def test_take_stops_at_the_limit(self):
         b = GrantBudget(2)
         assert [b.take(), b.take(), b.take()] == [True, True, False]
-        assert b.used == 2 and b.exhausted is True
+        assert b.used == b.limit == 2
 
     def test_calls_within_budget_are_not_asked_about(self, gated_pair, mocker):
         prompts, _ = _drive("mcp__t__plain", granted={"mcp__t__plain"},

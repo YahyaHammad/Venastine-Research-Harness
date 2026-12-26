@@ -364,7 +364,6 @@ class ScholarLookup:
         self.failed_reason = None
         self.calls = 0
         self._fetch = fetch or self._http_get
-        self._cohorts: dict = {}
         # §107 (OA1). Resolved at the first request, not here: the
         # pipeline builds one of these for every run, lookup on or off.
         # "keyed", "keyless" or "withheld" once resolved.
@@ -646,19 +645,17 @@ class ScholarLookup:
                     found[key] = row
         return found
 
-    def citers(self, work, select: str, limit: int | None = None):
-        """(rows, total): up to `limit` (PAGE_LIMIT when None) of the works
-        that cite `work`, the most cited first, and how many there are in
-        all. ([], None) with no answer. One request: a second, newest-first
-        list was measured and added nothing to the best twenty of three
-        seeds."""
+    def citers(self, work, select: str):
+        """(rows, total): up to PAGE_LIMIT of the works that cite `work`,
+        the most cited first, and how many there are in all. ([], None) with
+        no answer. One request: a second, newest-first list was measured and
+        added nothing to the best twenty of three seeds."""
         key = openalex_id(work)
         if not key or not self.usable:
             return [], None
-        limit = PAGE_LIMIT if limit is None else limit
         payload = self._get("works", {
             "filter": f"cites:{key}", "sort": "cited_by_count:desc",
-            "per_page": max(1, min(int(limit), PAGE_LIMIT)), "select": select})
+            "per_page": PAGE_LIMIT, "select": select})
         total = _obj(_obj(payload).get("meta")).get("count")
         return _results(payload), (total if isinstance(total, int)
                                    and not isinstance(total, bool) else None)

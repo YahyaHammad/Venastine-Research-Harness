@@ -339,13 +339,7 @@ class ConversationMemory:
         ("keep this conversation") is unambiguous and there is nothing to
         clarify.
         """
-        if turns < 1:
-            return 0
-        starts = turn_start_ids(self.thread_id)
-        if not starts:
-            return 0
-        first = starts[max(0, len(starts) - turns)]
-        return set_pinned(message_ids_from(self.thread_id, first))
+        return self._set_last_pinned(turns, pinned=True)
 
     def unpin_last(self, turns: int = 1) -> int:
         """Release the protection on the last `turns` turns (#89). The
@@ -357,6 +351,9 @@ class ConversationMemory:
         the thread has releases everything -- the intent is unambiguous),
         same return contract (rows actually flipped, so "nothing was
         pinned" reads as zero)."""
+        return self._set_last_pinned(turns, pinned=False)
+
+    def _set_last_pinned(self, turns: int, *, pinned: bool) -> int:
         if turns < 1:
             return 0
         starts = turn_start_ids(self.thread_id)
@@ -364,7 +361,7 @@ class ConversationMemory:
             return 0
         first = starts[max(0, len(starts) - turns)]
         return set_pinned(message_ids_from(self.thread_id, first),
-                          pinned=False)
+                          pinned=pinned)
 
     @property
     def extra(self) -> dict:

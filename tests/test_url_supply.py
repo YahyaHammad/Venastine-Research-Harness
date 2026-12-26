@@ -303,18 +303,18 @@ class TestTheRegistry:
 
     def test_the_notice_says_why_only_for_a_composed_address(self):
         memory = _thread()
-        assert registry.approval_notice("fetch_url", {"url": COMPOSED},
-                                        memory=memory) == url_supply.NOTICE
-        assert registry.approval_notice("fetch_url", {"url": PAGE},
-                                        memory=memory) is None
+        assert registry.approval_prompt("fetch_url", {"url": COMPOSED},
+                                        memory=memory).text == url_supply.NOTICE
+        assert registry.approval_prompt("fetch_url", {"url": PAGE},
+                                        memory=memory).text is None
 
     def test_the_notice_for_http_is_its_own(self):
         memory = _thread()
         assert registry.approval_needed("fetch_url", {"url": HTTP_PAGE},
                                         memory=memory)
-        assert registry.approval_notice(
+        assert registry.approval_prompt(
             "fetch_url", {"url": HTTP_PAGE},
-            memory=memory) == url_supply.HTTP_NOTICE
+            memory=memory).text == url_supply.HTTP_NOTICE
 
     def test_no_other_tool_is_touched(self):
         memory = _thread()

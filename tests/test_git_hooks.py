@@ -416,8 +416,8 @@ class TestTheShellAsks:
             "shell", {"command": "cat .husky/pre-commit"}) is True
 
     def test_the_prompt_says_why(self, workspace):
-        notice = shell._shell_approval_notice(
-            {"command": "cat .husky/pre-commit"})
+        notice = shell.shell_approval_prompt(
+            {"command": "cat .husky/pre-commit"}).text
         assert ".husky/pre-commit, a file git runs" in notice
 
     def test_the_decision_model_is_never_asked(self, workspace):

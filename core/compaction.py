@@ -604,7 +604,12 @@ def derived_trigger(model: str, provider_name: Optional[str] = None) -> int:
     _warn_if_the_floor_left_no_room above is the whole fix, because what was
     missing was never a number.
     """
-    window = context_limit(model, provider_name)
+    return _derived_trigger_for(
+        model, provider_name, context_limit(model, provider_name))
+
+
+def _derived_trigger_for(model: str, provider_name: Optional[str],
+                         window: int) -> int:
     share = window - headroom_for(window)
     floor = _dependent_floor()
     trigger = max(1, share, floor)
@@ -655,19 +660,6 @@ def thresholds(model: str, mode: str = "working_set",
     outrank the derivation, which is what makes batch 44 a change of
     DEFAULT rather than a removal of the control.
     """
-    # Resolved HERE because this is the only place the working-set trigger
-    # is read and the only place that knows the model. effective_compaction
-    # stays model-agnostic, and D27's four-tier chain is unchanged -- both
-    # the session value and the derived default arrive through the existing
-    # per-invocation slot rather than adding a fifth tier. An explicit
-    # `overrides` still wins, since nearest is meant to win and the caller
-    # is nearer.
-    trigger = session.trigger_for(provider_name, model)
-    if trigger is None and mode != "backstop" and not _trigger_is_configured():
-        trigger = derived_trigger(model, provider_name)
-    if trigger is not None:
-        overrides = {"trigger_tokens": trigger, **(overrides or {})}
-    settings = config_loader.effective_compaction(overrides)
     if mode == "backstop":
         # ABOVE THE WORKING-SET TRIGGER, STRUCTURALLY (batch 148).
         # "A last resort" is a statement about ORDER, and this was a flat
@@ -692,11 +684,24 @@ def thresholds(model: str, mode: str = "working_set",
         # trigger high enough to still invert this is one that is itself
         # near or above the window, and a reachable backstop under an
         # unreachable trigger is the right way round.
+        window = context_limit(model, provider_name)
         compact_at = max(
-            derived_trigger(model, provider_name) + 1,
-            context_limit(model, provider_name)
-            - config.COMPACTION_PIPELINE_BACKSTOP_TOKENS)
+            _derived_trigger_for(model, provider_name, window) + 1,
+            window - config.COMPACTION_PIPELINE_BACKSTOP_TOKENS)
         return compact_at, compact_at
+    # Resolved HERE because this is the only place the working-set trigger
+    # is read and the only place that knows the model. effective_compaction
+    # stays model-agnostic, and D27's four-tier chain is unchanged -- both
+    # the session value and the derived default arrive through the existing
+    # per-invocation slot rather than adding a fifth tier. An explicit
+    # `overrides` still wins, since nearest is meant to win and the caller
+    # is nearer.
+    trigger = session.trigger_for(provider_name, model)
+    if trigger is None and not _trigger_is_configured():
+        trigger = derived_trigger(model, provider_name)
+    if trigger is not None:
+        overrides = {"trigger_tokens": trigger, **(overrides or {})}
+    settings = config_loader.effective_compaction(overrides)
     compact_at = settings["trigger_tokens"]
     return compact_at - settings["warning_margin_tokens"], compact_at
 
@@ -1105,7 +1110,6 @@ def pin_measurements(thread_id, last_n: int, model: Optional[str] = None,
     Without it the binding-free read below is the fallback, so nothing that
     calls this from outside a run moves.
     """
-    from core import config_loader
     from storage import _ordered_rows, starts_turn
 
     settings = config_loader.effective_compaction()
@@ -1303,7 +1307,6 @@ def compact(memory, model: str, provider_name: str,
         latest_checkpoint,
         save_checkpoint,
     )
-    storage_advances = advances
 
     if _is_compacting():
         return {"status": "reentrant", "kind": None,
@@ -1360,7 +1363,7 @@ def compact(memory, model: str, provider_name: str,
     # handed an empty segment and summarize its own previous summary,
     # degrading it a little on every attempt. Both spend a real call to
     # achieve nothing.
-    if previous is not None and not storage_advances(
+    if previous is not None and not advances(
             memory.thread_id, previous["covers_up_to_message_id"], watermark):
         logger.debug(
             "Compaction wanted on thread %s but the fold boundary has not "

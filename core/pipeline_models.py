@@ -181,10 +181,3 @@ def forget(role: str) -> str:
     if roles.pop(role, None) is None:
         return "absent"
     return "removed" if _write(roles, "clear") else "failed"
-
-
-def all_roles() -> dict:
-    """{role: {"provider_name", "model"}} for every role in force, from
-    whichever tier answered. For a report."""
-    return {role: pair for role in ROLES
-            if (pair := resolve(role)) is not None}

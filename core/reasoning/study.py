@@ -433,18 +433,7 @@ def load_state(study: Study) -> dict:
 def save_state(study: Study, state: dict) -> None:
     """Written whole, to a file beside it and then moved over it, so a
     crash mid-write leaves the last record rather than half of one."""
-    folder = study.folder
-    folder.mkdir(parents=True, exist_ok=True)
-    handle = tempfile.NamedTemporaryFile(
-        "w", dir=folder, prefix="state.", suffix=".tmp", delete=False,
-        encoding="utf-8")
-    try:
-        with handle:
-            json.dump(state, handle, indent=2, ensure_ascii=False)
-        os.replace(handle.name, state_path(study))
-    except BaseException:
-        Path(handle.name).unlink(missing_ok=True)
-        raise
+    _write_whole(state_path(study), state, indent=2)
 
 
 def save_part(study: Study, state: dict, part: str) -> None:
@@ -502,14 +491,14 @@ def _read_points(path: Path) -> dict:
     return data
 
 
-def _write_whole(path: Path, data: dict) -> None:
+def _write_whole(path: Path, data: dict, *, indent: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = tempfile.NamedTemporaryFile(
         "w", dir=path.parent, prefix=f"{path.stem}.", suffix=".tmp",
         delete=False, encoding="utf-8")
     try:
         with handle:
-            json.dump(data, handle, ensure_ascii=False)
+            json.dump(data, handle, indent=indent, ensure_ascii=False)
         os.replace(handle.name, path)
     except BaseException:
         Path(handle.name).unlink(missing_ok=True)

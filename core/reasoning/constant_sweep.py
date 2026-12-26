@@ -24,10 +24,10 @@ counts the changes that cross that line.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 
 from core.reasoning import confidence_scoring, pipeline_storage, trial_arms
-from core.reasoning.base import Claim
+from core.reasoning.base import CLAIM_TIERS, Claim, claim_from_dict
 from core.reasoning.run_variance import ComparisonError, stored_run
 
 #: How far each constant moves, on the 0-1 scale the constants and the tier
@@ -52,8 +52,7 @@ CONSTANTS = (
 )
 
 #: Lowest first, so a change can be read as raised or lowered.
-_ORDER = ("UNVERIFIED", "LOW", "MEDIUM", "HIGH")
-_CLAIM_FIELDS = frozenset(f.name for f in fields(Claim))
+_ORDER = tuple(reversed(CLAIM_TIERS))
 _SCALARS = ("grounding_weight_factor", "critic_weight_factor",
             "assumption_flag_penalty", "non_factual_score_cap",
             "source_quality_floor", "authority_full_credit")
@@ -136,7 +135,7 @@ def _load(run: dict) -> _Run:
         if not isinstance(raw, dict):
             continue
         try:
-            claim = Claim(**{k: v for k, v in raw.items() if k in _CLAIM_FIELDS})
+            claim = claim_from_dict(raw)
         except TypeError:
             loaded.unreproduced += 1
             continue

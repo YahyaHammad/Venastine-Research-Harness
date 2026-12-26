@@ -214,7 +214,7 @@ def run(params: dict) -> dict:
         elif op == "tautology":
             result = not satisfiable(sympy.Not(expr))
 
-        elif op == "truth_table":
+        else:  # op == "truth_table"
             # `variables` decides the columns when it is given, which is
             # the half of its description that used to be inert: this list
             # was `sorted(expr.free_symbols, key=str)` regardless, so
@@ -240,9 +240,6 @@ def run(params: dict) -> dict:
                 }
                 for row in rows
             ]
-
-        else:
-            return {"error": f"Unknown operation: {op}"}
 
     except MathParseError as e:
         return {"error": str(e)}

@@ -41,13 +41,13 @@ from __future__ import annotations
 
 import ast
 import logging
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Optional
 from uuid import UUID
 
 from core.reasoning import unread_pages
-from core.reasoning.base import Claim, PipelineRun
+from core.reasoning.base import PipelineRun, claim_from_dict
 from core.reasoning.json_retry import parse_json_response
 from core.reasoning.pipeline_storage import (
     RESUMABLE_STATUSES,
@@ -113,11 +113,6 @@ LEGACY_STAGE_LINES = (
     ("Merge: final claim set assembled", "Merge"),
     ("Final synthesis complete.", "Final synthesis"),
 )
-
-#: Every field a Claim has, so a stored claim is rebuilt whole. Pass 2's
-#: _claim_from_json takes only the INPUT fields; a resumed claim carries its
-#: grounding, critique, flags and tier too.
-_CLAIM_FIELDS = frozenset(f.name for f in fields(Claim))
 
 
 class ResumeRefused(Exception):
@@ -343,23 +338,23 @@ def last_answer(thread_id) -> Optional[str]:
 # ---- The corpus (RS6) ---------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def _stamp(when) -> Optional[str]:
-    """A stored row time in the corpus's own spelling. SQLite hands back a
-    naive datetime that was written as UTC."""
+def _as_utc(when) -> Optional[datetime]:
+    """A stored datetime coerced to UTC (SQLite hands back naive UTC)."""
     if not isinstance(when, datetime):
         return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    return when.isoformat(timespec="seconds")
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when
+
+
+def _stamp(when) -> Optional[str]:
+    """A stored row time in the corpus's own spelling."""
+    dt = _as_utc(when)
+    return dt.isoformat(timespec="seconds") if dt is not None else None
 
 
 def _epoch(when) -> Optional[float]:
     """A stored time as seconds since the epoch, read as UTC when naive."""
-    if not isinstance(when, datetime):
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    return when.timestamp()
+    dt = _as_utc(when)
+    return dt.timestamp() if dt is not None else None
 
 
 def rebuild_corpus(corpus, pass_threads) -> tuple:
@@ -448,8 +443,7 @@ def legacy_stage(trace) -> tuple:
 
 
 def _claims_from(dicts) -> list:
-    return [Claim(**{k: v for k, v in d.items() if k in _CLAIM_FIELDS})
-            for d in dicts or () if isinstance(d, dict)]
+    return [claim_from_dict(d) for d in dicts or () if isinstance(d, dict)]
 
 
 def _answer_payload(thread_id, what: str):

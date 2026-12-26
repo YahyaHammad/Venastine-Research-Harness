@@ -670,15 +670,15 @@ class TestTheApprovalNotice:
         """SS41. "uncontained" is true and nowhere near enough: the person
         answering has to know this is their own machine and that the two
         protections they may be picturing are not there."""
-        notice = shell._shell_approval_notice(
-            {"command": "make", "backend": "wsl"})
+        notice = shell.shell_approval_prompt(
+            {"command": "make", "backend": "wsl"}).text
         assert "WSL" in notice and DISTRO in notice
         assert "not a sandbox" in notice
         assert "no memory or process limit" in notice
         assert "read-only mount" in notice
 
     def test_the_container_notice_is_unchanged(self, wsl_on):
-        notice = shell._shell_approval_notice({"command": "make"})
+        notice = shell.shell_approval_prompt({"command": "make"}).text
         assert "WSL" not in notice
         assert "container" in notice
 

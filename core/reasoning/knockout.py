@@ -61,7 +61,7 @@ class KnockOut:
     def later(self, pass_id: str) -> bool:
         """Whether `pass_id` runs after the removed pass, and so is told."""
         from core.reasoning.resume import position
-        return position(_stage(pass_id), 1) > position(_stage(self.first), 0)
+        return position(pass_id, 1) > position(self.first, 0)
 
     def branch_point(self, kept: dict):
         """(stage, point) of the newest kept save point before the removed
@@ -74,7 +74,7 @@ def newest_point_before(pass_id: str, kept: dict):
     None when none was kept (ME6). The trial arms start by the same rule
     (trial_arms.py, ME12)."""
     from core.reasoning.resume import position
-    limit = position(_stage(pass_id), 0)
+    limit = position(pass_id, 0)
     usable = [(position(stage, int(point.get("round") or 0)), stage, point)
               for stage, point in (kept or {}).items()
               if stage in BRANCH_STAGES and isinstance(point, dict)
@@ -83,11 +83,6 @@ def newest_point_before(pass_id: str, kept: dict):
         return None
     _where, stage, point = max(usable, key=lambda item: item[0])
     return stage, point
-
-
-def _stage(pass_id: str) -> str:
-    """The resume stage a pass id stands at: the pass's own name."""
-    return pass_id
 
 
 WITHOUT_PLAN = "without-plan"
@@ -199,11 +194,10 @@ def recorded_arm(settings_history) -> str | None:
 def first_attempt_arm(settings_history, key: str) -> str | None:
     """The arm named under `key` in the settings a stored run's first
     attempt recorded, or None."""
-    for attempt in settings_history or ():
-        found = ((attempt or {}).get("settings") or {}).get(key)
-        if isinstance(found, dict) and isinstance(found.get("arm"), str):
-            return found["arm"]
-        return None
+    attempt = next(iter(settings_history or ()), None)
+    found = ((attempt or {}).get("settings") or {}).get(key)
+    if isinstance(found, dict) and isinstance(found.get("arm"), str):
+        return found["arm"]
     return None
 
 

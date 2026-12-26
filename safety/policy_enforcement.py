@@ -1196,8 +1196,8 @@ _URL_RE = re.compile(
     r"(?<![a-zA-Z0-9+.\-])[0-9+.\-]*([a-zA-Z][a-zA-Z0-9+.\-]*://[^\s\"'<>]+)")
 
 
-def _input_leaf(text: str) -> str:
-    """Refuse a string carrying a credential or a blocked URL."""
+def _check_input_text(text: str, *, check_metadata: bool = False) -> str:
+    """Refuse a string carrying a credential or a blocked (or metadata) URL."""
     for pattern in _SECRET_PATTERNS:
         if pattern.search(text):
             # The matched text is NOT echoed. A refusal reason travels
@@ -1206,10 +1206,22 @@ def _input_leaf(text: str) -> str:
             # credential leaked would leak it three more places.
             raise _PolicyRefusal(
                 "an argument contains what looks like a credential")
-    for url in _URL_RE.findall(text):
+    urls = _URL_RE.findall(text)
+    for url in urls:
         if is_domain_blocked(url):
             raise _PolicyRefusal(f"an argument targets a blocked domain: {url}")
+    if check_metadata:
+        for url in urls:
+            if metadata_target(_hostname(url)):
+                raise _PolicyRefusal(
+                    f"an argument targets a cloud metadata service or a "
+                    f"link-local address: {url}")
     return text
+
+
+def _input_leaf(text: str) -> str:
+    """Refuse a string carrying a credential or a blocked URL."""
+    return _check_input_text(text)
 
 
 #: The longest argument read as a bare host. A host is short; this bounds
@@ -1224,16 +1236,11 @@ def _mcp_input_leaf(text: str) -> str:
     which a tool that takes a host and builds the URL itself is handed. A
     bare NAME is refused only with a dot in it: `metadata` alone is a word
     an argument may well be."""
-    _input_leaf(text)
-    for url in _URL_RE.findall(text):
-        if metadata_target(_hostname(url)):
-            raise _PolicyRefusal(
-                f"an argument targets a cloud metadata service or a "
-                f"link-local address: {url}")
+    _check_input_text(text, check_metadata=True)
     bare = text.strip()
     if (bare and len(bare) <= _BARE_HOST_LIMIT and "://" not in bare
             and not any(ch.isspace() for ch in bare)):
-        host = _bare_host(bare).lower().rstrip(".")
+        host = _bare_host(bare)
         if ((host in METADATA_HOSTS and "." in host)
                 or (host and _metadata_address(host))):
             raise _PolicyRefusal(

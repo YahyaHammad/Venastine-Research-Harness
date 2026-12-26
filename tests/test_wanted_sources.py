@@ -1272,8 +1272,8 @@ class TestTheTuiFlag:
         ("", (False, "")),
     ])
     def test_the_splitter(self, text, expected):
-        from tui.app import _split_unattended
-        assert _split_unattended(text) == expected
+        from tui.app import _split_flag
+        assert _split_flag(text, "--unattended") == expected
 
     @pytest.mark.parametrize("settings, default, flag, expected", [
         ({}, False, False, False),
@@ -1833,7 +1833,7 @@ class TestTheCopyUnderItsAddress:
                                    "summary": "an abstract of the paper"}]}
         corpus.add(tool, result)
         corpus.add_supplied("p.txt", "the whole paper, from the user", url=url)
-        assert corpus.text_for(url) == "the whole paper, from the user"
+        assert corpus.get(url).text == "the whole paper, from the user"
 
     def test_never_a_page_a_fetch_read(self):
         corpus = SourceCorpus()
@@ -1841,7 +1841,7 @@ class TestTheCopyUnderItsAddress:
                                  "content": "the fetched page, in full"})
         corpus.add_supplied("p.txt", "the user's copy, longer than the page",
                             url=PAPER)
-        assert corpus.text_for(PAPER) == "the fetched page, in full"
+        assert corpus.get(PAPER).text == "the fetched page, in full"
 
     def test_too_little_text_is_held_nowhere(self):
         corpus = SourceCorpus()
@@ -1944,7 +1944,7 @@ class TestAMatchedFileInARun:
         corpus = SourceCorpus()
         authorization = orchestrator._restore_supplied(run, corpus, None)
         assert authorization.supplied["article-123456.txt"].url == PAPER
-        assert corpus.text_for(PAPER) == "the paper's own words"
+        assert corpus.get(PAPER).text == "the paper's own words"
 
 
 class TestTheRetryRunsSideBySide:
@@ -2480,8 +2480,9 @@ class TestTheScoutInEachShell:
         assert _split_flag(text, "--scout") == expected
 
     def test_a_flag_after_scout_is_still_found(self):
-        from tui.app import _split_unattended
-        assert _split_unattended("--scout --unattended q") == (True, "--scout q")
+        from tui.app import _split_flag
+        assert _split_flag("--scout --unattended q", "--unattended") == (
+            True, "--scout q")
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("command, scout", [

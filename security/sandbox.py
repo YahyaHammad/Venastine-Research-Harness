@@ -387,7 +387,6 @@ BACKEND_CONTAINER = "container"
 BACKEND_WSL = "wsl"
 BACKEND_SSH = "ssh"
 BACKEND_HOST = "host"
-BACKENDS = (BACKEND_CONTAINER, BACKEND_HOST, BACKEND_WSL, BACKEND_SSH)
 
 WSL = "wsl.exe"
 
@@ -775,7 +774,6 @@ class SshProbe:
 
     target: Optional[str]
     binary: str = ""
-    version: str = ""
     remote: str = ""
     known_hosts: str = ""
     reason: str = ""
@@ -1156,16 +1154,6 @@ def _probe_ssh() -> SshProbe:
                         reason=f"the pinned host key could not be written "
                                f"to a temporary file ({exc})")
 
-    version = ""
-    try:
-        shown = subprocess.run([binary, "-V"], capture_output=True,  # nosec B603 - `ssh -V`; the binary was resolved by this probe
-                               timeout=_SSH_PROBE_TIMEOUT_S)
-        version = (shown.stderr or shown.stdout).decode(
-            "utf-8", "replace").strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return SshProbe(None, binary=binary,
-                        reason=f"`{binary}` could not be run")
-
     identity = "uname -s; command -v bash; command -v timeout"
     argv = _ssh_connection_argv(binary, target, known) + [identity]
     # THE PROBE SERVES THE STORED SECRETS AS A COMMAND DOES (batch 340). It
@@ -1192,13 +1180,11 @@ def _probe_ssh() -> SshProbe:
                                     timeout=_SSH_PROBE_TIMEOUT_S,
                                     env=env)
         except subprocess.TimeoutExpired:
-            return SshProbe(None, binary=binary, version=version,
-                            known_hosts=known,
+            return SshProbe(None, binary=binary, known_hosts=known,
                             reason=f"{target} did not answer within "
                                    f"{_SSH_PROBE_TIMEOUT_S}s")
         except OSError as exc:
-            return SshProbe(None, binary=binary, version=version,
-                            known_hosts=known,
+            return SshProbe(None, binary=binary, known_hosts=known,
                             reason=f"`{binary}` could not be run ({exc})")
 
     if result.returncode != 0:
@@ -1206,7 +1192,7 @@ def _probe_ssh() -> SshProbe:
         detail = " ".join(detail.split())[:300]
         _note_ssh_auth_failure(detail, bool(stored))
         return SshProbe(
-            None, binary=binary, version=version, known_hosts=known,
+            None, binary=binary, known_hosts=known,
             reason=_ssh_connect_failure_reason(target, detail))
 
     answered = [ln.strip() for ln
@@ -1215,7 +1201,7 @@ def _probe_ssh() -> SshProbe:
     system = answered[0].lower() if answered else ""
     if not any(system.startswith(name) for name in _SSH_POSIX_SYSTEMS):
         return SshProbe(
-            None, binary=binary, version=version, known_hosts=known,
+            None, binary=binary, known_hosts=known,
             reason=f"{target} answered `uname -s` with "
                    f"{answered[0] if answered else '(nothing)'!r}, which "
                    f"this backend does not support. Every command it sends "
@@ -1228,15 +1214,15 @@ def _probe_ssh() -> SshProbe:
                if not any(need in line for line in answered[1:])]
     if missing:
         return SshProbe(
-            None, binary=binary, version=version, known_hosts=known,
+            None, binary=binary, known_hosts=known,
             reason=f"{target} is missing {' and '.join(missing)}, which "
                    f"this backend needs on the remote: `bash` runs the "
                    f"command without the remote user's dotfiles, and "
                    f"`timeout` is the only thing that bounds a session "
                    f"after this harness has stopped watching it")
 
-    return SshProbe(target, binary=binary, version=version,
-                    known_hosts=known, remote=" ".join(answered))
+    return SshProbe(target, binary=binary, known_hosts=known,
+                    remote=" ".join(answered))
 
 
 def _ssh_connect_failure_reason(target: str, detail: str) -> str:
@@ -1250,9 +1236,7 @@ def _ssh_connect_failure_reason(target: str, detail: str) -> str:
     rather than instead of it.
     """
     lowered = detail.lower()
-    record, _ = _ssh_active()
-    which = (f"the SSH target `{record.name}`" if record is not None
-             else "the active SSH target")
+    which = _ssh_target_label()
     if "permission denied" in lowered:
         # ROADMAP_v3 §149 (ST11). This said the harness never asks for a
         # passphrase and never holds one, which stopped being true when
@@ -3546,18 +3530,14 @@ def _run_docker(
         # Kill the container explicitly — killing the CLI client
         # (proc.kill()) does NOT stop the container under the daemon.
         _kill_container(runtime, container_name)
-        if proc is not None:
-            proc.kill()
-            proc.wait()
+        proc.kill()
+        proc.wait()
         return {
             "stdout": "",
             "stderr": f"Command timed out after {config.SANDBOX_TIMEOUT_SECONDS}s",
             "return_code": -1,
         }
     except FileNotFoundError:
-        if proc is not None:
-            proc.kill()
-            proc.wait()
         raise SandboxUnavailable(
             f"The {runtime} CLI was not found. {CONTAINER_ADVICE} "
             f"{HOST_FALLBACK_ADVICE}"
@@ -3568,14 +3548,15 @@ def _run_docker(
 
 
 def _kill_container(runtime: str, name: str) -> None:
-    """`<runtime> kill <name>`, best effort: the one-shot's timeout and its
-    disk bound (§140) stop a container the same way."""
+    """`<runtime> kill <name>`, best effort: the one-shot's timeout, its
+    disk bound (§140) and a session's termination stop a container the same
+    way."""
     try:
         subprocess.run(  # nosec B603 - kills this module's own container; runtime and container name are this module's
             [runtime, "kill", name],
             capture_output=True, timeout=10,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):
         pass  # the runtime is gone or hung; the caller's process kill still runs
 
 
@@ -3677,9 +3658,6 @@ def _run_wsl_process(args: list, secret,
             "return_code": -1,
         }
     except FileNotFoundError:
-        if proc is not None:
-            proc.kill()
-            proc.wait()
         raise SandboxUnavailable(
             "wsl.exe was not found, so the WSL backend cannot run "
             "anything.") from None
@@ -3829,9 +3807,6 @@ def _run_ssh_process(args: list, env: dict, used_secrets: bool,
             "return_code": -1,
         }
     except FileNotFoundError:
-        if proc is not None:
-            proc.kill()
-            proc.wait()
         raise SandboxUnavailable(
             f"{_ssh_binary()!r} was not found, so the SSH backend cannot "
             f"run anything.") from None
@@ -4518,20 +4493,6 @@ class SessionProcess:
         which is every kind but interactive."""
         return self._proc.stdin
 
-    @property
-    def pid(self) -> int:
-        return self._proc.pid
-
-    @property
-    def returncode(self) -> Optional[int]:
-        return self._proc.returncode
-
-    def poll(self) -> Optional[int]:
-        code = self._proc.poll()
-        if code is not None:
-            self.release_credentials()
-        return code
-
     def wait(self, timeout: Optional[float] = None) -> Optional[int]:
         """The exit code, or None if the process is still running when
         *timeout* runs out."""
@@ -4607,11 +4568,7 @@ class DockerSessionProcess(SessionProcess):
         # The container, not the CLI client: killing the client does NOT
         # stop the container under the daemon, which is `_run_docker`'s own
         # lesson on its timeout path.
-        try:
-            subprocess.run([self.runtime, "kill", self.name],  # nosec B603 - kills this session's own container; runtime and name are this module's
-                           capture_output=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
-            pass  # the runtime is gone or hung; best effort on the way out
+        _kill_container(self.runtime, self.name)
 
 
 class HostSessionProcess(SessionProcess):

@@ -103,16 +103,6 @@ def _number_only(value: Any) -> Any:
     return value
 
 
-#: A float that accepts an int but never a bool or a quoted string.
-#:
-#: `allow_inf_nan=False` is the half that is not about tidiness. YAML spells
-#: them `.nan` and `.inf`, both parse to legal floats, and a NaN makes every
-#: `<` and `>` comparison FALSE -- so `compaction_trigger_fraction: .nan`
-#: would mean compaction never fires, silently, with no error ever raised.
-#: Refused here once rather than per field.
-Number = Annotated[float, BeforeValidator(_number_only),
-                   Field(allow_inf_nan=False)]
-
 # THE THREE RANGE SHAPES, MIRRORED FROM THE SETTINGS VALIDATOR.
 #
 # `core/config_loader.py` already expresses exactly these three for
@@ -998,17 +988,13 @@ def _overlay_env(data: dict) -> dict:
     return merged
 
 
-def _overridden() -> dict:
+def active_env_overrides() -> dict:
     """`{key: variable}` for each key the environment sets right now --
-    what `validate` names beside a problem with one of them."""
+    what `validate` names beside a problem with one of them, and the public
+    read-only view for `/doctor` (ROADMAP_v3 §109, LC1)."""
     return {name.lower(): variable
             for name, variable in ENV_OVERRIDES.items()
             if os.environ.get(variable) is not None}
-
-
-def active_env_overrides() -> dict:
-    """Public read-only view of `_overridden()` (ROADMAP_v3 §109, LC1)."""
-    return _overridden()
 
 
 def derived_values(cfg: HarnessConfig) -> dict:
@@ -1155,9 +1141,36 @@ def load(path: Optional[str] = None, force: bool = False) -> HarnessConfig:
         return validate(read_document(path), source=path)
     if _cached is None or force:
         _cached = validate(_overlay_env(read_document(None)),
-                           overridden=_overridden(),
+                           overridden=active_env_overrides(),
                            source=CONFIG_PATH)
     return _cached
+
+
+def validate_text(text: str, beside: str) -> HarnessConfig:
+    """Validate candidate YAML *text* through `load(path=...)` with no env overlay.
+
+    Writes a temporary file beside *beside* (falling back to the system temp
+    directory when that directory is read-only, e.g. a root-owned global npm
+    prefix) so the bytes the next launch would read are validated as a file.
+    """
+    import tempfile
+
+    directory = os.path.dirname(beside) or None
+    try:
+        handle, path = tempfile.mkstemp(prefix="config.",
+                                        suffix=".proposed.yaml", dir=directory)
+    except OSError:
+        handle, path = tempfile.mkstemp(prefix="config.",
+                                        suffix=".proposed.yaml")
+    try:
+        with open(handle, "w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+        return load(path=path)
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
 
 
 def stage(text: str) -> HarnessConfig:
@@ -1167,7 +1180,7 @@ def stage(text: str) -> HarnessConfig:
     refused launch writes nothing. Raises ValueError and caches nothing."""
     global _cached
     data = _reader().load(text)
-    _cached = validate(_overlay_env(data), overridden=_overridden(),
+    _cached = validate(_overlay_env(data), overridden=active_env_overrides(),
                        source=CONFIG_PATH)
     return _cached
 

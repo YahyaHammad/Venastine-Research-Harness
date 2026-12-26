@@ -48,22 +48,26 @@ def _write(workspace, rel_path, content):
 # ---- Path resolution ------------------------------------------------------
 # ===========================================================================
 
+def _within(path: str) -> bool:
+    return file_ops._inside(file_ops.resolve_path(path))
+
+
 class TestPathResolution:
 
     def test_within_workspace_relative(self, workspace):
         _write(workspace, "sub/file.txt", "hello")
-        assert file_ops._is_within_workspace("sub/file.txt") is True
+        assert _within("sub/file.txt") is True
 
     def test_within_workspace_absolute(self, workspace):
         _write(workspace, "sub/file.txt", "hello")
         abs_path = os.path.join(workspace, "sub", "file.txt")
-        assert file_ops._is_within_workspace(abs_path) is True
+        assert _within(abs_path) is True
 
     def test_outside_workspace_relative_traversal(self, workspace):
-        assert file_ops._is_within_workspace("../../etc/passwd") is False
+        assert _within("../../etc/passwd") is False
 
     def test_outside_workspace_absolute(self, workspace):
-        assert file_ops._is_within_workspace("/etc/passwd") is False
+        assert _within("/etc/passwd") is False
 
     def test_resolve_path_handles_dotdot(self, workspace):
         resolved = file_ops.resolve_path("sub/../../etc/passwd")
@@ -331,16 +335,16 @@ class TestSiblingDirectoryPrefix:
         return file_ops.WORKSPACE_ROOT + "-evil"
 
     def test_a_sibling_directory_sharing_the_prefix_is_outside(self):
-        assert file_ops._is_within_workspace(
+        assert _within(
             os.path.join(self._sibling(), "loot.txt")) is False
 
     def test_the_workspace_root_itself_is_inside(self):
         """The equality arm. A guard that answered False for everything
         would satisfy the test above without protecting anything."""
-        assert file_ops._is_within_workspace(file_ops.WORKSPACE_ROOT) is True
+        assert _within(file_ops.WORKSPACE_ROOT) is True
 
     def test_a_real_child_is_inside(self):
-        assert file_ops._is_within_workspace(
+        assert _within(
             os.path.join(file_ops.WORKSPACE_ROOT, "notes.txt")) is True
 
     def test_a_sibling_path_still_requires_approval(self):
@@ -1197,7 +1201,7 @@ class TestTheContainerSpellingIsTheWorkspace:
         """The mount point is a whole segment, for the reason
         TestSiblingDirectoryPrefix gives about the workspace itself."""
         _write(workspace, "x.txt", "x")
-        assert not file_ops._is_within_workspace("/workspacefoo/x.txt")
+        assert not _within("/workspacefoo/x.txt")
         assert file_ops._file_approval_check(
             "read", {"path": "/workspacefoo/x.txt"}) is True
 
@@ -1216,7 +1220,7 @@ class TestTheContainerSpellingIsTheWorkspace:
         told about `/workspace`, so it stays an outside path that asks."""
         _shell_tools(monkeypatch)
         _write(workspace, "notes.txt", "x")
-        assert not file_ops._is_within_workspace("/workspace/notes.txt")
+        assert not _within("/workspace/notes.txt")
         assert file_ops._file_approval_check(
             "read", {"path": "/workspace/notes.txt"}) is True
 
@@ -1226,7 +1230,7 @@ class TestTheContainerSpellingIsTheWorkspace:
             self, workspace, monkeypatch, starter):
         """A background session runs in the same container as `shell`."""
         _shell_tools(monkeypatch, starter)
-        assert file_ops._is_within_workspace("/workspace/notes.txt")
+        assert _within("/workspace/notes.txt")
 
     def test_a_deployment_that_refuses_the_shell_maps_nothing(
             self, workspace, monkeypatch):
@@ -1236,7 +1240,7 @@ class TestTheContainerSpellingIsTheWorkspace:
         from security import hosted
 
         monkeypatch.setattr(hosted, "MODE", hosted.SHARED)
-        assert not file_ops._is_within_workspace("/workspace/notes.txt")
+        assert not _within("/workspace/notes.txt")
 
     def test_a_host_workspace_under_the_mount_keeps_its_meaning(
             self, tmp_path, monkeypatch):

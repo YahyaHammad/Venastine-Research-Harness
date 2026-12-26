@@ -295,6 +295,16 @@ class TestHostSessions:
                 docker_available=False, timeout_s=60)
         popen.assert_not_called()
 
+    def test_a_route_without_a_branch_is_refused(self, popen, ws, monkeypatch):
+        """Both functions name every route they serve and refuse the rest."""
+        monkeypatch.setattr(sandbox, "_route", lambda *_: "unlisted")
+        call = {"profile": _profile(SANDBOXED), "docker_available": True}
+        with pytest.raises(SandboxUnavailable):
+            sandbox.start_sandboxed("pytest -x", ws, timeout_s=60, **call)
+        with pytest.raises(SandboxUnavailable):
+            sandbox.run_sandboxed("pytest -x", ws, **call)
+        popen.assert_not_called()
+
     def test_a_refused_workspace_starts_nothing(self, popen, ws):
         with patch("security.sandbox.protected_paths.check_workspace",
                    return_value="the workspace is the harness"):

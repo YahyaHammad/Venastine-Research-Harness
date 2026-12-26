@@ -23,7 +23,20 @@ other name.
 | **`--http-proxy` is left out for Podman, or decided by the CLI's name** | `test_as_shipped_no_command_gets_the_proxy_settings`, `test_podman_installed_as_docker_is_told_too` | Say it every time, so Podman's own default decides nothing, and ask `_is_podman(runtime)`, since Podman can be installed as `docker` |
 | **`--http-proxy` reaches Docker** | `test_it_is_never_given_an_option_it_does_not_have` | Docker refuses the whole command for an unknown flag |
 | **Another key joins `config_edit.WARNED_KEYS`** | `test_the_keys_that_only_warn_are_the_ones_the_owner_named` | `/config` would stop asking about it. The owner chooses that key by key |
-| **15471 tests** | `test_the_documented_count_is_the_real_one` | The 35 of `test_sandbox_proxy.py`, two in `test_tui.py` and one in `test_posture.py` |
+| **15472 tests** | `test_the_documented_count_is_the_real_one` | The 35 of `test_sandbox_proxy.py`, two in `test_tui.py` and one in `test_posture.py` |
+
+## Every route is named, and any other is refused (`docs/devlog/YahyaHammad/harness-cleanup.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`run_sandboxed` or `start_sandboxed` stops refusing a route it has no branch for** | `test_a_route_without_a_branch_is_refused` | Keep the refusal at the end of both, and give a new route a branch of its own |
+| **15434 tests** | `test_the_documented_count_is_the_real_one` | One more in `test_session_backends.py` |
+
+## Reasoning and answer text in one OpenAI-compatible delta (#372)
+
+| Change | Test | Fix |
+|---|---|---|
+| Yield `content` before the reasoning in the same delta | `test_openai_compatible_reads_either_reasoning_field` | The live transcript splits one thought into two. Yield `thinking_delta` before `text_delta` for both field names. |
 
 ## A devlog entry for every pull request (`docs/devlog/YahyaHammad/devlog-per-pr.md`)
 

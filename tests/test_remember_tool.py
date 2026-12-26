@@ -136,8 +136,8 @@ def test_the_notice_shows_the_exact_content():
     """The gate is only worth having if the prompt shows what it is
     gating. "remember wants to run" tells the user nothing they can act
     on."""
-    notice = registry.approval_notice(
-        "remember", {"content": "the API base is /v2"}, None)
+    notice = registry.approval_prompt(
+        "remember", {"content": "the API base is /v2"}, None).text
 
     assert "the API base is /v2" in notice
 
@@ -146,9 +146,9 @@ def test_the_notice_distinguishes_global_from_project_reach():
     """How far a memory reaches is half the decision, and it is exactly
     the half a model can get wrong (D25's narrow default exists because
     that mistake is the expensive direction)."""
-    project = registry.approval_notice("remember", {"content": "x"}, None)
-    everywhere = registry.approval_notice(
-        "remember", {"content": "x", "scope": "global"}, None)
+    project = registry.approval_prompt("remember", {"content": "x"}, None).text
+    everywhere = registry.approval_prompt(
+        "remember", {"content": "x", "scope": "global"}, None).text
 
     assert "/proj/a" in project
     assert "any project" in everywhere
@@ -201,8 +201,8 @@ def test_an_explicit_null_scope_is_the_declared_default(fake_storage):
     assert "error" not in result
     assert fake_storage.list_memories(
         project_path="/proj/a")[0]["scope"] == "project"
-    notice = registry.approval_notice(
-        "remember", {"content": "x", "scope": None}, None)
+    notice = registry.approval_prompt(
+        "remember", {"content": "x", "scope": None}, None).text
     assert "/proj/a" in notice
 
 

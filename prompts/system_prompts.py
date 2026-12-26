@@ -54,8 +54,6 @@ def pass_label(pass_id: str) -> str:
     label = PASS_LABELS.get(pass_id)
     if label and label != pass_id:
         return f"{pass_id}: {label}"
-    if label:
-        return pass_id
     return pass_id
 
 

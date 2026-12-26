@@ -817,11 +817,6 @@ def _tree_of(text: str):
             f"so nothing was written over it.") from exc
 
 
-def _value_in(text: str, name: str) -> Any:
-    """What `text` says for `name`, through the parser `propose` used."""
-    return _in_file(_tree_of(text), name)
-
-
 # ---------------------------------------------------------------------------
 # ---- Describing a key -----------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -834,9 +829,7 @@ def shown(value: Any) -> str:
         return "true" if value else "false"
     if isinstance(value, str):
         return value or '""'
-    if isinstance(value, (list, tuple, frozenset)):
-        return f"{len(value)} entries"
-    if isinstance(value, dict):
+    if isinstance(value, (list, tuple, frozenset, dict)):
         return f"{len(value)} entries"
     return str(value)
 
@@ -872,7 +865,7 @@ def _number_phrase(noun: str, bounds: dict) -> str:
     return noun
 
 
-def describe(name: str, annotation, metadata) -> tuple:
+def describe(annotation, metadata) -> tuple:
     """`(kind, possible values, takes_text, nullable)` for one field.
 
     The phrasing is generated from the schema rather than written down per
@@ -975,7 +968,7 @@ def catalogue(remembered_pair: Optional[tuple[str, str]] = None) -> list[KeyRow]
                     authority=True))
             continue
         kind, values, takes_text, nullable = describe(
-            name, field.annotation, field.metadata)
+            field.annotation, field.metadata)
         # EVERY SOURCE, not the first one found. An `if/elif` reported
         # `model_name` as outranked by `$AGENT_MODEL` and never mentioned
         # `settings.json default_model` -- the tier that arrives with a
@@ -1010,7 +1003,7 @@ def pending_changes() -> list:
     would report as pending forever. Nothing can write one from here in any
     case, so there is nothing for such a row to be pending about.
     """
-    return [row for row in catalogue() if row.settable and row.pending]
+    return [row for row in catalogue() if row.pending]
 
 
 def find(name: str,
@@ -1050,16 +1043,13 @@ def matching(prefix: str,
             if row.name.lower().startswith(wanted)]
 
 
-def file_value(name: str, tree=None) -> Any:
+def file_value(name: str) -> Any:
     """What `config.yaml` itself says for `name`. `KeyRow.in_file`'s source.
 
     Kept as its own function for the callers that want one name without
-    building 166 rows to get it. `tree` is for a caller asking about many
-    at once, and matters less than it did now that `document()` caches.
+    building 166 rows to get it.
     """
-    if tree is None:
-        tree = document()
-    return _in_file(tree, name)
+    return _in_file(document(), name)
 
 
 def explain(name: str, *,
@@ -1166,7 +1156,6 @@ def explain(name: str, *,
         lines.append(
             f"/{role} sets this for the next run without a restart, and is "
             f"remembered per user; this sets the harness default.")
-    if row.kind == "pair":
         lines.append(
             f"Set it with: /config {name} <PROVIDER> <name>, or "
             f"/config {name} off")
@@ -1332,7 +1321,7 @@ def _workspace_pair(name: str) -> list[str]:
     return lines
 
 
-def _entries(value: Any, cap: int = 12) -> list[str]:
+def _entries(value: Any) -> list[str]:
     """A container's contents, capped, one per line.
 
     CAPPED because `domain_authority_suffixes` has 105 entries and the
@@ -1340,6 +1329,7 @@ def _entries(value: Any, cap: int = 12) -> list[str]:
     not shown rather than trailing off, for the same reason the suggestion
     panel's title counts what it did not draw.
     """
+    cap = 12
     if isinstance(value, dict):
         items = [f"  {key}: {shown(item)}" for key, item in value.items()]
     elif isinstance(value, (list, tuple, frozenset)):
@@ -1413,12 +1403,10 @@ def parse_value(row: KeyRow, text: str) -> Any:
     text = text.strip()
     if not text:
         raise ValueError(f"{row.name} needs a value. It takes {row.values}.")
-    if row.takes_text:
-        if row.nullable and text.lower() in NULL_WORDS:
-            return None
-        return _unquoted(text)
     if row.nullable and text.lower() in NULL_WORDS:
         return None
+    if row.takes_text:
+        return _unquoted(text)
     try:
         return YAML(typ="safe").load(io.StringIO(text))
     except Exception:
@@ -1449,37 +1437,14 @@ def _validate_candidate(candidate: str, name: str, value: Any) -> None:
     a person nothing. Everything after that first line -- the key, the
     problem, one line per fault -- is the loader's and is kept verbatim.
     """
-    directory = os.path.dirname(config_schema.CONFIG_PATH)
     try:
-        handle, path = tempfile.mkstemp(prefix="config.",
-                                        suffix=".proposed.yaml", dir=directory)
-    except OSError:
-        # A GLOBAL npm PREFIX OWNED BY ROOT is an ordinary install, and the
-        # directory above is not writable there. Without this the first
-        # `/config` write of such a session raised PermissionError out of the
-        # command handler and took the app down -- before anything could tell
-        # the user the far more useful fact that the file cannot be written.
-        # The same fallback `config_update._validates` carries.
-        handle, path = tempfile.mkstemp(prefix="config.",
-                                        suffix=".proposed.yaml")
-    try:
-        with open(handle, "w", encoding="utf-8", newline="") as stream:
-            stream.write(candidate)
-        try:
-            config_schema.load(path=path)
-        except ValueError as exc:
-            detail = str(exc)
-            _, _, rest = detail.partition("):\n")
-            raise ValueError(
-                f"{name} = {shown(value)} was refused:\n"
-                + (rest or detail)) from None
-    finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            # A leftover temp file is untidy, not a failure to report over
-            # the outcome of the validation the caller asked for.
-            pass
+        config_schema.validate_text(candidate, beside=config_schema.CONFIG_PATH)
+    except ValueError as exc:
+        detail = str(exc)
+        _, _, rest = detail.partition("):\n")
+        raise ValueError(
+            f"{name} = {shown(value)} was refused:\n"
+            + (rest or detail)) from None
 
 
 def _changed_lines(before: str, after: str) -> list:

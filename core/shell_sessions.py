@@ -69,7 +69,7 @@ from typing import Optional
 import config
 from core import agent_activity
 from core.ansi import PtyStream
-from core.line_pattern import compile_pattern, validate
+from core.line_pattern import PatternError, compile_pattern, validate
 from safety.policy_enforcement import (
     TOKEN_CHARS,
     fragment_end,
@@ -506,7 +506,6 @@ class SessionRow:
     rationale: str
     pattern: Optional[str]
     owner_thread: str
-    owner_agent: Optional[str]
     owner_depth: int
     owner_span_id: Optional[str]
     call_id: str
@@ -581,7 +580,6 @@ class _Session:
     rationale: str
     pattern: Optional[str]
     owner_thread: str
-    owner_agent: Optional[str]
     owner_depth: int
     owner_span_id: Optional[str]
     call_id: str
@@ -605,7 +603,6 @@ class _Session:
     # Interactive only. `pty` strips escape sequences and takes the
     # prompt token back out (SS27, SS34); `last_input_mono` is what the
     # idle deadline is measured from (SS25).
-    prompt_token: str = ""
     pty: object = None
     last_input_mono: float = 0.0
     # The agent's own kill takes the finish as its RESULT instead of a wake
@@ -621,7 +618,7 @@ class _Session:
         return SessionRow(
             id=self.id, kind=self.kind, command=self.command,
             rationale=self.rationale, pattern=self.pattern,
-            owner_thread=self.owner_thread, owner_agent=self.owner_agent,
+            owner_thread=self.owner_thread,
             owner_depth=self.owner_depth, owner_span_id=self.owner_span_id,
             call_id=self.call_id, state=self.state,
             started_wall=self.started_wall, timeout_s=self.timeout_s,
@@ -805,6 +802,11 @@ class SessionManager:
 
     # -- starting --------------------------------------------------------------
 
+    @staticmethod
+    def _pattern_refusal(reason: str) -> str:
+        return (f"Invalid pattern: {reason}. Patterns use RE2 syntax: "
+                f"no backreferences or lookaround.")
+
     def start_refusal(self, kind: str, pattern: Optional[str] = None,
                       owner_thread=None) -> Optional[str]:
         """Why a start would be refused, or None. Asked BEFORE approval by
@@ -816,8 +818,7 @@ class SessionManager:
         if kind == KIND_MONITOR:
             reason = validate(pattern)
             if reason is not None:
-                return (f"Invalid pattern: {reason}. Patterns use RE2 syntax: "
-                        f"no backreferences or lookaround.")
+                return self._pattern_refusal(reason)
         with self._lock:
             return self._capacity_refusal_locked(owner_thread)
 
@@ -858,11 +859,18 @@ class SessionManager:
               needs_root: bool = False) -> dict:
         """Start a session and return what the agent is told. Raises
         SessionRefused with the reason, or the backend's SandboxUnavailable."""
-        refusal = self.start_refusal(kind, pattern, owner_thread)
-        if refusal:
-            raise SessionRefused(refusal)
+        if not has_consumer():
+            raise SessionRefused(
+                "Background sessions can only be started from a chat "
+                "turn or a subagent -- something that is woken when they "
+                "finish. This run cannot be.")
+        matcher = None
+        if kind == KIND_MONITOR:
+            try:
+                matcher = compile_pattern(pattern)
+            except PatternError as e:
+                raise SessionRefused(self._pattern_refusal(str(e))) from None
         timeout_s, capped = self.effective_timeout(requested_timeout_s)
-        matcher = compile_pattern(pattern) if kind == KIND_MONITOR else None
         interactive = kind == KIND_INTERACTIVE
         token = _new_prompt_token() if interactive else ""
         span = agent_activity.current()
@@ -874,7 +882,6 @@ class SessionManager:
                 id=f"s{next(self._ids)}", kind=kind, command=command,
                 rationale=rationale or "", pattern=pattern,
                 owner_thread=str(owner_thread),
-                owner_agent=span.name if span else None,
                 owner_depth=span.depth if span else 0,
                 owner_span_id=span.id if span else None,
                 call_id=call_id or "",
@@ -884,7 +891,6 @@ class SessionManager:
                                     int(config.SHELL_SESSION_OUTPUT_TAIL_CHARS)),
                 matcher=matcher, started_mono=self._clock(),
                 started_wall=self._wall_clock(),
-                prompt_token=token,
                 pty=PtyStream(token) if interactive else None,
                 last_input_mono=self._clock())
             self._sessions[session.id] = session
@@ -1069,7 +1075,6 @@ class SessionManager:
                 id=f"a{next(self._agent_ids)}", kind=KIND_SUBAGENT,
                 command=task, rationale="", pattern=None,
                 owner_thread=str(owner_thread),
-                owner_agent=span.name if span else None,
                 owner_depth=span.depth if span else 0,
                 owner_span_id=span.id if span else None,
                 call_id=call_id or "",
@@ -1427,23 +1432,12 @@ class SessionManager:
 
     # -- what the consumers ask --------------------------------------------------
 
-    def _live_locked(self, owner_thread, kinds=None) -> int:
-        """How many of this thread's sessions are live, of *kinds*.
-
-        The kinds are a parameter because two different questions are
-        asked of this one list and they have different answers (SS25):
-        what is RUNNING, which is every kind, and what the user's prompt
-        is waiting on, which is not. Defaulting to all of them keeps the
-        broad question the cheap one to ask.
-        """
+    def _live_locked(self, owner_thread, kinds) -> int:
+        """How many of this thread's sessions are live, of *kinds*."""
         owner = str(owner_thread)
         return sum(1 for s in self._sessions.values()
                    if s.owner_thread == owner and s.state in LIVE_STATES
-                   and (kinds is None or s.kind in kinds))
-
-    def live_for(self, owner_thread) -> int:
-        with self._lock:
-            return self._live_locked(owner_thread)
+                   and s.kind in kinds)
 
     def waited_on(self, owner_thread) -> int:
         """How many of this thread's sessions a post-turn wait is waiting
@@ -1504,17 +1498,6 @@ class SessionManager:
         batch, inbox.events = inbox.events, []
         inbox.consecutive_wakes += 1
         return batch, False
-
-    def take_wake(self, owner_thread) -> Optional[list[WakeEvent]]:
-        """Everything waiting to wake this thread, taken atomically -- or None
-        when nothing is, or when the consecutive-wake limit just stopped
-        waking (SS2), in which case the results move to `held`."""
-        with self._lock:
-            batch, suspended_now = self._take_locked(owner_thread)
-            rows = self._snapshot_locked() if suspended_now else None
-        if rows is not None:
-            self._post(rows)
-        return batch
 
     def wait_for_wake(self, owner_thread,
                       timeout: Optional[float] = None,
@@ -1688,12 +1671,10 @@ class SessionManager:
                              f"{', '.join(sorted(CONTROLS))}."}
         matcher = None
         if wait_for:
-            reason = validate(wait_for)
-            if reason is not None:
-                return {"error": f"Invalid pattern: {reason}. Patterns use "
-                                 f"RE2 syntax: no backreferences or "
-                                 f"lookaround."}
-            matcher = compile_pattern(wait_for)
+            try:
+                matcher = compile_pattern(wait_for)
+            except PatternError as e:
+                return {"error": self._pattern_refusal(str(e))}
         if control:
             payload = CONTROLS[control]
         elif text:
@@ -1968,7 +1949,7 @@ class SessionManager:
             session = self._sessions.get(str(session_id))
             return session.output if session else None
 
-    def close(self, reason: str = KILL_QUIT,
+    def close(self,
               budget_s: Optional[float] = None) -> dict[str, list[SessionRow]]:
         """Kill every live session, within one shared budget, and stop
         accepting new ones. Returns {owner thread: the rows killed}, for the
@@ -1982,7 +1963,7 @@ class SessionManager:
                     if s.state in LIVE_STATES]
             for session in live:
                 if not session.kill_reason:
-                    session.kill_reason = reason
+                    session.kill_reason = KILL_QUIT
             self._changed.notify_all()
         killers = [threading.Thread(target=s.process.kill, daemon=True)
                    for s in live if s.process is not None]
@@ -2007,7 +1988,7 @@ class SessionManager:
     def closing(self) -> bool:
         return self._closing
 
-    def _post(self, rows: Optional[SessionRows],
+    def _post(self, rows: SessionRows,
               wake_thread: Optional[str] = None) -> None:
         """Hand the sink a snapshot, and say a thread has results.
 
@@ -2019,17 +2000,16 @@ class SessionManager:
         a check made under the lock and a call made after it could still
         reach the sink in the other order.
         """
-        if rows is not None:
-            with self._post_lock:
-                if rows.generation > self._delivered:
-                    self._delivered = rows.generation
-                    # Handed over as it is: `_snapshot_locked` built it for
-                    # this one post and nothing else holds it, so a copy
-                    # would protect nothing.
-                    try:
-                        self._sink.changed(rows)
-                    except Exception:           # noqa: BLE001 -- contained
-                        logger.exception("session sink raised on changed")
+        with self._post_lock:
+            if rows.generation > self._delivered:
+                self._delivered = rows.generation
+                # Handed over as it is: `_snapshot_locked` built it for
+                # this one post and nothing else holds it, so a copy
+                # would protect nothing.
+                try:
+                    self._sink.changed(rows)
+                except Exception:           # noqa: BLE001 -- contained
+                    logger.exception("session sink raised on changed")
         sink = self._sink
         if wake_thread is not None:
             try:

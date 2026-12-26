@@ -47,7 +47,6 @@ pipeline run is still to come.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
 from uuid import UUID
@@ -359,27 +358,12 @@ def _arm_cell(st, state, case, arm, *, pipeline, write_artifacts,
         how, named = trial_arms.BY_ARM[arm], {"trial": arm}
         before = f"{how.first}, the first pass it changes"
     key = study.cell_key(case.id, arm)
-    pipeline_cell = study.cell(state, case.id, study.PIPELINE)
-    if not study.is_complete(state, case.id, study.PIPELINE):
-        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: its "
-                    "pipeline run has not finished, and this arm is matched "
-                    "to it.")
+    matched = yield from _matched_pipeline_run(
+        st, state, case, arm, load_pipeline_run,
+        why_incomplete="this arm is matched to it")
+    if matched is None:
         return False
-    parent = pipeline_cell["run_id"]
-    record = _stored_run(load_pipeline_run, parent)
-    if record is None:
-        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
-                    f"pipeline run {parent[:8]} is no longer in the run store.")
-        return False
-    # ME9: the setup the pipeline run recorded, which a branch's earlier
-    # stages ran on, never whatever the shell has now.
-    setup = matched_setup(record)
-    if setup is None:
-        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
-                    f"pipeline run {parent[:8]} recorded no single main model "
-                    "and effort to match.")
-        return False
-    provider_name, model, effort = setup
+    parent, record, (provider_name, model, effort), _budget = matched
     why = _nothing_to_change(arm, record)
     if why is not None:
         state["cells"][key] = {
@@ -484,37 +468,53 @@ def matched_setup(record: dict):
     return setup.provider, setup.model, setup.effort
 
 
+def _matched_pipeline_run(st, state, case, arm, load_pipeline_run, *,
+                          why_incomplete: str, need_budget: bool = False):
+    """Load the completed pipeline run, its matched setup (and token budget
+    when `need_budget`) for `case`, yielding the skip reason and returning
+    None if any prerequisite is missing."""
+    pipeline_cell = study.cell(state, case.id, study.PIPELINE)
+    if not study.is_complete(state, case.id, study.PIPELINE):
+        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: its "
+                    f"pipeline run has not finished, and {why_incomplete}.")
+        return None
+    parent = pipeline_cell["run_id"]
+    record = _stored_run(load_pipeline_run, parent)
+    if record is None:
+        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
+                    f"pipeline run {parent[:8]} is no longer in the run store.")
+        return None
+    budget_info = None
+    if need_budget:
+        budget_info = study.spent(record.get("usage"))
+        if budget_info[0] <= 0:
+            yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
+                        f"pipeline run {parent[:8]} recorded no "
+                        "token counts, so there is no budget to match.")
+            return None
+    # ME9: the setup the pipeline run recorded, which a branch's earlier
+    # stages ran on, never whatever the shell has now.
+    setup = matched_setup(record)
+    if setup is None:
+        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
+                    f"pipeline run {parent[:8]} recorded no "
+                    "single main model and effort to match.")
+        return None
+    return parent, record, setup, budget_info
+
+
 def _agent_cell(st, state, case, arm, *, activity):
     """Run one agent cell; returns whether it ran (False when it could not
     be matched to its case's pipeline run, which is said why)."""
     from core.reasoning.orchestrator import _translate
     from core.reasoning.pipeline_storage import load_pipeline_run
 
-    pipeline_cell = study.cell(state, case.id, study.PIPELINE)
-    if not study.is_complete(state, case.id, study.PIPELINE):
-        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: its "
-                    "pipeline run has not finished, and its budget is what "
-                    "that run spent.")
+    matched = yield from _matched_pipeline_run(
+        st, state, case, arm, load_pipeline_run,
+        why_incomplete="its budget is what that run spent", need_budget=True)
+    if matched is None:
         return False
-    record = _stored_run(load_pipeline_run, pipeline_cell["run_id"])
-    if record is None:
-        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
-                    f"pipeline run {pipeline_cell['run_id'][:8]} is no longer "
-                    "in the run store.")
-        return False
-    budget, calls, reported = study.spent(record.get("usage"))
-    if budget <= 0:
-        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
-                    f"pipeline run {pipeline_cell['run_id'][:8]} recorded no "
-                    "token counts, so there is no budget to match.")
-        return False
-    setup = matched_setup(record)
-    if setup is None:
-        yield _line(f"Study {st.name}: case {case.id}, arm {arm} skipped: "
-                    f"pipeline run {pipeline_cell['run_id'][:8]} recorded no "
-                    "single main model and effort to match.")
-        return False
-    provider_name, model, effort = setup
+    parent, _record, (provider_name, model, effort), (budget, calls, reported) = matched
     budget_note = ("" if reported == calls else
                    f"from {reported} of {calls} calls; the rest reported no counts")
 
@@ -548,7 +548,7 @@ def _agent_cell(st, state, case, arm, *, activity):
         "spent": tokens,
         "usage": stored,
         "seconds": round(seconds, 1),
-        "pipeline_run": pipeline_cell["run_id"],
+        "pipeline_run": parent,
         "provider": provider_name,
         "model": model,
         "effort": effort,
@@ -598,8 +598,9 @@ def _agent_rounds(translate, question, arm, budget, usage, *, provider_name,
                 follow_up=system_prompts.BASELINE_PUSH))
             rounds += 1
             text = (reply.text or "").strip()
-            if _stop(reply, text) != ANSWERED:
-                push_stop = (f"round {rounds} {_stop(reply, text)}; the answer "
+            round_stop = _stop(reply, text)
+            if round_stop != ANSWERED:
+                push_stop = (f"round {rounds} {round_stop}; the answer "
                              "before it is kept")
             elif text == answer:
                 push_stop = f"round {rounds} returned the answer unchanged"
@@ -617,7 +618,7 @@ def _stop(response, text: str) -> str:
 
 
 def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    return study.question_digest(text)[:16]
 
 
 __all__ = ["ANSWERED", "MAX_PUSH_ROUNDS", "matched_setup", "run"]

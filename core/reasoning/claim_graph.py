@@ -46,6 +46,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.reasoning.base import one_line as _one_line
 from core.reasoning.confidence_scoring import FLAGGED_TIERS
 
 #: The claim types a recheck can pick (DG13). They are never grounded, so what
@@ -355,10 +356,6 @@ def recheck_line(picked: dict) -> str:
     return (f"Recheck: {len(picked)} conclusion(s) rest on a claim the "
             f"revision loop left LOW or UNVERIFIED ({named}), so each is "
             f"revised and validated once more, told which.")
-
-
-def _one_line(text) -> str:
-    return " ".join(str(text).split())
 
 
 def describe(node: Node | None) -> list[tuple[str, str]]:

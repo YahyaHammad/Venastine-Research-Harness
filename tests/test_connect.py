@@ -235,7 +235,7 @@ class TestTheCredentialCheck:
         from core import chatgpt_auth
 
         monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-            signed_in=yes, plan_usage=yes, registered=yes, expires_at=None))
+            signed_in=yes, plan_usage=yes, registered=yes))
 
     def test_a_signed_in_plan_has_nothing_missing(self, providers_file,
                                                   monkeypatch):

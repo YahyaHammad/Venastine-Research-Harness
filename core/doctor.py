@@ -1090,11 +1090,8 @@ def describe_provider_origin(
     settings: dict,
     *,
     remembered: bool = False,
-    session_switched: bool = False,
 ) -> str:
     """Human-readable origin for the active provider, from the real precedence."""
-    if session_switched:
-        return "session /model"
     if cli_provider:
         return "--provider flag"
     if remembered:
@@ -1110,11 +1107,8 @@ def describe_model_origin(
     settings: dict,
     *,
     remembered: bool = False,
-    session_switched: bool = False,
 ) -> str:
     """Human-readable origin for the active model, from the real precedence."""
-    if session_switched:
-        return "session /model"
     if cli_model:
         return "--model flag"
     if remembered:
@@ -1133,11 +1127,8 @@ def describe_effort_origin(
     settings: dict,
     *,
     tui_effort: Optional[str] = None,
-    session_switched: bool = False,
 ) -> str:
     """Human-readable origin for the active reasoning effort."""
-    if session_switched:
-        return "session /effort"
     if cli_effort is not None:
         return "--effort flag"
     sources = config_loader.settings_sources()

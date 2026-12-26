@@ -203,20 +203,10 @@ TOOL_SCHEMA = {
 }
 
 
-class ArxivSearchError(Exception):
-    """No longer raised by this module -- exhausted retries return an
-    error dict instead, so a transient network failure cannot fail a
-    ten-pass research run. Kept because it is part of this module's
-    public surface and something outside the repo may catch it."""
-
-
 class _FeedTooLarge(Exception):
     """The feed passed MAX_FEED_BYTES and was dropped UNREAD.
 
-    PRIVATE, and it never escapes `run()`. Deliberately not
-    `ArxivSearchError`: that one is documented above as part of this
-    module's public surface and as no longer raised, and quietly starting
-    to raise it again would make that docstring false.
+    PRIVATE, and it never escapes `run()`.
 
     A separate exception rather than a sentinel return because the two
     outcomes are not the same shape -- every other path returns a feed to

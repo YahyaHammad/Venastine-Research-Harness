@@ -51,12 +51,10 @@ from prompts import system_prompts
 
 @dataclass(frozen=True)
 class Trial:
-    """One arm. `what` says the change in a line a person reads, and
-    `proposal` names the decision it tries."""
+    """One arm. `what` says the change in a line a person reads."""
 
     arm: str
     what: str
-    proposal: str
     #: The stage a run of this arm must branch before, for an arm whose first
     #: change comes later than the first run of the pass it changes.
     before: str | None = None
@@ -93,23 +91,23 @@ WITH_OUTLINE = "with-outline"
 TRIALS = (
     Trial(WITH_WIDER_QUERIES,
           "the plan also writes searches outside the question's own "
-          "literature, and Pass 1 is told to try them", "§112 LG4"),
+          "literature, and Pass 1 is told to try them"),
     Trial(WITH_WHOLE_SOURCES,
           "Pass 1 is told to read whole sources, asking for a document's pages "
           "together, and to search for a citation rather than recall it, and is "
-          "asked once, after its draft, for the pages it left unread", "§116 QA3, QA6"),
+          "asked once, after its draft, for the pages it left unread"),
     Trial(WITH_PAGES_AT_ONCE,
           "Passes 1, 3a and 6b are told to request a long document's pages in "
-          "one reply", "§106 SO4"),
+          "one reply"),
     Trial(WITH_LINEAGE,
           "Pass 3c is given the run's citation lineage and asked what is "
-          "missing from it", "§112 LG4"),
+          "missing from it"),
     Trial(WITH_RECHECK,
           "a conclusion that rests on a claim the revision loop left LOW or "
           "UNVERIFIED goes through Passes 6a and 6b once more, told which",
-          "§111 DG3", before="Pass 6c"),
+          before="Pass 6c"),
     Trial(WITH_OUTLINE,
-          "the final synthesis is given the draft's outline", "§110 AD3"),
+          "the final synthesis is given the draft's outline"),
 )
 BY_ARM = {trial.arm: trial for trial in TRIALS}
 ARMS = tuple(BY_ARM)
