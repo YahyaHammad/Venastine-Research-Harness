@@ -2441,6 +2441,22 @@ class TestScaffoldingTheConfiguration:
         assert "Left alone" in notice["text"]
         assert any("Leaving existing configuration" in line for line in said)
 
+    def test_only_directories_created_omits_the_wrote_line(self, project):
+        """#419: both files committed, tier directories untracked by git.
+        The receipt must start at `Created:`, not at `Wrote 0 files: `."""
+        from project_init import config_files
+
+        root = self._venastine(project)
+        root.mkdir()
+        for name in (config_files.SETTINGS_FILENAME,
+                     config_files.MCP_FILENAME):
+            (root / name).write_text("{}", encoding="utf-8")
+
+        notice = self._run(project, [])
+        assert "Wrote" not in notice["text"]
+        assert notice["text"].startswith("Created: ")
+        assert "Left alone" in notice["text"]
+
     def test_a_second_run_reports_only_what_it_looked_at(self, project):
         """#95's complaint, in the happy direction: a `--config` run that
         found everything in place must not report on a document set it
