@@ -675,10 +675,11 @@ def load_supplied(path: str | None, known: dict) -> tuple[list, list]:
         names = sorted(entry.name for entry in os.scandir(path))
     except OSError:
         return new, skipped
+    added = 0
     for name in names:
         if name.startswith("."):
             continue
-        if len(new) + len(known) >= MAX_SUPPLIED_FILES:
+        if name not in known and len(known) + added >= MAX_SUPPLIED_FILES:
             skipped.append({"name": name, "why": (
                 f"more than {MAX_SUPPLIED_FILES} files were supplied")})
             continue
@@ -698,6 +699,7 @@ def load_supplied(path: str | None, known: dict) -> tuple[list, list]:
         if not clean:
             skipped.append({"name": name, "why": "no text in it"})
             continue
+        added += name not in known
         new.append(Supplied(name=name, text=clean[:SUPPLIED_CHARS],
                             sha256=digest, total=max(total, len(clean)),
                             kind=kind))
