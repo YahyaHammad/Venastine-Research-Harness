@@ -17,7 +17,7 @@ half a run and drops nothing.
 - **The one failure had a cause, and it is fixed here.** A test server in `test_decision_classifier.py` answered a caller
   that had already given up, up to a second after its test was over. That failed, and Python printed the error into
   whichever test was running by then: this time one that checks for exactly that. The server now ends with its test.
-  Three workers could have hit it too.
+  Three workers could have hit it too. With the fix, another 35 runs with five workers had no failure.
 
 **Rejected:**
 
