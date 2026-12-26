@@ -22,6 +22,13 @@ other name.
 | **A test leaves a shell session that does not end when it is killed, or starts one on the process-wide manager** | `test_each_guard_fails_exactly_the_test_that_crossed_it` | The error names the test and the thread. End the fake process in the test: `process.exit()` |
 | **`core/shell_sessions.py` names its threads something else** | `test_each_guard_fails_exactly_the_test_that_crossed_it` | Change `_SESSION_THREADS` in `tests/conftest.py` with it, or the guard finds nothing |
 
+## A link gets its number when it closes (`docs/devlog/CyberKun/visible-link-numbers.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_Render._open` numbers a link before its text is read** | `test_an_image_link_with_no_text_gets_no_marker`, `test_empty_links_do_not_advance_the_next_number`, `test_image_links_do_not_exhaust_the_cap` | Call `_link` in `_close`, and only when the link held visible text (#415). A number given earlier is spent on a link nobody sees, and 200 of them leave the article with none |
+| **15493 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_page_text.py` |
+
 ## `httpx2` is a declared dependency (`docs/devlog/YahyaHammad/declare-httpx2.md`)
 
 | Change | Test | Fix |
