@@ -4806,7 +4806,6 @@ def start_interactive(
             "without asking for WSL.")
     if backend != BACKEND_CONTAINER or profile.tier == HOST_READ:
         raise SandboxUnavailable("An interactive shell requires the container backend.")
-    os.makedirs(workspace_dir, exist_ok=True)
     route = _route(profile, bool(docker_available), BACKEND_CONTAINER)
     if route != ROUTE_CONTAINER:
         raise SandboxUnavailable(
@@ -4817,6 +4816,7 @@ def start_interactive(
             "and programs taking their non-interactive path. Install Docker "
             "or Podman, or use shell_background for a command that does not "
             "need to be typed into.")
+    os.makedirs(workspace_dir, exist_ok=True)
     runtime = known_runtime()
     _log_image_identity(runtime)
     name = f"session-{uuid.uuid4().hex[:12]}"
