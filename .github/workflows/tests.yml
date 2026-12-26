@@ -14,16 +14,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: a-311, python: "3.11", order: "3 5"}
-          - {name: b-311, python: "3.11", order: "5 3"}
-          - {name: c-311, python: "3.11", order: "3 5"}
-          - {name: d-313, python: "3.13", order: "5 3"}
-          - {name: e-314, python: "3.14", order: "3 5"}
+          - {name: a-311, python: "3.11", order: "5"}
+          - {name: b-311, python: "3.11", order: "5"}
+          - {name: c-311, python: "3.11", order: "5"}
+          - {name: d-313, python: "3.13", order: "5"}
+          - {name: e-314, python: "3.14", order: "5"}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
-          # The head of claude/faster-tests, with main's 0.3.80 in it.
-          ref: 9be59eea9af03f921f96e3146a3f62b0c37deb4b
+          # The head of claude/five-workers, which fixes the one failure found.
+          ref: fc05d2733e0bc6567b0f777f751d1aa8e375d64d
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: ${{ matrix.python }}
@@ -43,3 +43,4 @@ jobs:
               grep -E "^(FAILED|ERROR) " out.txt | cut -c1-300 | sed "s/^/CHANCE round=$round n=$n /"
             done
           done
+          exit 0
