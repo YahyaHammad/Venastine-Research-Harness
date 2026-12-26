@@ -313,6 +313,30 @@ def _child_pair(agent, parent_run) -> tuple:
     return model, provider
 
 
+def _stopped_early(response, max_steps: int) -> str:
+    """What a parent is told about a child that did not finish, or "".
+
+    `result` is the child's last text whichever way its run ended, so a
+    child that ran out of steps halfway through its work read as one that
+    had answered. The parent has no other way to know: the child's thread
+    is opened by a person, not by the model.
+    """
+    from core.client import output_ceiling
+
+    reason = getattr(response, "stop_reason", None) or "complete"
+    if reason == "complete":
+        return ""
+    cause = {
+        "max_steps_reached": f"it used all {max_steps} of its steps",
+        "max_tokens": "its last reply reached "
+                      f"{output_ceiling(getattr(response, 'ceiling', None))}",
+        "token_budget_exceeded": "it reached the token budget for one turn",
+        "cancelled": "it was stopped",
+    }.get(reason, f"its run ended with {reason!r}")
+    return (f"The subagent did not finish: {cause}. What it returned is its "
+            f"last message, not a finished answer.")
+
+
 def run(params: dict, parent_context=None, parent_run=None,
         response_channel=None, signoff=None, activity=None,
         memory=None, call_id=None, cancel=None) -> dict:
@@ -434,10 +458,14 @@ def run(params: dict, parent_context=None, parent_run=None,
     if not background:
         response = _child_run(agent, task, child, common, activity=activity,
                               memory=memory, call_id=call_id)
-        return {
+        result = {
             "result": response.text,
             "subagent_thread_id": str(response.thread_id),
         }
+        stopped = _stopped_early(response, common["max_steps"])
+        if stopped:
+            result["stopped_early"] = stopped
+        return result
     # ROADMAP_v3 §100 (BG1, BG2). The same run, on a session's thread. The
     # owner is the PARENT'S thread, because that is the conversation its
     # answer wakes; a run with no thread has nothing to wake, which is
@@ -448,13 +476,17 @@ def run(params: dict, parent_context=None, parent_run=None,
         return {"error": "A background spawn needs a conversation to report "
                          "to, and this run has none. Spawn it without "
                          "background."}
+    def answer(on_thread):
+        response = _child_run(agent, task, child, common, activity=activity,
+                              memory=memory, call_id=call_id,
+                              on_thread=on_thread)
+        return shell_sessions.SubagentAnswer(
+            response.text, _stopped_early(response, common["max_steps"]))
+
     try:
         return shell_sessions.sessions.start_subagent(
             task=task, agent=agent.name, owner_thread=owner,
-            call_id=call_id or "", cancel=cancel,
-            run=lambda on_thread: _child_run(
-                agent, task, child, common, activity=activity,
-                memory=memory, call_id=call_id, on_thread=on_thread).text)
+            call_id=call_id or "", cancel=cancel, run=answer)
     except shell_sessions.SessionRefused as e:
         return {"error": str(e)}
 

@@ -64,7 +64,7 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import NamedTuple, Optional
 
 import config
 from core import agent_activity
@@ -493,6 +493,17 @@ class WakeEvent:
     # thread it ran in, so a wake can name both. Empty for every other kind.
     agent: str = ""
     child_thread: str = ""
+    # Why a background subagent that returned did not finish, in a sentence;
+    # empty when its answer is one (`SubagentAnswer`).
+    stopped_early: str = ""
+
+
+class SubagentAnswer(NamedTuple):
+    """What a background subagent's run ended on: its last text, and why
+    that is not a finished answer, or "" when it is one."""
+
+    text: Optional[str]
+    stopped_early: str = ""
 
 
 @dataclass(frozen=True)
@@ -529,6 +540,8 @@ class SessionRow:
     # -- the panel labels it with the first and opens the second.
     agent: str = ""
     child_thread: str = ""
+    # `WakeEvent.stopped_early`: a child that returned without finishing.
+    stopped_early: str = ""
 
 
 # ROADMAP_v3 §121 (SN1). ONE COUNTER FOR EVERY MANAGER, not one each, so
@@ -613,6 +626,7 @@ class _Session:
     # Background subagent only (ROADMAP_v3 §100).
     agent: str = ""
     child_thread: str = ""
+    stopped_early: str = ""
 
     def row(self) -> SessionRow:
         return SessionRow(
@@ -625,7 +639,8 @@ class _Session:
             match_count=self.match_count, output_chars=self.output.total,
             ran_on=self.ran_on, tier=self.tier, return_code=self.return_code,
             finished_mono=self.finished_mono, agent=self.agent,
-            child_thread=self.child_thread)
+            child_thread=self.child_thread,
+            stopped_early=self.stopped_early)
 
 
 @dataclass
@@ -1046,7 +1061,8 @@ class SessionManager:
         `_dispatch_parallel` submits through `copy_context()`: the child's
         span finds its real parent through a ContextVar, and so does SS17's
         consumer mark. It calls `on_thread(thread_id)` once its thread
-        exists and returns the child's final text.
+        exists and returns a `SubagentAnswer`, or the final text alone from
+        a run that finished.
 
         `cancel` is the CHILD'S OWN CancelToken, set by a kill, its timeout
         and a quit, and by nothing else: the turn's escape leaves it running
@@ -1165,9 +1181,12 @@ class SessionManager:
             process.settled.set()
             self._post(rows)
 
-        code, text = 1, ""
+        code, text, stopped_early = 1, "", ""
         try:
-            text = run(on_thread) or ""
+            answer = run(on_thread)
+            if isinstance(answer, SubagentAnswer):
+                answer, stopped_early = answer
+            text = answer or ""
             code = 0
         except Exception as e:                  # noqa: BLE001 -- reported
             logger.exception("background subagent %s raised", session.id)
@@ -1182,6 +1201,7 @@ class SessionManager:
                     session.id, len(text))
             else:
                 session.output.append(text)
+                session.stopped_early = stopped_early
             process.finished(code)
 
     def _supervise_subagent(self, session: _Session) -> None:
@@ -1421,7 +1441,8 @@ class SessionManager:
             kill_reason=session.kill_reason,
             kill_detail=session.kill_detail, pattern=session.pattern,
             timeout_s=session.timeout_s, agent=session.agent,
-            child_thread=session.child_thread)
+            child_thread=session.child_thread,
+            stopped_early=session.stopped_early)
 
     def _prune_locked(self) -> None:
         finished = sorted((s for s in self._sessions.values()
@@ -1644,12 +1665,15 @@ class SessionManager:
                                  f"conversation."}
             state = session.state
             buffer = session.output
+            stopped_early = session.stopped_early
         # A23: the redactor sees the buffer before this page is cut out
         # of it. dispatch()'s own check_output_policy still runs after the
         # return -- it covers the other keys and is the backstop -- but it
         # cannot put back a pattern this cut would have split.
         page = buffer.page(offset, limit, clean=redact_output_text)
         page.update(session=str(session_id), status=state)
+        if stopped_early:
+            page["stopped_early"] = stopped_early
         return page
 
     def send(self, session_id: str, owner_thread, *, text: str = "",
@@ -1871,6 +1895,8 @@ class SessionManager:
             # §100. `output_tail` is its answer when one made it in before
             # the stop, and empty otherwise; the agent names which run.
             report["agent"] = event.agent
+            if event.stopped_early:
+                report["stopped_early"] = event.stopped_early
         if event.match_count:
             report["unreported_matches"] = {"count": event.match_count,
                                             "lines": list(event.lines)}
