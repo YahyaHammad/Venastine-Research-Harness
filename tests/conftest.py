@@ -633,6 +633,7 @@ def clear_client_cache():
     core.client._effort_drops_said.clear()
     core.client._output_ceilings.clear()
     core.client._wants_every_reasoning.clear()
+    core.client._leaves_out_unmatched.clear()
     # §21's session overrides are module state too, and the order
     # dependency they would otherwise create is the same one
     # _context_window_warned's fixture exists for: a test that sets a
@@ -655,6 +656,7 @@ def clear_client_cache():
     core.client._effort_drops_said.clear()
     core.client._output_ceilings.clear()
     core.client._wants_every_reasoning.clear()
+    core.client._leaves_out_unmatched.clear()
     core.session.clear()
     credentials.clear_session_providers()
 
