@@ -4040,15 +4040,17 @@ def run_sandboxed(
                         runtime=runtime),
             profile, "container")
 
-    # ROUTE_HOST or ROUTE_FALLBACK -- _route() returns no other value.
-    _log_host_execution(route)
-    result = _run_subprocess_fallback(command, workspace_dir, shell_binary or detect_shell())
-    # The tool supplies the output policy. Redact BEFORE truncating so
-    # a credential straddling the output limit cannot leak a prefix.
-    for key in ("stdout", "stderr"):
-        value = result.get(key, "")
-        result[key] = (clean_output(value) if clean_output else value)[:config.MAX_READ_CHARS]
-    return _annotate(result, profile, "host")
+    if route in (ROUTE_HOST, ROUTE_FALLBACK):
+        _log_host_execution(route)
+        result = _run_subprocess_fallback(command, workspace_dir, shell_binary or detect_shell())
+        # The tool supplies the output policy. Redact BEFORE truncating so
+        # a credential straddling the output limit cannot leak a prefix.
+        for key in ("stdout", "stderr"):
+            value = result.get(key, "")
+            result[key] = (clean_output(value) if clean_output else value)[:config.MAX_READ_CHARS]
+        return _annotate(result, profile, "host")
+
+    raise SandboxUnavailable(_unavailable_message(backend))
 
 
 def _unavailable_message(backend: str | None = None) -> str:
@@ -4686,18 +4688,19 @@ def start_sandboxed(
                     f"{HOST_FALLBACK_ADVICE}") from None
             return _watched(DockerSessionProcess(
                 proc, runtime=runtime, name=name, tier=profile.tier), guard)
-        # ROUTE_HOST or ROUTE_FALLBACK -- _route() returns no other value.
-        _log_host_execution(route)
-        proc = _popen_session(
-            [shell_binary or detect_shell(), "-c", command],
-            cwd=workspace_dir, env=_fallback_env(),
-            preexec_fn=_fallback_preexec(cpu_seconds=timeout_s))
-        return _watched(HostSessionProcess(proc, tier=profile.tier),
-                        guard)
+        if route in (ROUTE_HOST, ROUTE_FALLBACK):
+            _log_host_execution(route)
+            proc = _popen_session(
+                [shell_binary or detect_shell(), "-c", command],
+                cwd=workspace_dir, env=_fallback_env(),
+                preexec_fn=_fallback_preexec(cpu_seconds=timeout_s))
+            return _watched(HostSessionProcess(proc, tier=profile.tier),
+                            guard)
     except SandboxUnavailable:
         raise
     except OSError as e:
         raise SandboxUnavailable(f"Could not start the command: {e}") from None
+    raise SandboxUnavailable(_unavailable_message(backend))
 
 
 

@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## Every route is named, and any other is refused (`docs/devlog/YahyaHammad/harness-cleanup.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`run_sandboxed` or `start_sandboxed` stops refusing a route it has no branch for** | `test_a_route_without_a_branch_is_refused` | Keep the refusal at the end of both, and give a new route a branch of its own |
+| **15434 tests** | `test_the_documented_count_is_the_real_one` | One more in `test_session_backends.py` |
+
 ## Reasoning and answer text in one OpenAI-compatible delta (#372)
 
 | Change | Test | Fix |
