@@ -20,6 +20,10 @@
 
 ![The Venastine Research Harness terminal interface: a chat turn showing the model's reasoning and a rendered Markdown table](docs/assets/Venastine_Research_Harness_Demo_Photo.png)
 
+<p align="center">
+<a href="https://getaiatlas.com/projects/YahyaHammad/Venastine-Research-Harness"><img alt="Mapped by AI-Atlas" src="https://getaiatlas.com/api/badge/YahyaHammad/Venastine-Research-Harness" width="300"></a>
+</p>
+
 An agentic harness built from scratch — no LangChain, no agent framework — with two modes that share the same machinery:
 
 - **Chat** — a normal tool-using assistant loop.

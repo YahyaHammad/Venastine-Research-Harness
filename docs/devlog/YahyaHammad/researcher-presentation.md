@@ -22,7 +22,11 @@ tier Pass 6b gave it, where the diagram still said it was forced to UNVERIFIED.
 - **The Status section moved to `docs/STATUS.md`**, unchanged but for its links, and README's Status points at it. The
   tests that held README's Status to the roadmap index and the debt register read it there, and a third holds README's
   pointer.
-- **`docs/README.md` indexes the docs by reader:** using the harness, judging the method, working on the code.
+- **`docs/README.md` indexes the docs by reader:** using the harness, judging the method, working on the code. This goes
+  the other way from batch 89 in `docs/DEVLOG.md`, which added no such index because it would be a second hand-kept copy
+  of the README's own list. Most of `docs/` is long working records, the roadmaps, the devlogs and the debt register,
+  and a researcher who opens the folder looking for the method could get lost there. The owner chose to keep it. No
+  test holds it to the README's *Documentation* section, so a document added to `docs/` needs a line in both.
 - **CONTRIBUTING's *Ways to contribute*** gives a study's four steps, and says benchmark adapters and research suites
   are coming.
 - **Study results are shared in GitHub Discussions**, and on LinkedIn by tagging the project or its author. The owner's
