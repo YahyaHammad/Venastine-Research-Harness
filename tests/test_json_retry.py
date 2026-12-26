@@ -661,3 +661,67 @@ class TestTheReviewerIsUnaffected:
 
         assert json.loads(result) == {"ok": True}
         assert calls == [], "no correction is owed for a shape nobody declared"
+
+
+# ===========================================================================
+# ---- An answer that is right inside its wrapping (audit before 0.4.0) -----
+# ===========================================================================
+
+class TestAGoodAnswerIsReadInsideItsWrapping:
+
+    #: What Pass 3a returns when a source is a README: the quote is copied
+    #: exactly, code fence included.
+    ANSWER = [{"claim_id": "c001", "status": "grounded", "sources": [
+        {"url": "https://example.com/readme",
+         "quote": "Install it with\n```bash\npip install thing\n```\nand run it."}]}]
+
+    @pytest.mark.parametrize("wrapping", [
+        "%s", "```json\n%s\n```", "```\n%s\n```", "````json\n%s\n````",
+        "```json %s```", "%s\n```", "```json\n%s",
+        "Here is the JSON:\n```json\n%s\n```",
+        "Here is the JSON:\n\n```\n%s\n```\nEvery claim has an entry."])
+    @pytest.mark.parametrize("indent", [None, 2])
+    def test_backticks_inside_a_quote_do_not_end_the_answer(self, wrapping, indent):
+        from core.reasoning.json_retry import parse_json_response
+
+        text = wrapping % json.dumps(self.ANSWER, indent=indent)
+
+        assert parse_json_response(text) == self.ANSWER
+
+    def test_a_bare_value_before_a_lone_closing_fence_is_still_read(self):
+        from core.reasoning.json_retry import parse_json_response
+
+        assert parse_json_response("3\n```") == 3
+
+    @pytest.mark.parametrize("text", [
+        # Which of the two is the answer is not the parser's to pick.
+        "A draft:\n```json\n[1]\n```\nThe final one:\n```json\n[2]\n```",
+        # A value before the fence may be the answer, or its first part.
+        "[1]\n```json\n[2]\n```",
+        "Part one:\n[1]\n```json\n[2]\n```",
+        # Two values in one fence.
+        "```json\n[1]\n[2]\n```", "Here:\n```json\n[1]\n[2]\n```",
+        # Cut off, with and without words before it.
+        '```json\n[{"a": "b', 'Here:\n```json\n[{"a": "b',
+        # Words with no JSON at all, and a fence that holds none.
+        "I could not do this.", "Here:\n```json\nnothing\n```", "```", ""])
+    def test_an_answer_that_is_not_one_value_still_fails(self, text):
+        from core.reasoning.json_retry import parse_json_response
+
+        with pytest.raises(ValueError, match="did not return valid JSON"):
+            parse_json_response(text)
+
+    def test_a_pass_quoting_a_code_block_is_not_asked_again(self, mocker):
+        """Through the pass's own entry point: it used to be asked until its
+        retries ran out, and the run failed on an answer that was right."""
+        from core.reasoning.orchestrator import _run_pass_with_json_retry
+
+        text = "```json\n%s\n```" % json.dumps(self.ANSWER)
+        log = _stub_pass(mocker, make_model_response(text=text))
+
+        result = drain(_run_pass_with_json_retry(
+            "Pass 3a", "input", "claude-test", "ANTHROPIC", [],
+            claim_ids=["c001"]))
+
+        assert result == text
+        assert log == [], "the first answer was already right"
