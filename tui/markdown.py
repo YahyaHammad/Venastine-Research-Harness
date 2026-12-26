@@ -286,12 +286,32 @@ def _is_fence_line(line: str) -> bool:
     return line.lstrip(" \t").startswith(FENCE)
 
 
+#: What `str.splitlines` ends a line on, which is how the splitter below
+#: finds its lines.
+_LINE_ENDS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
+
+
 def _fence_line_count(text: str) -> int:
     """How many fence-lines `text` holds. `commit_span`'s parity check,
     kept beside the splitter so the two cannot drift into substring
-    counting on one path and line counting on the other."""
-    return sum(1 for raw in text.splitlines()
-               if _is_fence_line(raw))
+    counting on one path and line counting on the other.
+
+    Goes from one FENCE to the next and asks whether it starts its line,
+    rather than asking every line whether it starts with one. `commit_span`
+    runs this over the whole answer so far for each piece that arrives, so
+    a long answer paid for all its lines each time.
+    `test_the_fence_count_is_the_line_by_line_one` holds it to
+    `_is_fence_line`."""
+    count = 0
+    at = text.find(FENCE)
+    while at >= 0:
+        start = at
+        while start and text[start - 1] in " \t":
+            start -= 1
+        if not start or text[start - 1] in _LINE_ENDS:
+            count += 1
+        at = text.find(FENCE, at + len(FENCE))
+    return count
 
 
 def split_blocks(text: str):
