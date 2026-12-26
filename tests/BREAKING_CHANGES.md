@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## The sandbox no longer receives the host's proxy settings (docs/devlog/YahyaHammad/sandbox-proxy-setting.md)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_docker_argv` ends its options with `_proxy_flags`** | `test_the_golden_one_shot_argv` | A test comparing a whole argv adds the ten empty variables for a command without network access, and `--http-proxy=false` under Podman |
+| **`--http-proxy` is left out for Podman, or decided by the CLI's name** | `test_as_shipped_no_command_gets_the_proxy_settings`, `test_podman_installed_as_docker_is_told_too` | Say it every time, so Podman's own default decides nothing, and ask `_is_podman(runtime)`, since Podman can be installed as `docker` |
+| **`--http-proxy` reaches Docker** | `test_it_is_never_given_an_option_it_does_not_have` | Docker refuses the whole command for an unknown flag |
+| **Another key joins `config_edit.WARNED_KEYS`** | `test_the_keys_that_only_warn_are_the_ones_the_owner_named` | `/config` would stop asking about it. The owner chooses that key by key |
+| **15472 tests** | `test_the_documented_count_is_the_real_one` | The 35 of `test_sandbox_proxy.py`, two in `test_tui.py` and one in `test_posture.py` |
+
 ## Every route is named, and any other is refused (`docs/devlog/YahyaHammad/harness-cleanup.md`)
 
 | Change | Test | Fix |

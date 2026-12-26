@@ -147,6 +147,7 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             "file_hook_write": security.file_hook_write,
             "redact_tool_outputs": security.redact_tool_outputs and not security.redact_off_env,
             "container_hardening": asdict(security.container_hardening),
+            "sandbox_pass_proxy": security.sandbox_pass_proxy,
         },
         "mcp_tools": registry.mcp_approvals(),
         "artifacts": {"report_style": config.REPORT_STYLE,

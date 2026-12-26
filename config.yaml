@@ -1122,6 +1122,18 @@ sandbox_read_only_root: false
 # sandbox_drop_capabilities drops both already when it is on.
 sandbox_drop_mknod_setfcap: true
 
+# AUTHORITY -- under Podman, give a sandbox command that has network access
+# this computer's proxy settings (HTTP_PROXY, HTTPS_PROXY, FTP_PROXY,
+# NO_PROXY and their lower-case forms). Off, no sandbox command gets them.
+# Turn it on if this computer reaches the network only through a proxy and a
+# networked command fails. On, the command and the agent can read them, a
+# user name and password in the address included. A command without network
+# access never gets them. Docker passes none by itself; its own settings
+# (`proxies` in ~/.docker/config.json) name a proxy for its containers.
+# /config warns when it is turned on and does not ask, and the startup
+# banner and the TUI badge say so while it is on.
+sandbox_pass_proxy: false
+
 # AUTHORITY -- the disk a command may use (ROADMAP_v3 §140), for every
 # command that runs on this machine: the container, the native host shell and
 # WSL, one-shot or session. The harness watches the disks holding the

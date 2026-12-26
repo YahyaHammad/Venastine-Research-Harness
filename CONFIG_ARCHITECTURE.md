@@ -121,7 +121,9 @@ none.
 
 The compensating control is that the confirmation says what the key
 PERMITS, not "are you sure": `config_edit.AUTHORITY_EFFECT` carries one
-sentence per key and a test fails if a key has none. And the change still
+sentence per key and a test fails if a key has none. (`sandbox_pass_proxy`
+shows its sentence as a warning and is written without the question:
+`config_edit.WARNED_KEYS`.) And the change still
 does not take effect in the running process -- it is written to the file
 and applied by relaunching, so the frozen posture is never edited under a
 session that has already read it.
@@ -1937,6 +1939,18 @@ the workspace, where a Linux host could later open or run it. Ships `true`:
 §132's ordinary-workflow checks all passed with both dropped. Not added
 beside `sandbox_drop_capabilities`, which drops both. Off is on the startup
 banner and the TUI badge as `mknod/setfcap kept`.
+
+### `sandbox_pass_proxy`
+
+Whether a sandbox command with network access gets this computer's proxy
+settings under Podman (`--http-proxy=true`). Ships `false`, which is what
+Docker does by itself. A command without network access never gets them, and
+has every proxy variable emptied, so a proxy named in the runtime's own
+settings does not reach it either. An authority key in the frozen posture, on
+the badge as `proxy in sandbox` while on, and the one authority key `/config`
+writes with a warning instead of a confirmation (the owner's choice;
+`config_edit.WARNED_KEYS`). Why each of those:
+`docs/devlog/YahyaHammad/sandbox-proxy-setting.md`.
 
 ### `sandbox_min_free_disk_mb`
 

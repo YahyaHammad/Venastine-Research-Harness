@@ -178,6 +178,10 @@ class RuntimeProbe:
     name: Optional[str]
     reason: str = ""
     refused: bool = False
+    # Whether that CLI is Podman. Not the same question as the name: the
+    # podman-docker package installs Podman as `docker`, and Docker's own CLI
+    # refuses an option only Podman has.
+    podman: bool = False
 
 
 _runtime_probe: Optional[RuntimeProbe] = None
@@ -249,6 +253,7 @@ def _probe_container_runtime() -> RuntimeProbe:
             if why:
                 return RuntimeProbe(None, f"`docker` is Podman here, and "
                                           f"{why}", refused=True)
+            return RuntimeProbe(DOCKER, podman=True)
         return RuntimeProbe(DOCKER)
 
     docker_why = ("Docker is not installed or did not answer"
@@ -263,7 +268,7 @@ def _probe_container_runtime() -> RuntimeProbe:
     why = _why_podman_cannot_limit(PODMAN)
     if why:
         return RuntimeProbe(None, f"{docker_why}, and {why}", refused=True)
-    return RuntimeProbe(PODMAN)
+    return RuntimeProbe(PODMAN, podman=True)
 
 
 def _probe() -> RuntimeProbe:
@@ -331,6 +336,14 @@ def known_runtime() -> str:
     """
     probe = _runtime_probe
     return probe.name if probe is not None and probe.name else DOCKER
+
+
+def _is_podman(runtime: str) -> bool:
+    """Whether the CLI called *runtime* is Podman, whatever its name; never
+    probes, for `known_runtime()`'s reason."""
+    probe = _runtime_probe
+    return runtime == PODMAN or (probe is not None and probe.podman
+                                 and probe.name == runtime)
 
 
 def _known_unavailable_reason() -> str:
@@ -3204,6 +3217,39 @@ def _hardening_flags(runtime: str) -> list[str]:
     return flags
 
 
+#: The variables a container runtime can set to name a proxy: Docker's five
+#: (`proxies` in its config.json), which include Podman's four, each in both
+#: spellings because programs read either.
+_PROXY_VARIABLES = tuple(
+    name for upper in ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY",
+                       "NO_PROXY")
+    for name in (upper, upper.lower()))
+
+
+def _proxy_flags(runtime: str, network: bool) -> list[str]:
+    """What the container is told about a proxy
+    (docs/devlog/YahyaHammad/sandbox-proxy-setting.md).
+
+    `sandbox_pass_proxy` decides whether a command with network access gets
+    this computer's proxy settings, and one without never does. Podman is
+    told either way, so its own default decides nothing. Docker passes none
+    and has no such option.
+
+    Either runtime's OWN settings can also name a proxy for its containers.
+    That one the user wrote for containers, so a networked command keeps it.
+    A command without network access cannot use it, and gets each variable
+    empty, which programs read as no proxy.
+    """
+    flags: list[str] = []
+    if _is_podman(runtime):
+        passed = network and posture.current().sandbox_pass_proxy
+        flags.append(f"--http-proxy={'true' if passed else 'false'}")
+    if not network:
+        for name in _PROXY_VARIABLES:
+            flags += ["-e", f"{name}="]
+    return flags
+
+
 # The command an interactive session's container runs (ROADMAP_v3 §49, slice
 # 2). Every part of it was measured through this builder before it was
 # written (batch 100), and each clause is here for a reason that was OBSERVED:
@@ -3291,11 +3337,12 @@ def _docker_argv(
     drift EP6 names for routing, one layer down.
 
     *runtime* is the CLI -- "docker" or "podman" (SS22) -- and nothing else
-    in the argv changes with it but one opt-in flag: every flag here was
+    in the argv changes with it but two flags: every other flag here was
     measured to mean the same thing under rootless Podman 5.7, the nested
-    `:ro` bind and `--network none` included. The exception is
+    `:ro` bind and `--network none` included. The exceptions are
     `sandbox_run_as_user` (ROADMAP_v3 §132, CH3), which is `--user` to
-    Docker and `--userns=keep-id` to Podman; `_hardening_flags` says why.
+    Docker and `--userns=keep-id` to Podman (`_hardening_flags` says why),
+    and `--http-proxy`, which only Podman has (`_proxy_flags`).
 
     *argv* runs the command as a pre-split argument vector instead of
     through ``bash -c`` (§46, EP5). INERT and HOST_READ both use it since §151.
@@ -3397,6 +3444,7 @@ def _docker_argv(
         docker_args.extend(
             git_hooks.hook_readonly_mounts(workspace_real, nested))
 
+    docker_args.extend(_proxy_flags(runtime, network))
     docker_args.extend(["-e", "PATH=/usr/bin:/bin:/usr/local/bin"])
     docker_args.append(config.SANDBOX_DOCKER_IMAGE)
     if session_timeout_s is not None:
