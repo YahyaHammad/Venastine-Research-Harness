@@ -539,6 +539,12 @@ class TestTheInsideEndIsNotTrusted:
         assert len(told) == plugin_connector.MAX_UNDECLARED
 
 
+def test_the_inside_end_listens_on_the_address_it_was_given_and_no_other():
+    for address in ("", "localhost"):
+        with pytest.raises(ValueError):
+            Inside(None, [(address, 0, False)], names=False)
+
+
 def test_the_inside_end_answers_no_such_name():
     asked = (b"\xab\xcd\x01\x00\0\1\0\0\0\0\0\0" b"\4evil\7example\0" b"\0\1\0\1")
     assert plugin_connector._asked_name(asked) == b"evil.example"

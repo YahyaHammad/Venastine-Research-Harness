@@ -411,7 +411,8 @@ class Inside:
             sock = socket.socket(
                 socket.AF_INET6 if ":" in address else socket.AF_INET)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind((address, port))
+            # One address, spelled out: an empty one would mean them all.
+            sock.bind((str(ipaddress.ip_address(address)), port))
             sock.listen(MAX_CONNECTIONS)
             self._ready.register(sock, selectors.EVENT_READ, index)
         if names:

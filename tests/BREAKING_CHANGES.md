@@ -1054,7 +1054,7 @@ other name.
 | Add a cloud metadata network to `core/plugin_contacts.py` | `test_what_a_manifest_may_not_name_is_never_connected_to` | `plugin_connector.py` imports nothing of the harness; add it to its `NEVER` list too |
 | A grant row without `private` | `tests/test_plugin_tools.py::TestTheStore` | `set_grant` writes it, and an older row reads as none |
 | A test that calls a plugin's tool with the network granted | `no_plugin_network` in `tests/conftest.py` | Ask for that fixture, unless the network is what is tested |
-| **17163 tests** | `test_the_documented_count_is_the_real_one` | The 121 of `test_plugin_network.py` |
+| **17164 tests** | `test_the_documented_count_is_the_real_one` | The 122 of `test_plugin_network.py` |
 
 ## The `classified` shell approval mode (batch 248)
 
