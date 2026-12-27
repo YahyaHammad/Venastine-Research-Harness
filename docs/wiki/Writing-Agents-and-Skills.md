@@ -21,7 +21,7 @@ Eleven agents and fourteen skills ship with the harness, and they are the best e
 - **Only `.md` files are read,** and only regular files. A project's `agents/` or `skills/` folder that is itself a symlink is ignored, because the trust check cannot see through it.
 - **Files are read when the harness starts.** Relaunch after adding or editing one. A plugin's load as soon as you install it.
 
-**When two files share a name, built in beats yours, and yours beats the project's.** That is the reverse of the usual "more specific wins", on purpose: here "more specific" means "arrived with a repository you cloned". A built-in name can never be replaced at all. Within one tier, the alphabetically first file wins. Every collision is logged with the file that lost. A plugin's agents and skills never collide with these, because each carries the plugin's name, as in `example:checklist`. The [plugin guide](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md#writing-a-plugin) covers sharing yours as a plugin.
+**When two files share a name, built in beats yours, and yours beats the project's.** That is the reverse of the usual "more specific wins", on purpose: here "more specific" means "arrived with a repository you cloned". A built-in name can never be replaced at all. Within one tier, the alphabetically first file wins. Every collision is logged with the file that lost. A plugin's agents and skills never collide with these, because each carries the plugin's name, as in `example:checklist`. [Plugins](Plugins#writing-one) covers sharing yours as a plugin.
 
 ## The file format
 

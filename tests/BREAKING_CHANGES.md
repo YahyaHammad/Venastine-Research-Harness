@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## The wiki's plugins page (`docs/devlog/YahyaHammad/wiki-plugins-page.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A `/plugin` subcommand is added, renamed or removed** | `test_the_plugins_page_names_every_plugin_subcommand` | Change the table under "Every command" in `docs/wiki/Plugins.md` |
+| **16985 tests** | `test_the_documented_count_is_the_real_one` | One more in `test_wiki_docs.py` |
+
 ## Plugins, brought up to 0.3.84 (`docs/devlog/YahyaHammad/plugin-contacts.md`)
 
 | Change | Test | Fix |

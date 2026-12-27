@@ -18,6 +18,7 @@
 - [Shell and Sandbox](Shell-and-Sandbox)
 - [Presets](Presets)
 - [MCP Servers](MCP-Servers)
+- [Plugins](Plugins)
 
 **Making it yours**
 - [Writing Agents and Skills](Writing-Agents-and-Skills)
