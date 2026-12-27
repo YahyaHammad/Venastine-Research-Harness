@@ -14,8 +14,8 @@ container's configuration, and the store redacts its values from every result
 while it is open, as it does for SSH.
 
 WHAT THIS DOES NOT PROMISE. The code that is given a key can send it to
-whatever it can reach. The grant says which hosts those are, and until that
-list is enforced the prompts say so.
+whatever it can reach. That is the hosts you granted and nothing else (PN61),
+but where nothing holds it to them, which the prompts say.
 
 A NAME IS NOT A KEY. `<plugin>/credentials.json` keeps the names of the keys
 you gave, so a call opens the store only when there is something in it to

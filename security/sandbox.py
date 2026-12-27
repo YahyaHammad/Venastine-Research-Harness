@@ -3420,6 +3420,9 @@ def _docker_argv(
     labels: tuple = (),
     env: tuple = (),
     user: Optional[str] = None,
+    network_of: str = "",
+    network_rights: Optional[tuple] = None,
+    ipv6: bool = False,
 ) -> list[str]:
     """The container command line, for a one-shot run and for a session.
 
@@ -3440,6 +3443,16 @@ def _docker_argv(
       program            the argv after the image, in place of `bash -c`.
       labels, env, user  which plugin a container is, its environment,
                          and the build's `--user` on a rootful Docker.
+      network_of         (PN61) the container whose network this one joins,
+                         in place of `none`: one of `network_rights`, which
+                         has no way out itself. With `network` it is refused.
+      network_rights     the capabilities of a plugin's NETWORK container,
+                         and no others: root in it, to listen on a low port
+                         and to add an address to its own loopback. It runs
+                         the harness's own program and nothing of a plugin's,
+                         and `network` stays False. The one place this
+                         builder adds a right, so nothing else passes it.
+      ipv6               that container's loopback speaks IPv6 too.
 
     The limits, the process label, `--network none` unless asked, the
     image and PATH are not parameters, because no caller may change them.
@@ -3498,6 +3511,8 @@ def _docker_argv(
     if workspace_access not in ("rw", "ro", "none"):
         raise ValueError(f"workspace_access is rw, ro or none, not "
                          f"{workspace_access!r}")
+    if network and (network_of or network_rights is not None):
+        raise ValueError("a plugin's network has no way out of its own")
     workspace_real = os.path.realpath(workspace_dir)
     if workspace_access == "none":
         workspace_mount = ["-w", "/tmp"]  # nosec B108 - the container's own /tmp, inside the container
@@ -3541,11 +3556,17 @@ def _docker_argv(
 
     if not network:
         docker_args.append("--network")
-        docker_args.append("none")
+        docker_args.append(f"container:{network_of}" if network_of else "none")
 
     # ROADMAP_v3 §132 (CH1-CH5). The container's own flags, read through the
     # frozen posture like the .git mount below.
     docker_args.extend(_hardening_flags(runtime))
+    if network_rights is not None:
+        docker_args.extend(["--user", "0:0", "--cap-drop", "ALL"])
+        for right in network_rights:
+            docker_args.extend(["--cap-add", right])
+        if ipv6:
+            docker_args.extend(["--sysctl", "net.ipv6.conf.lo.disable_ipv6=0"])
     if workspace_access != "none":
         docker_args.extend(_venastine_hidden_mount(workspace_real))
         # Kept separate from the line above because the two answer different

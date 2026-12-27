@@ -48,6 +48,7 @@ from core import (
     plugin_contacts,
     plugin_credentials,
     plugin_format,
+    plugin_network,
     plugin_relay,
     plugin_store,
     plugin_tools,
@@ -140,6 +141,7 @@ class Server:
         self.errlog = None
         self.client = None
         self.container = None
+        self.network = None
         self.offered = {}
 
     # -- the launch --------------------------------------------------------
@@ -172,10 +174,6 @@ class Server:
         """(argv, cwd, env) for the transport to start."""
         record, grant = self.record, self.grant
         if self.isolation == plugin_tools.CONTAINER:
-            problem = plugin_tools.container_problem()
-            if problem:
-                raise ServerError(f"its MCP servers run in a container, and "
-                                  f"{problem}")
             os.makedirs(self.workspace, exist_ok=True)
             mounts = [(plugin_tools.RUNNER, plugin_tools.RUNNER_INSIDE, "ro"),
                       (record.root, plugin_tools.PLUGIN_INSIDE, "ro"),
@@ -183,11 +181,15 @@ class Server:
             if self.manifest.requirements:
                 mounts.append((record.deps_root, plugin_tools.DEPS_INSIDE,
                                "ro"))
+            joined = self.network
+            if joined is not None:
+                mounts += joined.mounts
             self.container = (f"venastine-plugin-{record.name}-"
                               f"{self.server.name}-{secrets.token_hex(4)}")
             argv = sandbox._docker_argv(
-                "", self.workspace, grant["network"], False,
+                "", self.workspace, False, False,
                 sandbox.known_runtime(), self.container,
+                network_of=joined.container if joined is not None else "",
                 workspace_access={"none": "none", "read": "ro",
                                   "write": "rw"}[grant["workspace"]],
                 mounts=tuple(mounts), keep_stdin=True,
@@ -205,6 +207,8 @@ class Server:
         scratch = self.scratch or self.tmp
         argv = [sys.executable, "-I", "-S", "-B", plugin_tools.RUNNER,
                 "serve", spec_path]
+        if self.network is not None:
+            argv = self.network.join(argv)
         cwd = (os.path.realpath(self.workspace)
                if grant["workspace"] != "none" else scratch)
         env = sandbox._scrubbed_env()
@@ -227,6 +231,20 @@ class Server:
             spec = self._spec()
             with open(spec_path, "w", encoding="utf-8") as handle:
                 json.dump(spec, handle)
+            if self.isolation == plugin_tools.CONTAINER:
+                problem = plugin_tools.container_problem()
+                if problem:
+                    raise ServerError(f"its MCP servers run in a container, "
+                                      f"and {problem}")
+            try:
+                self.network = plugin_tools.open_network(
+                    self.record, plugin_contacts.for_tools(
+                        self.manifest, [t.name for t in self.server.tools]),
+                    self.settings, self.grant)
+            except plugin_network.NetworkError as exc:
+                raise ServerError(f"what holds its server {self.server.name} "
+                                  f"to its hosts did not start, so it does "
+                                  f"not run: {exc}") from exc
             argv, cwd, env = self._launch(spec_path)
             if self.keyed:
                 env = {**env, plugin_relay.CREDENTIALS: json.dumps(self.keyed)}
@@ -293,7 +311,8 @@ class Server:
         """Started and not stopped. A server that broke is stopped by the
         call that found it, so nothing here asks the transport."""
         client = self.client
-        return client is not None and self.label in client.clients
+        return (client is not None and self.label in client.clients
+                and (self.network is None or self.network.alive()))
 
     def stop(self) -> None:
         client, self.client = self.client, None
@@ -303,6 +322,10 @@ class Server:
             except Exception:  # noqa: BLE001 -- on the way out
                 logger.debug("Plugin server %s did not stop cleanly",
                              self.label, exc_info=True)
+        # After the server's own container, which was in it.
+        network, self.network = self.network, None
+        if network is not None:
+            network.stop()
         errlog, self.errlog = self.errlog, None
         if errlog is not None:
             try:
@@ -339,9 +362,16 @@ class Server:
         if tool not in self.offered:
             raise ServerError(f"its server {self.server.name} does not serve "
                               f"{tool}, though its mcp.json lists it")
+        if self.network is not None:
+            self.network.begin()
         result = self.client.call_tool(
             self.label, tool, params, timeout=config.SANDBOX_TIMEOUT_SECONDS,
             cancel=cancel)
+        if (self.network is not None and isinstance(result, dict)
+                and "error" in result):
+            why = self.network.note()
+            if why:
+                result = {**result, "network": why}
         return result, self.label in self.client.broken
 
 
@@ -351,7 +381,8 @@ def _key(record, grant: dict, workspace: str, settings: dict,
     the isolation, the grant, the workspace, the install, a setting or a
     key -- is a server started again, since a server reads those once."""
     return (plugin_tools.isolation(), grant["workspace"],
-            tuple(grant["hosts"]), workspace, record.installed_at,
+            tuple(grant["hosts"]), tuple(grant["private"]), workspace,
+            record.installed_at,
             _digest(settings), _digest(credentials))
 
 
