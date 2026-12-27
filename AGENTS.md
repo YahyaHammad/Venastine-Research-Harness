@@ -102,7 +102,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 17036 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 17042 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -3618,10 +3618,10 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   and source files are out of scope entirely — widening to those turns it into
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
-  named build files, which on a clean checkout of this repository is **106 files
+  named build files, which on a clean checkout of this repository is **107 files
   and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. **The
-  devlog entries in `docs/devlog/` are on top of those 106 and inside
+  devlog entries in `docs/devlog/` are on top of those 107 and inside
   the 8 MB**: every pull request adds one, so counting them here would make
   every pull request edit this number and conflict with the next. Each is
   prose a reviewer read, in a folder that holds nothing else. The 61st is
@@ -3666,12 +3666,12 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   the status record that was README's Status section, and
   `docs/README.md`, an index of `docs/` by reader; each is prose about
   this repository, with no configuration or executable content, and each
-  was read before it was counted. The 83rd to 101st are the GitHub wiki's
-  source in `docs/wiki/`, eighteen pages and the sidebar, each read before it
+  was read before it was counted. The 83rd to 102nd are the GitHub wiki's
+  source in `docs/wiki/`, nineteen pages and the sidebar, each read before it
   was counted: how to install, configure, use and debug the harness,
   published on the wiki already, with settings shown only as README shows
   them, no executable content and no secret.
-  The 102nd to 106th are `docs/PLUGINS.md`, `plugins/README.md`,
+  The 103rd to 107th are `docs/PLUGINS.md`, `plugins/README.md`,
   `docs/ROADMAP_v4.md`, `scripts/plugin-ci-requirements.txt` and
   `scripts/plugin-review-requirements.txt` (ROADMAP_v4 §166), read before they
   were counted: the plugin guide, marketplace page, v4 record, and the two

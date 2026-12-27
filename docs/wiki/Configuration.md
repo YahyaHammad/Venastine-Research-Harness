@@ -11,7 +11,7 @@ The harness reads its settings from a few files, each with one job, plus a handf
 | `providers.db` | Model provider entries: keys, encrypted, with their URLs and flags | `~/.config/venastine/providers.db`, or a plaintext `providers.json` that `AGENT_PROVIDERS_FILE` names. `/connect` and `/providers` change it. See [Models and Providers](Models-and-Providers#where-the-keys-live) |
 | `.env` | Keys for tools that reach third parties, such as a GitHub token, and the OpenAlex key | The directory you launch from, or the nearest one above it with a `.env`, or the file `AGENT_ENV_FILE` names. There is no user-level copy, so a key every project needs belongs in your environment |
 | `mcp.json` | MCP servers | `~/.config/venastine/mcp.json`, and a project's `.venastine/mcp.json`. See [MCP Servers](MCP-Servers) |
-| `plugins/` | Installed plugins, with each one's own settings | `~/.config/venastine/plugins/`. Change it with `/plugin`, never by hand: a plugin whose files changed stops loading. See the [plugin guide](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md) |
+| `plugins/` | Installed plugins, with each one's own settings | `~/.config/venastine/plugins/`. Change it with `/plugin`, never by hand: a plugin whose files changed stops loading. See [Plugins](Plugins) |
 | `AGENTS.md` | What the model is told about the project | The project's root, once trusted |
 
 Choices you make with `/model`, `/critic`, `/embedder`, `/submodel`, `/window` and `/theme`, the projects you trusted, your SSH targets, and the secrets `/ssh` and `/secrets` store, each live in a file of their own in `~/.config/venastine/`. [PRIVACY.md](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PRIVACY.md) lists every one.

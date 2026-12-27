@@ -3249,6 +3249,14 @@ class Transcript(RichLog):
             if isinstance(block, markdown.TableBlock):
                 self._render_table(block)
                 continue
+            # Issue #427. A lone "\n" between two renderable blocks is
+            # only the structural newline that ended the first one: the
+            # trimming below would reduce it to "" and still write a blank
+            # row. "\n\n" is different -- it trims to one real blank row.
+            if block == "\n" and index and index + 1 < len(blocks) \
+                    and isinstance(blocks[index - 1], tuple) \
+                    and isinstance(blocks[index + 1], tuple):
+                continue
             body = block
             if index and isinstance(blocks[index - 1], tuple) \
                     and body.startswith("\n"):
@@ -3786,9 +3794,11 @@ class Transcript(RichLog):
             # drawn part of, and that tail is not the start of one.
             line_start = not self._stream_text \
                 or self._stream_text.endswith("\n")
-            self._stream_text += residual
-            self._entries[-1] = ("assistant", self._stream_text)
-            self._render_blocks(residual, line_start=line_start)
+            # As one more chunk, so its trailing newline is dropped as every
+            # chunk's is. A table is held until something follows it, so one
+            # that ends an answer is drawn here, and it used to leave a blank
+            # row under it that a replay did not have.
+            self._write_stream_chunk(residual, line_start=line_start)
         text = self._stream_text
         self._stream_open = False
         self._stream_text = ""

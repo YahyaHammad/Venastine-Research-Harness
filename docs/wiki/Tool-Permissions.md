@@ -149,7 +149,7 @@ Tools from an MCP server are named `mcp__<server>__<tool>` and **ask on every ca
 
 ## Plugin tools
 
-A tool an installed plugin adds is named `plugin__<plugin>__<tool>` and **asks on every call**. `/plugin approval <id> auto` stops that for one plugin, except for a call the plugin marks hazardous. Nothing is granted at install: the first time one of a plugin's tools runs in a project, you are asked whether it may have the workspace and network access the plugin declares, and `/plugin access <id>` changes the answer. The [plugin guide](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md) covers installing plugins, where their code runs and what holds it.
+A tool an installed plugin adds is named `plugin__<plugin>__<tool>` and **asks on every call**. `/plugin approval <id> auto` stops that for one plugin, except for a call the plugin marks hazardous. Nothing is granted at install: the first time one of a plugin's tools runs in a project, you are asked whether it may have the workspace and network access the plugin declares, and `/plugin access <id>` changes the answer. [Plugins](Plugins) covers installing plugins, where their code runs and what holds it.
 
 ## Pre-granting tools for an unattended research run
 

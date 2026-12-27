@@ -32,7 +32,7 @@ This wiki holds guides for people using the harness. The [README](https://github
 - **[Shell and Sandbox](Shell-and-Sandbox)**: turning on the shell, its approval modes, where each command runs, running commands on your own machine, setting up an SSH target, and background sessions.
 - **[Presets](Presets)**: `hardened`, `permissive` and the shipped default, picked before launch, what each sets and breaks, and what `custom` means.
 - **[MCP Servers](MCP-Servers)**: connecting third-party tools through the Model Context Protocol.
-- **[Plugins](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md)**, in the repository: installing skills, agents and tools other people wrote, and writing your own.
+- **[Plugins](Plugins)**: installing skills, agents and tools other people wrote, what you are shown first, and what they may do.
 
 ## Making it yours
 
