@@ -453,9 +453,11 @@ run.
 **The copyright year keeps itself** (ROADMAP_v3 §80, batch 169). `.github/workflows/copyright-year.yml`
 runs `scripts/bump_copyright_year.py` at 23:59 UTC on December 31 and again early on January 1, in
 case GitHub delayed or dropped the first run. It writes a range from the first year
-(`Copyright 2026-2027`), to LICENSE's appendix and NOTICE together. It and `release.yml` are
-the only workflows with `contents: write`. Its push uses `GITHUB_TOKEN`, which starts no workflow, so that commit gets no CI
-and no demo deploy. Edit the two copyright lines together or the job refuses.
+(`Copyright 2026-2027`), to LICENSE's appendix and NOTICE together. It pushes with the releases'
+`RELEASE_DEPLOY_KEY`, so a rule on `main` that lets deploy keys past lets it past too, and its commit
+gets CI and a demo deploy but no release. A manual run tests that the key can push and changes nothing
+while the year is current. `release.yml` is the only workflow with `contents: write`. Edit the two
+copyright lines together or the job refuses.
 
 ## Documentation map
 
