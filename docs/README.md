@@ -5,7 +5,8 @@ material a researcher needs to judge and test its method, and the project's
 own working record. They are sorted below by who they are for. Nothing in
 this folder is read by the harness's code, and nothing has moved: every
 link elsewhere to a file here still works. Only the tests and
-`scripts/change_ledger.py` read `changes/`.
+`scripts/change_ledger.py` read `changes/`, and only the tests and
+`scripts/build_wiki.py` read `wiki/`.
 
 ## Using the harness
 
@@ -25,6 +26,8 @@ link elsewhere to a file here still works. Only the tests and
 - **[SECURITY.md](SECURITY.md)**: how to report a vulnerability privately.
 - **[The wiki](https://github.com/YahyaHammad/Venastine-Research-Harness/wiki)**:
   the README arranged by task. Where the two disagree, the README is right.
+  Its pages are in [wiki/](wiki/): edit them there, never on github.com,
+  because each release publishes that folder over the wiki.
 
 ## Judging and testing the method
 

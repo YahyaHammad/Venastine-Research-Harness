@@ -102,7 +102,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 16911 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 16980 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -420,9 +420,11 @@ published outside the workflow, and the next version has to be past 0.3.1.
 a CI workflow finishes on a push to `main`; its first job holds no secret and runs
 `scripts/deploy_gate.py`, which reads GitHub's record of the commit: every check run must be success
 or skipped -- a job its workflow lets fail (compat's `py313-info` and `py314-info`) and a scheduled run on the same
-commit included -- every workflow a push to main runs must have passed, the commit must still be
-the tip, and since batch 170 no code scanning alert of high or critical security severity may be
-open on `main` (CodeQL on a push fails nothing, so the gate reads the alerts itself). Only then does `deploy-hf`, the one job in environment `demo`, run `scripts/deploy_demo.py`:
+commit included, and only the deploy's own runs, `wiki.yml`'s and Dependabot's version updates left
+out -- every workflow a push to main runs must have passed, the commit must still be the tip, and
+since batch 170 no code scanning alert of high or critical security severity may be open on `main`
+(CodeQL on a push fails nothing, so the gate reads the alerts itself). Only then does `deploy-hf`,
+the one job in environment `demo`, run `scripts/deploy_demo.py`:
 build, gitleaks from the bundle's root, pip-audit of the locks it installs, the gate once more,
 upload, and wait until the page names the build. **Three rules here are load-bearing.** The
 `workflow_run` list must equal the workflows a push to main runs (`deploy_gate.required_workflows()`
@@ -458,9 +460,20 @@ run.
 **The copyright year keeps itself** (ROADMAP_v3 §80, batch 169). `.github/workflows/copyright-year.yml`
 runs `scripts/bump_copyright_year.py` at 23:59 UTC on December 31 and again early on January 1, in
 case GitHub delayed or dropped the first run. It writes a range from the first year
-(`Copyright 2026-2027`), to LICENSE's appendix and NOTICE together. It and `release.yml` are
-the only workflows with `contents: write`. Its push uses `GITHUB_TOKEN`, which starts no workflow, so that commit gets no CI
-and no demo deploy. Edit the two copyright lines together or the job refuses.
+(`Copyright 2026-2027`), to LICENSE's appendix and NOTICE together. It pushes with the releases'
+`RELEASE_DEPLOY_KEY`, so a rule on `main` that lets deploy keys past lets it past too, and its commit
+gets CI and a demo deploy but no release. A manual run tests that the key can push and changes nothing
+while the year is current. `release.yml` and `wiki.yml` are the only workflows with
+`contents: write`. Edit the two copyright lines together or the job refuses.
+
+**The wiki is published from `docs/wiki/`** on each release tag. `.github/workflows/wiki.yml`
+runs `scripts/build_wiki.py`, which stamps every page with the release and commit and refuses a
+tag that `package.json` does not carry, then copies the pages into the wiki's own repository and
+deletes any page `docs/wiki/` no longer has. Its one job holds `contents: write` with
+`GITHUB_TOKEN`, by the owner's choice: GitHub has no wiki-only permission, so the token also
+reaches this repository while the job runs. The build runs before any credential is on disk, and
+only the wiki's checkout keeps the token. Edit the pages here, never on github.com, or the next
+release overwrites the edit. `tests/test_wiki_docs.py` holds their links, anchors and stamps.
 
 ## Documentation map
 
@@ -3605,11 +3618,11 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   and source files are out of scope entirely — widening to those turns it into
   `read` with no gate. But the set is not small: the tool takes a PATH, resolves
   anywhere under the project, and admits `.md`/`.markdown`/`.rst`/`.txt` plus ten
-  named build files, which on a clean checkout of this repository is **87 files
+  named build files, which on a clean checkout of this repository is **106 files
   and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. **The
-  devlog entries in `docs/devlog/` are on top of the 85 and inside the
-  8 MB**: every pull request adds one, so counting them here would make
+  devlog entries in `docs/devlog/` are on top of those 106 and inside
+  the 8 MB**: every pull request adds one, so counting them here would make
   every pull request edit this number and conflict with the next. Each is
   prose a reviewer read, in a folder that holds nothing else. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it
@@ -3653,8 +3666,12 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   the status record that was README's Status section, and
   `docs/README.md`, an index of `docs/` by reader; each is prose about
   this repository, with no configuration or executable content, and each
-  was read before it was counted.
-  The 83rd to 87th are `docs/PLUGINS.md`, `plugins/README.md`,
+  was read before it was counted. The 83rd to 101st are the GitHub wiki's
+  source in `docs/wiki/`, eighteen pages and the sidebar, each read before it
+  was counted: how to install, configure, use and debug the harness,
+  published on the wiki already, with settings shown only as README shows
+  them, no executable content and no secret.
+  The 102nd to 106th are `docs/PLUGINS.md`, `plugins/README.md`,
   `docs/ROADMAP_v4.md`, `scripts/plugin-ci-requirements.txt` and
   `scripts/plugin-review-requirements.txt` (ROADMAP_v4 §166), read before they
   were counted: the plugin guide, marketplace page, v4 record, and the two

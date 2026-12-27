@@ -3552,3 +3552,127 @@ class TestNativeHost:
             with pytest.raises(SandboxUnavailable, match="allow_host_backend"):
                 sandbox.start_sandboxed("ls", _tiered, timeout_s=15, **args)
         spawn.assert_not_called()
+
+
+class TestOutputPastTheBoundSaysSo:
+    """A one-shot command's output was cut at `max_read_chars` and nothing in
+    the result said it had been, so a test run came back without the lines
+    that named the failure and read as complete.
+
+    Over every ROUTE rather than one, because each of the four runners used
+    to make the cut itself."""
+
+    RUNNERS = {
+        sandbox.ROUTE_CONTAINER: "_run_docker",
+        sandbox.ROUTE_WSL: "_run_wsl",
+        sandbox.ROUTE_SSH: "_run_ssh",
+        sandbox.ROUTE_HOST: "_run_subprocess_fallback",
+        sandbox.ROUTE_FALLBACK: "_run_subprocess_fallback",
+    }
+
+    @pytest.fixture(params=sorted(RUNNERS))
+    def run_with(self, request, monkeypatch, _tiered):
+        """Run the shell tool with a runner that prints what it is given."""
+        from tools.builtin import shell
+
+        route = request.param
+        monkeypatch.setattr(shell, "execution_check",
+                            lambda *a, **kw: (False, None))
+        monkeypatch.setattr(sandbox, "_route", lambda *a, **kw: route)
+        monkeypatch.setattr(sandbox, "_log_image_identity", lambda *a: None)
+
+        def run(stdout="", stderr="", return_code=0):
+            monkeypatch.setattr(
+                sandbox, self.RUNNERS[route],
+                lambda *a, **kw: {"stdout": stdout, "stderr": stderr,
+                                  "return_code": return_code})
+            return shell.run({"command": "echo example"})
+        return run
+
+    def test_every_route_is_here(self):
+        routes = {value for name, value in vars(sandbox).items()
+                  if name.startswith("ROUTE_")}
+        assert routes - {sandbox.ROUTE_UNAVAILABLE} == set(self.RUNNERS)
+
+    def test_the_start_and_the_end_are_kept_with_a_line_between(self, run_with):
+        body = "collected 9000 items\n" + "test ok\n" * 9000 + "FAILED test_x"
+        result = run_with(stdout=body, stderr=body, return_code=1)
+        for stream in ("stdout", "stderr"):
+            head, rest = result[stream].split("\n[Output cut here: ")
+            note, tail = rest.split("]\n", 1)
+            assert head.startswith("collected 9000 items")
+            assert tail.endswith("FAILED test_x")
+            left_out = int(note.split(" of ")[0].replace(",", ""))
+            assert len(head) + left_out + len(tail) == len(body)
+            assert f"of {len(body):,} characters" in note
+            assert (config.MAX_READ_CHARS - 2 * sandbox._CUT_WORD_CHARS
+                    <= len(head) + len(tail) <= config.MAX_READ_CHARS)
+
+    @pytest.mark.parametrize("over", [-1, 0])
+    def test_output_within_the_bound_is_untouched(self, run_with, over):
+        body = "x" * (config.MAX_READ_CHARS + over)
+        assert run_with(stdout=body)["stdout"] == body
+
+    def test_the_policy_reads_a_whole_stream_at_either_cut(
+            self, run_with, monkeypatch, caplog):
+        monkeypatch.setattr(config, "MAX_READ_CHARS", 400)
+        token = "ghp_" + "a1B2" * 9
+        words = "some words here " * 100
+        for at in range(200 - len(token), 201, 4):
+            for body in (words[:at] + " " + token + " " + words,
+                         words + " " + token + " " + words[:at]):
+                caplog.clear()
+                out = run_with(stdout=body)["stdout"]
+                assert "ghp_" not in out and "a1B2" not in out
+                assert "Output policy altered shell output" in caplog.text
+
+
+class TestTheCutItself:
+
+    def test_it_does_not_split_a_number(self, monkeypatch):
+        """Half of `1234567` is a number too, and a wrong one."""
+        monkeypatch.setattr(config, "MAX_READ_CHARS", 40)
+        for shift in range(12):
+            out = sandbox._cut_middle("a" * shift + " 1234567" * 30)
+            head, rest = out.split("\n[Output cut here: ")
+            tail = rest.split("]\n", 1)[1]
+            assert set(head.split()[1 if shift else 0:]) == {"1234567"}
+            assert set(tail.split()) == {"1234567"}
+
+    def test_one_long_run_is_still_kept_at_both_ends(self, monkeypatch):
+        monkeypatch.setattr(config, "MAX_READ_CHARS", 1000)
+        out = sandbox._cut_middle("a" * 3000 + "b" * 3000)
+        assert out.startswith("a" * 500 + "\n[Output cut here: 5,000 of 6,000")
+        assert out.endswith("]\n" + "b" * 500)
+
+    @pytest.mark.parametrize("bound", [1, 2, 3])
+    def test_a_tiny_bound(self, monkeypatch, bound):
+        monkeypatch.setattr(config, "MAX_READ_CHARS", bound)
+        out = sandbox._cut_middle("abcdef")
+        assert f"{6 - bound} of 6" in out
+
+    def test_the_middle_of_a_very_long_stream_is_not_read(self, monkeypatch):
+        """The policy takes time in proportion to what it reads, and what
+        lies between the ends never reaches a result."""
+        monkeypatch.setattr(config, "MAX_READ_CHARS", 100)
+        monkeypatch.setattr(sandbox, "_POLICY_SPAN_CHARS", 1000)
+        read = []
+        body = "first line\n" + "middle " * 1000 + "\nlast line"
+        out = sandbox._cut_middle(body, lambda t: read.append(t) or t)
+        assert [len(t) for t in read] == [1000, 1000]
+        head, rest = out.split("\n[Output cut here: ")
+        note, tail = rest.split("]\n", 1)
+        assert head.startswith("first line") and tail.endswith("last line")
+        assert f" of {len(body):,} characters" in note
+        assert (int(note.split(" of ")[0].replace(",", ""))
+                == len(body) - len(head) - len(tail))
+
+    def test_an_end_the_policy_shrank_still_ends_at_a_word(self, monkeypatch):
+        """Then the edge of what was read is inside the result, and a word
+        cut there is dropped like any other."""
+        monkeypatch.setattr(config, "MAX_READ_CHARS", 100)
+        monkeypatch.setattr(sandbox, "_POLICY_SPAN_CHARS", 1000)
+        body = "z" * 985 + " kept 1234567890" + " x" * 5000 + " end"
+        out = sandbox._cut_middle(body, lambda t: t.replace("z" * 985, "Z"))
+        assert out.startswith("Z kept \n[Output cut here: ")
+        assert out.endswith(" end")

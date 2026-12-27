@@ -2740,7 +2740,8 @@ def test_the_gate_judges_only_a_push_to_main_from_this_repository():
 
 
 @pytest.mark.parametrize("name", ["deploy-demo.yml", "copyright-year.yml",
-                                  "release.yml", "publish.yml", "devlog.yml"])
+                                  "release.yml", "publish.yml", "devlog.yml",
+                                  "wiki.yml"])
 def test_no_expression_is_pasted_into_a_shell_line(name):
     """A branch name is chosen by whoever pushed it, and a label by whoever
     can triage (release.yml reads the pull request's, ROADMAP_v3 §91).
@@ -2899,17 +2900,37 @@ def test_license_and_notice_carry_the_same_copyright():
     assert len(set(lines.values())) == 1, lines
 
 
-def test_only_the_copyright_and_release_jobs_write():
+def test_only_the_release_and_wiki_jobs_write_and_the_copyright_job_uses_its_key():
     """release.yml's `contents: write` is for the GitHub release alone; its
-    pushes go through the deploy key (ROADMAP_v3 §91, A88)."""
+    pushes go through the deploy key (ROADMAP_v3 §91, A88), and so does the
+    copyright year's: a rule on main that requires a check can let a deploy
+    key past, and cannot let GITHUB_TOKEN past. wiki.yml's is the only scope
+    that reaches the wiki, by the owner's choice of the built-in token;
+    tests/test_wiki_docs.py holds how narrowly it is used."""
     doc = _workflow_yaml("copyright-year.yml")
+    assert doc["permissions"] == {}
+    job = doc["jobs"]["bump"]
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    assert job["environment"] == "release"
+    assert job["permissions"] == {"contents": "read"}
+    [checkout] = [s for s in job["steps"]
+                  if s.get("uses", "").startswith("actions/checkout@")]
+    assert checkout["with"]["ref"] == "main"
+    assert checkout["with"]["ssh-key"] == "${{ secrets.RELEASE_DEPLOY_KEY }}"
+    pushes = [s for s in job["steps"] if "git push" in s.get("run", "")]
+    assert ["--dry-run" in s["run"] for s in pushes] == [True, False]
+    assert "if" not in pushes[0], (
+        "a missing key has to show on a run with nothing to push, or it "
+        "first shows on New Year's Eve")
+    assert pushes[1]["if"] == "steps.bump.outputs.changed == 'true'"
+
     crons = [entry["cron"] for entry in _on(doc)["schedule"]]
     assert crons == ["59 23 31 12 *", "7 6 1 1 *"], (
         "23:59 UTC on Dec 31 is the owner's time; the Jan 1 run is the "
         "catch-up for a delayed or dropped first one")
     writers = sorted(name for name, text in _workflow_text().items()
                      if "contents: write" in text)
-    assert writers == ["copyright-year.yml", "release.yml"], writers
+    assert writers == ["release.yml", "wiki.yml"], writers
 
 
 def test_the_launcher_never_sets_the_two_variables_that_would_break_it():

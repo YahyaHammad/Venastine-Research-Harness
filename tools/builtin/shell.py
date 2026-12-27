@@ -150,7 +150,8 @@ TOOL_SCHEMA = {
     "description": (
         "Execute a shell command. The default is a Docker or Podman container "
         "with the workspace mounted at /workspace. Read ran_on and tier in "
-        f"the result. Output is limited to {config.MAX_READ_CHARS} characters."
+        f"the result. Output over {config.MAX_READ_CHARS} characters keeps its "
+        "start and end, with a line saying what was cut between them."
     ),
     "input_schema": ShellParams.model_json_schema(),
 }
@@ -882,6 +883,19 @@ def execution_check(params: dict, parsed, backend: str | None, tool: str,
                 "a fresh approval.")
 
 
+def _clean_output(text: str) -> str:
+    """The output policy, run on a whole stream before the sandbox cuts it.
+
+    It says so when it changed something, because `check_output_policy` then
+    finds nothing left to change and says nothing (`fetch_url` has the same
+    line for the same reason, ROADMAP_v3 §52 RB2)."""
+    clean = redact_output_text(text)
+    if clean != text:
+        logger.warning("Output policy altered shell output: credentials "
+                       "replaced.")
+    return clean
+
+
 def run(params: dict, *, approved_prompt: ApprovalPrompt | None = None) -> dict:
     # `parsed.rationale` is deliberately never read below. It is shown
     # to a person and archived with the call; it has no part in what
@@ -901,7 +915,7 @@ def run(params: dict, *, approved_prompt: ApprovalPrompt | None = None) -> dict:
             workspace_dir=config.WORKSPACE_DIR,
             docker_available=docker_up,
             backend=backend,
-            clean_output=redact_output_text,
+            clean_output=_clean_output,
             needs_root=parsed.needs_root,
             # §28: the SAME classification the approval check made, so
             # routing cannot disagree with the decision to allow it --

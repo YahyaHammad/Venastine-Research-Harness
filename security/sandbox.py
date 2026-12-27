@@ -3082,6 +3082,71 @@ def _log_image_identity(runtime: str = DOCKER) -> None:
 _log_image_identity._said = False
 
 
+# How far a cut looks for a space, so it does not end inside a word or a
+# number. Longer runs than this are not words, and are cut where they fall.
+_CUT_WORD_CHARS = 200
+# How much of each end of a very long stream the output policy reads: 0.24 s
+# for a million characters. What lies between never reaches a result, and
+# reading it would hold the turn up for minutes on a dumped database.
+_POLICY_SPAN_CHARS = 1_000_000
+
+
+def _cut_middle(text: str,
+                clean_output: Callable[[str], str] | None = None) -> str:
+    """*text* through the tool's output policy and THEN within
+    `max_read_chars`: its start and its end, with a line between them saying
+    how much was left out. Text that fits comes back whole.
+
+    Both ends, because a build or a test run says what failed last and what
+    it was doing first. The line, because a model that is not told of a cut
+    answers from what is left as though it were the whole. The bound counts
+    the output kept, and the line is on top of it, as an MCP result's is.
+    """
+    clean = clean_output or (lambda value: value)
+    bound = int(config.MAX_READ_CHARS)
+    span = max(_POLICY_SPAN_CHARS, bound)
+    unread = len(text) - 2 * span
+    if unread > 0:
+        head, tail = clean(text[:span]), clean(text[-span:])
+    else:
+        head = tail = clean(text)
+        if len(head) <= bound:
+            return head
+    head_end = min(bound // 2, len(head))
+    tail_start = max(0, len(tail) - (bound - bound // 2))
+    left_out = (len(head) - head_end + unread + tail_start if unread > 0
+                else tail_start - head_end)
+    if not head[head_end:head_end + 1].isspace():
+        for at in range(head_end, max(0, head_end - _CUT_WORD_CHARS), -1):
+            if head[at - 1].isspace():
+                left_out += head_end - at
+                head_end = at
+                break
+    if not tail[max(0, tail_start - 1):tail_start].isspace():
+        for at in range(tail_start, min(len(tail), tail_start + _CUT_WORD_CHARS)):
+            if tail[at].isspace():
+                left_out += at - tail_start
+                tail_start = at
+                break
+    total = head_end + left_out + len(tail) - tail_start
+    return (f"{head[:head_end]}\n[Output cut here: {left_out:,} of {total:,} "
+            f"characters left out. To read them, save the output to a file or "
+            f"ask for less of it, if the command is safe to run again.]\n"
+            f"{tail[tail_start:]}")
+
+
+def _bounded(result: dict,
+             clean_output: Callable[[str], str] | None) -> dict:
+    """What a one-shot route returned, each stream cleaned and cut. One place
+    for every route, and in that order: the policy matches text it can see
+    whole (ROADMAP_v3 §52)."""
+    if isinstance(result, dict):
+        for key in ("stdout", "stderr"):
+            if isinstance(result.get(key), str):
+                result[key] = _cut_middle(result[key], clean_output)
+    return result
+
+
 def _annotate(result: dict, profile: CommandProfile, ran_on: str,
               as_root: bool = False) -> dict:
     """Record WHERE a command ran, in the result the model reads (§46, EP4).
@@ -3597,8 +3662,8 @@ def _run_docker(
             timeout=config.SANDBOX_TIMEOUT_SECONDS,
         )
         return disk_guard.note_stop({
-            "stdout": stdout[:config.MAX_READ_CHARS],
-            "stderr": stderr[:config.MAX_READ_CHARS],
+            "stdout": stdout,
+            "stderr": stderr,
             "return_code": proc.returncode,
         }, watch.close())
     except subprocess.TimeoutExpired:
@@ -3719,8 +3784,8 @@ def _run_wsl_process(args: list, secret,
         )
         _note_sudo_auth_failure(stderr, BACKEND_WSL, secret is not None)
         return disk_guard.note_stop({
-            "stdout": stdout[:config.MAX_READ_CHARS],
-            "stderr": stderr[:config.MAX_READ_CHARS],
+            "stdout": stdout,
+            "stderr": stderr,
             "return_code": proc.returncode,
         }, watch.close())
     except subprocess.TimeoutExpired:
@@ -3866,8 +3931,8 @@ def _run_ssh_process(args: list, env: dict, used_secrets: bool,
         if proc.returncode == 255 and not stdout:
             raise SandboxUnavailable(_ssh_failed_to_start(stderr))
         return {
-            "stdout": stdout[:config.MAX_READ_CHARS],
-            "stderr": stderr[:config.MAX_READ_CHARS],
+            "stdout": stdout,
+            "stderr": stderr,
             "return_code": proc.returncode,
         }
     except subprocess.TimeoutExpired:
@@ -4085,7 +4150,9 @@ def run_sandboxed(
     says what the host can give, and merging them would make one of those
     two questions unaskable.
 
-    Returns ``{"stdout": str, "stderr": str, "return_code": int}``.
+    Returns ``{"stdout": str, "stderr": str, "return_code": int}``, each
+    stream through *clean_output* and then within `max_read_chars`, with a
+    line where its middle was cut (`_bounded`).
     """
     # BEFORE makedirs, and before any backend is chosen. A workspace
     # overlapping the harness's own tree is a configuration error, and
@@ -4116,8 +4183,9 @@ def run_sandboxed(
     if route == ROUTE_WSL:
         logger.debug("WSL path (%s): %s", wsl_distro(), command[:80])
         return _annotate(
-            _run_wsl(command, workspace_dir, argv=(profile.tier == INERT),
-                     as_root=needs_root),
+            _bounded(_run_wsl(command, workspace_dir,
+                              argv=(profile.tier == INERT),
+                              as_root=needs_root), clean_output),
             profile, "wsl", needs_root)
 
     if route == ROUTE_SSH:
@@ -4129,8 +4197,10 @@ def run_sandboxed(
         # machine, by the target's name, read before the run so a switch
         # landing during it cannot relabel it.
         named = ssh_target_named()
-        result = _annotate(_run_ssh(command, workspace_dir, needs_root),
-                           profile, "ssh", needs_root)
+        result = _annotate(
+            _bounded(_run_ssh(command, workspace_dir, needs_root),
+                     clean_output),
+            profile, "ssh", needs_root)
         if isinstance(result, dict) and "ran_on" in result and named:
             result["ssh_target"] = named
         return result
@@ -4150,28 +4220,21 @@ def run_sandboxed(
         # paths too, and it collides with every test that patches Popen
         # to inspect the argv -- subprocess.run goes through Popen.
         _log_image_identity(runtime)
-        return _annotate(
-            _run_docker(command, workspace_dir, shell_binary, network,
-                        # §46 (EP5). An inert command has no
-                        # metacharacters by construction, so it needs no
-                        # shell -- and giving it one would put a THIRD
-                        # tokeniser between the classifier and the
-                        # executor, which is the gap #157 came through
-                        # twice. argv keeps the `shell=False` semantics
-                        # the light path always had.
-                        argv=(profile.tier in (INERT, HOST_READ)),
-                        runtime=runtime),
-            profile, "container")
+        result = _run_docker(
+            command, workspace_dir, shell_binary, network,
+            # §46 (EP5). An inert command has no metacharacters by
+            # construction, so it needs no shell -- and giving it one would
+            # put a THIRD tokeniser between the classifier and the executor,
+            # which is the gap #157 came through twice. argv keeps the
+            # `shell=False` semantics the light path always had.
+            argv=(profile.tier in (INERT, HOST_READ)),
+            runtime=runtime)
+        return _annotate(_bounded(result, clean_output), profile, "container")
 
     if route in (ROUTE_HOST, ROUTE_FALLBACK):
         _log_host_execution(route)
         result = _run_subprocess_fallback(command, workspace_dir, shell_binary or detect_shell())
-        # The tool supplies the output policy. Redact BEFORE truncating so
-        # a credential straddling the output limit cannot leak a prefix.
-        for key in ("stdout", "stderr"):
-            value = result.get(key, "")
-            result[key] = (clean_output(value) if clean_output else value)[:config.MAX_READ_CHARS]
-        return _annotate(result, profile, "host")
+        return _annotate(_bounded(result, clean_output), profile, "host")
 
     raise SandboxUnavailable(_unavailable_message(backend))
 

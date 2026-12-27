@@ -9,12 +9,22 @@
 # the busiest hour of the year; a run that finds the year current changes
 # nothing, so the second is free when the first worked.
 #
-# WHAT IT CANNOT DO, by GitHub's design: a push made with GITHUB_TOKEN
-# starts no workflows, so the commit this makes gets no CI run and no demo
-# deploy (deploy-demo.yml); the demo's copy of LICENSE catches up with the
-# next human push. If `main` ever requires pull requests or signed commits,
-# the push below fails and says so. GitHub also disables every schedule in
-# a repository after 60 days without activity there.
+# IT PUSHES WITH THE RELEASES' DEPLOY KEY, RELEASE_DEPLOY_KEY of environment
+# `release` (release.yml has why that key exists). Once `main` requires a
+# check, a commit pushed straight to it is refused unless the ruleset lets
+# whoever pushes past, and a ruleset can let deploy keys past but not
+# GITHUB_TOKEN. The key's push also starts CI and then the demo's deploy
+# (deploy-demo.yml), as any push to main does. It starts no release:
+# release.yml runs for a merged pull request only.
+#
+# EVERY RUN ASKS WHETHER THE KEY CAN PUSH, also when the year is current and
+# there is nothing to send. Without the key, checkout falls back to a token
+# that may only read, and a job that writes once a year would first say so
+# on New Year's Eve. So a manual run is a test of the key that changes
+# nothing. It cannot test the ruleset, which GitHub reads on a real push.
+#
+# GitHub disables every schedule in a repository after 60 days without
+# activity there.
 
 name: copyright-year
 
@@ -37,15 +47,23 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # The one workflow here that writes to the repository, and only this.
+    environment: release
     permissions:
-      contents: write
+      contents: read   # the push uses the deploy key
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: main
           fetch-depth: 1
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+
+      - name: Can this job push?
+        run: |
+          git push --dry-run origin HEAD:main || {
+            echo "::error title=The copyright year cannot be pushed::Environment release needs the secret RELEASE_DEPLOY_KEY, a deploy key with write access."
+            exit 1
+          }
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
