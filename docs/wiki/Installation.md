@@ -1,6 +1,6 @@
 # Installation
 
-Every local install needs **Python 3.11 or newer**, including its `venv` module. No installer downloads Python for you. The npm, yarn, bun and pnpm routes also need **Node.js 18 or newer**, which only runs the launcher.
+Every local install needs **Python 3.11 or newer**, including its `venv` module. Python 3.11 to 3.14 are the versions it is tested on. No installer downloads Python for you. The npm, yarn, bun and pnpm routes also need **Node.js 18 or newer**, which only runs the launcher.
 
 | Route | Needs | Best for |
 |---|---|---|

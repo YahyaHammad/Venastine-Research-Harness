@@ -4,7 +4,7 @@ This page is a short tour of the machinery: what happens when you send a message
 
 ## One loop, two modes
 
-Chat and research share one loop. It sends the conversation to the model, runs the tools the model asks for, feeds back the results, and repeats until the model answers without calling a tool. It also stops when it reaches its step ceiling (50 by default) or a `max_token_budget` you set.
+Chat and research share one loop. It sends the conversation to the model, runs the tools the model asks for, feeds back the results, and repeats until the model answers without calling a tool. It also stops when it reaches its step ceiling (250 by default) or a `max_token_budget` you set.
 
 - **Chat** is that loop with you at the keyboard.
 - **Research** runs the same loop once per pass, each pass in a fresh conversation of its own.

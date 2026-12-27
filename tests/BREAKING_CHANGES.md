@@ -15,6 +15,17 @@ other name.
 
 ---
 
+## The wiki's source, and two contributor fixes (`docs/devlog/YahyaHammad/wiki-and-fixes-442-443.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`max_iterations` or another ceiling in `config.yaml` changes** | `test_the_ceilings_the_pages_state_are_the_shipped_ones` | Change it in `docs/wiki/` too: the table in `Usage-and-Limits.md`, and for the step ceiling `How-It-Works.md` and `Writing-Agents-and-Skills.md` |
+| **A heading in README or a document in `docs/` that a wiki page links to is renamed** | `test_every_link_into_this_repository_resolves` | Point the wiki's link at where the text went |
+| **A wiki page is added or removed** | `test_the_sidebar_reaches_every_page`, `test_the_documented_doc_read_bound_is_not_understated` | Change `_Sidebar.md`, and the count in AGENTS.md's `read_project_doc` paragraph |
+| **`main()`'s `no_model_call` stops asking about `--summary`** | `test_a_summary_beside_one_of_them_still_opens_the_store` | Keep it: a summary runs before `--resume` and `--init` are reached, and it calls a model |
+| **`spawn_subagent` takes an agent name or a task that is not a string** | `test_non_string_arguments_are_refused_not_raised`, `test_a_non_string_name_does_not_crash_the_approval_helpers` | `refusal_reason` refuses it, and `approval_notice` and `request_payload` say nothing for such a name (#424) |
+| **15599 tests** | `test_the_documented_count_is_the_real_one` | The 24 of `test_wiki_docs.py`, eight from #442, three from #443 and three more in `test_cli.py` |
+
 ## What made the suite slow (`docs/devlog/YahyaHammad/faster-suite.md`)
 
 | Change | Test | Fix |

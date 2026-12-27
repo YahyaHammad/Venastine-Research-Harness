@@ -71,7 +71,7 @@ One field is repaired instead: a `max_steps` that is not a positive whole number
 | `model`, `provider` | string | the session's | Runs this agent on its own model. `provider` is the name of a configured provider, such as `ANTHROPIC`. `/model` tells you when an active agent pins its own |
 | `use_project_context` | bool | `false` | Adds the project's root `AGENTS.md` to the agent's prompt |
 | `use_memory` | bool | `true` | Adds your durable memories to the agent's prompt |
-| `max_steps` | whole number, 1 or more | 100 | Most tool-using steps in one turn. It **replaces** the caller's ceiling, so it can raise it as well as lower it |
+| `max_steps` | whole number, 1 or more | 250 | Most tool-using steps in one turn. It **replaces** the caller's ceiling, so it can raise it as well as lower it |
 | `spawnable` | bool | `false` for your files | Whether `spawn_subagent` may start this agent |
 | `spawn_targets` | list | any spawnable agent | Which agents this one may spawn. It only ever narrows |
 

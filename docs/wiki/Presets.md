@@ -38,6 +38,7 @@ A preset covers the security and tool settings, and nothing else: your model, yo
 | `sandbox_min_free_disk_mb` | `1024` | `1024` | `1024` |
 | `allow_host_backend`, `allow_insecure_sandbox_fallback`, `auto_approve_host_commands`, `allow_unisolated_host_commands` | off | off | **off** |
 | `allow_wsl_backend`, `auto_approve_wsl_commands`, `allow_ssh_backend` | off | off | off |
+| `sandbox_pass_proxy` | off | off | off |
 | `allow_git_writes` | off | off | **on** |
 | `file_link_escape` | `ask` | **`refuse`** | `ask` |
 | `file_outside_warning` | off | **on** | off |

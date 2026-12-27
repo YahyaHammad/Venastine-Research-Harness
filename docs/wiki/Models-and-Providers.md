@@ -30,7 +30,7 @@ The store and a `providers.json` hold the same fields. `/providers` edits `API_U
 | `API_KEY` | The key itself. A local server that needs none can leave it empty |
 | `is_v1_compatible` | `true` sends this provider through the OpenAI-compatible client |
 | `supports_stream_usage` | `true` promises that a streamed reply reports its token counts. If one then arrives with none, the call fails rather than counting zero, because a silent zero would disable the budget. Leave it `false` for an endpoint that does not report them |
-| `echoes_reasoning` | Sends the model's own reasoning back to it on the next request. Read on OpenAI-compatible entries only, and off by default, because providers disagree: some refuse it with an error and others ignore it. Anthropic needs no flag |
+| `echoes_reasoning` | Sends the model's own reasoning back to it on the next request. Read on OpenAI-compatible entries only, and off by default, because providers disagree: some refuse it with an error, others ignore it, and others refuse a tool call that comes back without it, naming `reasoning_content`. If you see that last error, turn this on: the error says where. Anthropic needs no flag |
 | `accepts_images` | Lets `view_image` deliver pictures to this provider. It must be JSON `true`, not `"true"`. The example sets it for `ANTHROPIC` and `GOOGLE`. Add it yourself for an OpenAI-compatible endpoint serving a vision model; without it, `view_image` is not offered at all |
 
 ## A local server

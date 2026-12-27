@@ -97,7 +97,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 15572 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 15599 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -3517,8 +3517,8 @@ is gone outright, not kept as a fallback. `doc_path()` is one join now.
   named build files, which on a clean checkout of this repository is **101 files
   and under 8 MB at depths 0-3**, including every agent and skill body under
   `agents/builtin/` and `skills/builtin/` and the whole of `docs/`. **The
-  devlog entries in `docs/devlog/` are on top of the 80 and inside the
-  8 MB**: every pull request adds one, so counting them here would make
+  devlog entries in `docs/devlog/` are on top of those 101 and inside
+  the 8 MB**: every pull request adds one, so counting them here would make
   every pull request edit this number and conflict with the next. Each is
   prose a reviewer read, in a folder that holds nothing else. The 61st is
   `docs/REVIEW_MARATHON.md` (batch 129), and the per-scope review reports it

@@ -37,7 +37,7 @@ The most recent turns, and the turn in progress, are never condensed. The rest i
 |---|---|---|
 | `warning_margin_tokens` | 8000 | How far before the trigger you are warned |
 | `keep_recent_tokens`, `keep_recent_turns` | 4000, 3 | The recent stretch that always stays word for word; whichever protects more wins |
-| `strength` | 3 | How hard to compress, from about 40% kept at 1 to about 5% at 5 |
+| `strength` | 3 | How hard to compress, from about 40% kept at 1 to about 5% at 5. A summary is never asked for more than half of `max_tokens`, because it has to fit one reply |
 | `strategy` | `chain` | `chain` summarises the last summary plus what followed it, so each fold costs the same; `rederive` summarises the original messages each time, which is more faithful and costs more |
 | `trigger_tokens` | none | A fixed trigger instead of one derived from the window. Setting it turns the window-based trigger off |
 

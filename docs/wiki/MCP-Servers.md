@@ -30,12 +30,14 @@ The format is the one Claude Code uses, and keys the harness does not recognise 
 }
 ```
 
+To let the harness read the papers in your own Zotero library, [ZOTERO.md](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/ZOTERO.md) gives a tested, read-only entry and how to use it in a research run.
+
 ## Server entry fields
 
 | Field | Transport | Meaning |
 |---|---|---|
 | `command`, `args` | stdio | Start this local program |
-| `env`, `cwd` | stdio | Extra environment variables, and the working directory |
+| `env`, `cwd` | stdio | Extra environment variables, and the working directory. On Windows the server also gets `NoDefaultCurrentDirectoryInExePath=1`, so a program it starts by name is not looked for in its working directory first. For a server that needs that, give the variable an empty value here |
 | `url` | HTTP or SSE | The remote endpoint |
 | `type` | HTTP or SSE | `"sse"` selects Server-Sent Events. A `url` without `type` is always streamable HTTP |
 | `headers` | HTTP or SSE | Extra HTTP headers. `Authorization` is where a hosted server's credential usually goes |

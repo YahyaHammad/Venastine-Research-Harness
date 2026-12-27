@@ -45,7 +45,7 @@ A turn or pass ends early for one of three reasons:
 | Stop reason | When |
 |---|---|
 | `complete` | The model answered without calling another tool |
-| `max_steps_reached` | It took 100 steps (`max_iterations` in `config.yaml`), or the number an agent's own `max_steps` sets, which can be higher or lower |
+| `max_steps_reached` | It took 250 steps (`max_iterations` in `config.yaml`), or the number an agent's own `max_steps` sets, which can be higher or lower |
 | `token_budget_exceeded` | Only with `max_token_budget` set: the run's billed tokens passed it |
 
 The CLI names the figures behind an early stop, the tokens billed and the conversation's size, so a spending stop is not mistaken for a size problem. `max_tokens` in `config.yaml` (32,000) is a different thing: the most one model call may write, thinking included on current Anthropic models. A model that refuses that much is sent what fits, once (see [Models and Providers](Models-and-Providers#when-a-provider-is-slow-or-fails)), and a reply the ceiling cut says so, naming the figure it was sent.
@@ -67,7 +67,7 @@ Each ceiling is in decimal megabytes and covers both directions. Each meter is t
 
 | Ceiling | Default | Key in `config.yaml` |
 |---|---|---|
-| Steps in one turn or pass | 100 | `max_iterations` |
+| Steps in one turn or pass | 250 | `max_iterations` |
 | Output of one model call | 32,000 tokens | `max_tokens` |
 | Claims a research pass asks about in one call | 20 | `research_claims_per_call` |
 | Time for one maths tool call | 20 seconds | `tool_compute_timeout_s` |

@@ -17,10 +17,14 @@ reviewable; this file makes them checkable, offline and with no network:
   - the sidebar reaches every page;
   - every page carries exactly one stamp, in the form scripts/build_wiki.py
     fills, so no page can claim a release it was not built from;
+  - the shipped ceilings the pages state are config.yaml's;
   - and the build itself refuses what it says it refuses.
 
 Deliberately not checked: whether a sentence is TRUE. That is review's job,
-and the stamp is the record of when it was last done.
+and the stamp is the record of when it was last done. The ceilings are the
+exception, because they are plain figures and went stale while these pages
+waited for review: the step ceiling read 50 on one and 100 on two others
+after it became 250.
 """
 
 from __future__ import annotations
@@ -157,6 +161,37 @@ def test_every_link_into_this_repository_resolves():
           "link at where the text went rather than at the top of the file.")
 
 
+def _shipped() -> dict:
+    import yaml  # the suite's own dependency, as test_docs_consistency uses
+
+    return yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+
+
+def test_the_ceilings_the_pages_state_are_the_shipped_ones():
+    pages, shipped = _pages(), _shipped()
+    table = pages["Usage-and-Limits"].split(
+        "## Ceilings that are always on", 1)[1]
+    rows = re.findall(r"^\| [^|]+ \| ([^|]+) \| `(\w+)` \|$", table, re.M)
+    checked = 0
+    for stated, key in rows:
+        number = re.match(r"([\d,]+)( hour)?", stated)
+        if number is None:  # a ceiling with no figure, described in words
+            assert shipped[key] == 0, key
+            continue
+        value = int(number.group(1).replace(",", ""))
+        assert shipped[key] == value * (3600 if number.group(2) else 1), key
+        checked += 1
+    assert checked > 10, "the table reader found almost no ceilings"
+
+    for page, pattern in (
+            ("How-It-Works", r"step ceiling \((\d+) by default\)"),
+            ("Usage-and-Limits", r"It took (\d+) steps \(`max_iterations`"),
+            ("Writing-Agents-and-Skills",
+             r"\| `max_steps` \| [^|]+ \| (\d+) \|")):
+        assert re.findall(pattern, pages[page]) == [
+            str(shipped["max_iterations"])], page
+
+
 def test_the_sidebar_reaches_every_page():
     pages = _pages()
     linked = {t.partition("#")[0] for t in _links(pages["_Sidebar"])
@@ -176,10 +211,14 @@ def test_every_page_carries_one_stamp_for_the_build_to_fill():
 
 
 def test_the_build_fills_every_stamp(tmp_path):
-    version = json.loads((ROOT / "package.json").read_text(
-        encoding="utf-8"))["version"]
+    # A file of its own: a branch's package.json carries a beta identity
+    # (scripts/version.py), which no release tag names.
+    version = "0.3.47"
+    package = tmp_path / "package.json"
+    package.write_text(json.dumps({"version": version}), encoding="utf-8")
     out = tmp_path / "out"
-    written = build_wiki.build(out, build_wiki.release_from_tag(f"v{version}"),
+    written = build_wiki.build(out, build_wiki.release_from_tag(
+                                   f"v{version}", package),
                                build_wiki.short_commit("A9C9466" + "0" * 33))
     assert sorted(os.listdir(out)) == written == sorted(
         p.name for p in WIKI.glob("*.md"))

@@ -60,13 +60,13 @@ In the TUI, `/config` browses and sets the harness's own settings:
 
 | Command | Does |
 |---|---|
-| `/config ` (with the space) | Lists every setting, the values each takes and the value in the file. Completing a key offers its values |
+| `/config ` (with the space) | Lists every setting, the two tool tables entry by entry, with the values each takes and the value in the file. Completing a key offers its values |
 | `/config <key>` | Explains one, including anything that outranks it, such as an environment variable or a `settings.json` key |
 | `/config <key> <value>` | Sets it. Values are parsed as YAML, so `/config tool_permissions.read true` works |
 | `/config preset <name>` | Applies `hardened`, `permissive` or `default` at the next launch: lists every setting it is about to change, asks, then writes them all. See [Presets](Presets) |
 | `/config` alone | Lists the changes waiting for a relaunch, oldest first |
 
-A change is checked against the whole file before it is written, keeps every comment in `config.yaml`, and offers to relaunch, because the file is read once, at startup. A key marked AUTHORITY, one that changes what may run without asking, asks you to confirm first, naming what it permits. A list, or a whole table, is shown but must be edited in the file.
+A change is checked against the whole file before it is written, keeps every comment in `config.yaml`, and offers to relaunch, because the file is read once, at startup. A key marked AUTHORITY, one that changes what may run without asking, asks you to confirm first, naming what it permits. The one exception is `sandbox_pass_proxy`, which warns instead of asking. A list, or a whole table, is shown but must be edited in the file.
 
 Editing `config.yaml` by hand works too, and also takes effect at the next launch. [Installation](Installation#check-your-install) says where the file is for each kind of install.
 
