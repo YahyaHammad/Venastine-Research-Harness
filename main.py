@@ -5267,10 +5267,13 @@ def main(argv=None) -> int:
     store_lines = []
     no_model_call = (
         args.memories or args.forget or args.secrets or args.ssh
-        or args.resume is RESUME_LIST
-        or (args.project_config
-            and not (args.init
-                     and (args.software_project or args.research_project))))
+        # `--summary` runs before either of these is reached, and it calls a
+        # model, so beside one it still needs the store.
+        or (args.summary is None
+            and (args.resume is RESUME_LIST
+                 or (args.project_config
+                     and not (args.init and (args.software_project
+                                             or args.research_project))))))
     if not no_model_call:
         import credentials
         store_lines = credentials.prepare_store(ask=_store_passphrase_ask())
