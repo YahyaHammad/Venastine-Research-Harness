@@ -11,6 +11,7 @@ The harness reads its settings from a few files, each with one job, plus a handf
 | `providers.db` | Model provider entries: keys, encrypted, with their URLs and flags | `~/.config/venastine/providers.db`, or a plaintext `providers.json` that `AGENT_PROVIDERS_FILE` names. `/connect` and `/providers` change it. See [Models and Providers](Models-and-Providers#where-the-keys-live) |
 | `.env` | Keys for tools that reach third parties, such as a GitHub token, and the OpenAlex key | The directory you launch from, or the nearest one above it with a `.env`, or the file `AGENT_ENV_FILE` names. There is no user-level copy, so a key every project needs belongs in your environment |
 | `mcp.json` | MCP servers | `~/.config/venastine/mcp.json`, and a project's `.venastine/mcp.json`. See [MCP Servers](MCP-Servers) |
+| `plugins/` | Installed plugins, with each one's own settings | `~/.config/venastine/plugins/`. Change it with `/plugin`, never by hand: a plugin whose files changed stops loading. See the [plugin guide](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md) |
 | `AGENTS.md` | What the model is told about the project | The project's root, once trusted |
 
 Choices you make with `/model`, `/critic`, `/embedder`, `/submodel`, `/window` and `/theme`, the projects you trusted, your SSH targets, and the secrets `/ssh` and `/secrets` store, each live in a file of their own in `~/.config/venastine/`. [PRIVACY.md](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PRIVACY.md) lists every one.
@@ -52,7 +53,7 @@ Three fixed sets of the security and tool settings -- `default` (what ships), `h
 
 For the provider and model: a launch flag, then `settings.json`, then `config.yaml`'s `model_name` (or `AGENT_MODEL`). A choice made with `/model` in the TUI comes back at the next launch and wins over `settings.json` until you change the value there.
 
-For agents, skills and MCP servers the order is the other way round: **built in, then yours, then the project's**. There, "more specific" would mean "arrived with a repository you cloned", so a project's file can never replace one of yours.
+For agents, skills and MCP servers the order is the other way round: **built in, then yours, then the project's**. There, "more specific" would mean "arrived with a repository you cloned", so a project's file can never replace one of yours. A plugin's agents and skills carry the plugin's name, such as `example:checklist`, so they replace nothing.
 
 ## Changing `config.yaml` from a session
 
@@ -78,7 +79,7 @@ Editing `config.yaml` by hand works too, and also takes effect at the next launc
 |---|---|---|
 | `AGENT_WORKSPACE` | `.`, the launch directory | The file tools' and sandbox's workspace. **Setting it also makes it the project**: trust, `.venastine/`, `output/` and project memories follow it |
 | `AGENT_PROVIDERS_FILE` | unset: the encrypted store | A plaintext `providers.json` to use instead of the encrypted store, which is how a deployment or a CI job hands the harness its keys |
-| `AGENT_SECRETS_FILE` | `~/.config/venastine/secrets.json` | The encrypted store for the SSH and WSL secrets that `/ssh` and `/secrets` save |
+| `AGENT_SECRETS_FILE` | `~/.config/venastine/secrets.json` | The encrypted store for the SSH and WSL secrets that `/ssh` and `/secrets` save, and the keys `/plugin key` saves |
 | `AGENT_SSH_TARGETS_FILE` | `~/.config/venastine/ssh_targets.json` | The SSH backend's saved targets |
 | `AGENT_ENV_FILE` | found from the launch directory | Where the tool keys' `.env` is read from |
 | `AGENT_MODEL` | `claude-sonnet-5` | The built-in default model, below `settings.json` and `--model` |

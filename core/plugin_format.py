@@ -1317,7 +1317,7 @@ def _parse_manifest(text: str, name: Optional[str]) -> Manifest:
     min_harness = data.get("min_harness")
     if min_harness is not None and (not isinstance(min_harness, str)
                                     or not _VERSION.fullmatch(min_harness)):
-        problems.append("min_harness: a quoted version, as in \"0.3.14\"")
+        problems.append("min_harness: a quoted version, as in \"0.4.1\"")
 
     settings = []
     raw_settings = data.get("settings")

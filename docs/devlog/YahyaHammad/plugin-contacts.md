@@ -37,3 +37,23 @@ the session itself.
 
 **Not done:** `scripts/plugin-review-requirements.txt` takes PyYAML 6.0.5 with `main`'s pin. It came out on December 15,
 inside that file's own rule of two weeks until December 29.
+
+## Brought up to 0.3.84, 2026-12-27
+
+`main` gained the wiki's source in `docs/wiki/`, which is published over the wiki at each release. This branch's release
+would have published pages that were written before plugins existed.
+
+**Decided:**
+
+- **The sentences plugins made wrong are corrected here.** Two pages said only MCP tools can be granted to an unattended
+  run, and one listed what leaves your machine without them. The pages that list every tool, file or place an agent
+  comes from now name plugins, and each links to `docs/PLUGINS.md`.
+- **`docs/PRIVACY.md` lists plugins:** their folder, their keys, what an install fetches and from where, and how to
+  delete one. It said that nothing else leaves the machine.
+- **The examples of `min_harness` say 0.4.** They named 0.3.14, which has no plugins.
+
+**Rejected:**
+
+- **A wiki page of its own for plugins, in this pull request.** It would be a new guide rather than a correction, and the
+  marketplace holds nothing to show yet.
+- **A limit on the length of a plugin tool's result here.** It has a pull request of its own after this one.

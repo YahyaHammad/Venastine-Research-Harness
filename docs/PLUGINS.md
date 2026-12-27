@@ -220,7 +220,7 @@ description: One line saying what it is for.
 authors: [Your Name]
 maintainers: [your-github-username]   # optional; asked to review changes to it
 license: Apache-2.0           # an SPDX identifier
-min_harness: "0.3.14"         # optional: the oldest harness it works on
+min_harness: "0.4.0"          # optional: the oldest harness it works on
 settings:                     # optional
   detail:
     type: choice

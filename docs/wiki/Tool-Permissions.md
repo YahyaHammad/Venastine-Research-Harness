@@ -61,6 +61,7 @@ When a call needs approval, the harness shows you the tool and its arguments and
 | `remember` | Saves a fact for future conversations | yes | **always** |
 | `spawn_subagent` | Hands a task to another agent | yes | **always** |
 | MCP tools (`mcp__<server>__<tool>`) | Whatever the server provides | yes | **always**, unless the server is set to auto-approve |
+| A plugin's tools (`plugin__<plugin>__<tool>`) | Whatever the plugin provides | yes, once you install it | **always**, unless you set the plugin to `auto`; a call the plugin marks hazardous asks even then |
 
 ## Web and research tools
 
@@ -146,6 +147,10 @@ When you approve a spawn, you are asked which of the child's approval-gated tool
 
 Tools from an MCP server are named `mcp__<server>__<tool>` and **ask on every call**, unless you set `"autoApprove": true` on that server in `mcp.json`. They are third-party code the model can reach. See [MCP Servers](MCP-Servers).
 
+## Plugin tools
+
+A tool an installed plugin adds is named `plugin__<plugin>__<tool>` and **asks on every call**. `/plugin approval <id> auto` stops that for one plugin, except for a call the plugin marks hazardous. Nothing is granted at install: the first time one of a plugin's tools runs in a project, you are asked whether it may have the workspace and network access the plugin declares, and `/plugin access <id>` changes the answer. The [plugin guide](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md) covers installing plugins, where their code runs and what holds it.
+
 ## Pre-granting tools for an unattended research run
 
 A ten-pass research run has no one at the keyboard for minutes at a time, so tools that need approval are hidden from it unless you do one of these:
@@ -156,10 +161,11 @@ venastine --mode research --grant-tools mcp__files__search "query"
 venastine --mode research --attended "query"                    # be asked about each call as it happens
 ```
 
-- **Only a tool with no per-call check can be pre-granted.** In practice that means MCP tools, so on an install with no MCP server the list is empty. The file tools and `shell` decide from each call's arguments, so ticking "shell" would approve commands you never saw; those still ask, or stay hidden.
+- **Only a tool with no per-call check can be pre-granted.** In practice that means MCP tools and plugins' tools, except a plugin's hazardous ones, so on an install with no MCP server and no plugin the list is empty. The file tools and `shell` decide from each call's arguments, so ticking "shell" would approve commands you never saw; those still ask, or stay hidden.
 - **`spawn_subagent` and `remember` can never be pre-granted.** Approving a spawn signs off the child's whole tool set, and a memory outlives the run.
 - **`write_project_doc` can be signed off for one subagent turn, but never pre-granted** to an unattended run.
 - **A grant lasts one run** and is never saved, and a project's settings cannot add one.
+- **Granting a plugin's tool does not give it access.** With nobody to ask, it runs with the workspace and network you allowed it in that project before, which is neither until you do.
 - With `--attended`, an approval left unanswered for 600 seconds denies that one call, and the run continues.
 - **`--unattended` asks nothing at all**, for a run you leave alone: tools that need approval stay hidden, grants still apply, the review's findings are recorded and none applied, and the run does not stop to ask about sources it could not read. It is refused with `--attended`.
 
