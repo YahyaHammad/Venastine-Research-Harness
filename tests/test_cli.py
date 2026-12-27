@@ -3505,6 +3505,30 @@ class TestTheLaunchProviderCheck:
 
         assert "[warning]" not in capsys.readouterr().out
 
+    @pytest.mark.parametrize("argv", [
+        ["--resume"],
+        ["--init", "--project-config"],
+        ["--project-config"],
+    ])
+    def test_the_other_no_model_commands_do_not_open_the_store(
+            self, startup, mocker, argv):
+        """#425: these three exit without a model call, so they must not
+        unlock the provider store or print provider warnings."""
+        import credentials
+        import main
+
+        prepare = mocker.patch.object(credentials, "prepare_store",
+                                      return_value=[])
+        issues = mocker.patch.object(credentials, "provider_startup_issues",
+                                     return_value=[])
+        mocker.patch.object(main, "run_resume_list", return_value=0)
+        mocker.patch.object(main, "run_init_command", return_value=0)
+
+        main.main(argv)
+
+        prepare.assert_not_called()
+        issues.assert_not_called()
+
     def test_a_healthy_install_is_silent(self, startup, capsys):
         """Silence is the healthy case's whole UX: /model does not
         announce anything on success either."""
