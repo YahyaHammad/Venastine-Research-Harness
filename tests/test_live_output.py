@@ -1076,6 +1076,38 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
         # still be equal.
         "a list item past the hold limit": (
             "- " + ("filler word here " * 80) + "and the end of it.\n"),
+        # Issue #427. Two renderable blocks with no blank line between
+        # them split to [CodeBlock, "\n", CodeBlock]; the lone "\n" is
+        # structural and must draw nothing, not a blank row. A blank line
+        # between them ("\n\n") is one real row and must stay.
+        "adjacent fenced blocks": (
+            "```py\n"
+            "x = 1\n"
+            "```\n"
+            "```py\n"
+            "y = 2\n"
+            "```\n"),
+        "a table directly before a fence": (
+            "| Name | Value |\n"
+            "|---|---|\n"
+            "| x | 1 |\n"
+            "```py\n"
+            "y = 2\n"
+            "```\n"),
+        "a fence directly before a table": (
+            "```py\n"
+            "y = 2\n"
+            "```\n"
+            "| Name | Value |\n"
+            "|---|---|\n"
+            "| x | 1 |\n"),
+        "fenced blocks with a blank line between": (
+            "```py\n"
+            "x = 1\n"
+            "```\n\n"
+            "```py\n"
+            "y = 2\n"
+            "```\n"),
     }
 
     @staticmethod

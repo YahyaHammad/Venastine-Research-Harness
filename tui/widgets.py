@@ -3249,6 +3249,14 @@ class Transcript(RichLog):
             if isinstance(block, markdown.TableBlock):
                 self._render_table(block)
                 continue
+            # Issue #427. A lone "\n" between two renderable blocks is
+            # only the structural newline that ended the first one: the
+            # trimming below would reduce it to "" and still write a blank
+            # row. "\n\n" is different -- it trims to one real blank row.
+            if block == "\n" and index and index + 1 < len(blocks) \
+                    and isinstance(blocks[index - 1], tuple) \
+                    and isinstance(blocks[index + 1], tuple):
+                continue
             body = block
             if index and isinstance(blocks[index - 1], tuple) \
                     and body.startswith("\n"):
