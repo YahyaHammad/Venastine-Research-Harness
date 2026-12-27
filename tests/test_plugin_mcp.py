@@ -1149,6 +1149,8 @@ if mode == "echo":
     sys.stdout.write(json.dumps({"echo": line.strip()}) + "\n")
 elif mode == "long":
     sys.stdout.write("x" * 3000)
+elif mode == "word":
+    sys.stdout.write("w " * 96 + "split-by-the-cut\n")
 elif mode == "junk":
     for i in range(int(sys.argv[2])):
         sys.stdout.write(f"junk {i}\n")
@@ -1188,6 +1190,11 @@ class TestTheRelay:
         assert json.loads(done.stdout) == {"after": True}
         assert done.stderr.count(b"dropped a line that is not JSON-RPC") == 3
         assert b"dropped 5 lines in all" in done.stderr
+
+    def test_a_dropped_line_is_quoted_to_the_end_of_a_word(self, tmp_path):
+        done = relayed(tmp_path, "word")
+        assert b"w w w [...]" in done.stderr
+        assert b"split" not in done.stderr
 
     def test_too_many_of_them_stop_the_server(self, tmp_path):
         done = relayed(tmp_path, "junk", "50")

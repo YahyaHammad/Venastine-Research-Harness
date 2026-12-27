@@ -83,6 +83,9 @@ PROTOCOL = 1
 #: than reaching the model cut short: a truncated JSON object is not one.
 MAX_RESULT_BYTES = 1_000_000
 MAX_ERROR_CHARS = 2000
+# What a failed call's error may be here. The harness cuts it to 2,000
+# characters after its output policy has read it, which this file cannot run.
+MAX_FAILURE_CHARS = 100_000
 MAX_TRACE_LINES = 12
 
 
@@ -145,7 +148,7 @@ def _failure(call_id, exc) -> dict:
     trace = traceback.format_exception(type(exc), exc, exc.__traceback__)
     lines = "".join(trace).rstrip().splitlines()[-MAX_TRACE_LINES:]
     return {"type": "result", "id": call_id, "ok": False,
-            "error": f"{type(exc).__name__}: {exc}"[:MAX_ERROR_CHARS],
+            "error": f"{type(exc).__name__}: {exc}"[:MAX_FAILURE_CHARS],
             "trace": lines}
 
 
@@ -178,7 +181,7 @@ def _call(request, modules, init):
     except (TypeError, ValueError) as exc:
         return json.dumps({"type": "result", "id": call_id, "ok": False,
                            "error": f"the tool returned something JSON "
-                                    f"cannot hold: {exc}"[:MAX_ERROR_CHARS]})
+                                    f"cannot hold: {exc}"[:MAX_FAILURE_CHARS]})
     if len(text.encode("utf-8")) > MAX_RESULT_BYTES:
         return json.dumps({"type": "result", "id": call_id, "ok": False,
                            "error": f"the result is {len(text):,} characters "

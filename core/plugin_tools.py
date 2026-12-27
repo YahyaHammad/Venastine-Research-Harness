@@ -62,6 +62,7 @@ from core import (
     plugin_store,
 )
 from core.plugin_format import PluginFormatError
+from safety.policy_enforcement import redact_output_text
 from security import permissions, sandbox
 from tools.base import BUDGET_IO, GRANT_ANYWHERE, GRANT_NEVER, ToolSpec
 
@@ -89,6 +90,9 @@ IDLE_EXIT_S = 1800
 #: envelope. A longer one is a runner not speaking the protocol.
 MAX_REPLY_BYTES = 1_100_000
 MAX_STDERR_CHARS = 4000
+#: How much of a tool's own error text a result keeps. The runner sends far
+#: more, so the output policy reads the text before this cuts it.
+MAX_ERROR_CHARS = 2000
 #: A dependency build: pip resolving and unpacking a full lock.
 BUILD_TIMEOUT_S = 900
 
@@ -652,11 +656,14 @@ class Runner:
     def _read_stderr(self) -> None:
         stream = self.proc.stderr
         for line in iter(lambda: stream.readline(4096), b""):
-            self._stderr.append(line.decode("utf-8", "replace").rstrip())
+            self._stderr.append(line)
 
     def stderr_tail(self) -> str:
-        text = "\n".join(self._stderr)
-        return text[-MAX_STDERR_CHARS:]
+        """The end of what it printed. The output policy reads it whole,
+        long lines rejoined, before it is cut: the policy matches only text
+        it can see whole."""
+        text = b"".join(self._stderr).decode("utf-8", "replace")
+        return redact_output_text(text)[-MAX_STDERR_CHARS:]
 
     def _send(self, message: dict) -> None:
         try:
@@ -979,8 +986,9 @@ def run_tool(plugin_name: str, tool: str, params: dict, *,
     if reply.get("ok"):
         result = reply.get("result")
         return result if isinstance(result, dict) else {"result": result}
+    reason = redact_output_text(str(reply.get("error", "no reason given")))
     error = {"error": f"{record.id}'s tool {tool} failed: "
-                      f"{reply.get('error', 'no reason given')}"}
+                      f"{reason[:MAX_ERROR_CHARS]}"}
     if reply.get("trace"):
         error["trace"] = reply["trace"]
     return error

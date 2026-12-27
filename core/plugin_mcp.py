@@ -55,6 +55,7 @@ from core import (
 from core.plugin_format import PluginFormatError
 from mcp_client.client import MCPClient
 from mcp_client.config import ServerConfig
+from safety.policy_enforcement import redact_output_text
 from security import sandbox
 
 logger = logging.getLogger(__name__)
@@ -325,7 +326,8 @@ class Server:
             self.errlog.seek(0, os.SEEK_END)
         except (OSError, ValueError):
             return ""
-        return text[-MAX_STDERR_CHARS:]
+        # Before the cut: the policy matches only text it can see whole.
+        return redact_output_text(text)[-MAX_STDERR_CHARS:]
 
     def stderr_note(self) -> str:
         tail = self.stderr_tail().strip().splitlines()[-5:]

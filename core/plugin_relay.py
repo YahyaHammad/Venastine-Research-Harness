@@ -79,6 +79,16 @@ def _message(line: bytes) -> bool:
     return isinstance(value, (dict, list))
 
 
+def _start(line: bytes, most: int = 200) -> bytes:
+    """The start of `line`, ending between words: the harness's output
+    policy reads what is quoted, and matches only text it can see whole."""
+    line = line.rstrip()
+    if len(line) <= most:
+        return line
+    words = line[:most + 1].rsplit(None, 1)
+    return (words[0] if len(words) > 1 else b"") + b" [...]"
+
+
 def _stop(child, code: int) -> int:
     try:
         child.kill()
@@ -114,7 +124,7 @@ def relay(max_line: int, max_dropped: int, argv: list) -> int:
                 continue
             dropped += 1
             if dropped <= SHOWN:
-                _say(f"dropped a line that is not JSON-RPC: {line[:200]!r}")
+                _say(f"dropped a line that is not JSON-RPC: {_start(line)!r}")
             if dropped >= max_dropped:
                 _say(f"dropped {dropped} lines that are not JSON-RPC, so the "
                      f"server was stopped")

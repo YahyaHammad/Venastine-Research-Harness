@@ -599,6 +599,61 @@ class TestKeys:
             ("plugin key words api_key", "Your key for the test.")]
 
 
+#: Fails with the key across the 2,000th character of its error, and prints it
+#: across the 4,096 a line is read in and the 4,000 the harness keeps.
+SPILLS = """import sys
+
+
+def run(params, context):
+    key = context.credentials["api_key"]
+    if params.get("print"):
+        sys.stderr.write("a" * 4085 + key + "b" * 3990 + "\\n")
+        sys.stderr.flush()
+        import os
+        os._exit(3)
+    raise RuntimeError("x" * (2000 - 45 - len("RuntimeError: ")) + "y" * 35
+                       + key + "z" * 50)
+"""
+
+
+def pieces(text: str) -> list:
+    """Every run of six characters of the key that `text` holds."""
+    return [KEY[i:i + 6] for i in range(len(KEY) - 5) if KEY[i:i + 6] in text]
+
+
+class TestCleanedBeforeItIsCut:
+    """The output policy matches only text it can see whole, so it reads
+    what a plugin printed or failed with before that is cut."""
+
+    @pytest.fixture
+    def spills(self, tools_env, tmp_path, store):
+        install(tmp_path, tool_files(workspace="none", code=SPILLS,
+                                     reaches=contacts("probe", more=KEYED)))
+        run("access words network on")
+        run("key words api_key", typed=[MASTER, KEY])
+
+    def test_a_failed_calls_error(self, spills):
+        error = call({})["error"]
+        assert "RuntimeError: xxx" in error and "[REDACTED" in error
+        assert len(error) < plugin_tools.MAX_ERROR_CHARS + 100
+        assert not pieces(error)
+
+    def test_what_a_runner_that_died_had_printed(self, spills):
+        error = call({"print": True})["error"]
+        assert "the runner exited" in error and "bbb" in error
+        assert not pieces(error)
+
+    def test_what_a_server_had_printed(self, tmp_path, keyed):
+        run("key words api_key", typed=[MASTER, KEY])
+        log = tmp_path / "log"
+        log.write_text("a" * 9000 + KEY + "b" * 3990, encoding="utf-8")
+        server = object.__new__(plugin_mcp.Server)
+        with open(log, "r+", encoding="utf-8") as server.errlog:
+            tail = server.stderr_tail()
+        assert len(tail) == plugin_mcp.MAX_STDERR_CHARS
+        assert not pieces(tail)
+
+
 class TestBothShellsAsk:
     """`/plugin key` through each shell's own handler, so neither lends it a
     prompt that shows what is typed or that never answers."""

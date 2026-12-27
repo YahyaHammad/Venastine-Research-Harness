@@ -50,6 +50,8 @@ would have published pages that were written before plugins existed.
   comes from now name plugins, and each links to `docs/PLUGINS.md`.
 - **`docs/PRIVACY.md` lists plugins:** their folder, their keys, what an install fetches and from where, and how to
   delete one. It said that nothing else leaves the machine.
+- **What a plugin prints or fails with goes through the output policy before it is cut,** as the shell's output does since
+  0.3.83. The runner now sends the whole error, up to 100,000 characters, and the harness keeps 2,000 of it.
 - **The examples of `min_harness` say 0.4.** They named 0.3.14, which has no plugins.
 
 **Rejected:**

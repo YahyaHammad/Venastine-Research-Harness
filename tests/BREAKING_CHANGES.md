@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## Plugins, brought up to 0.3.84 (`docs/devlog/YahyaHammad/plugin-contacts.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A plugin's error or its printed output is cut before the output policy reads it** | `test_a_failed_calls_error`, `test_what_a_runner_that_died_had_printed`, `test_what_a_server_had_printed`, `test_a_dropped_line_is_quoted_to_the_end_of_a_word` | Clean the whole text, then cut it, as `security/sandbox.py`'s `_bounded` does for the shell |
+| **16984 tests** | `test_the_documented_count_is_the_real_one` | `main`'s 15630, the plugin branch's 1350, three more in `test_plugin_contacts.py` and one in `test_plugin_mcp.py` |
+
 ## The wiki's source, and two contributor fixes (`docs/devlog/YahyaHammad/wiki-and-fixes-442-443.md`)
 
 | Change | Test | Fix |
