@@ -63,6 +63,12 @@ other name.
 | **`generate` writes its `Wrote` line when it wrote nothing** | `test_only_directories_created_omits_the_wrote_line` | Leave the line out, so the receipt starts at `Created:` (#419) |
 | **15487 tests** | `test_the_documented_count_is_the_real_one` | Nine more in `test_confidence_scoring.py`, two in `test_wanted_sources.py` and one in `test_project_init.py`, after the three #430 added to `test_meters.py` |
 
+## Five test workers on GitHub (`docs/devlog/YahyaHammad/five-workers.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The classifier tests' server stops waiting for its request threads when it closes** | `test_no_answer_in_time_asks` | Keep `daemon_threads = False` and the `closing` event. A late answer fails after the test is over, and its traceback lands in another test's stderr |
+
 ## Checks on pull requests and `main` only (`docs/devlog/YahyaHammad/checks-once.md`)
 
 | Change | Test | Fix |
@@ -7280,6 +7286,11 @@ the only reason it lands now is that the review happened now.
 | **`study.save_part` for an action that takes long, `save_state` for one that does not** | `test_a_packet_made_meanwhile_is_kept`, `test_a_packet_made_while_it_grades_is_kept` | Batch 376 (ME20). `run` saves its `cells` and `judge` its `judged` over the record as it is then. Saving all of the record they began with drops a packet made in the meantime, and its key is nowhere else |
 | **`pass_prompt` takes `context`** | `test_it_has_no_tools_and_is_told_of_none` | Batch 376 (ME19). `stream_deep_research_mode` passes one on only when it was given one, so a stand-in for `pass_prompt` sees the arguments it always did |
 | **15080 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 166 batch 376 adds, in `test_study_judge.py`, `test_study.py`, `test_change_ledger.py` and `test_cli.py` |
+| **`start_subagent`'s `run` may return a `SubagentAnswer`** | `TestAChildThatDidNotFinishSaysSo` in `test_background_subagents.py` | The audit before 0.4.0. A plain string is still a finished answer. A stand-in response with a `stop_reason` other than `complete` puts `stopped_early` in the spawn's result, so a test comparing the whole result sees one more key |
+| **A summary is asked for at no more than half of `max_tokens`** | `TestASummaryTheOutputCeilingEnded` in `test_compaction.py` | The same. A test that sets a small `MAX_TOKENS` sees a smaller target. A stand-in compactor whose `stop_reason` is `max_tokens` is asked again, or its text is stored with `CUT_SUMMARY_NOTICE` |
+| **An Anthropic refusal that says a block is "bound to a different conversation" is sent once more** | `tests/test_edited_history.py` | The same. A mocked client that raises those words sees a second request, with `block_binding` and an `anthropic-beta` header |
+| **Pass 6b's prompt shows `support`** | `test_the_recheck_shows_every_source_field_the_first_grounding_does`, `test_the_pass_prompt_is_byte_identical` | The same, on the owner's exception (`docs/changes/recheck-support-example.jsonl`). A field added to Pass 3a's example source goes in 6b's too |
+| **15561 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 65 these five fixes add |
 
 ---
 

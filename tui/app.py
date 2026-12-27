@@ -787,9 +787,11 @@ def _panel_outcome(row) -> tuple[str, str]:
             and row.kind == shell_sessions.KIND_SUBAGENT:
         # ROADMAP_v3 §100. A background subagent that returned answered;
         # one whose run raised failed, and `1` is not a code anyone looks
-        # up -- it is `_run_subagent`'s word for "raised".
-        return (("done", "") if row.return_code == 0
-                else ("failed", "error"))
+        # up -- it is `_run_subagent`'s word for "raised". One that ran out
+        # of steps returned too, and is not done.
+        if row.return_code != 0:
+            return "failed", "error"
+        return ("failed", "unfinished") if row.stopped_early else ("done", "")
     if row.state == shell_sessions.EXITED:
         if row.return_code is None:
             return "failed", "exited"

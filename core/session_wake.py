@@ -156,7 +156,12 @@ def _what_happened(event: WakeEvent) -> str:
         # §100. A child that returned has ANSWERED; one whose run raised
         # has failed, and its output is the error (`_run_subagent`). An
         # exit code is a process's word and would read as one here.
-        return "answered" if event.return_code == 0 else "failed"
+        if event.return_code != 0:
+            return "failed"
+        # A child that ran out of steps returned its last message, and the
+        # agent that spawned it would build on it as on an answer.
+        return ("stopped before it finished" if event.stopped_early
+                else "answered")
     if event.shape == SHAPE_MATCHED:
         noun = "line" if event.match_count == 1 else "lines"
         return f"matched {event.match_count} {noun} and is still running"
@@ -244,9 +249,12 @@ def _subagent_block(event: WakeEvent, clean: dict, cut: bool) -> str:
     block = [f"Subagent {event.session_id} (`{event.agent}`), given "
              f"`{clean['command']}`, {_what_happened(event)} after "
              f"{event.elapsed_s}s."]
+    if event.stopped_early:
+        block.append(event.stopped_early)
     if clean["output_tail"]:
-        label = ("Its answer" if event.shape == EXITED and event.return_code == 0
-                 else "What it returned")
+        answered = (event.shape == EXITED and event.return_code == 0
+                    and not event.stopped_early)
+        label = "Its answer" if answered else "What it returned"
         block.append(label + (" (the start is omitted)" if cut else "") + ":")
         block.append(clean["output_tail"].rstrip("\n"))
     else:
