@@ -75,6 +75,8 @@ file. A list or a table is changed one entry at a time, through the same
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import dataclasses
 import io
 import os
@@ -540,6 +542,12 @@ def _round_trip() -> YAML:
     return yaml
 
 
+#: The draft that `read_text` and `document` answer from, inside
+#: `Draft.reading`, and None everywhere else.
+_reading: contextvars.ContextVar = contextvars.ContextVar(
+    "config_draft", default=None)
+
+
 def read_text() -> tuple[str, str]:
     """`(text, newline)` for the live document.
 
@@ -550,6 +558,9 @@ def read_text() -> tuple[str, str]:
     write that did not put the convention back would rewrite all 845 lines
     of a CRLF checkout to report a one-line change.
     """
+    draft = _reading.get()
+    if draft is not None:
+        return draft.text, draft.newline
     with open(config_schema.CONFIG_PATH, encoding="utf-8",
                  newline="") as handle:
         raw = handle.read()
@@ -580,6 +591,9 @@ def document(fresh: bool = False):
     `fresh=True` skips it entirely, for a caller that is about to write.
     """
     global _document_cache
+    draft = _reading.get()
+    if draft is not None:
+        return draft.tree
     path = config_schema.CONFIG_PATH
     stamp = None
     if not fresh:
@@ -1569,7 +1583,7 @@ def explain(name: str, *,
         lines.extend(_entries(row.in_file))
     lines.extend(_fact_lines(row))
 
-    if row.pending:
+    if row.pending and _reading.get() is None:
         running = shown(row.in_session)
         if name == "default_model" and session_pair is not None:
             running = f"{session_pair[0]} | {session_pair[1]}"
@@ -2182,6 +2196,104 @@ def propose(name: str, value: Any) -> Proposal:
     return Proposal(name=name, before=row.in_file, after=value,
                     text=candidate, newline=newline, lines=changed,
                     base=text, also=also)
+
+
+class Draft:
+    """Several changes to `config.yaml`, checked as they are made and
+    written once (ROADMAP_v4 §178, GI11).
+
+    Inside `reading()`, everything in this module that reads the file reads
+    the draft, so the list, the search, the editors and `propose` show a
+    change that nothing has written. Each `set` goes through `propose`, with
+    the whole document validated, exactly as a single `/config` write does.
+    """
+
+    def __init__(self) -> None:
+        self.base, self.newline = read_text()
+        self.text = under_new_names(self.base)
+        self.tree = _tree_of(self.text)
+        self._start = self.tree
+        #: `{name: value}`, in the order they were made.
+        self.changes: dict = {}
+        self._differences: Optional[list] = []
+
+    @contextlib.contextmanager
+    def reading(self):
+        token = _reading.set(self)
+        try:
+            yield self
+        finally:
+            _reading.reset(token)
+
+    def propose(self, name: str, value: Any) -> Proposal:
+        with self.reading():
+            return propose(name, value)
+
+    def take(self, proposal: Proposal) -> None:
+        """Keep *proposal*, which was made on this draft as it is now."""
+        self.text = proposal.text
+        self.tree = _tree_of(self.text)
+        self.changes.pop(proposal.name, None)
+        self.changes[proposal.name] = proposal.after
+        self._differences = None
+
+    def set(self, name: str, value: Any) -> Proposal:
+        proposal = self.propose(name, value)
+        self.take(proposal)
+        return proposal
+
+    def differences(self) -> list:
+        """`(name, before, after)` for what a write would change, one row for
+        each thing `/config` has a row for. A value set back to what it was
+        is not one."""
+        if self._differences is None:
+            from config_update import leaves
+
+            was, now = leaves(_plain(self._start)), leaves(_plain(self.tree))
+            self._differences = [
+                (name, was.get(name), now.get(name))
+                for name in dict.fromkeys((*was, *now))
+                if was.get(name) != now.get(name)]
+        return self._differences
+
+    def touches(self, name: str) -> bool:
+        """Whether the draft changes *name*: a setting, an entry of one, or a
+        table by one of its entries."""
+        return any(changed == name or changed.startswith(f"{name}.")
+                   or name.startswith(f"{changed}.")
+                   for changed, _before, _after in self.differences())
+
+    def write(self) -> bool:
+        """Write the draft, onto the file as it is NOW (ROADMAP_v3 §119,
+        UC1). False when there is nothing to change.
+
+        An edit saved to the file meanwhile is kept, and the draft's changes
+        are made again on top of it. If it touched one of the same settings,
+        `KeyMoved` and nothing is written.
+        """
+        current = read_text()
+        if current != (self.base, self.newline):
+            fresh = Draft()
+            for name, before, _after in self.differences():
+                now = dict(fresh._leaves()).get(name)
+                if now != before:
+                    raise KeyMoved(name, now)
+            for name, value in self.changes.items():
+                fresh.set(name, value)
+            self.__dict__.update(fresh.__dict__)
+        if not self.differences():
+            return False
+        write(self.text, self.newline, expected=self.base)
+        return True
+
+    def _leaves(self) -> list:
+        from config_update import leaves
+
+        return list(leaves(_plain(self.tree)).items())
+
+
+def _plain(tree) -> dict:
+    return config_schema.parse(_dump(tree))
 
 
 def drop_retired(names) -> None:

@@ -37,6 +37,7 @@ from rich.cells import cell_len
 import config
 import config_edit
 import ssh_targets
+from core import setup
 from core.events import LoopEvent
 from tests.conftest import (
     make_model_response,
@@ -3717,6 +3718,18 @@ def _modal_cases():
         SettingsScreen,
         SettingsSource,
     )
+    from tui.setup_screens import (
+        QUICK_ROUTE,
+        ConnectScreen,
+        FinishScreen,
+        GroupScreen,
+        ModelScreen,
+        NoteScreen,
+        SandboxScreen,
+        StepScreen,
+        UpdateScreen,
+        WelcomeScreen,
+    )
 
     claim = {"id": "c001", "claim": "Water boils at 100C.",
              "confidence_tier": "HIGH"}
@@ -3844,7 +3857,53 @@ def _modal_cases():
               ("confidence_tier_thresholds", ""), ("default_model", ""),
               ("tools.shell", ""), ("sites.domains.new", "domains"),
               ("models.new.context_window", "context_window"))),
+        # ROADMAP_v4 §178: the installer's screens, on a draft of their own.
+        *((f"setup-{name}", make, dialog) for name, make, dialog in (
+            ("step", lambda: StepScreen(_setup_owner(), _SETUP_PLACE),
+             "#setup-dialog"),
+            ("welcome", lambda: WelcomeScreen(_setup_owner()),
+             "#setup-dialog"),
+            ("note", lambda: NoteScreen(_setup_owner(), _SETUP_PLACE),
+             "#setup-dialog"),
+            ("connect", lambda: ConnectScreen(_setup_owner(), _SETUP_PLACE),
+             "#setup-dialog"),
+            ("model", lambda: ModelScreen(_setup_owner(), _SETUP_PLACE),
+             "#setup-dialog"),
+            ("sandbox", lambda: SandboxScreen(_setup_owner(), _SETUP_PLACE),
+             "#setup-dialog"),
+            ("group", lambda: GroupScreen(_setup_owner(), _SETUP_PLACE,
+                                          group="Spending and limits"),
+             "#settings-dialog"),
+            ("finish", lambda: FinishScreen(
+                _setup_owner(QUICK_ROUTE), _SETUP_PLACE), "#setup-dialog"),
+            ("update", lambda: UpdateScreen(_setup_owner(), [
+                setup.New(f"setting_{index}", 1, 2, False, True)
+                for index in range(30)]), "#setup-dialog"))),
     ]
+
+
+_SETUP_PLACE = "Full setup, step 9 of 15"
+
+
+def _setup_owner(route=""):
+    """A run of the installer with more to list than fits a small terminal."""
+    from tui.setup_screens import Host, Setup
+
+    def nothing(*args, **kwargs):
+        return None
+
+    owner = Setup(None, Host(
+        connect=nothing, keys_go="Saved in your encrypted store.",
+        custom=nothing,
+        offers=lambda: [(f"p{index}", f"Provider {index}", "Paste a key")
+                        for index in range(20)],
+        edit=nothing, work=nothing, finish=nothing, confirm=nothing,
+        reset=nothing, say=nothing), provider="OPENAI")
+    owner.route = route
+    for name, value in (("max_steps", 77), ("max_output_tokens", 9000),
+                        ("effort", "low"), ("max_image_bytes", 1000)):
+        owner.draft.set(name, value)
+    return owner
 
 
 def _modal_screen_classes():

@@ -350,6 +350,19 @@ def test_install_puts_the_command_on_path_only_where_it_is_missing(tmp_path, off
     assert capsys.readouterr().out.endswith("\n  venastine --tui\n")
 
 
+def test_a_version_with_the_setup_says_that_the_first_launch_opens_it(tmp_path, offline, monkeypatch, capsys):
+    """ROADMAP_v4 §178. An older ref has none, and its closing lines say nothing of one."""
+    says = "the first launch opens a short setup"
+    install.install("main", tmp_path / "old", tmp_path / "commands")
+    assert says not in capsys.readouterr().out
+    archive = io.BytesIO(source_zip())
+    with zipfile.ZipFile(archive, "a") as opened:
+        opened.writestr(opened.namelist()[0].split("/")[0] + "/core/setup.py", "")
+    monkeypatch.setattr(install, "request", lambda url: io.BytesIO(archive.getvalue()))
+    install.install("main", tmp_path / "new", tmp_path / "other commands")
+    assert says in capsys.readouterr().out
+
+
 def test_another_venastine_earlier_on_path_is_named_and_not_assumed(tmp_path, offline, path_writes, monkeypatch, capsys):
     root, commands, other = tmp_path / "install", tmp_path / "commands", tmp_path / "npm"
     other.mkdir()

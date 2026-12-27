@@ -47,6 +47,7 @@ from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header
 from textual.worker import Worker, WorkerState
 
@@ -1068,7 +1069,8 @@ class VenastineApp(App):
                  launch_refs: "list[str] | None" = None,
                  provider_origin: str | None = None,
                  model_origin: str | None = None,
-                 effort_origin: str | None = None):
+                 effort_origin: str | None = None,
+                 launch_setup: str | None = None):
         super().__init__()
         # ROADMAP_v3 §101. What this launch's command line asked for beyond
         # the pair: the conversation to open (LF2) and the threads to
@@ -1087,6 +1089,10 @@ class VenastineApp(App):
         # exit stop it, because the wait runs on a non-daemon worker thread
         # that would otherwise hold the process open until the code expired.
         self._connect_wait = None
+        # ROADMAP_v4 §178. What the guided installer opens on at mount --
+        # "first", "update", "asked" or None -- and the one that is open.
+        self._launch_setup = launch_setup
+        self.setup = None
         self.provider_name = provider_name
         self.model = model or config.MODEL_NAME
         self._settings = settings or {}
@@ -1658,6 +1664,10 @@ class VenastineApp(App):
             # §101, --ref: the same writer /ref uses, on a worker, because
             # each reference is a summarising model call.
             attach_launch_refs(self, self._launch_refs)
+        if self._launch_setup:
+            # ROADMAP_v4 §178. Over a finished app, so closing it leaves
+            # exactly what a launch without it shows.
+            self.call_after_refresh(_setup_open, self, self._launch_setup)
 
     def _startup_theme(self) -> str:
         """The theme to mount on: the last one selected, unless
@@ -5216,9 +5226,46 @@ class VenastineApp(App):
         redacting formatter like every other record, then delegates: the
         pilot re-raise, the return code and the exit screen are all
         super()'s to keep.
+
+        A failure in the setup gives the app back instead (ROADMAP_v4 §178,
+        GI5).
         """
+        if self._setup_failed(error):
+            return
         logger.critical("Unrecoverable UI error: %s", error, exc_info=error)
         super()._handle_exception(error)
+
+    def _setup_failed(self, error: Exception) -> bool:
+        """Close a setup that raised, and say so. False when the error is
+        somebody else's.
+
+        A screen that failed while it was built raises again as it mounts,
+        and by then the setup is closed: that one is only logged.
+        """
+        from textual._context import active_message_pump
+
+        from tui.setup_screens import GroupScreen, StepScreen
+
+        at = active_message_pump.get(None)
+        late = any(isinstance(node, (StepScreen, GroupScreen))
+                   for node in getattr(at, "ancestors_with_self", ()))
+        if self.setup is None:
+            if late:
+                logger.error("The closed setup failed again", exc_info=error)
+            return late
+        logger.error("The setup failed", exc_info=error)
+        try:
+            # Or it would open, and fail, at every launch.
+            self.setup.finished()
+        except Exception:               # noqa: BLE001 -- the log has both
+            logger.exception("The failed setup could not be closed")
+        self.setup = None
+        while isinstance(self.screen, ModalScreen):
+            self.pop_screen()
+        self._transcript.write_error(
+            f"The setup stopped ({type(error).__name__}), and no setting was "
+            f"changed. /setup opens it again.")
+        return True
 
     def response_channel(self, honour_run_scope: bool = True):
         """This app's one way of being asked anything (§23 AC1).
@@ -8478,18 +8525,22 @@ def _config_pending_lines() -> list:
               f"{config_edit.shown(row.in_file)}" for row in pending)]
 
 
-def _config_edit_row(app: VenastineApp, name: str, add: str = "") -> None:
-    """Open the editor for one setting, and write what comes back."""
+def _config_edit_row(app: VenastineApp, name: str, add: str = "",
+                     draft=None) -> None:
+    """Open the editor for one setting, and write what comes back: to the
+    file, or onto the setup's *draft* (ROADMAP_v4 §178, GI11)."""
     if add:
         # The shape of an entry nobody has written yet.
         name = (f"{name}.new.{add}" if name == "models"
                 else f"{name}.{add}.new")
+    remembered = None if draft else _remembered_for_panel()
     try:
-        row = config_edit.find(name, _remembered_for_panel())
-        lines = config_edit.explain(
-            name, remembered=_remembered_for_panel(),
-            cli_pinned=getattr(app, "_cli_pinned", False),
-            session_pair=(app.provider_name, app.model), typed=False)
+        with draft.reading() if draft else nullcontext():
+            row = config_edit.find(name, remembered)
+            lines = config_edit.explain(
+                name, remembered=remembered,
+                cli_pinned=getattr(app, "_cli_pinned", False),
+                session_pair=(app.provider_name, app.model), typed=False)
     except (ValueError, OSError) as exc:
         _config_say(app, str(exc), error=True)
         return
@@ -8502,7 +8553,8 @@ def _config_edit_row(app: VenastineApp, name: str, add: str = "") -> None:
     def check(name: str, value) -> str:
         """Why *value* cannot be written, or "". Writes nothing."""
         try:
-            config_edit.propose(name, _config_pair(app, row, value))
+            (draft or config_edit).propose(
+                name, _config_pair(app, row, value))
         except (ValueError, OSError) as exc:
             return str(exc)
         return ""
@@ -8511,9 +8563,237 @@ def _config_edit_row(app: VenastineApp, name: str, add: str = "") -> None:
         if answer is None:
             return
         name, value = answer
-        _config_apply(app, name, _config_pair(app, row, value))
+        value = _config_pair(app, row, value)
+        if draft is None:
+            _config_apply(app, name, value)
+        else:
+            _setup_choose(app, draft, name, value)
 
     app.push_screen(SettingEditor(row, lines, check, add), done)
+
+
+# ---- ROADMAP_v4 §178: the guided installer ------------------------------------
+
+def _setup_choose(app: VenastineApp, draft, name: str, value) -> None:
+    """Take one choice onto the draft, after asking where `/config` asks
+    (GI12). Nothing is written."""
+    listing = settings_screen(app)
+
+    def tell(text: str) -> None:
+        if listing is not None:
+            listing.notice(text)
+
+    def take() -> None:
+        draft.take(proposal)
+        if listing is not None:
+            listing.refresh_rows()
+        tell(f"{proposal.name}: {config_edit.shown(proposal.after)}. Written "
+             f"when you finish.")
+
+    try:
+        proposal = draft.propose(name, value)
+    except (ValueError, OSError) as exc:
+        tell(str(exc))
+        return
+    if not proposal.lines:
+        tell(f"{name} is already {config_edit.shown(value)}.")
+        return
+    key = config_edit.authority_key(name)
+    if key is None:
+        take()
+        return
+    if key in config_edit.WARNED_KEYS:
+        take()
+        if proposal.after is True:
+            tell(f"Warning: {name} decides {config_edit.AUTHORITY_EFFECT[key]}")
+        return
+    app.push_screen(_config_question(proposal, "Choose it"),
+                    lambda confirmed: take() if confirmed
+                    else tell("Nothing changed."))
+
+
+def _setup_offers() -> list:
+    """`[(name, label, how)]` for what `/connect` can connect here."""
+    connected = model_connect.connected_providers()
+    rows = []
+    for preset in model_connect.PRESETS.values():
+        if preset.sign_in == "chatgpt" and not _signs_in_here(preset):
+            continue
+        how = ("Continue with ChatGPT" if preset.sign_in == "chatgpt"
+               else "Sign in" if _signs_in_here(preset) else "Paste a key")
+        if preset.provider in connected:
+            how += ". Connected already"
+        rows.append((preset.name, preset.label, how))
+    return rows
+
+
+def _setup_custom(app: VenastineApp) -> None:
+    """An endpoint of the person's own, through `/providers`' form."""
+    def answered(answer) -> None:
+        _provider_answered(app, None, answer)
+        if answer is not None and app.setup is not None:
+            name = model_connect.custom_preset(
+                answer["name"], answer["url"]).provider
+            import credentials
+
+            if name in credentials.load_provider_data():
+                app.setup.connected(name)
+
+    app.push_screen(ProviderFormScreen(validate=_validate_new_provider),
+                    answered)
+
+
+def _setup_work(app: VenastineApp, function, done) -> None:
+    """Run *function* off the UI thread and hand its answer to *done* on it."""
+    def work() -> None:
+        try:
+            answer = function()
+            app.call_from_thread(done, answer)
+        except Exception:               # noqa: BLE001 -- GI5
+            logger.exception("A step of the setup failed")
+
+    app.run_worker(work, thread=True, exit_on_error=False, name="setup")
+
+
+def _setup_confirm(app: VenastineApp, owner, settings: dict, done) -> None:
+    """Ask once about the security settings among *settings*, each with its
+    own sentence (GI12), and hand back the ones that may be taken."""
+    asked = [name for name in settings if config_edit.authority_key(name)]
+    if not asked:
+        done(settings)
+        return
+    body = "\n\n".join(
+        f"{name}: {config_edit.shown(settings[name])}\nThis decides "
+        f"{config_edit.AUTHORITY_EFFECT[config_edit.authority_key(name)]}"
+        for name in asked)
+
+    def decided(confirmed) -> None:
+        done(settings if confirmed else {
+            name: value for name, value in settings.items()
+            if name not in asked})
+
+    app.push_screen(ConfirmScreen(
+        "Bring these security settings too?",
+        f"{body}\n\nWithout them, the rest is still brought over.",
+        "Bring them"), decided)
+
+
+def _setup_reset(app: VenastineApp, owner) -> None:
+    """Start over with the shipped settings, after asking (GI17)."""
+    import config_update
+
+    moved = [row.name for row in config_edit.catalogue()
+             if config_edit.authority_key(row.name) and row.kind != "table"
+             and config_edit.differs_from(config_edit.shipped_values(), row)]
+    body = ("config.yaml goes back to what this version ships with. Your file "
+            "is kept beside it. Keys, chats and settings.json stay as they "
+            "are.\n\n"
+            + (f"These security settings go back too: {', '.join(moved)}."
+               if moved else "None of your security settings changes."))
+
+    def decided(confirmed) -> None:
+        if not confirmed:
+            owner.open()
+            return
+        try:
+            kept = config_update.reset()
+        except (OSError, ValueError, config_edit.ConfigChanged) as exc:
+            app._transcript.write_error(
+                f"config.yaml could not be put back ({exc}). Nothing changed.")
+            owner.open()
+            return
+        owner.finished()
+        app._transcript.write_system(f"Your settings from before are in {kept}.")
+        app.restart_for_config("the shipped settings")
+
+    app.push_screen(ConfirmScreen("Start over with the shipped settings?",
+                                  body, "Start over"), decided)
+
+
+def _setup_finish(app: VenastineApp, owner) -> str:
+    """Write the draft in one go and relaunch into it (GI11), or say why not."""
+    try:
+        wrote = owner.draft.write()
+    except config_edit.KeyMoved as exc:
+        return (f"{exc.name} changed in config.yaml while this was open, so "
+                f"nothing was written. Close this and open /setup again.")
+    except (ValueError, OSError, config_edit.ConfigChanged) as exc:
+        return f"config.yaml could not be written ({exc}). Nothing changed."
+    provider, model = owner.provider, owner.model
+    picked = bool(model) and (provider, model) != (app.provider_name, app.model)
+    if model:
+        _setup_remember(app, provider, model)
+    owner.finished()
+    if wrote or picked:
+        # The choice made here outranks a flag this launch was given.
+        app._cli_pinned = False
+        app.restart_for_config("your setup")
+    else:
+        while isinstance(app.screen, ModalScreen):
+            app.pop_screen()
+        app._transcript.write_system("Set up. Nothing had to change.")
+    return ""
+
+
+def _setup_remember(app: VenastineApp, provider: str, model: str) -> None:
+    """Let the model just chosen win where something else would outrank
+    config.yaml: a pair `/model` remembered, or one settings.json names."""
+    from tui import preferences
+
+    named = (app._settings.get("default_provider"),
+             app._settings.get("default_model"))
+    kept = preferences.load_model()
+    if (kept and (kept["provider"], kept["model"]) != (provider, model)
+            or any(named) and named != (provider, model)):
+        preferences.remember_model(provider, model, *named)
+
+
+def _setup_open(app: VenastineApp, why: str = "asked") -> None:
+    """Open the guided installer over the app (ROADMAP_v4 §178)."""
+    from tui.setup_screens import Host, Setup
+
+    try:
+        connected = model_connect.connected_providers()
+        provider = (app.provider_name if app.provider_name in connected
+                    else min(connected, default=""))
+        model = app.model if provider == app.provider_name else ""
+        owner = Setup(app, Host(
+            connect=lambda name: _cmd_connect(app, name),
+            keys_go=_connect_policy()[2],
+            custom=lambda: _setup_custom(app), offers=_setup_offers,
+            edit=lambda owner, name, add="": _config_edit_row(
+                app, name, add, owner.draft),
+            work=lambda function, done: _setup_work(app, function, done),
+            finish=lambda owner: _setup_finish(app, owner),
+            confirm=lambda owner, settings, done: _setup_confirm(
+                app, owner, settings, done),
+            reset=lambda owner: _setup_reset(app, owner),
+            say=app._transcript.write_system), why, provider, model)
+        app.setup = owner
+        owner.open()
+    except Exception as exc:            # noqa: BLE001 -- GI5
+        app.setup = None
+        logger.exception("The setup could not open")
+        if why == "asked":
+            app._transcript.write_error(
+                f"The setup could not open ({type(exc).__name__}). /connect, "
+                f"/model and /config do the same.")
+
+
+def _cmd_setup(app: VenastineApp, args: str) -> None:
+    """Open the guided installer: Quick setup, or Full setup."""
+    if hosted.is_shared():
+        app._transcript.write_error(
+            "/setup is off in this shared demo, because config.yaml is one "
+            "file that every visitor's session reads. /connect connects a "
+            "model for this session.")
+        return
+    if args.strip():
+        app._transcript.write_error("Usage: /setup")
+        return
+    if app.refuse_if_occupied("open the setup"):
+        return
+    _setup_open(app)
 
 
 def _config_pair(app: VenastineApp, row, value):
@@ -8599,6 +8879,18 @@ def _config_apply(app: VenastineApp, name: str, value) -> None:
         _config_write(app, proposal)
         return
 
+    def _decided(confirmed) -> None:
+        if confirmed:
+            _config_write(app, proposal)
+        else:
+            _config_say(app, "Nothing written.")
+
+    app.push_screen(_config_question(proposal, "Write it"), _decided)
+
+
+def _config_question(proposal, yes: str) -> ConfirmScreen:
+    """The confirmation for one setting that decides what the harness may do."""
+    name, key = proposal.name, config_edit.authority_key(proposal.name)
     # AUTHORITY. The gate is the compensating control for letting a slash
     # command reach these at all (batch 84): what makes it defensible is
     # that the person is told what the key permits, so the body is the
@@ -8621,15 +8913,7 @@ def _config_apply(app: VenastineApp, name: str, value) -> None:
             + (f"{also}\n" if also else "")
             + "No settings file, environment variable or tool call can "
               "change this. Writing it needs you.")
-
-    def _decided(confirmed) -> None:
-        if confirmed:
-            _config_write(app, proposal)
-        else:
-            _config_say(app, "Nothing written.")
-
-    app.push_screen(
-        ConfirmScreen(f"Change {name}?", body, "Write it"), _decided)
+    return ConfirmScreen(f"Change {name}?", body, yes)
 
 
 def _config_write(app: VenastineApp, proposal) -> None:
@@ -9600,6 +9884,8 @@ def _finish_chatgpt(app: "VenastineApp", done) -> None:
             "OpenAI signed you in but did not share the ChatGPT plan, so "
             "nothing will use it. /connect chatgpt again and allow the plan, "
             "or /disconnect chatgpt.")
+    if app.setup is not None and done.plan_usage:
+        app.setup.connected("CHATGPT")
     if done.notice_due:
         def acknowledged(_result) -> None:
             try:
@@ -9723,6 +10009,11 @@ def _finish_connect(app: "VenastineApp", preset, key: str) -> None:
             else "kept in this session only")
     app._transcript.write_system(
         f"Connected {preset.label} as {preset.provider} ({kept}).")
+    if app.setup is not None:
+        # §178: the setup asks for the model next, and writes it at its end.
+        app.setup.connected(preset.provider, preset.default_model or "")
+        app.refresh_status()
+        return
     if preset.default_model:
         _cmd_model(app, f"{preset.provider} {preset.default_model}")
     elif app.provider_name != preset.provider:
@@ -10539,6 +10830,7 @@ def register_builtin_commands() -> None:
         bind("classifier", _cmd_classifier),
         bind("plugin", _cmd_plugin, complete=_plugin_rows),
         bind("config", _cmd_config, complete=_config_rows),
+        bind("setup", _cmd_setup),
         bind("secrets", _cmd_secrets),
         bind("ssh", _cmd_ssh, complete=_ssh_rows),
         bind("claims", _cmd_claims),
@@ -10564,7 +10856,7 @@ def run(provider_name: str, model: str, settings: dict | None = None,
         effort: str | None = None, effort_pinned: bool = False,
         thread_id: UUID | None = None, refs: "list[str] | None" = None,
         provider_origin: str | None = None, model_origin: str | None = None,
-        effort_origin: str | None = None):
+        effort_origin: str | None = None, setup: str | None = None):
     """Entry point used by main.py --tui.
 
     `cli_pinned` says whether --provider/--model named this launch's
@@ -10600,4 +10892,5 @@ def run(provider_name: str, model: str, settings: dict | None = None,
                         launch_refs=refs,
                         provider_origin=provider_origin,
                         model_origin=model_origin,
-                        effort_origin=effort_origin).run()
+                        effort_origin=effort_origin,
+                        launch_setup=setup).run()

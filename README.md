@@ -55,7 +55,7 @@ npm install -g @yahyahammad/venastine   # or the one-line installers under Setup
 cd ~/my-project && venastine --tui      # launch from the folder it may work in
 ```
 
-In the interface, `/connect` signs in to a model provider or takes a key, and `/research <your question>` starts a research run. [ASKING.md](docs/ASKING.md) says what makes a question work well. To try it with nothing installed, use the [hosted demo](#try-it-online).
+The first launch opens a short setup: pick a provider, sign in or paste a key, and choose a model. In the interface, `/connect` adds another provider, and `/research <your question>` starts a research run. [ASKING.md](docs/ASKING.md) says what makes a question work well. To try it with nothing installed, use the [hosted demo](#try-it-online).
 
 If Venastine is useful to you, a star helps others find it.
 
@@ -195,7 +195,8 @@ again adds nothing twice. To leave PATH alone, set
 `VENASTINE_NO_MODIFY_PATH=1` or pass `--no-modify-path`. If another
 `venastine` — an npm install, say — comes first on your PATH, the installer
 names it and prints this command's full path instead.
-Then, from your project directory, run `venastine --tui` and use `/connect`.
+Then, from your project directory, run `venastine --tui`. With no model connected
+yet, it opens [the setup](#the-setup).
 `venastine --venastine-doctor` shows the installed version, commit, interpreter,
 and state paths. Credentials and conversation state follow the same rules
 as the npm installation below.
@@ -250,7 +251,7 @@ Two things differ from a clone, both to make a command you run from anywhere beh
 * **Credentials** are in one encrypted store for your user, `~/.config/venastine/providers.db`, whatever directory you launch from (ROADMAP_v3 §124). A `providers.json` in `~/.config/venastine` is moved into it at the next launch. One in the launch folder is not, because the agent works there: the launch names it and says where to move it (§147).
 * **Conversation state** — `app.db` and the log — lives in `~/.config/venastine/`, so threads and memories follow you between directories instead of each folder getting its own silo. Research reports still land in `./output` beside the work that produced them, and the file-ops workspace stays in the current directory because it is a permission boundary. An existing `./app.db` always wins, so running the command inside a clone uses that clone's data.
 
-**Updating keeps your settings.** `npm update` replaces the package directory wholesale, `config.yaml` with it, so the launcher merges your own values back in before the harness starts and prints what it kept. Settings you never touched pick up the new version's defaults, and keys the new version adds arrive at theirs; a value the new version no longer accepts is dropped on its own and named, rather than costing you the rest. It works for values set with `/config` and for ones you edited in the file by hand, which is the only way to set a list like `ensemble_models`. The one case it cannot help with is an edit made after your last session and never launched before you updated -- npm has already replaced the file by the time anything of ours runs.
+**Updating keeps your settings.** `npm update` replaces the package directory wholesale, `config.yaml` with it, so the launcher merges your own values back in before the harness starts and prints what it kept. Settings you never touched pick up the new version's defaults, and keys the new version adds arrive at theirs; a value the new version no longer accepts is dropped on its own and named, rather than costing you the rest. It works for values set with `/config` and for ones you edited in the file by hand, a list like `ensemble_models` included. The one case it cannot help with is an edit made after your last session and never launched before you updated -- npm has already replaced the file by the time anything of ours runs.
 
 `venastine --venastine-doctor` prints every one of those resolved paths, plus the interpreter and environment it found.
 
@@ -285,8 +286,28 @@ To update, run the same command with `@latest` after the package name.
   `config.yaml` values by the install's directory, so after an update the
   values you set with `/config` or by editing that file are back at the
   shipped defaults. What lives in `~/.config/venastine` (`settings.json`,
-  keys, conversations and memories) is unaffected. If you rely on
-  `config.yaml` edits, install with npm, yarn or bun instead.
+  keys, conversations and memories) is unaffected. `/setup` offers to
+  bring them over from the install before.
+
+### The setup
+
+The first `venastine --tui` with no provider set up opens a guided setup, once. **Quick
+setup** takes a provider, a sign-in or a key, and a model. **Full setup** takes the same and
+then walks through the settings by group, with a check for Docker or Podman; Quick setup's
+last screen leads into it. Esc on any screen closes it, and the app opens as it would have.
+Nothing is written to `config.yaml` until the last screen, which lists every change. A key is
+saved when you give it, in the encrypted store.
+
+- **At any time:** `venastine --setup`, or `/setup` in the interface. It can also start over
+  with the shipped settings after an update, and bring your settings from another install on
+  this computer.
+- **After an update,** it opens only when an everyday or a security setting is new, or has a
+  new default that you were using, and "Keep as is" is the first choice.
+- **It doesn't open by itself** without a terminal, in a hosted copy, in a git checkout, with
+  the line-based CLI, or once you have closed it.
+- **For a script or a Dockerfile,** `venastine --set max_steps=100 --set effort=medium`
+  writes settings and exits, all of them or none. It refuses a setting that decides what may
+  run without asking: `--preset` sets those.
 
 ### From a clone
 
@@ -1150,6 +1171,7 @@ paths are cached and 200 matches offered; narrow the query when a limit is shown
 | `/critic [[PROVIDER] name\|off]` | Route the grounding and critic passes (3a, 3b, 6b) to a different model than the generator, so it is not checking its own output for errors. Remembered across launches; not cleared by `/model`, since being a different model is the point. Bare reports what is in force and where it came from |
 | `/embedder [[PROVIDER] name\|off]` | Choose the embedding model that scores how close each source is to the claim it was cited for. The selection is **probed** — one embedding call checks the provider, the slug and the key, and reports the dimension — and only what worked is remembered. Without one, similarity stays the grounding model's own estimate and every run says so |
 | `/providers` | Add, edit or remove a model provider in a form: its base URL, its key (masked; empty keeps the stored one) and its flags. The next request uses the change, with no restart. See [Three credential stores](#three-credential-stores-deliberately-separate) |
+| `/setup` | Open the guided [setup](#the-setup): Quick setup, Full setup, or the settings of another install on this computer |
 | `/ssh [use NAME]` | Add, edit, delete and switch the SSH backend's saved targets in a form: host, user, port, key file, remote folder, the pinned host key, and the three secrets a target can hold (key passphrase, login password, sudo password), masked and kept in the encrypted secrets store under its master passphrase, which is asked for only when a save or a delete touches one. `use NAME` picks the target SSH commands go to, which the sidebar names while `ssh_commands` is on. The form can fill the address from a `~/.ssh/config` alias, saying what it did not carry, and fetch the host key from the server or copy it from `~/.ssh/known_hosts`, each key shown with its fingerprint and the command that prints the same on the server, for you to confirm. Refused while a turn runs |
 | `/submodel [[PROVIDER] name\|off]` | Run spawned subagents on a different model than the session's, so a cheap child need not run on its parent's expensive model. An agent whose own file names a model or a provider keeps its pin, and the compactor, the pipeline reviewer and `/init`'s initializer keep the session model; the command names what it does not reach. Remembered across launches, never in settings.json, and named in the header while set. Also in the CLI |
 | `/research [--attended\|--unattended] [--review\|--no-review] [--grant[=a,b]] [--scout] <query>\|--resume [run-id]` | Run the pipeline live from the TUI. Leading flags compose in any order before the query; bare `--grant` opens the picker, `--grant=a,b` names them (`--grant-tools=` works as an alias); without flags, `research.*` settings apply. `--scout` stops after Pass 1 on the list of sources the draft could not read. `--resume` comes last and picks a failed, abandoned or scouted run up where it stopped; bare, it opens a picker. `--help` (or `-h`) prints the usage and the [question guide](./docs/ASKING.md) in brief instead of starting a run; `--settings`, `--compare`, `--sweep` and `--models` read stored runs (see [Review research settings and compare runs](#review-research-settings-and-compare-runs)), and `--study <run\|status\|judge\|packet\|grades\|results> <case-file>` runs or grades a [study](./docs/STUDIES.md) |
@@ -1274,6 +1296,8 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 | `--ssh-target NAME` | Send SSH commands to a saved target for this launch only, without remembering it. Refused while `ssh_commands` is off, or with a name that is not saved |
 | `--trust-project` | Grant workspace trust non-interactively for scripts/CI, printing what it trusts as it does so |
 | `--preset NAME` | Write a preset into `config.yaml`'s security and tool keys and run on it -- `hardened`, `permissive` or `default`; later launches keep it. Refused, with nothing changed and nothing started, when `config.yaml` cannot be written |
+| `--setup` | Open the interface with the guided [setup](#the-setup) over it. Needs a terminal |
+| `--set NAME=VALUE` | Write a setting to `config.yaml` and exit. Repeatable: all of them are written, or none when one is refused. Takes what `/config` takes, and refuses the settings `/config` confirms |
 | `--doctor` | Print the resolved launch, security posture, model/effort/window provenance, provider flags, tool permissions and approvals (now vs as shipped), headless-hidden tools, sandbox/backend availability, research services, and credential store state, then exit. Read-only: creates no `app.db` or `logs/`, makes no network calls, asks no prompts, and starts no MCP servers. Accepts read-only launch-preview flags (`--provider`, `--model`, `--effort`, `--mode`, `--attended`/`--unattended`, `--review`/`--no-review`, `--grant`/`--grant-tools`, `--scout`, `--ssh-target`) |
 | `--init` | Generate this project's documentation set and exit. On a pipe there is no consent route, so it reports what it would write and writes nothing |
 | `--software-project` / `--research-project` | With `--init`: choose the document set without asking. At most one of the two |
@@ -1286,10 +1310,11 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 - `--tui` with `--resume` — use `/research --resume` inside the TUI.
 - `--tui` with `--mode research` — use `/research` inside the TUI.
 - `--tui` with a positional query — start the TUI and type.
-- `--tui` with `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh`, `--doctor`, `--init` or `--project-config` — use the slash command the error names, such as `/memories`, `/doctor` or `/init --config`, inside the TUI.
+- `--tui` with `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh`, `--doctor`, `--set`, `--init` or `--project-config` — use the slash command the error names, such as `/memories`, `/doctor` or `/init --config`, inside the TUI.
 - `--doctor` with mutating flags (`--preset`, `--trust-project`) or incompatible standalone commands and session flags (`--thread`, `--ref`, `--resume`, `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh`, `--init`, `--study`, a positional query, etc.) — `--doctor` stays strictly read-only.
 - Any of `--grant`, `--grant-tools`, `--attended`, `--unattended`, `--review`, `--no-review`, `--scout` outside research mode, including under `--tui`.
 - `--attended` with `--unattended`.
+- `--set` with anything else, and `--setup` with anything but `--tui` and `--trust-project`.
 - `--ssh` with `--ssh-target` -- `--ssh` runs by itself.
 - `--ssh-target` naming a target that is not saved, or with a `--preset` (every preset turns the SSH backend off).
 - `--scout` with `--resume` — a resumed run goes on in the mode it was started in.
@@ -1503,7 +1528,7 @@ The encrypted store and a `providers.json` hold the same fields; in the store on
 `TECHNICAL_DEBT.md` items are open, and where the code audits stand. The test suite holds that page
 to the roadmaps and the debt register, so it cannot fall behind them unnoticed.
 
-Run the test suite with `pytest` — 17182 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Seventeen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, three run the pinned Zotero server against a stand-in for Zotero. The last three run a plugin's tool, a plugin's MCP server and the marketplace's checks of a plugin in a real container (`pytest -m integration`).
+Run the test suite with `pytest` — 17307 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Seventeen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, three run the pinned Zotero server against a stand-in for Zotero. The last three run a plugin's tool, a plugin's MCP server and the marketplace's checks of a plugin in a real container (`pytest -m integration`).
 
 ## Documentation
 

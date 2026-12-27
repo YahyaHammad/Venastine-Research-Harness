@@ -41,6 +41,10 @@ Stdin is read through one channel for the whole session, so lines you pipe in go
 | `--provider`, `--model`, `--effort` | Choose the model for this launch |
 | `--study run <case-file>` | Runs a study's cases. See [Studies](Studies) |
 
+## Settings from a script
+
+`venastine --set max_steps=100 --set effort=medium` writes settings to `config.yaml` and exits, all of them or none. It takes what `/config` takes. A setting that decides what may run without asking is refused, because nobody is there to confirm it: use `--preset` for those.
+
 The [README's flag reference](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/README.md#cli-flag-reference) lists every flag, and which combinations are refused.
 
 ## Keys where nobody can type a passphrase

@@ -65,7 +65,7 @@ is recorded as an owner decision in `DEVLOG.md`.
 - **§175. A Claude request asks for its repeated prefix to be cached** - **(DRAFT, short entry: #329)**
 - **§176. A tool call that failed twice, unchanged, is not run a third time** - **(DRAFT, short entry: #330)**
 - **§177. Settings that say what they do, all of them in `/config`** - **(BUILT)** (the owner asked for the `config.yaml` keys to be revised, since some overlap, some control too much at once and some confuse; one word replaces each pair of switches, about twenty misleading names change, shipped facts about models and websites leave the file, every setting has a place in `config.yaml`, and every one can be found and changed in `/config` without knowing its name; old names carry over on update; CV1-CV24)
-- **§178. A guided installer sets the harness up and walks through updates** - **(DRAFT, short entry: no pull request yet)**
+- **§178. A guided installer: Quick setup, Full setup, and what's new after an update** - **(BUILT)** (planned for Vigil, brought forward by the owner because it helps people now; a wizard in the terminal that opens by itself on the first launch, takes a provider and a model in Quick setup or walks every group in Full setup, opens after an update only for everyday or security settings, and never stops a launch; `--set` for scripts; GI1-GI20)
 
 ---
 
@@ -1175,10 +1175,99 @@ The open drafts that add a key need only its three facts.
 
 ---
 
-## §178. A guided installer sets the harness up and walks through updates
+## §178. A guided installer: Quick setup, Full setup, and what's new after an update
 
-**SHORT ENTRY. Being designed, with no branch and no pull request yet.**
+**The owner's request, designed 2026-12-27 and BUILT the day after, on §177.** The owner had settled an installer for Vigil, the always-on version of the harness planned for later, and asked for it here: "it would help users now and doesnt need vigil to be made". Five things were settled then and stand: one wizard in the terminal for install and update; a short route and a full one; a short safety note, acknowledged once; after an update, a choice of keep as is (the default), review what's new, walk through everything, or reset with a backup; and it never blocks a launch. The rest was chosen on 2026-12-27.
 
-The owner's request (2026-12-27): a first launch is guided through the choices that matter, and an
-update shows what changed and offers to keep everything as it is. It uses the settings as §177
-leaves them.
+Designed against 0.3.81 (`8d98609`). `core/setup.py` holds what needs no screen (when it opens, what an update brought, the two checks), `tui/setup_screens.py` the screens and their order, and `config_edit.Draft` the choices that nothing has written yet.
+
+### Decisions (GI1-GI20)
+
+**When it opens**
+
+| # | Decision |
+|---|---|
+| **GI1** | **On the first launch in a terminal with no provider set up**, by itself, once. It can't run at the end of `install.sh`, because `curl \| bash` leaves no keyboard to answer with, and an npm install shouldn't ask questions |
+| **GI2** | **At any time** with `venastine --setup` or `/setup` |
+| **GI3** | **After an update, only when an everyday or a security setting is new, or has a new default that you were using.** Anything else is one line at launch. Someone who already has a provider gets this menu and never the first-run wizard |
+| **GI4** | **It doesn't open by itself** without a terminal, in a shared demo, in a git checkout, for a one-shot command, or once you have closed it |
+| **GI5** | **It never blocks a launch.** Esc on any screen means not now. If the wizard fails, it writes one line to the log and the normal app opens |
+
+**What it asks**
+
+| # | Decision |
+|---|---|
+| **GI6** | **Two routes, Quick setup and Full setup.** The first screen offers both, with one line on what each asks |
+| **GI7** | **Quick setup asks for a provider, a sign-in or key, and a model, and nothing else.** Its last screen lists what is on and off, file and shell tools included, and offers Start and "Continue to Full setup" |
+| **GI8** | **Full setup walks through:** model and sign-in; second models for checking and scoring; preset and tools; the sandbox check; spending and network limits; research; sources; the display. Each can be skipped, and what Quick setup already took is kept |
+| **GI9** | **A screen is a group's everyday settings from §177**, drawn with `/config`'s editors, with a row that shows the group's advanced ones. A new everyday setting appears with no new screen code |
+| **GI10** | **The safety note** says in a few sentences that an agent with file and shell tools can change things on this computer, what the sandbox covers, and that sources can be wrong. It is shown once, and acknowledged with one press. It accepts no terms |
+
+**What it writes**
+
+| # | Decision |
+|---|---|
+| **GI11** | **Nothing until the last screen**, which lists every change. One write, through `config_edit`, and then a relaunch, since settings are read once at start. The exception is a key or a sign-in, which is saved when that step ends |
+| **GI12** | **A security setting shows its own sentence**, as in `/config`, and needs its own confirmation on the screen where it is changed |
+| **GI13** | **A key is typed into the masked box that `/connect` uses, and goes to the encrypted store.** It is never shown, logged, written to `config.yaml` or taken as a command-line option, since options stay in the shell's history. The store is opened on the terminal before the wizard starts, because it may ask for a passphrase |
+| **GI14** | **A key is checked by asking the provider for its list of models, which costs nothing.** Where a provider has no such list, the wizard says that it couldn't check. It makes no call that costs money without asking |
+| **GI15** | **The sandbox check** looks for Docker, then Podman, then WSL on Windows, with a time limit and a way to skip. With none, it says that shell commands stay off and how to change that. It never offers this computer's own shell instead |
+
+**Updates, resets and scripts**
+
+| # | Decision |
+|---|---|
+| **GI16** | **The merge saves what changed as data** beside its text report: keys added, defaults changed under a value you hadn't touched, settings moved, and which of them are security settings. The second isn't worked out today |
+| **GI17** | **Reset covers `config.yaml` only**, never keys, chats or `settings.json`, and keeps a backup. Security settings are listed before it happens |
+| **GI18** | **Bringing settings from another install.** pnpm, and a move from npm to the GitHub installer, start with fresh settings today. The first run offers the settings of an install that `installs.json` lists, moved with §177's table, and shows them before writing |
+| **GI19** | **`venastine --set name=value`**, which can be repeated, for a server or a Dockerfile. It uses `/config`'s typed form and checks, writes all or nothing, and exits. It refuses a security setting and points to `--preset`, so nothing unattended writes one |
+| **GI20** | **The wizard is a list of steps, not a fixed sequence.** A later feature adds its own. Which install steps are finished is saved in the user's folder, so a wizard that was closed half way picks up there |
+
+### Where it runs
+
+`main.py` decides after the store is open and before the TUI opens. The screens lie over the app, so there is no second terminal library and nothing to start when they close. On Start the app returns the same `RestartRequest` that `/config` uses, and `main.py` relaunches into it. `/setup` uses the same path from inside a session, keeps the conversation, and refuses while a turn is running, as `/model` does.
+
+### Measured: how often the update menu would open
+
+Over the last 80 steps between releases, a menu for any added setting, changed default or security setting would have opened on 30. Limited to everyday and security settings, 18. That was the reason for GI3: a menu that opens with nothing worth reading teaches people to press Enter.
+
+### What the owner chose, and what was turned down
+
+- **The narrower update menu (GI3),** over the wider rule that was settled for Vigil, for the count above. A new advanced setting is easier to miss, so the launch line names it.
+- **Quick setup asks for the model only (GI7).** Adding the preset would put a security choice in front of someone who hasn't seen the harness work, and the owner declined a first-run question about file tools in December (§109, LC2). A spend cap would be a third question that most people can't answer yet.
+- **`--set` (GI19),** over nothing, which leaves a server editing the file by hand, and over an answers file, a second format for what `config.yaml` already is.
+- **Settings first, then the installer.** The screens are §177's settings. Built first, they would be made twice.
+
+### Compared with others (read 2026-12-27)
+
+- **OpenClaw's wizard** has a quick route and a manual one, changes nothing on a rerun unless asked, needs explicit options without a terminal, and ends with a health check (https://docs.openclaw.ai/reference/wizard.md).
+- **Hermes** finds options added since your version, offers them after an update, and keeps the five newest copies of its settings file (https://hermesagent.com/docs/user-guide/configuration).
+
+### What it leaves room for
+
+Vigil adds its own steps: the background service, modes, notifications, and the web app with its sign-in. Its rule for which settings the web app may change can use §177's groups. **None of that is built here**, and no step, key or screen names it.
+
+### What §178 deliberately does not change
+
+- **`/connect`, `/model` and `/config`.** The wizard uses them and replaces none.
+- **What ships on or off.** Closing the wizard leaves exactly today's first launch.
+- **`install.sh`, `install.ps1` and the npm package**, apart from one closing line that says the first launch opens the setup.
+- **`AGENT_PROVIDERS_FILE`**, which stays the way to give a server its keys.
+
+### Decided while building
+
+- **Only a `--tui` launch opens it by itself.** `venastine` alone is the line-based CLI, which has no screens. It says that no provider is set up, as before, and `venastine --setup` opens the wizard.
+- **No hosted deployment opens it by itself,** a private copy of the demo included. `/setup` works in a private one and is refused in a shared one.
+- **An endpoint at a plain `http://` address counts as set up without a key,** because that is what a model on this computer is.
+- **Full setup also walks through Files and workspace, Conversations and memory, and Agents,** which GI8 doesn't name. Each has an everyday setting, and a new group with one gets a screen by itself. "Skip the rest" on each goes to the last screen.
+- **Settings from another install are confirmed in one question** that lists each security setting among them with its sentence. Saying no still brings the others.
+- **The model chosen here wins over a remembered `/model` choice** and over the one `settings.json` names. Otherwise Start would open on another model than the one it listed.
+- **What several updates changed is told together** when nobody looked at the menu in between: the oldest value, and the newest.
+
+### Gap register (§178)
+
+- **Windows** needs a run on a real Windows computer before release, the WSL check included. It has been driven on Linux only.
+- **macOS** can't be tried by the owner. CI covers the tests and not the look of it.
+- **A person who uses only the CLI** gets `--setup`, which opens the TUI once.
+- **A provider whose list of models needs no key** would pass a wrong one. The wizard says that it couldn't check for the four that are known (OpenRouter, Hugging Face and ModelScope's two sites), and which providers belong there was not measured against each one.
+- **How long the steps take people** hasn't been measured.

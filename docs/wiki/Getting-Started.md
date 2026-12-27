@@ -24,9 +24,18 @@ The line-based CLI is the default and is not going away. The TUI is a nicer shel
 
 On an npm-family install, the very first launch asks before building the harness's Python environment. That happens once.
 
+## The setup
+
+The first `venastine --tui` opens a guided setup, once:
+
+- **Quick setup** asks for a provider, a sign-in or a key, and a model.
+- **Full setup** asks for the same, checks for Docker or Podman, and then walks through the settings by group. Skip what you like, or press **Skip the rest**. Quick setup's last screen leads into it.
+
+Nothing is written to `config.yaml` until the last screen, which lists every change. A key is saved when you give it. Esc on any screen closes the setup and leaves you in the app. `/setup` or `venastine --setup` opens it again, and [Configuration](Configuration#the-setup-after-an-update) says when an update does.
+
 ## Connect a model
 
-Without a model provider key every model call fails, and both shells say so at launch.
+The setup does this, and so do the commands below. Without a model provider key every model call fails, and both shells say so at launch.
 
 **In the TUI, `/connect` sets it up for you:**
 

@@ -544,6 +544,12 @@ def wsl_available() -> bool:
     return wsl_enabled() and _wsl().distro is not None
 
 
+def wsl_installed() -> str:
+    """The distro a WSL command would run in, whether or not the backend is
+    on, or "". For the guided installer, which says what is there."""
+    return _wsl().distro or ""
+
+
 def wsl_distro() -> str:
     """The distro a WSL argv names, read WITHOUT probing.
 

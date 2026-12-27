@@ -2810,6 +2810,8 @@ _TUI_TAKES = {
     "--effort": "effort",
     "--thread": "thread_id",
     "--ref": "refs",
+    # ROADMAP_v4 §178 (GI2): opens the TUI, with the installer over it.
+    "--setup": "setup",
 }
 #: USED BEFORE THE BRANCH -- read by the startup both shells share.
 _USED_BEFORE = {
@@ -2871,6 +2873,8 @@ _DATA_COMMANDS = {
     "--ssh": (["--ssh", "list"], "use /ssh inside", "ssh"),
     "--doctor": (["--doctor"], "use /doctor inside", "doctor"),
     "--init": (["--init"], "use /init inside", "init"),
+    # ROADMAP_v4 §178 (GI19).
+    "--set": (["--set", "max_steps=9"], "use /config inside", "set"),
     "--project-config": (["--project-config"], "use /init --config inside",
                          None),
 }
@@ -2901,6 +2905,8 @@ def tui_launch(startup, monkeypatch):
                         lambda *a, **k: startup.append("secrets") or 0)
     monkeypatch.setattr(main, "run_ssh_command",
                         lambda *a, **k: startup.append("ssh") or 0)
+    monkeypatch.setattr(main, "run_set_command",
+                        lambda *a, **k: startup.append("set") or 0)
     return handed
 
 

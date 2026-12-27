@@ -114,7 +114,7 @@ To update, run the same command with `@latest` after the package name.
 
 - **yarn means Yarn 1 (classic).** Yarn 2 and later have no global install.
 - **bun and pnpm need the copy flag, on updates too.** By default both hardlink the package's files out of a shared cache or store. The harness protects its own source from tool writes, and a hardlink would give that source a second name in a folder it does not protect. The flag makes them copy, as npm and yarn do.
-- **pnpm does not carry `config.yaml` edits across an update.** It puts every install in a new directory, and the harness keys your saved `config.yaml` values by that directory, so after an update the values you set with `/config` or by editing the file are back at the shipped defaults. What lives in `~/.config/venastine` (`settings.json`, keys, conversations and memories) is unaffected. If you rely on `config.yaml` edits, install with npm, yarn or bun instead.
+- **pnpm does not carry `config.yaml` edits across an update.** It puts every install in a new directory, and the harness keys your saved `config.yaml` values by that directory, so after an update the values you set with `/config` or by editing the file are back at the shipped defaults. What lives in `~/.config/venastine` (`settings.json`, keys, conversations and memories) is unaffected. `/setup` offers to bring them over from the install before. If you would rather not do that at each update, install with npm, yarn or bun instead.
 
 ## From a clone
 
