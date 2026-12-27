@@ -1214,6 +1214,12 @@ because the compaction headroom check (`compaction_min_headroom_tokens`,
 below) measures one read against this number, and an MCP result is a read
 for that purpose.
 
+And on a plugin tool's result (ROADMAP_v4 §166, PN60), for the same reason.
+That one is a JSON object of the plugin's own design, so it is shortened
+inside its fields rather than cut as text: small fields whole, the start of a
+long text, the first items of a long list, and `result_cut` saying what is
+missing (`core/plugin_result.py`).
+
 ### `max_image_bytes`
 
 ROADMAP_v3 §81 (IM7). The largest image file `view_image` will attach:

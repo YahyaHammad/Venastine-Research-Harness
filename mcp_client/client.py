@@ -66,7 +66,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
 
 import config as _harness_config
-from safety.policy_enforcement import TOKEN_CHARS, fragment_end
+from safety.policy_enforcement import cut_text
 from security import program_lookup
 from tools.builtin import _net_common
 
@@ -268,24 +268,7 @@ def _detail(structured) -> str:
     rendered = " ".join(rendered.split())
     if len(rendered) <= MAX_ERROR_DETAIL_CHARS:
         return rendered
-    return _cut(rendered, MAX_ERROR_DETAIL_CHARS - 1).rstrip() + "\u2026"
-
-
-def _cut(text: str, limit: int) -> str:
-    """The first *limit* characters of *text*, less a word the cut split.
-
-    The redactor runs after this, on the dispatch path, and cannot match
-    half a credential. So when the character past the cut is a token
-    character, the token-character run the cut ends inside goes too: the
-    rule A72 made for a shell session's dropped middle. A cut that fell
-    between two words drops nothing more.
-    """
-    if len(text) <= limit:
-        return text
-    kept = text[:limit]
-    if text[limit] in TOKEN_CHARS:
-        kept = kept[:fragment_end(kept)]
-    return kept
+    return cut_text(rendered, MAX_ERROR_DETAIL_CHARS - 1).rstrip() + "\u2026"
 
 
 def _json_chars(structured) -> Optional[int]:
@@ -381,7 +364,7 @@ def _normalize(result, tool_name: str = "") -> dict:
         dropped.append(kind)
 
     full = "\n".join(kept)
-    text = _cut(full, bound)
+    text = cut_text(full, bound)
     sent, shown = len(full), len(text)
     if dropped:
         # APPENDED, NOT SUBSTITUTED (A32). Non-text blocks (images,
@@ -484,7 +467,7 @@ def _bounded_error(text: str) -> str:
     bound = int(_harness_config.MAX_READ_CHARS)
     if len(text) <= bound:
         return text
-    return (_cut(text, bound) + f" [MCP error cut: it had {len(text):,} "
+    return (cut_text(text, bound) + f" [MCP error cut: it had {len(text):,} "
             f"characters, and the first {bound:,} are shown, max_read_chars]")
 
 
