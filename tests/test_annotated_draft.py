@@ -129,7 +129,7 @@ class TestPlacement:
         assert out.index("# Section 2") < out.index("`c001 HIGH`")
         assert out.index("Step one runs first") < out.index("`c001 HIGH`")
 
-        def test_one_fragment_that_places_is_enough(self):
+    def test_one_fragment_that_places_is_enough(self):
         draft = "The museum keeps the original wooden frame inside it."
         span = "keeps the original wooden frame ... nowhere in the draft"
         out = _body(render(_run(draft, [_claim("c001", span)])))
