@@ -148,25 +148,25 @@ class Link:
             while data:
                 data = data[self._writer.write(data):]
 
-    def _exactly(self, size: int) -> bytes:
-        parts = []
-        while size:
-            part = self._reader.read(size)
+    def _exactly(self, size: int):
+        """`size` bytes, or None when the other end is gone first."""
+        found = bytearray()
+        while len(found) < size:
+            part = self._reader.read(size - len(found))
             if not part:
-                return b""
-            parts.append(part)
-            size -= len(part)
-        return b"".join(parts)
+                return None
+            found += part
+        return bytes(found)
 
     def frames(self):
         """(kind, number, body) until the other end is gone."""
         while True:
             head = self._exactly(HEAD.size)
-            if not head:
+            if head is None:
                 return
             kind, number, size = HEAD.unpack(head)
-            body = self._exactly(size) if size else b""
-            if len(body) != size:
+            body = self._exactly(size)
+            if body is None:
                 return
             yield kind, number, body
 
@@ -488,7 +488,7 @@ def _first_line(link: Link) -> dict:
     line = bytearray()
     while not line.endswith(b"\n"):
         byte = link._exactly(1)
-        if not byte:
+        if byte is None:
             raise OSError("the harness closed the pipe before it began")
         line += byte
     return json.loads(line)

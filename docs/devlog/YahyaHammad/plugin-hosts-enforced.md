@@ -42,7 +42,7 @@ has the decisions in full, PN61 to PN66. The owner settled the first five from a
 - **Closing quiet connections.** A watched job can say nothing for hours. There can be 64 at once instead.
 
 **Measured** on Docker 29.10: the first call of a tool that contacts something takes 0.3 s longer, once a session. A
-round trip gains 0.3 ms, and one connection carries 360 MB/s.
+round trip gains 0.4 ms, and one connection carries about 300 MB/s.
 
 **Tried by a plugin, in a container and as a process on Linux:** another address, a cloud metadata address, a service on
 the same machine, IPv6, UDP, ping, a name it did not declare, and an allowed address asked for another site. Each was
