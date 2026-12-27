@@ -152,6 +152,21 @@ AUTHORITY_EFFECT = {
         "whether the agent can choose your native shell, with your files and "
         "network. This also activates any enabled host fallback, automatic "
         "approval and environment inheritance settings."),
+    # ROADMAP_v4 §166 (PN10, PN11, PN25).
+    "plugins_enabled": (
+        "whether the plugins you installed load. Their skills and agents "
+        "become part of the model's instructions in every project you have "
+        "not turned them off in."),
+    "plugin_marketplace": (
+        "which GitHub repository /plugin install fetches plugins from, and "
+        "calls reviewed in its trust modal. What a plugin from there says "
+        "becomes part of the model's instructions once you install it."),
+    "plugin_tool_isolation": (
+        "where a plugin's tools and MCP servers run: in a container of their "
+        "own, or as a "
+        "process on this computer. As a process, only Linux can hold them "
+        "to the access you granted; elsewhere they can read, write and send "
+        "anything you can."),
     "allow_insecure_sandbox_fallback": (
         "whether omitted backend requests can run on your machine when no "
         "container runtime answers. Requires allow_host_backend."),

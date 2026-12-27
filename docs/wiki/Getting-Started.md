@@ -106,6 +106,7 @@ These are the TUI's. The CLI has most of them (`/connect`, `/disconnect`, `/prov
 | `/providers` | Edits, adds or deletes a provider entry in a form |
 | `/agent [name\|default]` | Runs the next turns as an agent, such as `plan` or `build`. **Shift+Tab** cycles through a few |
 | `/skill [name]` | Pins a skill's instructions into every following turn |
+| `/plugin` | Lists, installs and manages [plugins](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md) |
 | `/threads`, `/resume`, `/new` | Lists, reopens or starts conversations |
 | `/memories`, `/forget` | Lists or deletes durable memories |
 | `/research <query>` | Runs the research pipeline; `--scout` stops after the first draft on the sources it could not read, `--resume` picks up a run that stopped, and `--help` prints the question guide |
@@ -124,5 +125,6 @@ These are the TUI's. The CLI has most of them (`/connect`, `/disconnect`, `/prov
 - [Research Runs](Research-Runs): what the pipeline does with your question, and how to read its report.
 - [Writing Agents and Skills](Writing-Agents-and-Skills): add your own agents and skills.
 - [MCP Servers](MCP-Servers): connect third-party tools.
+- [Plugins](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md): install skills, agents and tools other people wrote, or share yours.
 
 *Checked against release {release} (commit `{commit}`). The README's [Running it](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/README.md#running-it) section is the reference.*

@@ -81,8 +81,9 @@ Name an entry by its path when you refer to it, such as `docs/devlog/YahyaHammad
 batch number.
 
 A comment from `github-actions` tells you when an entry looks missing, sits in another folder or looks too thin. It never
-blocks a merge, it can be wrong, and it updates when you push. Dependabot is the one exemption, because it decides
-nothing and cannot write an entry.
+blocks a merge, it can be wrong, and it updates when you push. Two kinds of pull request need no entry: Dependabot's,
+because it decides nothing and cannot write one, and one that changes only a plugin, because it does not change the
+harness. A plugin can keep a record of its own, in a `DEVLOG.md` in its folder (`docs/PLUGINS.md`).
 
 ## Changing what a research run sends, or how it scores
 

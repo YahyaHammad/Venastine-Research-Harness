@@ -61,7 +61,7 @@ For a metered connection, `config.yaml` can cap what the harness sends and recei
 | `network_limit_mcp_mb` | MCP servers reached over HTTP or SSE |
 | `network_window_hours` | The window, 24 hours as shipped |
 
-Each ceiling is in decimal megabytes and covers both directions. Each meter is turned on by its own ceiling, so a local Ollama or a local MCP server need cost nothing. A call that would pass its ceiling is refused with a reason that says when room returns; one already running is never cut off, so a meter can end up over by one response. Shell commands, local `stdio` MCP servers, sign-in traffic and connection overhead are not counted, and `web_search`'s figure is an estimate. `/network` shows each meter, what it has used and when room returns, and the TUI's sidebar shows them while any is on.
+Each ceiling is in decimal megabytes and covers both directions. Each meter is turned on by its own ceiling, so a local Ollama or a local MCP server need cost nothing. A call that would pass its ceiling is refused with a reason that says when room returns; one already running is never cut off, so a meter can end up over by one response. Shell commands, local `stdio` MCP servers, plugins, sign-in traffic and connection overhead are not counted, and `web_search`'s figure is an estimate. `/network` shows each meter, what it has used and when room returns, and the TUI's sidebar shows them while any is on.
 
 ## Ceilings that are always on
 

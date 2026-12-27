@@ -34,7 +34,7 @@ Stdin is read through one channel for the whole session, so lines you pipe in go
 |---|---|
 | `--mode research "query"` | Runs the ten-pass pipeline on the query |
 | `--unattended` | Asks nothing for the whole run: gated tools stay hidden, review findings are recorded but not applied, and the questions about sources it couldn't read are skipped |
-| `--grant-tools a,b` | Lets the run use the named tools without asking. Only tools with no per-call check can be granted, which in practice means MCP tools. `spawn_subagent`, `remember` and `write_project_doc` never can |
+| `--grant-tools a,b` | Lets the run use the named tools without asking. Only tools with no per-call check can be granted, which in practice means MCP tools and plugins' tools that are not marked hazardous. `spawn_subagent`, `remember` and `write_project_doc` never can |
 | `--scout` | Stops after Pass 1, listing the sources the draft couldn't read and the folder to put them in. `--resume` carries on once you've added them |
 | `--resume [id]` | Picks up a stopped or scouted run without redoing finished passes. With no id, it lists the runs it can resume |
 | `--trust-project` | Trusts this project's `.venastine/` and `AGENTS.md`, printing what it trusts |

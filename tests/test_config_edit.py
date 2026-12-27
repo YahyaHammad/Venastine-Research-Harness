@@ -347,7 +347,9 @@ class TestTheRoundTripIsLossless:
         # since batch 370: `read_whole_sources` (§116, QA3). 209 since batch
         # 372: `read_pages_together` (§106, SO8). 210 since batch 374:
         # `recheck_conclusions` (§111, DG11).
-        assert touched == 211, f"{touched} settable scalars, expected 211"
+        # 214 with ROADMAP_v4 §166's `plugins_enabled`, `plugin_marketplace`
+        # and `plugin_tool_isolation` (PN10, PN11, PN25).
+        assert touched == 214, f"{touched} settable scalars, expected 214"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -1464,10 +1466,17 @@ class TestWhatAPersonReadsNamesConfigYaml:
                         and id(node) not in docstrings):
                     yield rel, node.lineno, node.value
 
+    # Exact path-table entries (not reader-facing prose) that legitimately
+    # name the repository file `config.py`.
+    _PATH_ENTRIES = frozenset({
+        ("scripts/plugin_ci.py", "config.py"),
+    })
+
     def test_no_message_sends_a_reader_to_config_py(self):
         named = [f"{rel}:{line}: {text[:70]!r}"
                  for rel, line, text in self._literals()
-                 if re.search(r"\bconfig\.py\b", text)]
+                 if re.search(r"\bconfig\.py\b", text)
+                 and (rel, text) not in self._PATH_ENTRIES]
         assert not named, (
             "these strings name config.py, which is the loader and not a "
             "file to edit -- name config.yaml:\n  " + "\n  ".join(named))

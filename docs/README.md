@@ -15,6 +15,8 @@ link elsewhere to a file here still works. Only the tests and
 - **[ASKING.md](ASKING.md)**: how to ask it a research question, with a
   worked example, and choosing a model, effort and context window.
 - **[STUDIES.md](STUDIES.md)**: running a study on your own questions.
+- **[PLUGINS.md](PLUGINS.md)**: installing a plugin and what it may touch, and
+  writing one of your own.
 - **[ZOTERO.md](ZOTERO.md)**: letting the model search and read your own
   Zotero library, read-only.
 - **[CONFIG_ARCHITECTURE.md](../CONFIG_ARCHITECTURE.md)**: why each value in
@@ -63,9 +65,11 @@ that are locked, and says which of the documents below to read for what.
   belongs in each file and what does not, and the known gotchas.
 - **[STATUS.md](STATUS.md)**: which roadmap sections are built and which are
   left, which known issues are open, and where the code audits stand.
-- **[ROADMAP.md](ROADMAP.md)**, **[ROADMAP_v2.md](ROADMAP_v2.md)** and
-  **[ROADMAP_v3.md](ROADMAP_v3.md)**: the implementation specifications and
-  the Design Decisions Record. Section numbers run on across the three.
+- **[ROADMAP.md](ROADMAP.md)**, **[ROADMAP_v2.md](ROADMAP_v2.md)**,
+  **[ROADMAP_v3.md](ROADMAP_v3.md)** and **[ROADMAP_v4.md](ROADMAP_v4.md)**:
+  the implementation specifications and the Design Decisions Record. Section
+  numbers run on across the four. The last also lists every section whose
+  pull request is still open.
 - **[devlog/](devlog/)**: why each pull request after #394 made the choices
   it did, one file each, in a folder named by the GitHub username that
   opened it. [CONTRIBUTING.md](CONTRIBUTING.md#the-devlog-entry) says how to

@@ -11,6 +11,8 @@ Servers are listed in `mcp.json`, in one of two places:
 | `~/.config/venastine/mcp.json` | You, in every project | Created empty at startup if it is missing, and the launch says where it is |
 | `.venastine/mcp.json` in a project | That project only | Loaded only once you trust the project. `/init --config` creates an empty one |
 
+A [plugin](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md#a-plugins-mcp-servers) can bring MCP servers of its own. Those run where the plugin's tools do, and are managed with `/plugin`, never in `mcp.json`.
+
 When the two name the same server, yours wins over the project's, because a project's file arrived with a repository you cloned.
 
 The format is the one Claude Code uses, and keys the harness does not recognise are ignored, so a file shared with another client works as it is:
@@ -56,7 +58,7 @@ MCP exposes no read-only or write labels, so the harness cannot tell a tool that
 
 ## MCP tools in research runs
 
-A research run has no one to ask for minutes at a time, so gated tools are hidden from it. MCP tools are the tools you can **pre-grant** for one run:
+A research run has no one to ask for minutes at a time, so gated tools are hidden from it. MCP tools are among the few you can **pre-grant** for one run, with [plugins' tools](Tool-Permissions#plugin-tools):
 
 ```bash
 venastine --mode research --grant "query"                          # pick from a list

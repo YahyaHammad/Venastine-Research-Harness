@@ -14,13 +14,14 @@ Eleven agents and fourteen skills ship with the harness, and they are the best e
 | Built in | `agents/builtin/` in the harness | `skills/builtin/<category>/` in the harness | always |
 | Yours | `~/.config/venastine/agents/` | `~/.config/venastine/skills/` | always |
 | The project's | `.venastine/agents/` | `.venastine/skills/` | only once you trust the project |
+| A plugin's | `agents/` in the plugin | `skills/` in the plugin | once you install the plugin, unless you turned it off in that project |
 
 - **Agents must sit directly in `agents/`.** Files in subfolders are not loaded.
 - **Skills may sit in category folders,** such as `skills/software/debugging.md`. The folder is only a label that groups the skills in the model's list; the skill's name stays global, and there is no `category:` field.
 - **Only `.md` files are read,** and only regular files. A project's `agents/` or `skills/` folder that is itself a symlink is ignored, because the trust check cannot see through it.
-- **Files are read when the harness starts.** Relaunch after adding or editing one.
+- **Files are read when the harness starts.** Relaunch after adding or editing one. A plugin's load as soon as you install it.
 
-**When two files share a name, built in beats yours, and yours beats the project's.** That is the reverse of the usual "more specific wins", on purpose: here "more specific" means "arrived with a repository you cloned". A built-in name can never be replaced at all. Within one tier, the alphabetically first file wins. Every collision is logged with the file that lost.
+**When two files share a name, built in beats yours, and yours beats the project's.** That is the reverse of the usual "more specific wins", on purpose: here "more specific" means "arrived with a repository you cloned". A built-in name can never be replaced at all. Within one tier, the alphabetically first file wins. Every collision is logged with the file that lost. A plugin's agents and skills never collide with these, because each carries the plugin's name, as in `example:checklist`. The [plugin guide](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PLUGINS.md#writing-a-plugin) covers sharing yours as a plugin.
 
 ## The file format
 
