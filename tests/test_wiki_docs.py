@@ -192,6 +192,17 @@ def test_the_ceilings_the_pages_state_are_the_shipped_ones():
             str(shipped["max_iterations"])], page
 
 
+def test_the_plugins_page_names_every_plugin_subcommand():
+    """Its table is where a reader looks for a command, so one added to
+    `/plugin` is added there, and one taken away leaves it."""
+    from core import plugin_commands
+
+    table = _pages()["Plugins"].split("## Every command", 1)[1]
+    table = table.split("\n## ", 1)[0]
+    named = set(re.findall(r"`/plugin (\w+)", table))
+    assert named == set(plugin_commands.SUBCOMMANDS)
+
+
 def test_the_sidebar_reaches_every_page():
     pages = _pages()
     linked = {t.partition("#")[0] for t in _links(pages["_Sidebar"])

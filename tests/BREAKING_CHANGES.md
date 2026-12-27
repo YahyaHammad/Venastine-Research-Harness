@@ -15,6 +15,21 @@ other name.
 
 ---
 
+## Code and tables that touch, and a table that ends an answer (`docs/devlog/YahyaHammad/touching-blocks-448.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A newline alone between two code or table blocks draws a blank row** | `test_the_two_paths_agree`, the cases from #448 | Keep `_render_blocks` skipping it. A blank line between them is still one row |
+| **An answer that ends with a table gets a blank row under it while it streams** | `test_the_two_paths_agree[a table that ends an answer]` | Draw the rest of an answer through `_write_stream_chunk`, which drops one trailing newline |
+| **16990 tests** | `test_the_documented_count_is_the_real_one` | Five more cases in `test_live_output.py` |
+
+## The wiki's plugins page (`docs/devlog/YahyaHammad/wiki-plugins-page.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A `/plugin` subcommand is added, renamed or removed** | `test_the_plugins_page_names_every_plugin_subcommand` | Change the table under "Every command" in `docs/wiki/Plugins.md` |
+| **16985 tests** | `test_the_documented_count_is_the_real_one` | One more in `test_wiki_docs.py` |
+
 ## Plugins, brought up to 0.3.84 (`docs/devlog/YahyaHammad/plugin-contacts.md`)
 
 | Change | Test | Fix |
