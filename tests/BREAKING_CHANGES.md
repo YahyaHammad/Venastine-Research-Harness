@@ -1035,6 +1035,14 @@ other name.
 | A `plugin_commands.Shell` without `ask_secret` | every `/plugin` test | It is the fourth callable; a shell that cannot ask returns None |
 | Two plugins in one pull request | `test_two_plugins_are_two_pull_requests` | PN59; a move is one |
 
+## How much of a plugin tool's result the model gets (ROADMAP_v4 §166, PN60)
+
+| Change | Test | Fix |
+|---|---|---|
+| Return a plugin's reply from `run_tool` without `plugin_result.bounded` | `tests/test_plugin_result.py::TestThroughTheRunner` | Every way out that carries the plugin's own words goes through it, a failed call's too |
+| Cut the result as text | `test_a_long_list_keeps_its_first_items_and_the_fields_after_it` | It keeps its shape (owner) |
+| Cut a text before `redact_output_text` has read it, or in the middle of a word | `test_no_piece_of_a_key_survives_a_cut` | `cut_text`, after the policy |
+
 ## The `classified` shell approval mode (batch 248)
 
 | Change | Test | Fix |

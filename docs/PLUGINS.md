@@ -337,7 +337,13 @@ def run(params, context):
 | `tmp_dir` | A folder for scratch files |
 
 - **Return** a dict, which is what the model sees. Anything else is wrapped as
-  `{"result": value}`. It must be JSON, and at most 1 MB of it.
+  `{"result": value}`. It must be JSON.
+- **Keep it short.** The model reads at most `max_read_chars` of a result, 50,000 characters as
+  shipped, counted as JSON. A longer one is shortened and keeps its shape: small fields stay whole,
+  a long text keeps its start and a long list its first items, and a field named `result_cut` says
+  what is missing. So put the most important items first, and if there can be more, let the model
+  ask for the next part, with a parameter for it and a small field such as `next_page` in the result.
+  More than 1 MB fails the call.
 - **Raise** to fail: the model sees the exception and the last lines of its traceback.
 - **`print()`** goes to the harness's log, not to the model, so it cannot break a reply.
 - **A call is limited** by `sandbox_timeout_seconds`. A tool that runs past it is stopped,

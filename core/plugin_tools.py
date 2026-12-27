@@ -18,6 +18,7 @@ WHAT THE OWNER DECIDED, AND WHERE EACH IS HELD
                               grants is asked the first time a tool of the
                               plugin runs there, and `/plugin access`
                               changes it (PN21, PN54).
+  a result of bounded length  `plugin_result.bounded` (PN60).
   calls ask first             the base approval default of every tool,
                               unless `/plugin approval <id> auto` (PN23),
                               which never covers a hazardous one (PN55).
@@ -59,6 +60,7 @@ from core import (
     plugin_contacts,
     plugin_credentials,
     plugin_format,
+    plugin_result,
     plugin_store,
 )
 from core.plugin_format import PluginFormatError
@@ -983,15 +985,23 @@ def run_tool(plugin_name: str, tool: str, params: dict, *,
                          plugin_name, tool)
         return {"error": f"{record.id}: the harness could not run it "
                          f"({type(exc).__name__}: {exc})"}
+    name = plugin_format.tool_name(plugin_name, tool)
     if reply.get("ok"):
         result = reply.get("result")
-        return result if isinstance(result, dict) else {"result": result}
-    reason = redact_output_text(str(reply.get("error", "no reason given")))
+        return plugin_result.bounded(
+            result if isinstance(result, dict) else {"result": result}, name)
     error = {"error": f"{record.id}'s tool {tool} failed: "
-                      f"{reason[:MAX_ERROR_CHARS]}"}
-    if reply.get("trace"):
-        error["trace"] = reply["trace"]
-    return error
+                      f"{_said(reply.get('error', 'no reason given'))}"}
+    if isinstance(reply.get("trace"), list):
+        # Its last line is the error again, as long as the error was.
+        error["trace"] = [_said(line) for line in reply["trace"]]
+    return plugin_result.bounded(error, name)
+
+
+def _said(text) -> str:
+    """One piece of a failed call's own words: through the output policy,
+    then cut."""
+    return redact_output_text(str(text))[:MAX_ERROR_CHARS]
 
 
 def _handler(plugin_name: str, tool: str):

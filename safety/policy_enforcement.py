@@ -795,8 +795,9 @@ def redact_output_text(text: str) -> str:
 #: fragment the cut drops, because the redactor runs after the cut and
 #: cannot match half a token. Punctuation that no token contains -- quotes,
 #: `:`, `@`, braces, commas -- ends a run, so a cut through minified JSON
-#: costs one value and not the whole line. Two cuts take it: a shell
-#: session's dropped middle (A72) and an MCP result's bound (A79).
+#: costs one value and not the whole line. Three cuts take it: a shell
+#: session's dropped middle (A72), and the bound on an MCP result (A79) and
+#: on a plugin tool's (PN60).
 TOKEN_CHARS = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-+/=.~")
 
@@ -816,6 +817,21 @@ def fragment_start(tail: str) -> int:
         i += 1
     return i
 
+
+def cut_text(text: str, limit: int) -> str:
+    """The first *limit* characters of *text*, less a word the cut split.
+
+    The redactor cannot match half a credential. So when the character past
+    the cut is a token character, the token-character run the cut ends
+    inside goes too: the rule A72 made for a shell session's dropped middle.
+    A cut that fell between two words drops nothing more.
+    """
+    if len(text) <= limit:
+        return text
+    kept = text[:limit]
+    if text[limit] in TOKEN_CHARS:
+        kept = kept[:fragment_end(kept)]
+    return kept
 
 
 # How much of one tool parameter reaches a digest, and how much of the whole
