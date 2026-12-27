@@ -101,7 +101,7 @@ Rules worth knowing, because they explain prompts that might surprise you:
 - a `.venastine/` folder in the workspace is **hidden**, covered by an empty read-only folder, so a command can neither read nor rewrite the definitions that feed later sessions;
 - the workspace's `.git`, and each nested repository's, is mounted **read-only** unless `allow_git_writes` is on, because git runs hooks from it on your machine at your next commit. So are the other files git runs (a hooks folder, `.husky`, a pre-commit or lefthook configuration) that exist when the command starts;
 - the limits are 120 seconds, 2048 MB of memory, one CPU core and 200 processes, with no network unless the command is `SANDBOXED_NET`;
-- output comes back cut at 50,000 characters.
+- output over 50,000 characters keeps its start and its end, with a line between them saying how much was left out. That holds wherever a one-shot command runs.
 
 The image is `docker.io/library/python:3.13-slim`. Change it with `sandbox_docker_image` in `config.yaml` or the `AGENT_SANDBOX_IMAGE` variable, and the limits with the `sandbox_*` keys.
 
