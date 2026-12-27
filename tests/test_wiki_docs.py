@@ -299,8 +299,7 @@ def _on(doc: dict):
 
 
 def test_the_wiki_publishes_on_a_release_tag_and_nothing_else():
-    """A tags-only trigger is what keeps it out of the demo's deploy gate,
-    and what makes the stamp's release true."""
+    """A tags-only trigger is what makes the stamp's release true."""
     assert _on(_wiki_workflow()) == {"push": {"tags": ["v*"]}}
 
 

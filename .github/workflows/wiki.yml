@@ -8,9 +8,10 @@
 # links and anchors to the repository on every pull request.
 #
 # ON A TAG ONLY. release.yml pushes each `v*` tag with its deploy key, which
-# (unlike GITHUB_TOKEN) does start workflows, as it starts publish.yml. A
-# tags-only trigger also keeps this out of the demo's deploy gate, which
-# waits for every workflow a push to main runs (scripts/deploy_gate.py).
+# (unlike GITHUB_TOKEN) does start workflows, as it starts publish.yml.
+# The run shows on main's tip, where the demo's deploy gate reads every
+# check, so scripts/deploy_gate.py leaves this workflow out by name: it
+# checks nothing about the code.
 #
 # WRITE ACCESS: the built-in token, in one job, by the owner's choice.
 # GitHub has no wiki-only permission, so `contents: write` is the narrowest

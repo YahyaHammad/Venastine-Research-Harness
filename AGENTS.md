@@ -97,7 +97,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 15599 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 15601 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -415,9 +415,11 @@ published outside the workflow, and the next version has to be past 0.3.1.
 a CI workflow finishes on a push to `main`; its first job holds no secret and runs
 `scripts/deploy_gate.py`, which reads GitHub's record of the commit: every check run must be success
 or skipped -- a job its workflow lets fail (compat's `py313-info` and `py314-info`) and a scheduled run on the same
-commit included -- every workflow a push to main runs must have passed, the commit must still be
-the tip, and since batch 170 no code scanning alert of high or critical security severity may be
-open on `main` (CodeQL on a push fails nothing, so the gate reads the alerts itself). Only then does `deploy-hf`, the one job in environment `demo`, run `scripts/deploy_demo.py`:
+commit included, and only the deploy's own runs, `wiki.yml`'s and Dependabot's version updates left
+out -- every workflow a push to main runs must have passed, the commit must still be the tip, and
+since batch 170 no code scanning alert of high or critical security severity may be open on `main`
+(CodeQL on a push fails nothing, so the gate reads the alerts itself). Only then does `deploy-hf`,
+the one job in environment `demo`, run `scripts/deploy_demo.py`:
 build, gitleaks from the bundle's root, pip-audit of the locks it installs, the gate once more,
 upload, and wait until the page names the build. **Three rules here are load-bearing.** The
 `workflow_run` list must equal the workflows a push to main runs (`deploy_gate.required_workflows()`

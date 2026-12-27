@@ -25,9 +25,9 @@ THE VERDICTS, in the order they are decided:
     own CI decides that one.
   * refuse -- a required workflow's push run did not succeed, or a counted
     check run ended in anything but success or skipped. COUNTED means every
-    check run on the commit except the deploy workflow's own and GitHub's
-    `dynamic` runs (Dependabot's version updates), which check nothing about
-    the code. So a job a workflow lets fail (compat's py313-info and
+    check run on the commit except the deploy workflow's own, wiki.yml's,
+    which copies the released pages to the wiki, and GitHub's `dynamic` runs
+    (Dependabot's version updates): none of them checks the code. So a job a workflow lets fail (compat's py313-info and
     py314-info) refuses, and so does a scheduled run that failed on the
     same commit.
   * refuse -- code scanning has an open alert on `main` of security
@@ -80,6 +80,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 DEPLOY_WORKFLOW = ".github/workflows/deploy-demo.yml"
+WIKI_WORKFLOW = ".github/workflows/wiki.yml"
 BRANCH = "main"
 API = "https://api.github.com"
 
@@ -89,6 +90,10 @@ PASSED = frozenset({"success", "skipped"})
 # GitHub's own runs (Dependabot's version updates, Pages builds). They show
 # on the commit as check runs and say nothing about whether its code passes.
 IGNORED_EVENTS = frozenset({"dynamic"})
+# Workflows that check nothing about the code. wiki.yml runs on the release
+# tag, so it shows on `main`'s tip: a wiki that could not be pushed to would
+# otherwise hold back a demo it has nothing to do with.
+UNCOUNTED_WORKFLOWS = frozenset({DEPLOY_WORKFLOW, WIKI_WORKFLOW})
 # An open code scanning alert at one of these security severities holds the
 # deploy. Medium and low security alerts, and quality notes, which carry no
 # security severity at all, are triaged rather than gated.
@@ -257,7 +262,7 @@ def decide(sha: str, main_sha: str, required: list, runs: list,
     counted = 0
     for check in check_runs:
         run = suites.get((check.get("check_suite") or {}).get("id"))
-        if run is not None and (run.get("path") == DEPLOY_WORKFLOW
+        if run is not None and (run.get("path") in UNCOUNTED_WORKFLOWS
                                 or run.get("event") in IGNORED_EVENTS):
             continue
         counted += 1

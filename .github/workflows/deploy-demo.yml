@@ -11,7 +11,7 @@
 # finds everything done and says DEPLOY. "Every check" is literal -- every
 # job of every workflow, including compat's py313-info and py314-info,
 # which their own workflow lets fail, and any scheduled run on the same commit -- except
-# this workflow's own and GitHub's `dynamic` runs (Dependabot's version
+# this workflow's own, wiki.yml's and GitHub's `dynamic` runs (Dependabot's version
 # updates). And since batch 170 no code scanning alert of high or critical
 # severity may be open on main: CodeQL on a push uploads its alerts and
 # fails nothing, so without that a new alert passed every check above.

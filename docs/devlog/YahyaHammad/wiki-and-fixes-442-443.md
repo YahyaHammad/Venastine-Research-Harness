@@ -12,16 +12,19 @@ with the documented test count set once for all three. The contributors' commits
 - **The pages live in `docs/wiki/`, are reviewed like any document, and are published from there.** They lived only on
   github.com, where no test reads them, and by 0.3.47 they named settings keys the harness had retired.
 - **They are published when a release tag is pushed.** Each page says which release it was checked against, so that has
-  to be one people can install. A trigger on tags alone also keeps the job out of the demo's deploy gate.
+  to be one people can install.
+- **The demo's deploy gate leaves `wiki.yml` out.** #359 said a trigger on tags alone did that. It did not: the run shows
+  on `main`'s tip, and the gate counts every check there, so a wiki that refused the push would have held back the demo.
+  The gate now skips that one workflow by name, because it checks nothing about the code.
 - **The job writes with GitHub's built-in token, in one job.** GitHub has no permission for a wiki alone, so the token
   also reaches this repository while the job runs. The pages are built before any credential is on disk, only the wiki's
   checkout keeps the token, and nothing but git runs after it.
 - **Three new pages:** How It Works, Scripting and the CLI, and Studies. The FAQ became Troubleshooting and FAQ and kept
   its file name, so links to it still work.
 - **The pages were checked again before this merge.** They were last checked at 0.3.55. All eighteen were read, and
-  thirteen were wrong or short somewhere: the step ceiling (250, where one page said 50 and two said 100), the length of a fetched
-  page (10,000 characters), the six research settings that ship off, a study's judge and its trial arms, and
-  `sandbox_pass_proxy`.
+  thirteen were wrong or short somewhere: the step ceiling (250, where one page said 50 and two said 100), the length
+  of a fetched page (10,000 characters), the six research settings that ship off, a study's judge and its trial arms,
+  and `sandbox_pass_proxy`.
 - **A test now holds the ceilings the pages state to `config.yaml`,** since those are what went stale.
 
 **Rejected:**
