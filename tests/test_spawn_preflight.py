@@ -81,6 +81,23 @@ class TestWhatIsRefusedBeforeItIsAsked:
         assert registry.refusal_reason(
             "spawn_subagent", {"task": "t"}) is not None
 
+    @pytest.mark.parametrize("params", [
+        {"agent_name": ["explore"], "task": "t"},
+        {"agent_name": {"a": 1}, "task": "t"},
+        {"agent_name": 7, "task": "t"},
+        {"agent_name": "worker", "task": ["step 1"]},
+        {"agent_name": "worker", "task": 42},
+    ])
+    def test_non_string_arguments_are_refused_not_raised(self, roots, params):
+        assert registry.refusal_reason("spawn_subagent", params) is not None
+
+    @pytest.mark.parametrize("name", [["explore"], {"a": 1}, 7])
+    def test_a_non_string_name_does_not_crash_the_approval_helpers(
+            self, roots, name):
+        params = {"agent_name": name, "task": "t"}
+        assert subagent_tool.approval_notice(params) == ""
+        assert subagent_tool.request_payload(params) == {}
+
     def test_a_spawn_that_can_proceed_returns_None(self, roots):
         """The control. A check that refused everything would satisfy all
         three tests above and silently disable the sign-off."""

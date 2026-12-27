@@ -2730,7 +2730,8 @@ def test_the_gate_judges_only_a_push_to_main_from_this_repository():
 
 
 @pytest.mark.parametrize("name", ["deploy-demo.yml", "copyright-year.yml",
-                                  "release.yml", "publish.yml", "devlog.yml"])
+                                  "release.yml", "publish.yml", "devlog.yml",
+                                  "wiki.yml"])
 def test_no_expression_is_pasted_into_a_shell_line(name):
     """A branch name is chosen by whoever pushed it, and a label by whoever
     can triage (release.yml reads the pull request's, ROADMAP_v3 §91).
@@ -2889,11 +2890,13 @@ def test_license_and_notice_carry_the_same_copyright():
     assert len(set(lines.values())) == 1, lines
 
 
-def test_only_the_release_job_writes_and_the_copyright_job_uses_its_key():
+def test_only_the_release_and_wiki_jobs_write_and_the_copyright_job_uses_its_key():
     """release.yml's `contents: write` is for the GitHub release alone; its
     pushes go through the deploy key (ROADMAP_v3 §91, A88), and so does the
     copyright year's: a rule on main that requires a check can let a deploy
-    key past, and cannot let GITHUB_TOKEN past."""
+    key past, and cannot let GITHUB_TOKEN past. wiki.yml's is the only scope
+    that reaches the wiki, by the owner's choice of the built-in token;
+    tests/test_wiki_docs.py holds how narrowly it is used."""
     doc = _workflow_yaml("copyright-year.yml")
     assert doc["permissions"] == {}
     job = doc["jobs"]["bump"]
@@ -2917,7 +2920,7 @@ def test_only_the_release_job_writes_and_the_copyright_job_uses_its_key():
         "catch-up for a delayed or dropped first one")
     writers = sorted(name for name, text in _workflow_text().items()
                      if "contents: write" in text)
-    assert writers == ["release.yml"], writers
+    assert writers == ["release.yml", "wiki.yml"], writers
 
 
 def test_the_launcher_never_sets_the_two_variables_that_would_break_it():

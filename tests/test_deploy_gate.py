@@ -120,6 +120,19 @@ class TestTheVerdict:
                              conclusion=None))
         assert _decide(runs, checks).verdict == gate.DEPLOY
 
+    @pytest.mark.parametrize("status, conclusion", [
+        ("completed", "failure"), ("in_progress", None)])
+    def test_the_wikis_run_on_the_tag_is_not_counted(self, status, conclusion):
+        """It copies the released pages to the wiki and checks nothing about
+        the code, so a wiki that refuses the push does not hold the demo."""
+        runs, checks = _green()
+        runs.append(_run("wiki", 9, branch="v0.3.83", status=status,
+                         conclusion=conclusion, path=gate.WIKI_WORKFLOW))
+        checks.append(_check("publish", 9, status=status,
+                             conclusion=conclusion))
+        assert _decide(runs, checks).verdict == gate.DEPLOY
+        assert (gate.ROOT / gate.WIKI_WORKFLOW).is_file()
+
     def test_a_check_from_another_app_counts(self):
         runs, checks = _green()
         checks.append({"name": "external", "status": "completed",
