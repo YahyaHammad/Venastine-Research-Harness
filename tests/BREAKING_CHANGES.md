@@ -25,7 +25,7 @@ other name.
 | **`main()`'s `no_model_call` stops asking about `--summary`** | `test_a_summary_beside_one_of_them_still_opens_the_store` | Keep it: a summary runs before `--resume` and `--init` are reached, and it calls a model |
 | **`spawn_subagent` takes an agent name or a task that is not a string** | `test_non_string_arguments_are_refused_not_raised`, `test_a_non_string_name_does_not_crash_the_approval_helpers` | `refusal_reason` refuses it, and `approval_notice` and `request_payload` say nothing for such a name (#424) |
 | **The deploy gate counts `wiki.yml`'s run** | `test_the_wikis_run_on_the_tag_is_not_counted` | Keep it in `UNCOUNTED_WORKFLOWS`. It runs on the release tag, so it shows on `main`'s tip |
-| **15601 tests** | `test_the_documented_count_is_the_real_one` | The 24 of `test_wiki_docs.py`, eight from #442, three from #443, three more in `test_cli.py` and two in `test_deploy_gate.py` |
+| **15602 tests** | `test_the_documented_count_is_the_real_one` | The 24 of `test_wiki_docs.py`, eight from #442, three from #443, three more in `test_cli.py`, two in `test_deploy_gate.py` and one in `test_docs_consistency.py` |
 
 ## What made the suite slow (`docs/devlog/YahyaHammad/faster-suite.md`)
 

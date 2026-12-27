@@ -41,9 +41,9 @@ published and nothing else is touched.
 
 **Decided:**
 
-- **#442:** a model that asks for a subagent with a name or a task that is not a string, or is blank, is told so. Such a
-  call used to raise an error of its own. The two functions that word the question for the person say nothing for a name
-  like that.
+- **#442:** a model that asks for a subagent with a name or a task that is not a string, or is blank, is told so. A list
+  for a name used to raise an error inside the harness. The two functions that word the question for the person say
+  nothing for a name like that.
 - **#443:** `--resume` with no id and `--project-config` call no model, so they no longer open the provider store or ask
   for its passphrase.
 - **`--summary` beside either of those still opens the store.** `--summary` is the one that runs then, and it calls a
