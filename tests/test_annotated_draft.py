@@ -121,7 +121,15 @@ class TestPlacement:
         assert out == ("Step two runs fast. Step one runs first, then step "
                        "two runs fast. `c001 HIGH` End.")
 
-    def test_one_fragment_that_places_is_enough(self):
+    def test_a_later_fragment_only_earlier_in_the_draft_is_skipped(self):
+        draft = ("# Section 1\n\nStep two runs fast.\n\n# Section 2\n\n"
+                 "Step one runs first, then it stops.")
+                span = "Step one runs first ... step two runs fast"
+        out = _body(render(_run(draft, [_claim("c001", span)])))
+        assert out.index("# Section 2") < out.index("`c001 HIGH`")
+        assert out.index("Step one runs first") < out.index("`c001 HIGH`")
+
+        def test_one_fragment_that_places_is_enough(self):
         draft = "The museum keeps the original wooden frame inside it."
         span = "keeps the original wooden frame ... nowhere in the draft"
         out = _body(render(_run(draft, [_claim("c001", span)])))
