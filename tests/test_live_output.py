@@ -1108,6 +1108,14 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
             "```py\n"
             "y = 2\n"
             "```\n"),
+        # A table is held until something follows it, so the flush is what
+        # draws one that ends an answer. It kept the last newline, which
+        # drew a blank row under the table that a replay did not have.
+        "a table that ends an answer": (
+            "The costs:\n\n"
+            "| Pass | Calls |\n"
+            "|---|---|\n"
+            "| 1 | 4 |\n"),
     }
 
     @staticmethod

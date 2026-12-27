@@ -3794,9 +3794,11 @@ class Transcript(RichLog):
             # drawn part of, and that tail is not the start of one.
             line_start = not self._stream_text \
                 or self._stream_text.endswith("\n")
-            self._stream_text += residual
-            self._entries[-1] = ("assistant", self._stream_text)
-            self._render_blocks(residual, line_start=line_start)
+            # As one more chunk, so its trailing newline is dropped as every
+            # chunk's is. A table is held until something follows it, so one
+            # that ends an answer is drawn here, and it used to leave a blank
+            # row under it that a replay did not have.
+            self._write_stream_chunk(residual, line_start=line_start)
         text = self._stream_text
         self._stream_open = False
         self._stream_text = ""
