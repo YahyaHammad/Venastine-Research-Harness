@@ -9,7 +9,7 @@ Cross-platform command execution with four backends:
    appear on the host seamlessly. Network access requires a declaration
    or a command recognised by the network detector.
 
-2. **Host shell** — requires allow_host_backend for every tier. Explicit
+2. **Host shell** — requires host_commands for every tier. Explicit
    requests run the native shell. Only an omitted backend can fall back
    when no container answers, with separate permission. Host commands
    have the user's file and network access. The normal environment filter
@@ -104,14 +104,14 @@ class SandboxUnavailable(Exception):
 
 #: ROADMAP_v3 §116 (QA4). What the host fallback does, said BEFORE the
 #: setting that turns it on, in every message that names that setting. Two
-#: of the three said only "or set allow_insecure_sandbox_fallback: true in
+#: of the three said only "or set host_fallback: true in
 #: config.yaml", which reads as the easy fix to a missing Docker; a new user
 #: should hear that commands would then run as them, unisolated, before
 #: they hear how to allow it. One sentence, so the three cannot drift.
 HOST_FALLBACK_ADVICE = (
     "Host fallback runs commands directly on this machine, as you, "
-    "with no filesystem or network isolation. Setting allow_host_backend: true "
-    "and allow_insecure_sandbox_fallback: true in config.yaml allows that "
+    "with no filesystem or network isolation. Setting host_commands to ask "
+    "and host_fallback to true in config.yaml allows that "
     "only when the backend is omitted and no container runtime answers.")
 
 #: The advice that comes first, in the same three messages.
@@ -566,8 +566,8 @@ def wsl_unavailable_reason() -> str:
     """
     if not wsl_enabled():
         return ("The WSL backend is turned off. A command can only run in "
-                "WSL when allow_wsl_backend is true in config.yaml, which "
-                "ships false because WSL is not an isolation boundary: a "
+                "WSL when wsl_commands is ask or allowed in config.yaml. It "
+                "ships disabled because WSL is not an isolation boundary: a "
                 "command there reaches this harness's own files and can "
                 "start Windows programs with the user's full authority.")
     reason = _wsl().reason
@@ -1431,8 +1431,8 @@ def ssh_unavailable_reason() -> str:
     """
     if not ssh_enabled():
         return ("The SSH backend is turned off. A command can only run on "
-                "a remote host when allow_ssh_backend is true in "
-                "config.yaml, which ships false because a remote host is "
+                "a remote host when ssh_commands is ask in config.yaml. "
+                "It ships disabled because a remote host is "
                 "not a sandbox: it is a machine this harness cannot "
                 "inspect, with no isolation, no resource limits, and "
                 "credentials it did not issue.")
@@ -2970,7 +2970,7 @@ def _scrubbed_env() -> dict:
 
 
 # Harness-internal environment prefixes and exact names stripped even when
-# `allow_unisolated_host_commands` is active, so host-fallback children
+# `host_inherit_environment` is active, so host-fallback children
 # never inherit harness control variables or askpass coordinates.
 _FALLBACK_STRIPPED_ENV_PREFIXES = ("VENASTINE_", "AGENT_", "VEN_ASKPASS_")
 _FALLBACK_STRIPPED_ENV_KEYS = frozenset({"APP_DB_PATH"})
@@ -2978,8 +2978,8 @@ _FALLBACK_STRIPPED_ENV_KEYS = frozenset({"APP_DB_PATH"})
 
 def _unisolated_fallback_env() -> dict:
     """Host environment for ROUTE_FALLBACK when both
-    `allow_host_backend` and `allow_unisolated_host_commands`
-    are enabled: a snapshot of `os.environ` minus harness-internal control
+    `host_commands` and `host_inherit_environment`
+    are on: a snapshot of `os.environ` minus harness-internal control
     variables, always preserving `NoDefaultCurrentDirectoryInExePath=1` on
     Windows (ROADMAP_v3 §146).
     """
@@ -3009,7 +3009,7 @@ def _unisolated_fallback_env() -> dict:
 
 def _fallback_env() -> dict:
     """Environment for explicit and fallback host commands, including sessions."""
-    if posture.current().unisolated_host_active:
+    if posture.current().host_environment_active:
         return _unisolated_fallback_env()
     return _scrubbed_env()
 
@@ -3103,7 +3103,7 @@ def _cut_middle(text: str,
     the output kept, and the line is on top of it, as an MCP result's is.
     """
     clean = clean_output or (lambda value: value)
-    bound = int(config.MAX_READ_CHARS)
+    bound = int(config.MAX_TOOL_OUTPUT_CHARS)
     span = max(_POLICY_SPAN_CHARS, bound)
     unread = len(text) - 2 * span
     if unread > 0:
@@ -3990,8 +3990,8 @@ def _unix_resource_limits(
 
 def fallback_limits_disabled_reason() -> str | None:
     """Why a native command gets no rlimits, shared by execution and diagnostics."""
-    if posture.current().unisolated_host_active:
-        return "unisolated"
+    if posture.current().host_no_limits_active:
+        return "host_no_limits"
     if platform.system() == "Windows":
         return "Windows"
     return None
@@ -4000,7 +4000,7 @@ def fallback_limits_disabled_reason() -> str | None:
 def _fallback_preexec(
     cpu_seconds: Optional[int] = None,
 ) -> Optional[Callable[[], None]]:
-    """Limits for both host routes unless unisolated or running on Windows."""
+    """Limits for both host routes unless host_no_limits or running on Windows."""
     if fallback_limits_disabled_reason() is not None:
         return None
     if cpu_seconds is None:
@@ -4014,7 +4014,7 @@ def _run_subprocess_fallback(
     shell_binary: str,
 ) -> dict:
     """Run a command via subprocess with shell interpretation, timeout,
-    disk_guard, and (unless `unisolated_host_active`) scrubbed env and
+    disk_guard, and (unless `host_inherit_environment` and `host_no_limits`) scrubbed env and
     Unix resource limits.
 
     WARNING: no filesystem isolation — absolute paths can escape the
@@ -4260,7 +4260,7 @@ def _unavailable_message(backend: str | None = None) -> str:
             "The SSH backend cannot run this command.")
     if backend == BACKEND_HOST:
         return ("The host backend is disabled. Direct host selection requires "
-                "allow_host_backend in config.yaml and a local installation.")
+                "host_commands in config.yaml and a local installation.")
     if backend not in (None, BACKEND_CONTAINER):
         return "Unknown shell backend."
     reason = _known_unavailable_reason()
@@ -4445,8 +4445,10 @@ def _route(profile: CommandProfile, docker_available: bool,
 
 
 def _log_host_execution(route: str) -> None:
-    logger.warning("Running a native host shell (%s, unisolated=%s)",
-                   route, posture.current().unisolated_host_active)
+    logger.warning("Running a native host shell (%s, own environment=%s, "
+                   "no limits=%s)", route,
+                   posture.current().host_environment_active,
+                   posture.current().host_no_limits_active)
 
 
 def _isolation_kwargs() -> dict:

@@ -100,7 +100,7 @@ will read, the packages it installs, and where its code runs.
 
 - `container`, the default: each plugin in containers of its own, from the same image and
   with the same memory, CPU and process limits as the shell's sandbox
-  (`sandbox_docker_image`). It needs Docker or Podman; without one, the tools are not offered
+  (`sandbox_image`). It needs Docker or Podman; without one, the tools are not offered
   to the model. A plugin can never choose its own image. Tools that contact the same things share
   a container, and a tool that contacts nothing never sits in one that has the network.
 - `process`: each plugin as a process of its own on this computer. On Linux it holds itself
@@ -346,7 +346,7 @@ def run(params, context):
   More than 1 MB fails the call.
 - **Raise** to fail: the model sees the exception and the last lines of its traceback.
 - **`print()`** goes to the harness's log, not to the model, so it cannot break a reply.
-- **A call is limited** by `sandbox_timeout_seconds`. A tool that runs past it is stopped,
+- **A call is limited** by `shell_timeout_s`. A tool that runs past it is stopped,
   and the next call starts afresh.
 - **The process is kept** between calls for the session, so a module-level cache works.
   But it may be restarted at any time, so keep nothing there that matters.
@@ -514,7 +514,7 @@ packages, which took 53 seconds to build in the sandbox image, measured.
   log. A `print()` goes on the pipe and breaks it, as under any MCP host, so log to stderr.
 - **A server keeps running** for the session. A settings change, an access change, a new key or a
   reinstall starts it again on its next call, and so does a crash or a call past
-  `sandbox_timeout_seconds`. An error your tool reports is that call's error and nothing more.
+  `shell_timeout_s`. An error your tool reports is that call's error and nothing more.
 - **Its results are held to `max_read_chars`,** as your own servers' are.
 
 ### Dependencies
@@ -542,7 +542,7 @@ listed. The harness installs the lock after you say yes, with pip's `--require-h
 `--only-binary=:all:`. So a package with no wheel is refused (an sdist runs code at install),
 and so is a lock that leaves a dependency out. Under `container` it builds inside the sandbox
 image, and under `process` for the harness's own Python. Changing `plugin_tool_isolation` or
-`sandbox_docker_image` later means reinstalling the plugin, which rebuilds them.
+`sandbox_image` later means reinstalling the plugin, which rebuilds them.
 
 A lock resolved for Linux may not install under `process` on Windows or macOS if a package
 there needs another dependency. If yours does, say so in your README.

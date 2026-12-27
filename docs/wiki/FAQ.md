@@ -54,7 +54,7 @@ The model has not sent its first byte. A thinking model on a busy server can be 
 
 ### A local model refuses the reasoning effort
 
-A model that cannot reason may refuse the effort level the harness sends. On an OpenAI-compatible endpoint, when it refuses with a 400 error that mentions reasoning or thinking, the same request is sent once more without it, and that model gets no effort for the rest of the session. The warning names the `model_effort_levels` entry in `config.yaml` that makes it permanent. `--effort auto` sends no effort at all.
+A model that cannot reason may refuse the effort level the harness sends. On an OpenAI-compatible endpoint, when it refuses with a 400 error that mentions reasoning or thinking, the same request is sent once more without it, and that model gets no effort for the rest of the session. The warning names the `models` entry in `config.yaml` that makes it permanent. `--effort auto` sends no effort at all.
 
 ## Tools
 
@@ -94,11 +94,11 @@ The model composed that address: it did not appear in your messages, a search or
 
 ### Can the model run commands on my own machine, with my own tools?
 
-Yes, once you allow it: set `allow_host_backend: true` in `config.yaml` and relaunch, and the model can ask for `backend: "host"`. A host command runs as you, with your files and the network, and every one asks first unless you also turn on `auto_approve_host_commands`. On Linux and macOS its `PATH` is `/usr/bin:/bin` unless you turn on `allow_unisolated_host_commands`. See [Running commands on your machine](Shell-and-Sandbox#running-commands-on-your-machine).
+Yes, once you allow it: set `host_commands: ask` in `config.yaml` and relaunch, and the model can ask for `backend: "host"`. A host command runs as you, with your files and the network, and every one asks first unless you set it to `allowed`. On Linux and macOS its `PATH` is `/usr/bin:/bin` unless you turn on `host_inherit_environment`. See [Running commands on your machine](Shell-and-Sandbox#running-commands-on-your-machine).
 
 ### After an update, shell commands that ran without Docker are refused
 
-Since 0.3.50, running on your own machine needs its own consent. `allow_insecure_sandbox_fallback: true` does nothing until `allow_host_backend` is on too, and `auto_approve_sandbox_fallback` is gone: the update dropped it, named it, and asked you to review the host settings. A read-only command no longer runs on your machine when there is no container either. Turn on `allow_host_backend`, or start Docker or Podman. See [Running commands on your machine](Shell-and-Sandbox#running-commands-on-your-machine).
+Since 0.3.50, running on your own machine needs its own consent. `host_fallback: true` does nothing until `host_commands` is `ask` or `allowed`, and `auto_approve_sandbox_fallback` is gone: the update dropped it, named it, and asked you to review the host settings. A read-only command no longer runs on your machine when there is no container either. Set `host_commands: ask`, or start Docker or Podman. See [Running commands on your machine](Shell-and-Sandbox#running-commands-on-your-machine).
 
 ### A shell command with a Windows path fails
 
@@ -110,7 +110,7 @@ Yes. Once the model has finished its reply and is waiting on a background sessio
 
 ### Why did this command ask me? It only reads
 
-Under the shipped `tiered` mode, only a read-only command whose arguments all stay inside the workspace runs without asking. An argument that looks like a path outside it, a quoted or escaped argument, or a program not on the `inert_commands` list each makes it ask. A read outside the workspace still runs in the container, so `cat /etc/hosts` shows the container's file, not yours. [Shell and Sandbox](Shell-and-Sandbox#what-a-command-is-classified-as) explains why the check is that strict.
+Under the shipped `tiered` mode, only a read-only command whose arguments all stay inside the workspace runs without asking. An argument that looks like a path outside it, a quoted or escaped argument, or a program not on the `read_only_commands` list each makes it ask. A read outside the workspace still runs in the container, so `cat /etc/hosts` shows the container's file, not yours. [Shell and Sandbox](Shell-and-Sandbox#what-a-command-is-classified-as) explains why the check is that strict.
 
 ### Does the SSH backend use my `~/.ssh/config`? Where do a key passphrase and a password go?
 

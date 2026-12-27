@@ -225,9 +225,10 @@ class TestTheGuide:
     def test_it_names_no_model(self):
         """The table is generated, not written down, so the guide has no
         reason to name one; every model the config names is checked."""
-        config = _config()
-        names = set(config.get("model_context_windows") or {})
-        names |= set(config.get("model_effort_levels") or {})
+        facts = yaml.safe_load((ROOT / "facts.yaml").read_text(
+            encoding="utf-8"))
+        names = set(facts["model_context_windows"])
+        names |= set(facts["model_effort_levels"])
         assert names
         lowered = GUIDE_TEXT.lower()
         assert not [name for name in names if name.lower() in lowered]
@@ -257,18 +258,18 @@ class TestTheGuide:
 
     def test_the_shipped_values_it_states_are_the_configs(self):
         config = _config()
-        assert config["max_json_retries"] == 2
-        assert "`max_json_retries` times (shipped 2)" in GUIDE_TEXT
-        assert f"(shipped {config['max_tokens']:,})" in GUIDE_TEXT
-        assert f"`default_effort` in `config.yaml` (shipped `{config['default_effort']}`)" in GUIDE_TEXT
-        assert config["tool_permissions"]["shell"] is False
-        assert "(`tool_permissions.shell: false`)" in GUIDE_TEXT
+        assert config["research_format_retries"] == 2
+        assert "`research_format_retries` times (shipped 2)" in GUIDE_TEXT
+        assert f"(shipped {config['max_output_tokens']:,})" in GUIDE_TEXT
+        assert f"`effort` in `config.yaml` (shipped `{config['effort']}`)" in GUIDE_TEXT
+        assert config["tools"]["shell"] == "disabled"
+        assert "(`tools.shell: disabled`)" in GUIDE_TEXT
 
     @pytest.mark.parametrize("key", [
-        "max_json_retries", "max_tokens",
-        "critic_model", "default_effort", "model_context_windows",
-        "network_allowed_commands", "allow_insecure_sandbox_fallback",
-        "auto_approve_host_commands"])
+        "research_format_retries", "max_output_tokens",
+        "critic_model", "effort", "models",
+        "network_allowed_commands", "host_fallback",
+        "host_commands"])
     def test_every_setting_it_names_exists(self, key):
         assert f"`{key}" in GUIDE_TEXT
         text = (ROOT / "config.yaml").read_text(encoding="utf-8")
@@ -284,7 +285,7 @@ class TestTheGuide:
 
     def test_it_says_what_the_fallback_does_before_naming_it(self):
         does = GUIDE_TEXT.index("directly on this machine, as you")
-        assert does < GUIDE_TEXT.index("`allow_insecure_sandbox_fallback: true`")
+        assert does < GUIDE_TEXT.index("`host_fallback: true`")
 
 
 # ===========================================================================
@@ -605,8 +606,12 @@ print(model_table.table())
 def _says_what_it_does_first(message):
     assert sandbox.HOST_FALLBACK_ADVICE in message
     does = message.index("directly on this machine, as you")
-    assert does < message.index("allow_insecure_sandbox_fallback")
+    assert does < message.index("host_fallback")
     assert message.index(sandbox.CONTAINER_ADVICE) < does
+
+
+#: How a sentence says to turn the fallback on, in either spelling.
+_ADVICE = re.compile(r"host_fallback(: true| to true)")
 
 
 class TestTheFallbackIsDescribedFirst:
@@ -642,20 +647,20 @@ class TestTheFallbackIsDescribedFirst:
         _says_what_it_does_first(str(caught.value))
 
     def test_no_other_string_tells_a_user_to_turn_it_on(self):
-        """Every string in shipped code that says `...fallback: true` is the
-        one sentence, so a new message cannot say it bare."""
+        """Every string in shipped code that says to turn it on is the one
+        sentence, so a new message cannot say it bare."""
         found = []
         for folder in ("core", "tools", "security", "tui", "deploy"):
             for path in (ROOT / folder).rglob("*.py"):
                 tree = ast.parse(path.read_text(encoding="utf-8"))
                 for node in ast.walk(tree):
                     if (isinstance(node, ast.Constant) and isinstance(node.value, str)
-                            and "allow_insecure_sandbox_fallback: true" in node.value):
+                            and _ADVICE.search(node.value)):
                         found.append((path.relative_to(ROOT).as_posix(), node.lineno))
         for name in ("main.py", "cli_commands.py"):
             tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if (isinstance(node, ast.Constant) and isinstance(node.value, str)
-                        and "allow_insecure_sandbox_fallback: true" in node.value):
+                        and _ADVICE.search(node.value)):
                     found.append((name, node.lineno))
         assert [path for path, _line in found] == ["security/sandbox.py"]

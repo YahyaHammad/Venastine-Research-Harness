@@ -46,7 +46,7 @@ To let the harness read the papers in your own Zotero library, [ZOTERO.md](https
 | `autoApprove` (or `auto_approve`) | both | Skip the per-call approval for this server's tools. It must be a real JSON `true`; the string `"false"` warns and stays gated |
 | `disabled` | both | Load nothing from this entry |
 
-**Every server connects at once**, so startup waits for the slowest one rather than for all of them in turn. Each has 20 seconds to connect and to list its tools. A server that fails to connect is named and skipped, and it never stops the harness. One that connects but cannot list its tools is closed at once, naming the step that failed. Servers that never answer at all are given up on after 55 seconds, and the ones that connected stay usable. At quit, closing them keeps within `teardown_budget_s` (10 seconds), and a server still running then is named in a warning.
+**Every server connects at once**, so startup waits for the slowest one rather than for all of them in turn. Each has 20 seconds to connect and to list its tools. A server that fails to connect is named and skipped, and it never stops the harness. One that connects but cannot list its tools is closed at once, naming the step that failed. Servers that never answer at all are given up on after 55 seconds, and the ones that connected stay usable. At quit, closing them keeps within `shutdown_wait_s` (10 seconds), and a server still running then is named in a warning.
 
 ## What you are asked, and when
 
@@ -65,7 +65,7 @@ venastine --mode research --grant "query"                          # pick from a
 venastine --mode research --grant-tools mcp__files__search "query"  # name them
 ```
 
-A grant covers that one run and is never saved. One budget of 150 granted calls (`max_granted_tool_calls`) is shared by all ten passes; past it, the run goes back to asking. See [Tool Permissions](Tool-Permissions#pre-granting-tools-for-an-unattended-research-run).
+A grant covers that one run and is never saved. One budget of 150 granted calls (`research_max_granted_calls`) is shared by all ten passes; past it, the run goes back to asking. See [Tool Permissions](Tool-Permissions#pre-granting-tools-for-an-unattended-research-run).
 
 ## Limiting what an MCP server can do
 

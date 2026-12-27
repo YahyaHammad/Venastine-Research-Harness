@@ -346,7 +346,7 @@ def _normalize(result, tool_name: str = "") -> dict:
     because it is already how much one read is, and the compaction
     headroom check measures a read against it.
     """
-    bound = int(_harness_config.MAX_READ_CHARS)
+    bound = int(_harness_config.MAX_TOOL_OUTPUT_CHARS)
     blocks = getattr(result, "content", None) or []
     kept, dropped = [], []
     for block in blocks:
@@ -464,7 +464,7 @@ def _bounded_error(text: str) -> str:
     """An error's text as a result's would be: at most `max_read_chars`,
     with a note when cut. A server's own message went to the model whole
     (batch 274), where A79 bounds its results."""
-    bound = int(_harness_config.MAX_READ_CHARS)
+    bound = int(_harness_config.MAX_TOOL_OUTPUT_CHARS)
     if len(text) <= bound:
         return text
     return (cut_text(text, bound) + f" [MCP error cut: it had {len(text):,} "

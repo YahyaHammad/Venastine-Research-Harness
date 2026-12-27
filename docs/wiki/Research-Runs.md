@@ -44,9 +44,9 @@ Six stages make no model call at all, including the scoring. The step that decid
 
 After Pass 1, and again after Pass 3a, a run that could not read some of its sources stops once to ask you about them, when there is someone to ask. See [Sources it could not read](#sources-it-could-not-read).
 
-A pass whose answer is the wrong shape is sent back with the problem named, up to `max_json_retries` times (2), and if it is still wrong the run stops, saying which pass and which field. An empty answer from Pass 1 or the final synthesis is asked for again the same way.
+A pass whose answer is the wrong shape is sent back with the problem named, up to `research_format_retries` times (2), and if it is still wrong the run stops, saying which pass and which field. An empty answer from Pass 1 or the final synthesis is asked for again the same way.
 
-**The claim passes ask about claims in batches.** Passes 3a, 3b, 4, 6a and 6b ask about up to `research_claims_per_call` claims in one call (20), grouped by the first thing each claim names, and the run saves its place after each batch, so a resume asks only for the claims left. A batch the output ceiling cuts is asked again as two halves, once. Any other JSON answer the ceiling cut off fails at once, saying to raise `max_tokens` in `config.yaml` (32,000), rather than asking twice more for the same answer at the same size. **A number with no finite value earns nothing**: a source scored `NaN` or `Infinity` counts as unusable, and a critic's severity written that way is asked for again.
+**The claim passes ask about claims in batches.** Passes 3a, 3b, 4, 6a and 6b ask about up to `research_claims_per_call` claims in one call (20), grouped by the first thing each claim names, and the run saves its place after each batch, so a resume asks only for the claims left. A batch the output ceiling cuts is asked again as two halves, once. Any other JSON answer the ceiling cut off fails at once, saying to raise `max_output_tokens` in `config.yaml` (32,000), rather than asking twice more for the same answer at the same size. **A number with no finite value earns nothing**: a source scored `NaN` or `Infinity` counts as unusable, and a critic's severity written that way is asked for again.
 
 ## Tiers and scores
 

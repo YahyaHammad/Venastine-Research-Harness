@@ -431,7 +431,7 @@ class TestTheRoute:
         same call. `_unavailable_message` answers the question asked."""
         set_posture(monkeypatch, allow_wsl_backend=False)
         message = sandbox._unavailable_message(BACKEND_WSL)
-        assert "allow_wsl_backend" in message
+        assert "wsl_commands" in message
         assert "Docker" not in message and "Podman" not in message
 
     def test_the_container_refusal_still_names_the_runtimes(self):
@@ -574,7 +574,7 @@ class TestTheGate:
         params = {"command": "ls", "backend": "wsl"}
         assert shell._shell_approval_check("shell", params) is False
         assert shell.uncontained_refusal("ls", BACKEND_WSL) is not None
-        assert "allow_wsl_backend" in shell.uncontained_refusal("ls", BACKEND_WSL)
+        assert "wsl_commands" in shell.uncontained_refusal("ls", BACKEND_WSL)
 
     def test_a_read_only_in_workspace_command_runs_unasked(self, wsl_on):
         """SS1, unchanged and now operational."""

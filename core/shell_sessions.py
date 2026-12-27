@@ -1362,7 +1362,7 @@ class SessionManager:
 
     def _finish(self, session: _Session, code: Optional[int]) -> None:
         # REDACTED BEFORE THE CUT, not after it (A23). This read
-        # `last(int(config.MAX_READ_CHARS))` and every consumer redacted the
+        # `last(int(config.MAX_TOOL_OUTPUT_CHARS))` and every consumer redacted the
         # slice it was handed -- so a credential straddling character 50,000
         # of a session's output lost the half its pattern anchors on, and the
         # value inside the kept half survived whole. Measured through the
@@ -1378,7 +1378,7 @@ class SessionManager:
         # command, the matched lines, its own narrower budget.
         whole, truncated = session.output.last()
         clean = redact_output_text(whole)
-        tail = clean[-int(config.MAX_READ_CHARS):]
+        tail = clean[-int(config.MAX_TOOL_OUTPUT_CHARS):]
         truncated = truncated or len(tail) < len(clean)
         with self._lock:
             if session.kill_reason:
@@ -1657,7 +1657,7 @@ class SessionManager:
 
     def output(self, session_id: str, owner_thread, offset: int = 0,
                limit: Optional[int] = None) -> dict:
-        limit = int(limit or config.MAX_READ_CHARS)
+        limit = int(limit or config.MAX_TOOL_OUTPUT_CHARS)
         with self._lock:
             session = self._owned_locked(session_id, owner_thread)
             if session is None:
@@ -1829,7 +1829,7 @@ class SessionManager:
         # The MATCH slice a few lines up is deliberately raw -- the monitor
         # matches on raw output by design, and redacting what is searched
         # would stop a credential-shaped line waking the agent at all.
-        page = session.output.page(mark, int(config.MAX_READ_CHARS),
+        page = session.output.page(mark, int(config.MAX_TOOL_OUTPUT_CHARS),
                                    clean=redact_output_text)
         page.update(session=session.id, status=session.state, ended=ended,
                     ended_meaning=_ENDED_MEANING[ended])

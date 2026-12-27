@@ -6,25 +6,25 @@ The model works by calling tools: searching the web, reading a file, running a c
 
 Every tool call has to pass two separate checks, and they never blend into one score:
 
-1. **May this tool be called at all?** That is `tool_permissions` in `config.yaml`. A tool switched off there is never offered to the model, and nothing else can switch it back on: not an agent, a skill, a project's `settings.json` or an environment variable.
-2. **Does this call need you to approve it?** That is `tool_approvals` in `config.yaml`, plus a per-call check for the tools whose risk depends on their arguments (the file tools and the shell).
+1. **May this tool be called at all?** That is its word under `tools` in `config.yaml`: a tool that says `disabled` is never offered to the model, and nothing else can switch it back on: not an agent, a skill, a project's `settings.json` or an environment variable.
+2. **Does this call need you to approve it?** `ask` always asks and `allowed` does not, plus a per-call check for the tools whose risk depends on their arguments (the file tools and the shell).
 
 The rule that ties them together is **stricter always wins**. An agent or a skill can narrow the tools the model may use and add approval prompts, but it can never remove one. That matters because agents and skills can arrive inside a repository you cloned.
 
 ## Changing a permission
 
-In the TUI, `/config` sets either table and asks you to confirm first, naming what the key permits:
+In the TUI, type `/config`, search for the tool and pick a word. Or type it, and confirm once the question names what the key permits:
 
 ```text
-/config tool_permissions.read true
-/config tool_approvals.web_search true
+/config tools.read allowed
+/config tools.web_search ask
 ```
 
-Or edit the two tables in `config.yaml` by hand. [Installation](Installation#check-your-install) says where that file is. Either way the change applies **at the next launch**: the harness reads these settings once, at startup, so nothing running in a session can change them. `/config` offers to relaunch for you.
+`shell`, `shell_background`, `shell_monitor` and `shell_interactive` take only `disabled` or `allowed`, because `shell_approval_mode` decides when they ask. You can also edit `tools` in `config.yaml` by hand. [Installation](Installation#check-your-install) says where that file is. Either way the change applies **at the next launch**: the harness reads these settings once, at startup, so nothing running in a session can change them. `/config` offers to relaunch for you.
 
-**To change many at once, use a preset.** `--preset permissive` turns on `read`, `view_image`, `write`, `edit`, `shell` and the four shell-session tools; `--preset hardened` leaves them off and makes `write` and `edit` ask once you turn them on; `--preset default` puts the shipped tables back. A preset writes into the same two tables, so `/config` shows what it set. See [Presets](Presets).
+**To change many at once, use a preset.** `--preset permissive` turns on `read`, `view_image`, `write`, `edit`, `shell` and the four shell-session tools; `--preset hardened` and `--preset default` put them back to `disabled`. A preset writes the same words, so `/config` shows what it set. See [Presets](Presets).
 
-Turning an approval **on** adds a prompt and is always safe. Turning one **off** removes a prompt you would otherwise see, so think about what the tool can do first; the sections below say.
+Moving a tool to `ask` adds a prompt and is always safe. Moving it to `allowed` removes a prompt you would otherwise see, so think about what the tool can do first; the sections below say.
 
 ## What "asks you" means
 
@@ -75,7 +75,7 @@ On, and they do not ask, with one exception for `fetch_url` below. They only rea
 - **`get_time`** returns the current date and time in UTC.
 - **`read_source`** reads the files you put in a research run's `supplied/` folder, a page of 10,000 characters at a time, as the harness read them when you answered the run's question. It takes a file's name, never a path, opens nothing itself, and is offered only to a run that has such files. See [Research Runs](Research-Runs#putting-files-in-supplied).
 
-**Requests are paced per site.** Every other request a tool sends waits one second after the start of the last one to the same site (`network_host_min_interval_s`; 0 turns it off), across every window and subagent on your machine. Pages you fetch stay subject to their sites' terms, and a site's terms beyond `robots.txt` are not something the harness can read. It does not bypass paywalls.
+**Requests are paced per site.** Every other request a tool sends waits one second after the start of the last one to the same site (`site_request_gap_s`; 0 turns it off), across every window and subagent on your machine. Pages you fetch stay subject to their sites' terms, and a site's terms beyond `robots.txt` are not something the harness can read. It does not bypass paywalls.
 
 ## Maths tools
 
@@ -116,7 +116,7 @@ What each one does:
 - **`shell`** runs one command and returns its output.
 - **`shell_background`** starts a command that keeps running (a test suite, a build, a server) and wakes the model when it finishes. **`shell_monitor`** does the same and also wakes it each time a line of output matches a pattern.
 - **`shell_interactive`** opens a shell in the container and keeps it open, for a REPL or a database client.
-- **`shell_input`** types a line into that open shell. It does not ask, because approving the shell approved what is typed into it. A line naming a protected path still asks. Set `tool_approvals.shell_input` to `true` to be asked about every line.
+- **`shell_input`** types a line into that open shell. It does not ask, because approving the shell approved what is typed into it. A line naming a protected path still asks. Set `tools.shell_input` to `ask` to be asked about every line.
 - **`shell_sessions`**, **`shell_output`** and **`shell_kill`** list, read and stop this conversation's own sessions, background subagents included. They cannot start or type anything, so they never ask.
 
 ## Conversation helpers

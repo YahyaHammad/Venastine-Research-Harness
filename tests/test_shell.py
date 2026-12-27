@@ -392,7 +392,7 @@ class TestTheContainerRuntime:
         import yaml
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, "config.yaml"), encoding="utf-8") as f:
-            image = yaml.safe_load(f)["sandbox_docker_image"]
+            image = yaml.safe_load(f)["sandbox_image"]
         assert image.startswith("docker.io/"), image
 
 
@@ -3168,14 +3168,14 @@ class TestTheNetworkListIsNotSpelledTwice:
 class TestUnisolatedSandboxFallback:
     """`allow_unisolated_host_commands` disables env scrubbing and Unix
     rlimits on ROUTE_FALLBACK ONLY, and ONLY when
-    `allow_insecure_sandbox_fallback` is also enabled."""
+    `host_fallback` is also enabled."""
 
     def test_unisolated_alone_never_enables_fallback_routing_or_containment(
             self, tmp_path, monkeypatch):
         ws = str(tmp_path / "ws")
         os.makedirs(ws)
         set_posture(monkeypatch, allow_insecure_fallback=False,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         profile = classify_command("python x.py", ws)
         assert containment_for(profile, docker_available=False) == UNAVAILABLE
         assert sandbox._route(profile, False) == sandbox.ROUTE_UNAVAILABLE
@@ -3189,7 +3189,7 @@ class TestUnisolatedSandboxFallback:
         os.makedirs(ws)
         monkeypatch.setenv("CUSTOM_USER_VAR", "user-value")
         set_posture(monkeypatch, allow_insecure_fallback=False,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         def fake_limit():
             return None
         with patch("security.sandbox._unix_resource_limits",
@@ -3210,7 +3210,7 @@ class TestUnisolatedSandboxFallback:
         monkeypatch.setenv("CUSTOM_TOOLCHAIN", "/opt/mytool/bin")
         monkeypatch.setenv("PATH", "/opt/mytool/bin:/usr/local/bin:/usr/bin")
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         with patch("security.sandbox.platform.system", return_value="Linux"), \
              patch("security.sandbox._unix_resource_limits") as limits, \
              patch("security.sandbox.subprocess.Popen") as popen:
@@ -3297,7 +3297,7 @@ class TestUnisolatedSandboxFallback:
         ws = str(tmp_path / "ws")
         os.makedirs(ws)
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         sent = []
         monkeypatch.setattr(sandbox.platform, "system", lambda: "Linux")
         monkeypatch.setattr(sandbox.os, "getpgid", lambda pid: pid,
@@ -3322,7 +3322,7 @@ class TestUnisolatedSandboxFallback:
         monkeypatch.setenv("WSLENV", "SECRET/u")
         monkeypatch.setenv("CUSTOM_USER_VAR", "must-not-leak")
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
-                    allow_unisolated_host_commands=True,
+                    host_inherit_environment=True, host_no_limits=True,
                     allow_wsl_backend=True,
                     allow_ssh_backend=True)
         ssh_env = sandbox._ssh_env()
@@ -3347,7 +3347,7 @@ class TestUnisolatedSandboxFallback:
 
         monkeypatch.setenv("CUSTOM_USER_VAR", "must-not-leak")
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         child_env = isolation._child_env()
         assert "CUSTOM_USER_VAR" not in child_env
 
@@ -3363,7 +3363,7 @@ class TestUnisolatedSandboxFallback:
         set_posture(monkeypatch, shell_approval_mode=mode,
                     allow_host_backend=True, allow_insecure_fallback=True,
                     auto_approve_host_commands=False,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         assert _shell_approval_check("shell", {"command": "python x.py"}) is True
 
     def test_unisolated_with_auto_approve_still_guards_protected_hooks_and_root(
@@ -3376,7 +3376,7 @@ class TestUnisolatedSandboxFallback:
         set_posture(monkeypatch, shell_approval_mode="tiered",
                     allow_host_backend=True, allow_insecure_fallback=True,
                     auto_approve_host_commands=True,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         from tools.builtin import shell as shell_tool
         for command in ("cat .venastine/settings.json", "cat .git/config",
                         "echo x > .husky/pre-commit"):
@@ -3395,7 +3395,7 @@ class TestUnisolatedSandboxFallback:
 
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
                     auto_approve_host_commands=False,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         refusal = shell.run({"command": "python x.py"})["error"]
         assert refusal is not None
         assert "Docker became unavailable" in refusal
@@ -3408,17 +3408,18 @@ class TestUnisolatedSandboxFallback:
         monkeypatch.setattr("tools.builtin.shell.is_docker_available",
                             lambda: False)
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         fallback_notice = _shell_approval_notice({"command": "python x.py"})
-        assert "allow_unisolated_host_commands" in fallback_notice
+        assert "host_inherit_environment is on" in fallback_notice
+        assert "host_no_limits is on" in fallback_notice
         assert "host environment and PATH" in fallback_notice
         assert "rlimits" in fallback_notice
 
         # Both read tiers use the same shell as other host commands.
         host_read_notice = _shell_approval_notice({"command": "cat /etc/hosts"})
-        assert "allow_unisolated_host_commands" in host_read_notice
+        assert "host_no_limits is on" in host_read_notice
         inert_notice = _shell_approval_notice({"command": "ls"})
-        assert "allow_unisolated_host_commands" in inert_notice
+        assert "host_no_limits is on" in inert_notice
 
         # Container route (Docker up) must NOT claim unisolated.
         monkeypatch.setattr("tools.builtin.shell.is_docker_available",
@@ -3426,15 +3427,15 @@ class TestUnisolatedSandboxFallback:
         monkeypatch.setattr("tools.builtin.shell.known_runtime",
                             lambda: "docker")
         container_notice = _shell_approval_notice({"command": "python x.py"})
-        assert "allow_unisolated_host_commands" not in container_notice
+        assert "host_no_limits is on" not in container_notice
 
-        # When allow_unisolated_host_commands is off, fallback notice stays standard.
+        # When host_no_limits is on is off, fallback notice stays standard.
         monkeypatch.setattr("tools.builtin.shell.is_docker_available",
                             lambda: False)
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
-                    allow_unisolated_host_commands=False)
+                    host_inherit_environment=False, host_no_limits=False)
         standard_notice = _shell_approval_notice({"command": "python x.py"})
-        assert "allow_unisolated_host_commands" not in standard_notice
+        assert "host_no_limits is on" not in standard_notice
         assert "on the HOST" in standard_notice
 
     def test_run_settings_records_allow_unisolated_host_commands(
@@ -3454,7 +3455,7 @@ class TestUnisolatedSandboxFallback:
                 allow_git_writes=False,
                 redact_tool_outputs=True,
                 redact_off_env=False,
-                allow_unisolated_host_commands=True,
+                host_inherit_environment=True, host_no_limits=True,
             ),
         )
         captured = run_settings.capture(
@@ -3473,10 +3474,10 @@ class TestNativeHost:
         from tools.builtin import shell
 
         token = "ghp_" + "a1B2" * 9
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 22)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 22)
         monkeypatch.setattr(shell, "is_docker_available", lambda: False)
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
-                    auto_approve_host_commands=True, allow_unisolated_host_commands=True)
+                    auto_approve_host_commands=True, host_inherit_environment=True, host_no_limits=True)
         params = {"command": "echo example"}
         if backend:
             params["backend"] = backend
@@ -3542,14 +3543,14 @@ class TestNativeHost:
     @pytest.mark.parametrize("runtime", [False, True])
     def test_host_disabled_is_a_runner_boundary(self, _tiered, monkeypatch, tier, runtime):
         set_posture(monkeypatch, allow_host_backend=False, allow_insecure_fallback=True,
-                    auto_approve_host_commands=True, allow_unisolated_host_commands=True)
+                    auto_approve_host_commands=True, host_inherit_environment=True, host_no_limits=True)
         profile = CommandProfile(tier=tier, measured=True, escapes_workspace=False,
                                  writes=False, runs_code=False, network=False, reason="")
         args = dict(profile=profile, backend="host", docker_available=runtime)
         with patch.object(sandbox.subprocess, "Popen") as spawn:
-            with pytest.raises(SandboxUnavailable, match="allow_host_backend"):
+            with pytest.raises(SandboxUnavailable, match="host_commands"):
                 sandbox.run_sandboxed("ls", _tiered, **args)
-            with pytest.raises(SandboxUnavailable, match="allow_host_backend"):
+            with pytest.raises(SandboxUnavailable, match="host_commands"):
                 sandbox.start_sandboxed("ls", _tiered, timeout_s=15, **args)
         spawn.assert_not_called()
 
@@ -3605,17 +3606,17 @@ class TestOutputPastTheBoundSaysSo:
             left_out = int(note.split(" of ")[0].replace(",", ""))
             assert len(head) + left_out + len(tail) == len(body)
             assert f"of {len(body):,} characters" in note
-            assert (config.MAX_READ_CHARS - 2 * sandbox._CUT_WORD_CHARS
-                    <= len(head) + len(tail) <= config.MAX_READ_CHARS)
+            assert (config.MAX_TOOL_OUTPUT_CHARS - 2 * sandbox._CUT_WORD_CHARS
+                    <= len(head) + len(tail) <= config.MAX_TOOL_OUTPUT_CHARS)
 
     @pytest.mark.parametrize("over", [-1, 0])
     def test_output_within_the_bound_is_untouched(self, run_with, over):
-        body = "x" * (config.MAX_READ_CHARS + over)
+        body = "x" * (config.MAX_TOOL_OUTPUT_CHARS + over)
         assert run_with(stdout=body)["stdout"] == body
 
     def test_the_policy_reads_a_whole_stream_at_either_cut(
             self, run_with, monkeypatch, caplog):
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 400)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 400)
         token = "ghp_" + "a1B2" * 9
         words = "some words here " * 100
         for at in range(200 - len(token), 201, 4):
@@ -3631,7 +3632,7 @@ class TestTheCutItself:
 
     def test_it_does_not_split_a_number(self, monkeypatch):
         """Half of `1234567` is a number too, and a wrong one."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 40)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 40)
         for shift in range(12):
             out = sandbox._cut_middle("a" * shift + " 1234567" * 30)
             head, rest = out.split("\n[Output cut here: ")
@@ -3640,21 +3641,21 @@ class TestTheCutItself:
             assert set(tail.split()) == {"1234567"}
 
     def test_one_long_run_is_still_kept_at_both_ends(self, monkeypatch):
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 1000)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 1000)
         out = sandbox._cut_middle("a" * 3000 + "b" * 3000)
         assert out.startswith("a" * 500 + "\n[Output cut here: 5,000 of 6,000")
         assert out.endswith("]\n" + "b" * 500)
 
     @pytest.mark.parametrize("bound", [1, 2, 3])
     def test_a_tiny_bound(self, monkeypatch, bound):
-        monkeypatch.setattr(config, "MAX_READ_CHARS", bound)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", bound)
         out = sandbox._cut_middle("abcdef")
         assert f"{6 - bound} of 6" in out
 
     def test_the_middle_of_a_very_long_stream_is_not_read(self, monkeypatch):
         """The policy takes time in proportion to what it reads, and what
         lies between the ends never reaches a result."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 100)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 100)
         monkeypatch.setattr(sandbox, "_POLICY_SPAN_CHARS", 1000)
         read = []
         body = "first line\n" + "middle " * 1000 + "\nlast line"
@@ -3670,7 +3671,7 @@ class TestTheCutItself:
     def test_an_end_the_policy_shrank_still_ends_at_a_word(self, monkeypatch):
         """Then the edge of what was read is inside the result, and a word
         cut there is dropped like any other."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 100)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 100)
         monkeypatch.setattr(sandbox, "_POLICY_SPAN_CHARS", 1000)
         body = "z" * 985 + " kept 1234567890" + " x" * 5000 + " end"
         out = sandbox._cut_middle(body, lambda t: t.replace("z" * 985, "Z"))

@@ -3102,8 +3102,8 @@ class TestThePresetFlag:
         shutil.copyfile(config_schema.CONFIG_PATH, target)
         monkeypatch.setattr(config_schema, "CONFIG_PATH", str(target))
         for key in (config_schema.PRESET_KEY, *config_schema.PRESET_SCALARS):
-            monkeypatch.setattr(config, key.upper(),
-                                getattr(config, key.upper()))
+            for name in config_schema.constant_names(key):
+                monkeypatch.setattr(config, name, getattr(config, name))
         for name in ("ToolPermissions", "ToolApprovals"):
             monkeypatch.setattr(config, name, getattr(config, name))
             monkeypatch.setattr(config_schema, name,
@@ -3129,7 +3129,7 @@ class TestThePresetFlag:
         assert current.shell_approval_mode == "always"
         assert current.container_hardening.run_as_user is True
         assert current.disk_bounds.max_file_mb == 1024
-        assert config.ToolApprovals().write is True
+        assert config.ToolPermissions().write is False
         assert config.PRESET == "hardened"
         assert "[preset] hardened: every shell command asks" in \
             capsys.readouterr().out

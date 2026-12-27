@@ -37,6 +37,7 @@ import threading
 from typing import Optional
 
 import config
+import config_schema
 from core import agent_activity, config_loader, model_windows, session, usage_view
 from storage import THREAD_KIND_SUBAGENT
 
@@ -260,7 +261,8 @@ def describe_context_limit(
 
     window = config.MODEL_CONTEXT_WINDOWS.get(_normalized(model))
     if window is not None:
-        return window, "model_context_windows in config.yaml", True
+        return (window, config_schema.fact_origin(_normalized(model),
+                                                 "context_window"), True)
     return (
         config.DEFAULT_CONTEXT_WINDOW,
         "default_context_window in config.yaml",
@@ -328,8 +330,9 @@ def context_limit(model: str, provider_name: Optional[str] = None) -> int:
             _context_window_warned.add(model)
             logger.warning(
                 "No context window known for model %r%s; assuming %s. Set it "
-                "with /window (remembered for this model) or add it to "
-                "model_context_windows in config.yaml -- the compaction trigger, the "
+                "with /window (remembered for this model) or as its "
+                "context_window under models in config.yaml -- the compaction "
+                "trigger, the "
                 "research backstop and the summarizer's input budget all "
                 "fire against this number.", model,
                 f" on {provider_name}" if provider_name else "",
@@ -483,7 +486,7 @@ def _warn_if_the_floor_left_no_room(model: str, provider_name: Optional[str],
     """
     if floor < share:
         return
-    one_read = int(config.MAX_READ_CHARS) // CHARS_PER_TOKEN
+    one_read = _largest_read() // CHARS_PER_TOKEN
     if window - trigger >= one_read:
         return
     key = (provider_name or "", model)
@@ -513,6 +516,12 @@ def _warn_if_the_floor_left_no_room(model: str, provider_name: Optional[str],
         model, where, window - trigger, window, trigger, one_read, settings)
 
 
+def _largest_read() -> int:
+    """The most characters one tool result can add: a file read's bound or
+    every other tool's, whichever is larger (ROADMAP_v4 §177, CV6)."""
+    return max(int(config.MAX_READ_CHARS), int(config.MAX_TOOL_OUTPUT_CHARS))
+
+
 def _warn_if_one_read_cannot_fit(model: str, provider_name: Optional[str],
                                  window: int, share: int, floor: int,
                                  trigger: int) -> None:
@@ -534,7 +543,7 @@ def _warn_if_one_read_cannot_fit(model: str, provider_name: Optional[str],
     """
     if floor >= share:
         return  # the floor binds; the warning above owns that case
-    one_read = int(config.MAX_READ_CHARS) // CHARS_PER_TOKEN
+    one_read = _largest_read() // CHARS_PER_TOKEN
     headroom = window - trigger
     if headroom >= one_read:
         return
@@ -546,11 +555,11 @@ def _warn_if_one_read_cannot_fit(model: str, provider_name: Optional[str],
     logger.warning(
         "Compaction for %r%s fires at %s tokens of a %s-token window, leaving "
         "%s tokens of headroom: less than one bounded tool read "
-        "(max_read_chars is %s characters, about %s tokens), so one large "
-        "read just below the trigger can overflow the window and end the "
-        "turn. A max_read_chars of %s or less in config.yaml keeps a read "
-        "inside it; it applies to every model.",
-        model, where, trigger, window, headroom, config.MAX_READ_CHARS,
+        "(%s characters, about %s tokens), so one large read just below the "
+        "trigger can overflow the window and end the turn. A max_read_chars "
+        "and a max_tool_output_chars of %s or less in config.yaml keep a "
+        "read inside it; they apply to every model.",
+        model, where, trigger, window, headroom, _largest_read(),
         one_read, headroom * CHARS_PER_TOKEN)
 
 
@@ -621,7 +630,9 @@ def _derived_trigger_for(model: str, provider_name: Optional[str],
 
 
 def _trigger_is_configured() -> bool:
-    """Whether settings.json names compaction.trigger_tokens.
+    """Whether a person named a trigger: compaction.trigger_tokens in
+    settings.json, or a number rather than `auto` in config.yaml
+    (ROADMAP_v4 §177, CV12).
 
     The derived trigger is a DEFAULT, so it must not outrank a number a
     human wrote in a config file -- and effective_compaction() cannot tell
@@ -631,8 +642,8 @@ def _trigger_is_configured() -> bool:
     one decision needs, rather than a provenance mechanism the rest of
     that dict has done without.
     """
-    return "trigger_tokens" in (config_loader.get_settings().get(
-        "compaction") or {})
+    return config.COMPACTION_TRIGGER_SET or "trigger_tokens" in (
+        config_loader.get_settings().get("compaction") or {})
 
 
 def thresholds(model: str, mode: str = "working_set",

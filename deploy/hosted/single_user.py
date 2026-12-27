@@ -62,22 +62,16 @@ _PRIVATE_STATUSES = frozenset({401, 403})
 # ROADMAP_v3 §100 (BG6) and stay listed, so this mode does not rest on a
 # default that could change again; writing a value that is already set is
 # a no-op (`unlock_config` writes only what differs).
-UNLOCKED = (
-    "tool_permissions.read",
-    "tool_permissions.write",
-    "tool_permissions.edit",
-    "tool_permissions.shell",
-    "tool_permissions.shell_background",
-    "tool_permissions.shell_monitor",
-    "tool_permissions.shell_input",
-    "tool_permissions.shell_sessions",
-    "tool_permissions.shell_output",
-    "tool_permissions.shell_kill",
+UNLOCKED = {
+    **{f"tools.{tool}": "allowed" for tool in (
+        "read", "write", "edit", "shell", "shell_background",
+        "shell_monitor", "shell_input", "shell_sessions", "shell_output",
+        "shell_kill")},
     # The verified bridge grants the host prerequisite in the file.
     # Hosted mode can only narrow it to omitted-backend fallback.
-    "allow_host_backend",
-    "allow_insecure_sandbox_fallback",
-)
+    "host_commands": "ask",
+    "host_fallback": True,
+}
 
 
 def requested(env=None) -> bool:
@@ -184,17 +178,17 @@ def unlock_config() -> list:
 
     Returns the names that changed. Each goes through `config_edit.propose`,
     which validates the WHOLE document before anything is written, and a
-    name already true is left alone -- so a second start writes nothing.
+    name that is already on is left alone -- so a second start writes nothing.
     Each is written through `config_edit.commit`, which keeps an edit saved
     since the proposal was built (ROADMAP_v3 §119).
     """
     import config_edit
 
     changed = []
-    for name in UNLOCKED:
-        if config_edit.file_value(name) is True:
+    for name, value in UNLOCKED.items():
+        if config_edit.file_value(name) not in ("disabled", False):
             continue
-        proposal = config_edit.propose(name, True)
+        proposal = config_edit.propose(name, value)
         config_edit.commit(proposal)
         changed.append(name)
     return changed

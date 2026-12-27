@@ -36,7 +36,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only, never imported at runtime
 
 
 # The tools whose approval is decided by `shell_approval_mode` and nothing
-# else, so they have a `tool_permissions` field and no `tool_approvals` one.
+# else, so their word in `tools` is `disabled` or `allowed`, never `ask`.
 # `shell` since §28 (G3): a field there was the ratchet, and every answer it
 # could give is one the mode already names. The two background-session start
 # tools since ROADMAP_v3 §49 (SS16), because they run a command through the
@@ -241,11 +241,10 @@ def assert_permissions_declared(tool_names: Iterable[str]) -> None:
         raise RuntimeError(
             "Tools are registered with no declared permission/approval "
             f"field, so they would be silently denied forever: {sorted(missing)}. "
-            "Add a bool field for each to ToolPermissionsModel and -- "
-            f"except {sorted(APPROVAL_BY_SHELL_MODE)}, whose approval lives "
-            "solely in shell_approval_mode -- to ToolApprovalsModel in "
-            "config_schema.py, and a key for each to tool_permissions "
-            "(and, with the same exception, tool_approvals) in config.yaml "
+            "Add a field for each to ToolsModel in config_schema.py (without "
+            f"`ask` for {sorted(APPROVAL_BY_SHELL_MODE)}, whose approval "
+            "lives solely in shell_approval_mode), and its word to tools in "
+            "config.yaml "
             "(ROADMAP_v2 §15, D24). The field names live in Python so this "
             "check stays a build-time one; the values live in the YAML."
         )

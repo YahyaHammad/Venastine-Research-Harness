@@ -21,7 +21,7 @@ SIDE-EFFECT RULES (LC5):
   * Local sandbox probes only: when `probe_sandbox=True` and not in a shared
     hosted session, calls `sandbox.runtime_status(probe=True)` (Docker/Podman,
     cached once per process) and `sandbox.wsl_available()` only when
-    `allow_wsl_backend` is enabled.
+    `wsl_commands` is on.
 
 SHARED HOSTED MODE (LC7): when `hosted.is_shared()` is true, returns a
 redacted session view covering model, effort, context window, provider flags,
@@ -336,7 +336,7 @@ def _describe_model_effort_window(
             elif not effort_known:
                 levels_desc += (
                     f" — requested {effort!r} will be dropped unless added "
-                    "to model_effort_levels in config.yaml"
+                    "with /config"
                 )
             else:
                 levels_desc += f" — requested {effort!r} will be dropped"
@@ -351,8 +351,7 @@ def _describe_model_effort_window(
             elif not effort_known:
                 levels_desc += (
                     f" — WARNING: requested {effort!r} is not in this list "
-                    "and will be dropped unless added to model_effort_levels "
-                    "in config.yaml"
+                    "and will be dropped unless added with /config"
                 )
             else:
                 levels_desc += (
@@ -401,7 +400,7 @@ def _section_models(
         spend_text = "uncapped (shipped default)"
     lines.append(
         f"  Limits: max_tokens={config.MAX_TOKENS:,}, "
-        f"max_iterations={config.MAX_ITERATIONS} (config.yaml); "
+        f"max_steps={config.MAX_ITERATIONS} (config.yaml); "
         f"spend cap={spend_text}"
     )
 
@@ -817,7 +816,7 @@ def _section_sandbox(ctx: DoctorContext) -> list[str]:
             consent = "blocked because mode 'never' cannot request approval"
         else:
             consent = "each command needs approval"
-        env = ("inherited environment and PATH" if current_posture.unisolated_host_active
+        env = ("inherited environment and PATH" if current_posture.host_environment_active
                else "scrubbed environment")
         lines.append(f"  Host commands run as you with no filesystem or network "
                      f"isolation, {env}, {consent}.")
@@ -1117,9 +1116,9 @@ def describe_model_origin(
         tier = config_loader.settings_sources().get("default_model", "merged")
         return f"settings.json default_model ({tier})"
     env_overrides = config_schema.active_env_overrides()
-    if "model_name" in env_overrides:
-        return f"${env_overrides['model_name']} env"
-    return "model_name in config.yaml"
+    if "default_model" in env_overrides:
+        return f"${env_overrides['default_model']} env"
+    return "default_model in config.yaml"
 
 
 def describe_effort_origin(
@@ -1138,7 +1137,7 @@ def describe_effort_origin(
     if settings.get("effort") is not None:
         tier = sources.get("effort", "merged")
         return f"settings.json effort ({tier})"
-    return "default_effort in config.yaml"
+    return "effort in config.yaml"
 
 
 def load_settings_readonly(project_path: str) -> tuple[dict, bool, bool]:

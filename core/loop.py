@@ -99,7 +99,7 @@ DEFAULT_SYSTEM_PROMPT = (
     "You are a helpful assistant.\n\n"
     + system_prompts.untrusted_content_paragraph(
         system_prompts.CHAT_INSTRUCTION_SOURCE))
-DEFAULT_PROVIDER = "ANTHROPIC"
+DEFAULT_PROVIDER = config.DEFAULT_PROVIDER
 
 # The headless callability notice (§18) names tools hidden by
 # schemas(callable_only=True). Deduplicated on the HIDDEN SET, not once
@@ -2050,7 +2050,7 @@ class RunAgentLoop:
                 f"max_steps must be a positive integer, got {max_steps!r}. "
                 f"Agent definitions carrying an invalid max_steps are "
                 f"repaired by the loader to {config.MAX_ITERATIONS} "
-                f"(max_iterations in config.yaml); direct callers must pass a valid "
+                f"(max_steps in config.yaml); direct callers must pass a valid "
                 f"value themselves.")
         client = api_initialization(provider_name)
         # Validate the level against the model that will RECEIVE it, here

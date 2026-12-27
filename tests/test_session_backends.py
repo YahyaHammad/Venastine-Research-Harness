@@ -248,7 +248,7 @@ class TestHostSessions:
         monkeypatch.setenv("VEN_ASKPASS_TOKEN", "tok-123")
         monkeypatch.setenv("APP_DB_PATH", "/secret/app.db")
         set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         with patch("security.sandbox._unix_resource_limits") as limits:
             session = sandbox.start_sandboxed(
                 "python x.py", ws, profile=_profile(SANDBOXED),
@@ -269,7 +269,7 @@ class TestHostSessions:
     def test_unisolated_fallback_alone_cannot_start_a_fallback_session(
             self, popen, ws, monkeypatch):
         set_posture(monkeypatch, allow_insecure_fallback=False,
-                    allow_unisolated_host_commands=True)
+                    host_inherit_environment=True, host_no_limits=True)
         with pytest.raises(SandboxUnavailable, match="No container runtime"):
             sandbox.start_sandboxed(
                 "python x.py", ws, profile=_profile(SANDBOXED),
@@ -280,7 +280,7 @@ class TestHostSessions:
     def test_host_reads_use_the_native_shell_and_effective_environment(
             self, popen, ws, monkeypatch, tier):
         monkeypatch.setenv("USER_TOOLCHAIN_HOME", "/opt/toolchain")
-        set_posture(monkeypatch, allow_host_backend=True, allow_unisolated_host_commands=True)
+        set_posture(monkeypatch, allow_host_backend=True, host_inherit_environment=True, host_no_limits=True)
         sandbox.start_sandboxed(
             "cat notes.txt", ws, profile=_profile(tier), backend="host",
             docker_available=True, timeout_s=60, shell_binary="bash")

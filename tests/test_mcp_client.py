@@ -1721,7 +1721,7 @@ class TestAnMcpResultIsBounded:
     def _bound(self, request, monkeypatch):
         import config
         if "shipped" not in request.node.name:
-            monkeypatch.setattr(config, "MAX_READ_CHARS", self.BOUND)
+            monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", self.BOUND)
 
     _result = staticmethod(TestTheNonTextPlaceholderIsAppended._result)
 
@@ -1808,7 +1808,7 @@ class TestAnMcpResultIsBounded:
         value: a 10 MB text block and a 10 MB structured payload each
         come back inside `max_read_chars`."""
         import config
-        bound = config.MAX_READ_CHARS
+        bound = config.MAX_TOOL_OUTPUT_CHARS
         big = "word " * (2 * 1024 * 1024)
 
         text_only = _normalize(self._result([("text", big)]))

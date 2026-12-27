@@ -260,8 +260,85 @@ SshFormScreen,
 SshAliasScreen,
 SshHostKeyScreen,
 QuestionScreen,
-SourcesScreen {
+SourcesScreen,
+SettingsScreen,
+SettingEditor {
     align: center middle;
+}
+
+/* ROADMAP_v4 §177. The settings list takes most of the screen, because it is
+   a list of a hundred and more rows, and what is under it stays inside 24
+   rows: the list is the one child that gives way. */
+#settings-dialog {
+    width: 96%;
+    max-width: 110;
+    height: 90%;
+    padding: 0 1;
+    border: thick $primary;
+    background: $surface;
+}
+
+#settings-title,
+#setting-title {
+    text-style: bold;
+}
+
+#settings-search {
+    margin: 1 0;
+}
+
+#settings-list {
+    height: 1fr;
+}
+
+#settings-notice {
+    height: auto;
+    max-height: 4;
+    color: $text-muted;
+}
+
+#setting-dialog {
+    width: 90%;
+    max-width: 96;
+    height: auto;
+    max-height: 22;
+    padding: 0 1;
+    border: thick $primary;
+    background: $surface;
+}
+
+#setting-words-box {
+    height: auto;
+    max-height: 7;
+    margin: 1 0;
+}
+
+#setting-words {
+    height: auto;
+    color: $text-muted;
+}
+
+#setting-choices,
+#setting-items {
+    height: auto;
+    max-height: 6;
+}
+
+#setting-error {
+    height: auto;
+    max-height: 3;
+    color: $error;
+}
+
+#setting-buttons {
+    height: auto;
+    align: center middle;
+}
+
+/* Six of them on one row at 80 columns, for the ordered list. */
+#setting-buttons Button {
+    margin: 0 1;
+    min-width: 6;
 }
 
 #permission-dialog {

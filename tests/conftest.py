@@ -1309,6 +1309,12 @@ def _assign(name, value):
 #: fixtures' to the tree in both directions: a NEW memo fails there until it
 #: is added here, given to the fixture that owns its module, or exempted.
 PROCESS_MEMOS = (
+    # facts.yaml as it was parsed, and the old names the live config.yaml
+    # still had when it was last read (ROADMAP_v4 §177). One file never
+    # changes in a run; the other follows whatever a test loaded.
+    ("config_schema", ("_facts", "_moved"),
+     lambda module: (setattr(module, "_facts", None),
+                     setattr(module, "_moved", None))),
     # The last parse of config.yaml. Keyed on the file's stamp, so a
     # leftover is usually right -- and wrong for two same-size writes inside
     # one timestamp tick, which is why the module has its own reset.

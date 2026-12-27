@@ -48,11 +48,15 @@ from tests.conftest import settle
 
 class TestShippedToolBaselines:
     def test_shipped_tool_permissions_match_config_yaml(self):
-        shipped = config_schema.read_document()["tool_permissions"]
+        shipped = config_schema.tool_table(
+            config_schema.validate(config_schema.read_document(),
+                                   source="shipped").tools, "permission")
         assert dict(config_schema.SHIPPED_TOOL_PERMISSIONS) == shipped
 
     def test_shipped_tool_approvals_match_config_yaml(self):
-        shipped = config_schema.read_document()["tool_approvals"]
+        shipped = config_schema.tool_table(
+            config_schema.validate(config_schema.read_document(),
+                                   source="shipped").tools, "approval")
         assert dict(config_schema.SHIPPED_TOOL_APPROVALS) == shipped
 
 
@@ -80,7 +84,7 @@ class TestResolverDescriptions:
         monkeypatch.setattr(config, "MODEL_CONTEXT_WINDOWS", {model: 200_000})
         tokens, origin, known = compaction.describe_context_limit(model, "OPENAI")
         assert (tokens, known) == (200_000, True)
-        assert "model_context_windows" in origin
+        assert "facts.yaml" in origin
 
         # Tier 1: cached provider answer beats config table
         core_client._context_window_cache[("OPENAI", model)] = 300_000
@@ -104,7 +108,7 @@ class TestResolverDescriptions:
         # Unknown model -> assumed, no cache write, no warning
         levels, origin, known = core_client.describe_effort_levels("OPENAI", model)
         assert (levels, known) == (["low", "high"], False)
-        assert "default_effort_levels" in origin
+        assert "default levels, from facts.yaml" in origin
         assert ("OPENAI", model) not in core_client._effort_levels_cache
         assert not caplog.records
 
@@ -127,7 +131,7 @@ class TestResolverDescriptions:
         monkeypatch.setattr(config, "MODEL_EFFORT_LEVELS", {model: []})
         levels, origin, known = core_client.describe_effort_levels("OPENAI", model)
         assert (levels, known) == ([], True)
-        assert "model_effort_levels" in origin
+        assert origin == "facts.yaml"
 
         # Session cache beats static table
         core_client._effort_levels_cache[("OPENAI", model)] = ["medium"]
@@ -390,7 +394,7 @@ class TestDoctorReport:
             )
         )
         assert (
-            "will be dropped unless added to model_effort_levels in config.yaml"
+            "will be dropped unless added with /config"
             in oa_assumed
         )
 
@@ -559,7 +563,7 @@ class TestDoctorReport:
         monkeypatch.setattr(sandbox, "runtime_status",
                             lambda probe=True: (runtime, "", False))
         with posture.override_for_tests(
-            allow_host_backend=True, allow_insecure_fallback=True, allow_unisolated_host_commands=True,
+            allow_host_backend=True, allow_insecure_fallback=True, host_inherit_environment=True, host_no_limits=True,
             disk_bounds=posture.DiskBounds(
                 max_file_mb=512, min_free_mb=1024, max_growth_mb=2048),
         ):
@@ -567,13 +571,13 @@ class TestDoctorReport:
         bounds = next(line for line in lines if "Disk bounds:" in line)
         assert "min_free=1024 MB" in bounds and "max_growth=2048 MB" in bounds
         assert "container max_file=512 MB" in bounds
-        assert "host max_file=off (unisolated)" in bounds
+        assert "host max_file=off (host_no_limits)" in bounds
 
     def test_file_cap_on_ordinary_host_fallback_depends_on_platform(self, monkeypatch):
         monkeypatch.setattr(sandbox, "runtime_status",
                             lambda probe=True: (None, "", False))
         with posture.override_for_tests(
-            allow_host_backend=True, allow_insecure_fallback=True, allow_unisolated_host_commands=False,
+            allow_host_backend=True, allow_insecure_fallback=True, host_inherit_environment=False, host_no_limits=False,
             disk_bounds=posture.DiskBounds(max_file_mb=512),
         ):
             for system, expected in (("Linux", "512 MB"), ("Windows", "off (Windows)")):

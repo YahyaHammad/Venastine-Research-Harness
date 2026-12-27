@@ -1226,7 +1226,7 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
 # Two bounds, deliberately not one, and the split is the design:
 #
 #   * `_math_common.serialize` caps the RENDERED result at
-#     `config.MAX_READ_CHARS`. It is the only place three of the six tools
+#     `config.MAX_TOOL_OUTPUT_CHARS`. It is the only place three of the six tools
 #     turn a SymPy object into something returnable, so one cap there
 #     covers every operation they have, including ones nobody enumerated.
 #   * `logic` refuses a truth table on its COLUMN COUNT, before the rows
@@ -1240,7 +1240,7 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
 
 
 class TestAMathResultIsBoundedAtTheProducer:
-    """S06-02, the output cap. `config.MAX_READ_CHARS` rather than a new
+    """S06-02, the output cap. `config.MAX_TOOL_OUTPUT_CHARS` rather than a new
     constant: `config.yaml` already calls it "the largest a single bounded
     read can return" and sizes `compaction_min_headroom_tokens` from it, so
     a second number would be a second premise for one piece of
@@ -1254,7 +1254,7 @@ class TestAMathResultIsBoundedAtTheProducer:
                                  "expression": "exp(x)", "order": 1000})
         assert "error" in out
         assert "series" in out["error"]
-        assert str(config.MAX_READ_CHARS) in out["error"]
+        assert str(config.MAX_TOOL_OUTPUT_CHARS) in out["error"]
         assert "smaller" in out["error"].lower()
 
     def test_an_ordinary_series_is_untouched(self):
@@ -1318,7 +1318,7 @@ class TestAMathResultIsBoundedAtTheProducer:
     def test_the_ceiling_is_the_config_value_and_is_read_per_call(self):
         """The strongest control there is for "which number is this".
 
-        Lowering `config.MAX_READ_CHARS` has to move the boundary, and
+        Lowering `config.MAX_TOOL_OUTPUT_CHARS` has to move the boundary, and
         raising it has to let the refused call through. A hardcoded 50,000
         that merely happens to equal today's config passes every other test
         in this class and fails this one.
@@ -1327,7 +1327,7 @@ class TestAMathResultIsBoundedAtTheProducer:
         assert "error" not in symbolic_math.run(tiny)
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(config, "MAX_READ_CHARS", 50)
+            mp.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 50)
             out = symbolic_math.run(tiny)
             assert "error" in out
             assert "ceiling of 50" in out["error"]
@@ -1347,7 +1347,7 @@ class TestAMathResultIsBoundedAtTheProducer:
         over = {"operation": "expand", "expression": "(x + y + z)**60"}
         assert "74723 characters" in symbolic_math.run(over)["error"]
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(config, "MAX_READ_CHARS", 5_000_000)
+            mp.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 5_000_000)
             assert "error" not in symbolic_math.run(over)
 
     def test_the_refusal_is_the_tools_own_error_not_an_exception(self):

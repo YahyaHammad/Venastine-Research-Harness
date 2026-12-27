@@ -10,7 +10,7 @@ WHAT THE OWNER DECIDED, AND WHERE EACH IS HELD
 
   a container by contacts     `Runner`, one per plugin per session for the
                               tools that share their contacts (PN57), from
-                              `sandbox_docker_image` through the shell's own
+                              `sandbox_image` through the shell's own
                               `_docker_argv` (PN24). Never an image a plugin
                               names.
   no workspace by default     `_grant`: the manifest's `access` and
@@ -133,7 +133,7 @@ def where_phrase() -> str:
     """Where a plugin's tools run, in the words the modal uses."""
     if isolation() == CONTAINER:
         return (f"in a container of their own, from {config.SANDBOX_DOCKER_IMAGE} "
-                f"(sandbox_docker_image), with the shell's memory, CPU and "
+                f"(sandbox_image), with the shell's memory, CPU and "
                 f"process limits")
     if confined_here():
         return ("as a process of their own on this computer "
@@ -814,7 +814,7 @@ def deps_problem(record, manifest) -> Optional[str]:
         image = _image_id()
         if image and built.get("image") and image != built["image"]:
             return ("its dependencies were built in another image than "
-                    "sandbox_docker_image is now")
+                    "sandbox_image is now")
     elif built.get("python") != host_python_tag():
         return (f"its dependencies were built for {built.get('python')}, and "
                 f"this harness runs {host_python_tag()}")

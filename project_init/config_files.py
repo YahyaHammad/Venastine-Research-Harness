@@ -117,7 +117,7 @@ OMITTED = {
         "much earlier fold with nothing on screen to explain it",
     "research.subagent_review":
         "same `is not None` shape as ensemble_mode: an explicit false "
-        "beats config.yaml's subagent_review rather than deferring to it",
+        "beats config.yaml's research_review rather than deferring to it",
     "tui.theme":
         "no shipped default to write -- absent, _startup_theme() resolves "
         "one -- and an invented value would outrank a theme the user "
@@ -143,15 +143,9 @@ def _defaults() -> dict:
     and the test asserts on the rendered key set rather than on which
     mechanism excluded a key, so both routes are covered.
 
-    The three `tui` values are the only ones typed out rather than read.
-    config.py holds no TUI values on purpose (the note beside `animations`
-    in tui/app.py), so their defaults are literals in `VenastineApp.__init__`
-    and there is no constant to import without dragging textual into
-    project_init. `test_the_scaffolded_settings_file_changes_nothing`
-    drives the real app, so a drift here fails there rather than here.
+    `test_the_scaffolded_settings_file_changes_nothing` drives the real app,
+    so a drift here fails there.
     """
-    from core.loop import DEFAULT_PROVIDER
-
     shipped = config_loader.shipped_defaults()
     confidence = dict(shipped["confidence"])
     # JSON HAS NO NULL KEY. `grounding_weights` carries one -- the weight
@@ -168,22 +162,19 @@ def _defaults() -> dict:
         if status in config_loader.GROUNDING_STATUSES
     }
     return {
-        "default_provider": DEFAULT_PROVIDER,
+        "default_provider": config.DEFAULT_PROVIDER,
         "default_model": config.MODEL_NAME,
         "effort": config.DEFAULT_EFFORT,
-        "max_token_budget": None,
+        "max_token_budget": config.MAX_TOKEN_BUDGET,
         "ensemble_mode": config.ENSEMBLE_MODE,
         "compaction": shipped["compaction"],
         "tui": {
-            "animations": True,
-            "show_thinking": True,
-            "todo_position": "side",
+            "animations": config.ANIMATIONS,
+            "show_thinking": config.SHOW_THINKING,
+            "todo_position": config.TODO_POSITION,
         },
         "research": {
-            # The vocabulary's first entry is the default, and
-            # _KNOWN_RESEARCH says so beside it. Read rather than typed
-            # for the same reason as everything else here.
-            "approval_mode": config_loader.RESEARCH_APPROVAL_MODES[0],
+            "approval_mode": config.RESEARCH_APPROVAL_MODE,
             "subagent_review": config.SUBAGENT_REVIEW,
             # ROADMAP_v3 §113.
             "unattended": config.RESEARCH_UNATTENDED,

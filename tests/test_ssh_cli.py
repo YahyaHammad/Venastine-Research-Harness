@@ -338,7 +338,7 @@ class TestTheLaunchFlag:
         assert main.main(["--ssh-target", "box"]) == 2
         err = capsys.readouterr().err
         assert "the SSH backend is off" in err
-        assert "allow_ssh_backend" in err
+        assert "ssh_commands" in err
         assert "run_chat" not in startup and "create_db" not in startup
         assert ssh_targets.launch_pick() is None
 

@@ -8,12 +8,12 @@ CD1 `sandbox_drop_mknod_setfcap` ships ON: `--cap-drop MKNOD --cap-drop
     says when it is off;
 CD2 every nested repository's `.git` is mounted read-only too, under
     `allow_git_writes`, within a bounded search;
-CD3 `sandbox_min_free_disk_mb` ships at 1024: a command is stopped once a
+CD3 `shell_min_free_disk_mb` ships at 1024: a command is stopped once a
     disk it writes to falls below it, or below 1% of its inodes, having
     lost space since the command started;
-CD4 `sandbox_max_disk_growth_mb` ships off: a command is stopped once a
+CD4 `shell_max_disk_growth_mb` ships off: a command is stopped once a
     disk has lost more than it since the command started;
-CD5 `sandbox_max_file_mb` ships off: `--ulimit fsize` in the container and
+CD5 `shell_max_file_mb` ships off: `--ulimit fsize` in the container and
     RLIMIT_FSIZE on the host fallback;
 CD6 the four are authority keys, bound once into the frozen posture.
 
@@ -45,8 +45,8 @@ from tests.conftest import set_posture
 MB = disk_guard.MB
 WAIT = 10.0
 
-KEYS = ("sandbox_drop_mknod_setfcap", "sandbox_min_free_disk_mb",
-        "sandbox_max_disk_growth_mb", "sandbox_max_file_mb")
+KEYS = ("sandbox_drop_mknod_setfcap", "shell_min_free_disk_mb",
+        "shell_max_disk_growth_mb", "shell_max_file_mb")
 
 SHAPES = {
     "one-shot": {},
@@ -416,7 +416,7 @@ class TestTheFloor:
         reason = guard.check()
         assert reason == (
             "the disk holding the workspace fell below "
-            "sandbox_min_free_disk_mb (1,024 MB): 900 MB free, 4,100 MB "
+            "shell_min_free_disk_mb (1,024 MB): 900 MB free, 4,100 MB "
             "used since the command started")
 
     def test_above_it_nothing_stops(self, disks):
@@ -482,7 +482,7 @@ class TestTheFloor:
     def test_zero_is_on_the_badge(self, monkeypatch):
         _bounds(monkeypatch, min_free_mb=0)
         reasons = dict(posture.current().unsafe_reasons())
-        assert "sandbox_min_free_disk_mb is 0" in reasons["no disk floor"]
+        assert "shell_min_free_disk_mb is 0" in reasons["no disk floor"]
 
     def test_on_says_nothing(self):
         assert "no disk floor" not in dict(posture.current().unsafe_reasons())
@@ -511,7 +511,7 @@ class TestTheGrowthCap:
         disks.free["WS"] -= 1
         assert guard.check() == (
             "it used 2,000 MB of the disk holding the workspace since it "
-            "started, more than sandbox_max_disk_growth_mb (2,000 MB)")
+            "started, more than shell_max_disk_growth_mb (2,000 MB)")
 
     def test_a_disk_that_gained_space_is_not_growth(self, disks,
                                                     monkeypatch):

@@ -40,7 +40,7 @@ MAX_DEPTH = 12
 
 def bounded(result: dict, tool: str) -> dict:
     """`result`, or a shorter one that says what it left out."""
-    bound = int(config.MAX_READ_CHARS)
+    bound = int(config.MAX_TOOL_OUTPUT_CHARS)
     try:
         size = _size(result)
     except RecursionError:

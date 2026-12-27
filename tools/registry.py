@@ -1127,7 +1127,7 @@ registry.register(ToolSpec("shell", shell.TOOL_SCHEMA, shell.run, approval_check
 # approval_check OBJECT, because a session runs a command and a second gate
 # over it would be the ratchet G3 removed -- _assert_shell_mode_exemption
 # below requires that identity, which is what ties the missing
-# `tool_approvals` field to the gate that replaces it.
+# `ask` to the gate that replaces it.
 #
 # available_check rather than a permission: all seven are hidden wherever
 # nothing will wake the run when a session reports (a research pass, any run
@@ -1316,7 +1316,7 @@ _SHELL_MODE_GATES = {
 
 
 def _assert_shell_mode_exemption(tools: dict) -> None:
-    """SS16: every tool exempt from `tool_approvals` carries the shell gate.
+    """SS16: every tool that cannot be set to `ask` carries the shell gate.
 
     `security.permissions.APPROVAL_BY_SHELL_MODE` is a HOLE in D24's
     import-time check -- the names in it may omit an approvals field -- and
@@ -1342,12 +1342,12 @@ def _assert_shell_mode_exemption(tools: dict) -> None:
             broken.append(f"{name} does not use {expected.__name__}")
     if broken:
         raise RuntimeError(
-            "These tools are exempt from tool_approvals because "
+            "These tools cannot be set to ask in config.yaml because "
             "shell_approval_mode is supposed to gate them, and it does not: "
             f"{broken}. Either register them with the gate "
             "_SHELL_MODE_GATES names, or take them out of "
             "security.permissions.APPROVAL_BY_SHELL_MODE and give them a "
-            "tool_approvals field (ROADMAP_v3 §49, SS16)."
+            "the word ask in ToolsModel (ROADMAP_v3 §49, SS16)."
         )
 
 

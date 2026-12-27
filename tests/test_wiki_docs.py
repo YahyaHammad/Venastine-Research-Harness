@@ -185,11 +185,11 @@ def test_the_ceilings_the_pages_state_are_the_shipped_ones():
 
     for page, pattern in (
             ("How-It-Works", r"step ceiling \((\d+) by default\)"),
-            ("Usage-and-Limits", r"It took (\d+) steps \(`max_iterations`"),
+            ("Usage-and-Limits", r"It took (\d+) steps \(`max_steps`"),
             ("Writing-Agents-and-Skills",
              r"\| `max_steps` \| [^|]+ \| (\d+) \|")):
         assert re.findall(pattern, pages[page]) == [
-            str(shipped["max_iterations"])], page
+            str(shipped["max_steps"])], page
 
 
 def test_the_plugins_page_names_every_plugin_subcommand():

@@ -32,21 +32,20 @@ A preset covers the security and tool settings, and nothing else: your model, yo
 | `sandbox_run_as_user` | off | **on** | off |
 | `sandbox_drop_capabilities` | off | **on** | off |
 | `sandbox_read_only_root` | off | **on** | off |
-| `sandbox_max_disk_growth_mb` | `0` (no cap) | **`4096`** | `0` |
-| `sandbox_max_file_mb` | `0` (no cap) | **`1024`** | `0` |
+| `shell_max_disk_growth_mb` | `0` (no cap) | **`4096`** | `0` |
+| `shell_max_file_mb` | `0` (no cap) | **`1024`** | `0` |
 | `sandbox_no_new_privileges`, `sandbox_drop_mknod_setfcap` | on | on | on |
-| `sandbox_min_free_disk_mb` | `1024` | `1024` | `1024` |
-| `allow_host_backend`, `allow_insecure_sandbox_fallback`, `auto_approve_host_commands`, `allow_unisolated_host_commands` | off | off | **off** |
-| `allow_wsl_backend`, `auto_approve_wsl_commands`, `allow_ssh_backend` | off | off | off |
+| `shell_min_free_disk_mb` | `1024` | `1024` | `1024` |
+| `host_commands`, `host_fallback`, `host_inherit_environment`, `host_no_limits` | off | off | **off** |
+| `wsl_commands`, `ssh_commands` | off | off | off |
 | `sandbox_pass_proxy` | off | off | off |
 | `allow_git_writes` | off | off | **on** |
 | `file_link_escape` | `ask` | **`refuse`** | `ask` |
 | `file_outside_warning` | off | **on** | off |
 | `file_hook_write` | `ask` | **`refuse`** | `ask` |
 | `redact_tool_outputs` | on | on | on |
-| `tool_permissions`: `read`, `view_image`, `write`, `edit`, `shell` | off | off | **on** |
-| `tool_permissions`: `shell_background`, `shell_monitor`, `shell_interactive`, `shell_input` | off | off | **on** |
-| `tool_approvals`: `write`, `edit` | off | **on** | off |
+| `tools`: `read`, `view_image`, `write`, `edit`, `shell` | disabled | disabled | **allowed** |
+| `tools`: `shell_background`, `shell_monitor`, `shell_interactive`, `shell_input` | disabled | disabled | **allowed** |
 
 [Shell and Sandbox](Shell-and-Sandbox) explains the approval modes and the container settings; [Tool Permissions](Tool-Permissions) explains each tool.
 
@@ -56,7 +55,7 @@ Each protection hardened adds ships off because it was measured to break somethi
 
 - **The container runs as you, not root**, with **no capabilities** and **its own files read-only**. So `chown` fails, a file an earlier root command made cannot be changed, and `pip install` into the image fails. A virtual environment in the workspace or in `/tmp` works.
 - **A command is stopped once it has used 4,096 MB of disk**, and **no file it writes may grow past 1,024 MB**. A large download or install can be stopped part way.
-- **Every shell command asks first**, read-only ones included, and so does every `write` and `edit` once you turn those tools on.
+- **Every shell command asks first**, read-only ones included. `write` and `edit` stay disabled, as they ship: set them to `ask` for a question before every one, or `allowed` for none.
 - **The file tools refuse a path a link leads out of the workspace**, and **a `write` or `edit` to a file git runs at a commit** (a hooks folder, `.husky`, a pre-commit or lefthook configuration). Every question about a path outside the workspace carries a warning. See [Tool Permissions](Tool-Permissions#file-tools).
 
 That is why it suits a fresh setup better than a project that already depends on root in the container.
@@ -78,7 +77,7 @@ The model reads that line too, so it can work around the protection or tell you 
 Presets are fixed, but you are not stuck with all of one. Change any setting a preset covers -- by editing `config.yaml` or with `/config` -- and your config becomes **`custom`**, starting from the preset you had:
 
 ```text
-[preset] custom (from hardened: 1 key differs -- tool_permissions.shell). config.yaml is run as it
+[preset] custom (from hardened: 1 key differs -- tools.shell). config.yaml is run as it
 stands; --preset hardened puts every one of those keys back.
 ```
 

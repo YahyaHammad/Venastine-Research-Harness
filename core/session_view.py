@@ -247,8 +247,8 @@ def _as_text(value: object) -> str:
 def tail_chars() -> int:
     """How much of a live session's output a view draws.
 
-    `MAX_READ_CHARS`, which is already "how much output is one read" for
+    `MAX_TOOL_OUTPUT_CHARS`, which is already "how much output is one read" for
     `shell_output` and for a wake (core/session_wake.py). A second number
     here would be a second answer to one question.
     """
-    return int(config.MAX_READ_CHARS)
+    return int(config.MAX_TOOL_OUTPUT_CHARS)

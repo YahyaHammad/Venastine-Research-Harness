@@ -150,7 +150,7 @@ TOOL_SCHEMA = {
     "description": (
         "Execute a shell command. The default is a Docker or Podman container "
         "with the workspace mounted at /workspace. Read ran_on and tier in "
-        f"the result. Output over {config.MAX_READ_CHARS} characters keeps its "
+        f"the result. Output over {config.MAX_TOOL_OUTPUT_CHARS} characters keeps its "
         "start and end, with a line saying what was cut between them."
     ),
     "input_schema": ShellParams.model_json_schema(),
@@ -559,7 +559,8 @@ class _HostExecution:
     network: bool
     timeout_s: int | None
     pattern: str | None
-    unisolated: bool
+    own_environment: bool
+    no_limits: bool
     fallback: bool
     workspace: str
 
@@ -567,7 +568,8 @@ class _HostExecution:
     def for_call(cls, tool: str, params: dict) -> _HostExecution:
         return cls(tool, params.get("command", ""), declared_network(params),
                    params.get("timeout_s"), params.get("pattern"),
-                   posture.current().unisolated_host_active,
+                   posture.current().host_environment_active,
+                   posture.current().host_no_limits_active,
                    declared_backend(params) is None, config.WORKSPACE_DIR)
 
 
@@ -621,12 +623,14 @@ def shell_approval_prompt(params: dict, _context=None, *, tool="shell") -> Appro
         reason = "fallback without a container" if scope.fallback else "explicit request"
         where = (f"on the HOST via {_SHELL_DISPLAY} ({reason}), with your own "
                  "file access and unrestricted networking")
-        if scope.unisolated:
+        if scope.own_environment:
             where += (", your host environment and PATH including possible "
-                      "credentials, and no Unix CPU, memory, or file-size "
-                      "rlimits (allow_unisolated_host_commands is on)")
+                      "credentials (host_inherit_environment is on)")
         else:
             where += ", with a scrubbed environment"
+        if scope.no_limits:
+            where += (", and no Unix CPU, memory, or file-size rlimits "
+                      "(host_no_limits is on)")
     elif containment == "contained":
         where = (f"in a {known_runtime().capitalize()} container, "
                  "workspace mounted at /workspace")
@@ -777,7 +781,7 @@ def uncontained_refusal(command: str, backend: str | None,
         enabled = active.host_fallback_active if fallback else active.host_selectable
         if not enabled:
             return ("Host execution is disabled. Direct selection requires "
-                    "allow_host_backend in config.yaml and a local installation.")
+                    "host_commands in config.yaml and a local installation.")
         if _command_touches_protected(command) is not None:
             return "Host execution refused because the command names a protected path."
         if _command_touches_hook(command) is not None:
@@ -876,8 +880,8 @@ def execution_check(params: dict, parsed, backend: str | None, tool: str,
         return up, None
     if active.shell_approval_mode == capability.NEVER:
         return up, ("Host execution requires explicit approval, but shell_approval_mode "
-                    "is never. Only auto_approve_host_commands in config.yaml "
-                    "can authorize ordinary commands without asking.")
+                    "is never. Only host_commands: allowed in config.yaml can "
+                    "authorize ordinary commands without asking.")
     return up, ("Docker became unavailable or host approval was missing. "
                 "Host execution requires explicit per-run approval. Retry for "
                 "a fresh approval.")

@@ -340,7 +340,8 @@ class Posture:
     file_hook_write: str = HOOK_WRITE_ASK
     allow_host_backend: bool = False
     auto_approve_wsl_commands: bool = False
-    allow_unisolated_host_commands: bool = False
+    host_inherit_environment: bool = False
+    host_no_limits: bool = False
 
     @property
     def host_selectable(self) -> bool:
@@ -353,9 +354,19 @@ class Posture:
                 and not hosted.is_shared())
 
     @property
-    def unisolated_host_active(self) -> bool:
-        return (self.allow_unisolated_host_commands
-                and (self.host_selectable or self.host_fallback_active))
+    def host_active(self) -> bool:
+        """Whether any command can run on this machine's own shell."""
+        return self.host_selectable or self.host_fallback_active
+
+    @property
+    def host_environment_active(self) -> bool:
+        """ROADMAP_v4 §177 (CV6). Whether one gets your environment."""
+        return self.host_inherit_environment and self.host_active
+
+    @property
+    def host_no_limits_active(self) -> bool:
+        """CV6. Whether one runs without the Unix resource limits."""
+        return self.host_no_limits and self.host_active
 
     def unsafe_reasons(self) -> list[tuple[str, str]]:
         """Every active posture that weakens the shipped defaults, as
@@ -385,7 +396,7 @@ class Posture:
                 "shell: never ask",
                 "shell_approval_mode is 'never' -- no shell command is "
                 "ever asked about, host execution requires "
-                "auto_approve_host_commands"))
+                "host_commands to be allowed"))
         elif self.shell_approval_mode == "contained":
             # §48 (CE4). Not a network or host-read weakening -- both still
             # ask -- but anything the container confines runs unasked,
@@ -421,8 +432,8 @@ class Posture:
                         "run on the host. " if self.host_fallback_active else "")
             if self.auto_approve_host_commands:
                 label = "host shell, no ask"
-                consent = ("auto_approve_host_commands is on, even under "
-                           "always. Ordinary commands run without asking.")
+                consent = ("Ordinary commands run without asking, even under "
+                           "always.")
             elif self.shell_approval_mode == "never":
                 label = "host: blocked"
                 consent = ("Host commands are blocked because mode 'never' "
@@ -430,35 +441,41 @@ class Posture:
             else:
                 label = "host backend" if self.host_selectable else "host shell fallback"
                 consent = "Each host command requires approval."
-            reasons.append((label, "allow_host_backend is on. " + direct + fallback
+            reasons.append((label, f"host_commands is {'allowed' if self.auto_approve_host_commands else 'ask'}. "
+                            + direct + fallback
                             + "Host code runs as you with no filesystem or "
                             "network isolation. " + consent))
         elif self.allow_insecure_fallback and not self.allow_host_backend:
             reasons.append((
                 "fallback inactive",
-                "allow_insecure_sandbox_fallback needs explicit host consent. "
+                "host_fallback needs explicit host consent. "
                 "Host commands run as you with full file and network access. "
-                "Review allow_host_backend in config.yaml before opting in."))
-        if self.unisolated_host_active:
+                "Review host_commands before opting in."))
+        if self.host_environment_active:
             reasons.append((
-                "host: no isolation",
-                "allow_unisolated_host_commands is on. Host commands inherit "
-                "your environment and PATH, including possible credentials, "
-                "and run without Unix CPU, memory or file-size limits."))
+                "host: your env",
+                "host_inherit_environment is on. Host commands inherit your "
+                "environment and PATH, including possible credentials."))
+        if self.host_no_limits_active:
+            reasons.append((
+                "host: no limits",
+                "host_no_limits is on. Host commands run without Unix CPU, "
+                "memory or file-size limits."))
         if self.allow_wsl_backend:
             if self.shell_approval_mode == "always":
                 asking = "Every WSL command asks first."
             elif self.shell_approval_mode == "never":
                 asking = "No WSL command asks first."
             elif self.auto_approve_wsl_commands:
-                asking = ("auto_approve_wsl_commands is on. Ordinary WSL "
-                          "commands run without asking. Root still asks.")
+                asking = ("Ordinary WSL commands run without asking. Root "
+                          "still asks.")
             else:
                 asking = ("Only a read-only command inside the workspace "
                           "runs without asking. Root still asks.")
             reasons.append((
                 "wsl backend",
-                "allow_wsl_backend is on. WSL reaches your files and network "
+                f"wsl_commands is {'allowed' if self.auto_approve_wsl_commands else 'ask'}. "
+                "WSL reaches your files and network "
                 "without isolation or resource limits and can start Windows "
                 "programs with your full authority. " + asking))
         # SS55. A THIRD pair, not a widening of the WSL one, because the
@@ -469,7 +486,7 @@ class Posture:
         if self.allow_ssh_backend:
             reasons.append((
                 "ssh backend",
-                "allow_ssh_backend is on -- the agent can ask for a command "
+                "ssh_commands is ask -- the agent can ask for a command "
                 "to run on the active SSH target (chosen with /ssh), which "
                 "this harness cannot inspect: no isolation, no memory or "
                 "process limits, "
@@ -510,7 +527,7 @@ class Posture:
         if self.disk_bounds.min_free_mb <= 0:
             reasons.append((
                 "no disk floor",
-                "sandbox_min_free_disk_mb is 0 -- a command can fill the "
+                "shell_min_free_disk_mb is 0 -- a command can fill the "
                 "disk it writes to, this harness's own database's included, "
                 "and nothing stops it before its timeout"))
         if self.sandbox_pass_proxy:
@@ -566,8 +583,8 @@ def _from_config() -> Posture:
         file_link_escape=str(config.FILE_LINK_ESCAPE),
         file_outside_warning=bool(config.FILE_OUTSIDE_WARNING),
         file_hook_write=str(config.FILE_HOOK_WRITE),
-        allow_unisolated_host_commands=bool(
-            config.ALLOW_UNISOLATED_HOST_COMMANDS),
+        host_inherit_environment=bool(config.HOST_INHERIT_ENVIRONMENT),
+        host_no_limits=bool(config.HOST_NO_LIMITS),
     )
 
 

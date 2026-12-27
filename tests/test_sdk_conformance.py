@@ -1429,7 +1429,7 @@ def test_a_refused_effort_is_dropped_and_the_turn_answers(monkeypatch,
     assert levels == [], "the next turn would send the effort again"
     said = " ".join(r.getMessage() for r in caplog.records)
     assert "refused reasoning effort 'high'" in said
-    assert "model_effort_levels" in said
+    assert "effort_levels: []" in said
 
 
 def test_a_resend_that_fails_too_reports_the_first_refusal(monkeypatch):

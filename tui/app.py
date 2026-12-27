@@ -145,6 +145,13 @@ from tui.screens import (
     ThreadPickerScreen,
     UsageRunPickerScreen,
 )
+from tui.settings_screens import (
+    Marks,
+    SettingEditor,
+    SettingsScreen,
+    SettingsSource,
+    settings_screen,
+)
 from tui.widgets import (
     ANIMATION_INTERVAL,
     CONVERSATION_ROLES,
@@ -1136,7 +1143,7 @@ class VenastineApp(App):
         # to stay distinguishable from an explicit "dark-plain", or
         # ADDING tui.theme to a settings file would fail to re-assert
         # itself against an older /theme.
-        self._settings_theme = tui_settings.get("theme")
+        self._settings_theme = tui_settings.get("theme") or config.THEME
         self._theme_name = themes.resolve(self._settings_theme)
         # Armed at the END of on_mount. App.theme is a Reactive with init
         # on, so its watcher fires during mount as well as on a user's
@@ -1146,13 +1153,15 @@ class VenastineApp(App):
         # Whether the last remembered theme reached disk. Read by /theme
         # so its confirmation cannot claim a save that failed.
         self._theme_remembered = False
-        self._animations = tui_settings.get("animations", True)
+        self._animations = tui_settings.get(
+            "animations", config.ANIMATIONS)
         # §38 (O6). Render a turn's reasoning inline, or collapse it to the
         # animated one-line indicator. Defaulted HERE rather than in
         # config.yaml, following `animations` immediately above: config.yaml
         # holds no TUI values and is plain-values-only. /thinking flips it
         # for the session and persists nothing, matching /effort.
-        self._show_thinking = tui_settings.get("show_thinking", True)
+        self._show_thinking = tui_settings.get(
+            "show_thinking", config.SHOW_THINKING)
         # Batch 25 (#139): tui.effort still wins INSIDE the TUI -- it
         # predates the top-level key and changing its meaning would
         # surprise existing configs -- then the universal key, then the
@@ -1191,7 +1200,8 @@ class VenastineApp(App):
                                         or self._settings.get("effort")))
         # §23 slice 2. Validated at load by config_loader against
         # TODO_POSITIONS, so an unknown value never reaches here.
-        self._todo_position = tui_settings.get("todo_position", "side")
+        self._todo_position = tui_settings.get(
+            "todo_position", config.TODO_POSITION)
 
         self._memory: ConversationMemory | None = None
         # ROADMAP_v3 §97 (UF6, UF9). What `/usage` shows: every call this
@@ -6549,8 +6559,8 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
     unattended = (not attended) and _research_unattended(
         app, unattended_flag)
     if not attended and not unattended:
-        attended = app._settings.get("research", {}).get(
-            "approval_mode") == "attended"
+        attended = (app._settings.get("research", {}).get("approval_mode")
+                    or config.RESEARCH_APPROVAL_MODE) == "attended"
     app._research_unattended = unattended
     if review is None:
         persisted = app._settings.get("research", {}).get("subagent_review")
@@ -7693,7 +7703,8 @@ def _report_override(app: VenastineApp, key: str) -> None:
         elif _reported_window(app) is not None:
             source = f"reported by {app.provider_name}"
         elif compaction._normalized(app.model) in config.MODEL_CONTEXT_WINDOWS:
-            source = "model_context_windows in config.yaml"
+            source = config_schema.fact_origin(
+                compaction._normalized(app.model), "context_window")
         else:
             source = ("default_context_window in config.yaml "
                       "(no entry for this model)")
@@ -8233,6 +8244,13 @@ def _config_value_choices(row, typed: str) -> list:
     if "|" in row.values:
         return [choice.strip() for choice in row.values.split("|")
                 if choice.strip().startswith(typed)]
+    if row.kind in ("words", "ordered"):
+        verb, space, word = typed.partition(" ")
+        if verb == "remove" and space:
+            return [f"remove {item}" for item in row.in_file or ()
+                    if isinstance(item, str) and item.startswith(word)]
+        return [choice for choice in ("add", "remove")
+                if choice.startswith(typed)] if not space else []
     if typed:
         return []
     if row.kind == "pair":
@@ -8336,13 +8354,11 @@ def _config_rows(argument: str) -> list:
 def _cmd_config(app: VenastineApp, args: str) -> None:
     """Browse and set the values in `config.yaml` (debt item 20).
 
-    Every tunable the harness has moved into `config.yaml` in batch 82, and
-    the only way to change one was still to open the file in an editor. This
-    is the other half: every one of those keys, browsable in the panel and
-    settable by name, written back through a round trip that keeps 600 lines
-    of comments, and applied by relaunching -- because `config.py` binds at
-    import and `security/posture.py` depends on that (UN1), so there is no
-    honest way to move a value in a running process.
+    On its own it opens the list of every setting (ROADMAP_v4 §177). With a
+    name it explains one, with a value it writes it: through a round trip
+    that keeps the file's comments, and applied by relaunching -- because
+    `config.py` binds at import and `security/posture.py` depends on that
+    (UN1), so there is no honest way to move a value in a running process.
     """
     # ROADMAP_v3 §79 (HD4). config.yaml is ONE file in the install tree,
     # and in a shared deployment every visitor's session reads it -- a
@@ -8356,7 +8372,7 @@ def _cmd_config(app: VenastineApp, args: str) -> None:
         return
     text = args.strip()
     if not text:
-        _config_orientation(app)
+        _config_open(app)
         return
     if text == "--cancel-restart":
         if app._pending_restart is None:
@@ -8378,9 +8394,9 @@ def _cmd_config(app: VenastineApp, args: str) -> None:
         if near is _UNREADABLE:
             return
         app._transcript.write_error(
-            f"{name} is not a key in config.yaml."
+            config_edit.no_such_key(name)
             + (f" Did you mean {near[0].name}?" if near else
-               " Type /config and a space to browse them."))
+               " Type /config to see them all."))
         return
     if not value_text.strip():
         lines = _config_read(app, lambda: config_edit.explain(
@@ -8395,48 +8411,128 @@ def _cmd_config(app: VenastineApp, args: str) -> None:
     _config_set(app, row, value_text.strip())
 
 
-def _config_orientation(app: VenastineApp) -> None:
-    """Bare `/config`. What is here and how to reach it.
+def _config_say(app: VenastineApp, text: str, error: bool = False) -> None:
+    """To the transcript, and under the open settings list if there is one:
+    the transcript is behind it."""
+    (app._transcript.write_error if error
+     else app._transcript.write_system)(text)
+    listing = settings_screen(app)
+    if listing is not None:
+        listing.notice(text)
 
-    NOT a listing. 166 names would fill the transcript and bury the
-    conversation, and the panel is the browser -- so this says how to open
-    it, which is the one thing someone typing a bare `/config` does not yet
-    know.
 
-    THE CATALOGUE READ IS GUARDED and the pending read is not, which is
-    not an oversight: the first one is what fails over a file edited
-    under the session, and it returns. Nothing reaches the second read
-    with a document the first could not build from.
-    """
-    rows = _config_read(app, config_edit.catalogue)
-    if rows is _UNREADABLE:
+def _config_err(app: VenastineApp, text: str) -> None:
+    _config_say(app, text, error=True)
+
+
+def _config_overrides(row) -> str:
+    """What outranks *row* right now, or ""."""
+    if (row.environment_variable
+            and os.environ.get(row.environment_variable) is not None):
+        return f"${row.environment_variable}"
+    tier = config_loader.settings_sources().get(row.settings_key or "")
+    return f"the {tier} settings.json" if tier else ""
+
+
+def _config_open(app: VenastineApp) -> None:
+    """Bare `/config`: the list of every setting (ROADMAP_v4 §177, CV16)."""
+    shipped = config_edit.shipped_values()
+
+    def marks(row) -> Marks:
+        key = config_edit.authority_key(row.name)
+        return Marks(
+            changed=config_edit.differs_from(shipped, row),
+            confirms=key is not None and key not in config_edit.WARNED_KEYS,
+            pending=row.pending, overridden=_config_overrides(row))
+
+    def edit(name: str, add: str = "") -> None:
+        _config_edit_row(app, name, add)
+
+    def closed(written) -> None:
+        for row in _config_pending_lines():
+            app._transcript.write_system(row)
+        if written:
+            _config_offer_restart(app, ", ".join(dict.fromkeys(written)))
+
+    # Read once before the screen opens, so a file that cannot be read is an
+    # error line and not an empty list.
+    remembered = _remembered_for_panel()
+    if _config_read(app, config_edit.catalogue) is _UNREADABLE:
         return
-    settable = sum(1 for row in rows if row.settable)
-    app._transcript.write_system(
-        f"config.yaml holds {len(rows)} settings, {settable} of them "
-        f"settable from here.")
-    app._transcript.write_system(
-        "Type /config and a space to browse them; the panel completes a "
-        "name, then offers that name's values.")
-    app._transcript.write_system(
-        "/config <key> explains one. /config <key> <value> writes it and "
-        "offers to relaunch, because values are read once at startup.")
-    app._transcript.write_system(
-        f"The file is {config_schema.CONFIG_PATH}. CONFIG_ARCHITECTURE.md "
-        f"says why each value is what it is.")
+    app.push_screen(SettingsScreen(SettingsSource(
+        rows=lambda: config_edit.catalogue(remembered),
+        search=lambda text: config_edit.search(text, remembered),
+        marks=marks, edit=edit)), closed)
 
-    # WHAT IS PENDING, last and only when there is any. This is the place a
-    # person checks their work before applying it, and after four writes
-    # the alternative is scrolling 166 rows looking for the marker.
-    pending = config_edit.pending_changes()
+
+def _config_pending_lines() -> list:
+    """What is written and waiting for a restart, one line each."""
+    try:
+        pending = config_edit.pending_changes()
+    except (ValueError, OSError):
+        return []                       # the list already said why
     if not pending:
+        return []
+    return [f"{len(pending)} change(s) written and waiting for a restart:",
+            *(f"  {row.name}: {config_edit.shown(row.in_session)} → "
+              f"{config_edit.shown(row.in_file)}" for row in pending)]
+
+
+def _config_edit_row(app: VenastineApp, name: str, add: str = "") -> None:
+    """Open the editor for one setting, and write what comes back."""
+    if add:
+        # The shape of an entry nobody has written yet.
+        name = (f"{name}.new.{add}" if name == "models"
+                else f"{name}.{add}.new")
+    try:
+        row = config_edit.find(name, _remembered_for_panel())
+        lines = config_edit.explain(
+            name, remembered=_remembered_for_panel(),
+            cli_pinned=getattr(app, "_cli_pinned", False),
+            session_pair=(app.provider_name, app.model), typed=False)
+    except (ValueError, OSError) as exc:
+        _config_say(app, str(exc), error=True)
         return
-    app._transcript.write_system(
-        f"{len(pending)} change(s) written and waiting for a restart:")
-    for row in pending:
-        app._transcript.write_system(
-            f"  {row.name}: {config_edit.shown(row.in_session)} → "
-            f"{config_edit.shown(row.in_file)}")
+    if row is None:
+        _config_say(app, config_edit.no_such_key(name), error=True)
+        return
+    if add:
+        lines = [f"Takes {row.values}."]
+
+    def check(name: str, value) -> str:
+        """Why *value* cannot be written, or "". Writes nothing."""
+        try:
+            config_edit.propose(name, _config_pair(app, row, value))
+        except (ValueError, OSError) as exc:
+            return str(exc)
+        return ""
+
+    def done(answer) -> None:
+        if answer is None:
+            return
+        name, value = answer
+        _config_apply(app, name, _config_pair(app, row, value))
+
+    app.push_screen(SettingEditor(row, lines, check, add), done)
+
+
+def _config_pair(app: VenastineApp, row, value):
+    """A typed "PROVIDER model" as the pair the file holds."""
+    if row.kind != "pair" or not isinstance(value, str):
+        return value
+    if value.lower() in config_edit.NULL_WORDS:
+        return None
+    import credentials
+
+    parts = value.split()
+    if len(parts) not in (1, 2):
+        raise ValueError(f"{row.name} takes {row.values}.")
+    provider = parts[0].upper() if len(parts) == 2 else app.provider_name
+    known = credentials.load_provider_data()
+    if provider not in known:
+        raise ValueError(f"Unknown provider {provider!r}. Configured: "
+                         f"{', '.join(sorted(known)) or 'none'}.")
+    return {"provider_name": provider, "model": parts[-1]}
 
 
 def _config_set(app: VenastineApp, row, value_text: str) -> None:
@@ -8457,30 +8553,38 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
             app._transcript.write_error(str(exc))
             return
 
+    _config_apply(app, row.name, value)
+
+
+def _config_apply(app: VenastineApp, name: str, value) -> None:
+    """Validate *value* against the whole document, then gate and write. The
+    one route to `config.yaml`: typed, or from the settings list."""
     try:
-        proposal = config_edit.propose(row.name, value)
+        proposal = config_edit.propose(name, value)
     except ValueError as exc:
         # The loader's own message, naming the key and the problem. It
-        # covers the cross-field invariants too -- a strategy that is not
-        # in the roster beside it fails here, before anything is written.
-        app._transcript.write_error(str(exc))
+        # covers the cross-field invariants too: a tier threshold above the
+        # one over it fails here, before anything is written.
+        _config_say(app, str(exc), error=True)
         return
     except OSError as exc:
         # Validating writes a candidate beside config.yaml, and a global npm
         # prefix owned by root is not writable -- an ordinary install, not a
         # broken one. This used to escape into Textual's message handler and
         # take the app down on the first /config write of such a session.
-        app._transcript.write_error(
-            f"{row.name} could not be validated: {exc}. Nothing changed.")
+        _config_say(
+            app, f"{name} could not be validated: {exc}. Nothing changed.",
+            error=True)
         return
 
     if not proposal.lines:
-        app._transcript.write_system(
-            f"{row.name} is already {config_edit.shown(value)}. Nothing "
+        _config_say(
+            app,
+            f"{name} is already {config_edit.shown(value)}. Nothing "
             f"written.")
         return
 
-    key = config_edit.authority_key(row.name)
+    key = config_edit.authority_key(name)
     if key is None:
         _config_write(app, proposal)
         return
@@ -8488,8 +8592,9 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
         # The owner's choice for these: said, not asked. Before the write, so
         # the warning is there whether or not the write succeeds.
         if proposal.after is True:
-            app._transcript.write_error(
-                f"Warning: {row.name} decides "
+            _config_err(
+                app,
+                f"Warning: {name} decides "
                 f"{config_edit.AUTHORITY_EFFECT[key]}")
         _config_write(app, proposal)
         return
@@ -8510,7 +8615,7 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
         f"{name}: {config_edit.shown(before)} -> {config_edit.shown(after)}\n"
         for name, before, after in proposal.also)
     body = (f"{effect[:1].upper() + effect[1:]}\n\n"
-            f"{row.name}\n"
+            f"{name}\n"
             f"  now:  {config_edit.shown(proposal.before)}\n"
             f"  after: {config_edit.shown(proposal.after)}\n\n"
             + (f"{also}\n" if also else "")
@@ -8521,10 +8626,10 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
         if confirmed:
             _config_write(app, proposal)
         else:
-            app._transcript.write_system("Nothing written.")
+            _config_say(app, "Nothing written.")
 
     app.push_screen(
-        ConfirmScreen(f"Change {row.name}?", body, "Write it"), _decided)
+        ConfirmScreen(f"Change {name}?", body, "Write it"), _decided)
 
 
 def _config_write(app: VenastineApp, proposal) -> None:
@@ -8539,41 +8644,53 @@ def _config_write(app: VenastineApp, proposal) -> None:
     try:
         written = config_edit.commit(proposal)
     except config_edit.KeyMoved as exc:
-        app._transcript.write_error(
+        _config_err(
+            app,
             f"{proposal.name} changed in config.yaml while this was waiting: "
             f"it is now {config_edit.shown(exc.now)}, not "
             f"{config_edit.shown(proposal.before)}. Nothing written; run "
             f"/config {proposal.name} again to change it from there.")
         return
     except config_edit.ConfigChanged:
-        app._transcript.write_error(
+        _config_err(
+            app,
             "config.yaml changed as this change was being written. Nothing "
             "written; run the /config command again.")
         return
     except ValueError as exc:
         # Only the rebuilt change raises this here: the first was validated
         # before the confirmation opened.
-        app._transcript.write_error(
+        _config_err(
+            app,
             f"config.yaml changed while this was waiting, and {proposal.name} "
             f"cannot be written onto it as it is now: {exc} Nothing written.")
         return
     except OSError as exc:
-        app._transcript.write_error(
+        _config_err(
+            app,
             f"config.yaml could not be written ({exc}). Nothing changed. "
             f"An installed copy may sit in a directory you cannot write.")
         return
     if written is not proposal:
-        app._transcript.write_system(
+        _config_say(
+            app,
             "config.yaml had changed since this was asked for. The change "
             "was made on top of it, and the other edit is kept.")
-    app._transcript.write_system(
+    _config_say(
+        app,
         f"config.yaml: {written.name} is now "
         f"{config_edit.shown(written.after)} "
         f"(was {config_edit.shown(written.before)})"
         + (f", and {len(written.also)} key"
            f"{'' if len(written.also) == 1 else 's'} it sets with it."
            if written.also else "."))
-    _config_offer_restart(app, written.name)
+    listing = settings_screen(app)
+    if listing is None:
+        _config_offer_restart(app, written.name)
+        return
+    # Asked once, when the list closes (`_config_open`).
+    listing.written.append(written.name)
+    listing.refresh_rows()
 
 
 def _config_offer_restart(app: VenastineApp, key: str) -> None:
@@ -10308,7 +10425,7 @@ def _ssh_backend_off() -> str:
     """The clause for a target picked while the backend is off."""
     if posture.current().allow_ssh_backend:
         return ""
-    return (" The SSH backend is off: allow_ssh_backend in config.yaml or "
+    return (" The SSH backend is off: ssh_commands: ask in config.yaml or "
             "/config turns it on, from the next launch.")
 
 

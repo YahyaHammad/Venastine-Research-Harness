@@ -561,8 +561,8 @@ def _parse_md_file(path: str, kind: str, tier: str, category: str = "",
         if not valid:
             logger.warning(
                 "Agent file %s: max_steps must be a positive integer, got "
-                "%r; defaulting to %s (max_iterations in config.yaml).",
-                path, max_steps, config_schema.current().max_iterations)
+                "%r; defaulting to %s (max_steps in config.yaml).",
+                path, max_steps, config_schema.current().max_steps)
             max_steps = None
     # Booleans are VALIDATED, not coerced. bool("false") is True, so
     # `use_memory: "false"` would invert a deliberate opt-out with no
@@ -994,8 +994,11 @@ _COMPACTION_DEFAULTS = {
 
 def _compaction_defaults() -> dict:
     cfg = config_schema.current()
-    return {key: getattr(cfg, field)
-            for key, field in _COMPACTION_DEFAULTS.items()}
+    return {**{key: getattr(cfg, field)
+               for key, field in _COMPACTION_DEFAULTS.items()},
+            # `auto` is a number here too: the checks below compare it, and
+            # `_trigger_is_configured` is who asks whether one was set.
+            "trigger_tokens": config_schema.trigger_tokens(cfg)}
 
 
 def shipped_defaults() -> dict:
@@ -1064,10 +1067,10 @@ def effective_compaction(overrides: Optional[dict] = None,
         raise ValueError(
             f"compaction.strength must be one of "
             f"{sorted(cfg.compaction_target_ratios)}, got {strength!r}")
-    if values["strategy"] not in cfg.compaction_strategies:
+    if values["strategy"] not in config_schema.COMPACTION_STRATEGIES:
         raise ValueError(
             f"compaction.strategy must be one of "
-            f"{', '.join(cfg.compaction_strategies)}, "
+            f"{', '.join(config_schema.COMPACTION_STRATEGIES)}, "
             f"got {values['strategy']!r}")
     if values["trigger_tokens"] < 1:
         raise ValueError(
@@ -1496,11 +1499,16 @@ def spend_cap() -> Optional[int]:
     is thresholds()/context_limit()'s instrument (compaction has NEVER
     keyed off this figure).
 
-    None -- the default, with or without the key present -- runs uncapped:
-    #4's whole point is that the harness's cumulative counter is a billing
-    meter, and hard spend limits belong to the provider's dashboard.
+    None -- the default -- runs uncapped: #4's whole point is that the
+    harness's cumulative counter is a billing meter, and hard spend limits
+    belong to the provider's dashboard.
+
+    settings.json, else config.yaml's `max_token_budget` (ROADMAP_v4 §177).
+    A null in settings.json says nothing, so it cannot lift a cap that
+    config.yaml sets: only another number replaces one.
     """
-    return get_settings().get("max_token_budget")
+    cap = get_settings().get("max_token_budget")
+    return cap if cap is not None else config_schema.current().max_token_budget
 
 
 def get_project_path() -> Optional[str]:
@@ -1944,39 +1952,38 @@ _SOURCE_SCORING_KNOBS = {
 
 
 def _confidence_defaults() -> dict:
-    from core.reasoning import confidence_scoring as cs
-
+    """config.yaml's `confidence_*` values, under settings.json's names."""
+    cfg = config_schema.current()
+    values = {key: getattr(cfg, f"confidence_{key}")
+              for key in _CONFIDENCE_KNOBS}
     return {
-        "grounding_weight_factor": cs.GROUNDING_WEIGHT_FACTOR,
-        "critic_weight_factor": cs.CRITIC_WEIGHT_FACTOR,
-        "assumption_flag_penalty": cs.ASSUMPTION_FLAG_PENALTY,
-        "non_factual_score_cap": cs.NON_FACTUAL_SCORE_CAP,
-        "source_quality_floor": cs.SOURCE_QUALITY_FLOOR,
-        "authority_full_credit": cs.AUTHORITY_FULL_CREDIT,
-        "grounding_weights": dict(cs.GROUNDING_WEIGHTS),
-        "tier_thresholds": {name: value for value, name in cs.TIER_THRESHOLDS},
+        **values,
+        # A claim with no verdict at all is worth nothing. JSON and YAML have
+        # no word for that key, so it is not a setting.
+        "grounding_weights": {**cfg.confidence_grounding_weights.model_dump(),
+                              None: 0.0},
+        "tier_thresholds": cfg.confidence_tier_thresholds.model_dump(),
     }
 
 
 def _source_scoring_defaults() -> dict:
-    from core.reasoning import source_scoring as ss
-
     cfg = config_schema.current()
     return {
         "similarity_floor": None,     # None means "use the per-model table"
         "similarity_ceiling": None,
         "authority_adjustment_cap": cfg.authority_adjustment_cap,
-        "window_chars": ss.WINDOW_CHARS,
-        "max_windows": ss.MAX_WINDOWS,
-        "claim_min_chars": ss.CLAIM_MIN_CHARS,
-        "top_k": ss.TOP_K,
+        "window_chars": cfg.source_window_chars,
+        "max_windows": cfg.source_max_windows,
+        "claim_min_chars": cfg.source_claim_min_chars,
+        "top_k": cfg.source_top_k,
         "venue_weight": cfg.scholar_venue_weight,
         "citation_weight": cfg.scholar_citation_weight,
         "author_weight": cfg.scholar_author_weight,
         "h_saturation": cfg.scholar_h_saturation,
         "min_cohort_size": cfg.scholar_min_cohort_size,
         "min_citation_age_days": cfg.scholar_min_citation_age_days,
-        "domain_overrides": {},
+        # ROADMAP_v4 §177 (CV9). The websites config.yaml gives a score.
+        "domain_overrides": config_schema.site_scores(cfg),
     }
 
 
@@ -2124,7 +2131,7 @@ def effective_source_scoring(warn: bool = False) -> dict:
                     "source_scoring.domain_overrides[%r] must be a number "
                     "between 0 and 1, got %r -- ignored for this run.",
                     host, score)
-        values["domain_overrides"] = kept
+        values["domain_overrides"] = {**values["domain_overrides"], **kept}
     elif overrides is not None and warn:
         logger.warning("source_scoring.domain_overrides must be an object, "
                        "got %r -- ignored for this run.",

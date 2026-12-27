@@ -126,7 +126,7 @@ class TestThePostureIsFrozen:
         with pytest.raises(dataclasses.FrozenInstanceError):
             active.allow_insecure_fallback = True
         with pytest.raises(dataclasses.FrozenInstanceError):
-            active.allow_unisolated_host_commands = True
+            active.host_inherit_environment = True
 
     def test_mutating_config_after_binding_does_not_move_it(self, monkeypatch):
         """UN1, and the pin that would have failed before §40 for every
@@ -139,7 +139,8 @@ class TestThePostureIsFrozen:
         monkeypatch.setattr(config, "SHELL_APPROVAL_MODE", "never")
         monkeypatch.setattr(config, "ALLOW_INSECURE_SANDBOX_FALLBACK", True)
         monkeypatch.setattr(config, "AUTO_APPROVE_HOST_COMMANDS", True)
-        monkeypatch.setattr(config, "ALLOW_UNISOLATED_HOST_COMMANDS", True)
+        monkeypatch.setattr(config, "HOST_INHERIT_ENVIRONMENT", True)
+        monkeypatch.setattr(config, "HOST_NO_LIMITS", True)
         monkeypatch.setattr(config, "REDACT_TOOL_OUTPUTS", False)
         assert posture.current() == before
 
@@ -330,9 +331,10 @@ class TestNothingReachableChangesIt:
         from core.config_loader import _KNOWN_SETTINGS, _KNOWN_TUI
         posture_fields = {f.name for f in dataclasses.fields(Posture)}
         forbidden = posture_fields | {
-            "shell_approval_mode", "allow_insecure_sandbox_fallback",
-            "auto_approve_host_commands",
-            "allow_unisolated_host_commands", "redact_tool_outputs",
+            "shell_approval_mode", "host_fallback", "host_commands",
+            "wsl_commands", "ssh_commands", "tools",
+            "host_inherit_environment", "host_no_limits",
+            "redact_tool_outputs",
             "unsafe_no_approval", "unsafe_no_sandbox",
         }
         assert not (set(_KNOWN_SETTINGS) & forbidden)
@@ -346,19 +348,21 @@ class TestNothingReachableChangesIt:
         with pytest.raises(ValueError, match="deliberately not supported"):
             _validate_settings({"shell_approval_mode": "never"}, "test")
 
-    def test_unisolated_fallback_is_rejected_in_settings_json(self):
+    @pytest.mark.parametrize("name", [
+        "host_inherit_environment", "host_no_limits",
+        "allow_unisolated_host_commands"])
+    def test_unisolated_fallback_is_rejected_in_settings_json(self, name):
         from core.config_loader import _validate_settings
         with pytest.raises(ValueError, match="unknown key"):
-            _validate_settings(
-                {"allow_unisolated_host_commands": True}, "test")
+            _validate_settings({name: True}, "test")
 
     def test_unisolated_fallback_rejects_non_bool_in_schema(self):
         import config_schema
 
         base = config_schema.read_document()
         for bad in ("true", "false", 1, 0, None):
-            candidate = dict(base, allow_unisolated_host_commands=bad)
-            with pytest.raises(ValueError, match="allow_unisolated_host_commands"):
+            candidate = dict(base, host_inherit_environment=bad, host_no_limits=bad)
+            with pytest.raises(ValueError, match="host_no_limits"):
                 config_schema.validate(candidate, source="test.yaml")
 
     def test_no_slash_command_touches_the_posture(self):
@@ -406,7 +410,7 @@ class TestNothingReachableChangesIt:
         Over all twenty-one rather than over `Posture`'s own fields, because the
         two do not share a spelling: the dataclass says
         `allow_insecure_fallback` where `config.yaml` says
-        `allow_insecure_sandbox_fallback`, and `redact_off_env` is a fact
+        `host_fallback`, and `redact_off_env` is a fact
         about the environment with no key at all. Which config keys make up
         the posture is `test_the_authority_keys_name_every_unreachable_
         value` a few lines down; this is the half that says each of them
@@ -433,6 +437,9 @@ class TestNothingReachableChangesIt:
         # `allow_unisolated_host_commands`. 38 with `sandbox_pass_proxy`.
         # 41 with ROADMAP_v4 §166's `plugins_enabled`, `plugin_marketplace`
         # and `plugin_tool_isolation` (PN10, PN11, PN25).
+        # 41 still since ROADMAP_v4 §177: three words for five switches and the
+        # tool tables in one (CV4, CV5), one switch split (CV6), and the two
+        # command lists, which /config could not write before (CV21).
         assert len(keys) == 41
         for key in keys:
             assert config_edit.authority_key(key) == key, (
@@ -441,13 +448,10 @@ class TestNothingReachableChangesIt:
             assert config_edit.AUTHORITY_EFFECT.get(key, "").strip(), (
                 f"{key}'s confirmation would say nothing about what it "
                 f"permits, which is the only reason it may be written")
-        # And a LEAF of a gated table resolves to the table, so all 45
-        # tool booleans are covered by the two sentences above them.
-        assert config_edit.authority_key(
-            "tool_permissions.shell") == "tool_permissions"
-        assert config_edit.authority_key(
-            "tool_approvals.read") == "tool_approvals"
-        assert config_edit.authority_key("max_tokens") is None
+        # And a LEAF of a gated table resolves to the table, so every
+        # tool's word is covered by the one sentence above it.
+        assert config_edit.authority_key("tools.shell") == "tools"
+        assert config_edit.authority_key("max_output_tokens") is None
 
     def test_writing_config_py_still_needs_a_human(self, workspace_elsewhere):
         """config.py is where a human writes the posture, so the route a
@@ -556,15 +560,15 @@ class TestNothingReachableChangesIt:
 
         keys = config_schema.HARNESS_AUTHORITY_KEYS
         posture_fields = {"shell_approval_mode",
-                          "allow_host_backend", "auto_approve_wsl_commands",
-                          "allow_insecure_sandbox_fallback",
-                          "auto_approve_host_commands",
-                          "allow_unisolated_host_commands",
+                          "host_commands", "wsl_commands", "ssh_commands",
+                          "host_fallback",
+                          "host_inherit_environment", "host_no_limits",
                           "redact_tool_outputs"}
         by_name = {"ensemble_models", "critic_model", "embedder_model"}
         assert posture_fields <= keys
         assert by_name <= keys
-        assert {"tool_permissions", "tool_approvals"} <= keys
+        assert {"tools", "read_only_commands",
+                "network_allowed_commands"} <= keys
         # Every name in the set is a real config.yaml key, so the list
         # cannot protect something that does not exist.
         fields = set(config_schema.HarnessConfig.model_fields)
@@ -573,7 +577,7 @@ class TestNothingReachableChangesIt:
         # persistable in settings.json today, and the worst it can do is
         # spend more of a provider the user already chose.
         assert "ensemble_mode" not in keys
-        assert "max_tokens" not in keys
+        assert "max_output_tokens" not in keys
 
     def test_no_authority_key_has_an_environment_override(self):
         """The two sets are disjoint, and that is the whole meaning of the
@@ -751,7 +755,7 @@ class TestUnsafeReasons:
         weakened = _shipped(shell_approval_mode="never",
                             allow_host_backend=True, allow_insecure_fallback=True,
                             auto_approve_host_commands=True,
-                            allow_unisolated_host_commands=True,
+                            host_inherit_environment=True, host_no_limits=True,
                             allow_wsl_backend=True,
                             redact_tool_outputs=False, redact_off_env=True)
         for label, detail in weakened.unsafe_reasons():
@@ -767,31 +771,40 @@ class TestUnsafeReasons:
         assert _shipped(auto_approve_host_commands=True).unsafe_reasons() == []
 
     def test_unisolated_fallback_alone_says_nothing(self):
-        """allow_unisolated_host_commands has no effect without
-        allow_insecure_sandbox_fallback, so alone it reports nothing and
-        unisolated_host_active stays False."""
-        alone = _shipped(allow_unisolated_host_commands=True)
-        assert alone.unisolated_host_active is False
+        """Neither host_inherit_environment nor host_no_limits has no effect without
+        host commands, so alone it reports nothing."""
+        alone = _shipped(host_inherit_environment=True, host_no_limits=True)
+        assert not (alone.host_environment_active
+                    or alone.host_no_limits_active)
         assert alone.unsafe_reasons() == []
 
     def test_unisolated_fallback_with_insecure_fallback_is_reported(self):
         both = _shipped(allow_host_backend=True, allow_insecure_fallback=True,
-                        allow_unisolated_host_commands=True)
-        assert both.unisolated_host_active is True
+                        host_inherit_environment=True, host_no_limits=True)
+        assert both.host_environment_active and both.host_no_limits_active
         reasons = both.unsafe_reasons()
         assert [label for label, _ in reasons] == [
-            "host backend", "host: no isolation"]
-        label, detail = reasons[1]
-        assert len(label) + 2 <= 20, (label, len(label))
-        assert "allow_unisolated_host_commands" in detail
-        assert "limits" in detail
+            "host backend", "host: your env", "host: no limits"]
+        assert "host_inherit_environment" in reasons[1][1]
+        assert "credentials" in reasons[1][1]
+        assert "host_no_limits" in reasons[2][1]
+
+    @pytest.mark.parametrize("field,label", [
+        ("host_inherit_environment", "host: your env"),
+        ("host_no_limits", "host: no limits")])
+    def test_each_half_is_reported_on_its_own(self, field, label):
+        """ROADMAP_v4 §177 (CV6). One switch was both, and is two."""
+        half = _shipped(allow_host_backend=True, **{field: True})
+        assert [name for name, _ in half.unsafe_reasons()] == [
+            "host backend", label]
 
     def test_unisolated_fallback_with_auto_approve_reports_both(self):
         all_three = _shipped(allow_host_backend=True, allow_insecure_fallback=True,
                              auto_approve_host_commands=True,
-                             allow_unisolated_host_commands=True)
+                             host_inherit_environment=True, host_no_limits=True)
         labels = [label for label, _ in all_three.unsafe_reasons()]
-        assert labels == ["host shell, no ask", "host: no isolation"]
+        assert labels == ["host shell, no ask", "host: your env",
+                          "host: no limits"]
 
     def test_contained_is_reported_and_says_what_still_asks(self):
         """§48 (CE4). `contained` runs code in the container unasked, so it
@@ -905,13 +918,13 @@ class TestWhatKeepsAToolCallOutOfConfigYaml:
             os.path.join(os.getcwd(), ".venastine", "settings.json"))
 
     def test_the_write_tools_ship_denied_and_cannot_be_widened(self):
-        """The first control that does hold. D14: `tool_permissions` is the
+        """The first control that does hold. D14: `tools` is the
         global floor, so nothing at runtime can turn these on."""
         import config_schema
 
-        permissions = config_schema.current().tool_permissions
+        tools = config_schema.current().tools
         for tool in ("write", "edit"):
-            assert getattr(permissions, tool) is False, (
+            assert getattr(tools, tool) == "disabled", (
                 f"{tool} ships enabled -- the argument for /config writing "
                 f"an AUTHORITY key rests on it not being reachable "
                 f"unattended")

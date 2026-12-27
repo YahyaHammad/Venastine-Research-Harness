@@ -474,8 +474,10 @@ def _stage_preset(name: str) -> tuple:
     """
     proposal = config_edit.propose(config_schema.PRESET_KEY, name)
     fresh = config_schema.stage(proposal.text)
+    published = config_schema.as_module_namespace(fresh)
     for key in (config_schema.PRESET_KEY, *config_schema.PRESET_SCALARS):
-        setattr(config, key.upper(), getattr(fresh, key))
+        for constant in config_schema.constant_names(key):
+            setattr(config, constant, published[constant])
     config.ToolPermissions, config.ToolApprovals = \
         config_schema.rebuild_tool_tables()
     return proposal, posture.config_fields()
@@ -546,27 +548,52 @@ def _ssh_target_line() -> str:
 
 
 def _import_retired_ssh_keys() -> list:
-    """The launch lines for `config.yaml`'s retired SSH keys (ROADMAP_v3
-    §149, ST9 and ST14): the import, when they name a host and no target is
-    saved, or the sentence saying they are not read. Empty when none is set.
+    """The launch lines for the SSH keys an older `config.yaml` held
+    (ROADMAP_v3 §149, ST9 and ST14): the import, when they name a host and
+    no target is saved, or the sentence saying they are not read. Empty when
+    there is none, which is every launch but the first after such an update.
 
-    The values are the ones this process bound at import -- the file as the
-    launcher's merge left it, which is what carries a user's host to this
-    launch. Whether a secrets store exists decides what the imported target
-    records about its secrets (ST13): a locked store cannot say.
+    `config.yaml` has no place for them any more, so they come from what the
+    update kept aside (`config_update.carried_ssh`), or from a file somebody
+    typed them into. Whether a secrets store exists decides what the imported
+    target records about its secrets (ST13): a locked store cannot say.
     """
+    import config_moves
     import ssh_targets
     from security import secrets
 
-    values = {name: getattr(config, name.upper())
-              for name in config_schema.RETIRED_KEYS}
+    typed = config_schema.moved_names().ssh
+    values = {**config_update.carried_ssh(), **typed}
+    if not values:
+        return []
+
+    def clear(names: list) -> None:
+        if typed:
+            config_edit.drop_retired(names)
+        config_update.forget_carried_ssh()
+
     lines = ssh_targets.import_retired_keys(
-        values, config_schema.RETIRED_KEYS,
-        secrets_exist=secrets.exists(),
-        clear=config_edit.clear_retired)
+        {**config_moves.RETIRED_SSH, **values}, config_moves.RETIRED_SSH,
+        secrets_exist=secrets.exists(), clear=clear)
+    if not typed and not ssh_targets.load().unreadable:
+        # Said once. The file they came from is kept beside them.
+        config_update.forget_carried_ssh()
     for line in lines:
         logger.info("%s", line)
     return lines
+
+
+def _moved_name_lines() -> list:
+    """The launch lines for settings that `config.yaml` still has under an
+    old name (ROADMAP_v4 §177, CV23, CV24). They were read as what they are
+    now, and the file is as it was."""
+    moved = config_schema.moved_names()
+    renamed = [f"{old} is {new} now" for old, new in moved.names
+               if new and new != old]
+    lines = [f"[config] config.yaml still uses old names: "
+             f"{'; '.join(renamed)}. They were read under the new ones."
+             ] if renamed else []
+    return lines + [f"[config] {note}" for note in moved.notes]
 
 
 def _quit_confirmed() -> bool:
@@ -2529,7 +2556,7 @@ def _ssh_backend_off_words() -> str:
     """The sentence for a target listed or picked while the backend is off."""
     if posture.current().allow_ssh_backend:
         return ""
-    return ("The SSH backend is off: allow_ssh_backend in config.yaml or "
+    return ("The SSH backend is off: ssh_commands: ask in config.yaml or "
             "/config turns it on, from the next launch.")
 
 
@@ -3780,7 +3807,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="NAME",
         help="Send SSH commands to the saved target NAME for this launch "
-             "only, without remembering it; allow_ssh_backend must be on. "
+             "only, without remembering it; ssh_commands must be on. "
              "--ssh use NAME (or /ssh use NAME in the TUI) remembers one.",
     )
     parser.add_argument(
@@ -3820,7 +3847,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="LEVEL",
         help="Reasoning effort for chat AND research (typically "
              "low|medium|high; 'auto' sends none). Default: settings.json "
-             "'effort' key, else default_effort in config.yaml.",
+             "'effort' key, else effort in config.yaml.",
     )
     # ROADMAP_v2 §25. TWO flags onto ONE dest, in a mutually exclusive
     # group, rather than a single nargs="?" flag with an optional value.
@@ -4138,7 +4165,8 @@ def resolve_attended(args, settings: dict) -> bool:
     distinguishable from "flag given as false"."""
     if args.attended is not None:
         return bool(args.attended)
-    return settings.get("research", {}).get("approval_mode") == "attended"
+    mode = settings.get("research", {}).get("approval_mode")
+    return (mode or config.RESEARCH_APPROVAL_MODE) == "attended"
 
 
 def resolve_review(args, settings: dict) -> bool:
@@ -4620,11 +4648,11 @@ def _check_ssh_args(parser, args) -> None:
                      "for a launch that runs a shell.")
     if args.ssh_target is None:
         return
-    if args.preset and not config_schema.PRESETS[args.preset][
-            "allow_ssh_backend"]:
+    if args.preset and config_schema.PRESETS[args.preset][
+            "ssh_commands"] == "disabled":
         parser.error(f"--ssh-target picks where SSH commands go, and "
                      f"--preset {args.preset} turns the SSH backend off "
-                     f"(allow_ssh_backend).")
+                     f"(ssh_commands).")
     import ssh_targets
 
     problem = ssh_targets.launch_pick_problem(args.ssh_target)
@@ -4731,6 +4759,8 @@ def run_doctor_command(args, project_path: str) -> int:
         elif settings.get("research", {}).get("approval_mode") == "attended":
             tier = sources.get("research.approval_mode", "merged")
             attended_origin = f"settings.json research.approval_mode ({tier})"
+        elif attended:
+            attended_origin = "research_approval_mode in config.yaml"
         else:
             attended_origin = "default"
 
@@ -4741,7 +4771,7 @@ def run_doctor_command(args, project_path: str) -> int:
             tier = sources.get("research.subagent_review", "merged")
             review_origin = f"settings.json research.subagent_review ({tier})"
         else:
-            review_origin = "subagent_review in config.yaml"
+            review_origin = "research_review in config.yaml"
 
         if args.grant_tools is GRANT_PICKER:
             grant_picker_requested = True
@@ -5085,7 +5115,7 @@ def main(argv=None) -> int:
         if not posture.current().allow_ssh_backend:
             print(f"[error] --ssh-target {args.ssh_target} picks where SSH "
                   f"commands go, and the SSH backend is off: turn "
-                  f"allow_ssh_backend on in config.yaml or /config first. "
+                  f"ssh_commands on in config.yaml or /config first. "
                   f"Nothing was started.", file=sys.stderr)
             return 2
         try:
@@ -5348,6 +5378,7 @@ def main(argv=None) -> int:
         preset_line = presets.launch_line()
         logger.info("%s", preset_line)
         startup_notices.append(preset_line)
+        startup_notices.extend(_moved_name_lines())
         startup_notices.extend(_import_retired_ssh_keys())
         ssh_line = _ssh_target_line()
         if ssh_line:
