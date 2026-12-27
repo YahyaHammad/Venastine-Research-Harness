@@ -7130,6 +7130,7 @@ the only reason it lands now is that the review happened now.
 | **An Anthropic refusal that says a block is "bound to a different conversation" is sent once more** | `tests/test_edited_history.py` | The same. A mocked client that raises those words sees a second request, with `block_binding` and an `anthropic-beta` header |
 | **Pass 6b's prompt shows `support`** | `test_the_recheck_shows_every_source_field_the_first_grounding_does`, `test_the_pass_prompt_is_byte_identical` | The same, on the owner's exception (`docs/changes/recheck-support-example.jsonl`). A field added to Pass 3a's example source goes in 6b's too |
 | **15561 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 65 these five fixes add |
+| **The four `_run_*` routes in `security/sandbox.py` return a one-shot's output whole; `run_sandboxed` cleans and cuts it** | `TestOutputPastTheBoundSaysSo`, `TestTheCutItself` in `test_shell.py` | `docs/devlog/YahyaHammad/say-when-output-is-cut.md`. A new route goes through `_bounded`, and into `RUNNERS` in that class. A test comparing long output whole sees the start, a line saying what was cut, and the end |
 
 ---
 
