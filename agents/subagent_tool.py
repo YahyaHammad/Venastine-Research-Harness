@@ -143,9 +143,10 @@ def refusal_reason(params: dict, context=None):
         return "spawn_subagent requires an object of arguments."
     name = params.get("agent_name")
     task = params.get("task")
-    if not name or not task:
+    if not (isinstance(name, str) and name.strip()
+            and isinstance(task, str) and task.strip()):
         return ("spawn_subagent requires both 'agent_name' and "
-                "'task'.")
+                "'task' as non-empty strings.")
     from agents.manager import manager
 
     agent = manager.get(name)
@@ -227,7 +228,8 @@ def approval_notice(params: dict, context=None) -> str:
     """
     from agents.manager import manager
 
-    agent = manager.get(params.get("agent_name", ""))
+    name = params.get("agent_name", "")
+    agent = manager.get(name) if isinstance(name, str) else None
     if agent is None:
         return ""
     child = manager.child_context(agent, context or ToolContext())
@@ -264,7 +266,8 @@ def request_payload(params: dict, context=None) -> dict:
     """
     from agents.manager import manager
 
-    agent = manager.get(params.get("agent_name", ""))
+    name = params.get("agent_name", "")
+    agent = manager.get(name) if isinstance(name, str) else None
     if agent is None:
         return {}
     child = manager.child_context(agent, context or ToolContext())
