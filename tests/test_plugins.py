@@ -1427,9 +1427,10 @@ class TestTheOtherSubcommands:
 
     def test_what_waits_on_the_network_or_a_person_runs_in_a_worker(self):
         assert [w for w in ("list", "info x", "install x", "uninstall x",
-                            "config x", "disable x", "key x", "")
+                            "config x", "disable x", "access x", "key x",
+                            "")
                 if plugin_commands.needs_worker(w)] == [
-                    "list", "info x", "install x", "key x"]
+                    "list", "info x", "install x", "access x", "key x"]
 
 
 class TestTheRefusals:

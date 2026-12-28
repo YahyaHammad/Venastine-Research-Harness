@@ -297,10 +297,12 @@ def _has_tests(files: dict) -> bool:
         r"(?:^|/)(?:test_[^/]*|[^/]*_test)\.py$", path) for path in files)
 
 
-def _author_tests(record, manifest, grant: dict, workspace: str, out) -> tuple:
+def _author_tests(record, manifest, grant: dict, settings: dict,
+                  workspace: str, out) -> tuple:
     """(problems, notes) from the plugin's own tests, run in the sandbox
-    image with the plugin's grant and nothing else."""
-    from core import plugin_format, plugin_store, plugin_tools
+    image with the plugin's grant and nothing else: its hosts are held to as
+    a call's are (PN61), so a test that needs another fails here."""
+    from core import plugin_format, plugin_network, plugin_store, plugin_tools
     from security import sandbox
 
     staging = tempfile.mkdtemp(prefix="venastine-ci-pytest-")
@@ -318,7 +320,10 @@ def _author_tests(record, manifest, grant: dict, workspace: str, out) -> tuple:
         return [f"pytest did not install in the sandbox image: {exc}"], []
     finally:
         plugin_store.discard(staging)
+    network = None
     try:
+        network = plugin_tools.open_network(record, manifest.contacts,
+                                            settings, grant)
         paths = [PYTEST_INSIDE, plugin_tools.PLUGIN_INSIDE,
                  f"{plugin_tools.PLUGIN_INSIDE}/servers"]
         mounts = [(record.root, plugin_tools.PLUGIN_INSIDE, "ro"),
@@ -326,9 +331,12 @@ def _author_tests(record, manifest, grant: dict, workspace: str, out) -> tuple:
         if manifest.requirements:
             mounts.append((record.deps_root, plugin_tools.DEPS_INSIDE, "ro"))
             paths.insert(1, plugin_tools.DEPS_INSIDE)
+        if network is not None:
+            mounts += network.mounts
         argv = sandbox._docker_argv(
-            "", workspace, grant["network"], False, sandbox.known_runtime(),
+            "", workspace, False, False, sandbox.known_runtime(),
             f"venastine-plugin-tests-{manifest.name}-{os.getpid()}",
+            network_of=network.container if network is not None else "",
             workspace_access="none", mounts=tuple(mounts),
             program=["python", "-S", "-B", "-m", "pytest", "-q",
                      "-p", "no:cacheprovider", "--rootdir",
@@ -352,7 +360,13 @@ def _author_tests(record, manifest, grant: dict, workspace: str, out) -> tuple:
         if done.returncode == 5:
             return [], ["tests/ holds test files, but pytest collected none"]
         return [f"its own tests failed (pytest exit {done.returncode})"], []
+    except plugin_network.NetworkError as exc:
+        return [f"what holds it to its hosts did not start: {exc}"], []
     finally:
+        if network is not None:
+            network.stop()
+            for line in plugin_network.lines(manifest.name):
+                out(f"    {line}")
         plugin_store.discard(pytest_dir)
 
 
@@ -420,7 +434,7 @@ def check_plugin(folder: str, out=print) -> tuple:
                 record, manifest, plugin_tools.narrowed(
                     grant, plugin_contacts.for_tools(
                         manifest, [t.name for t in tools]), settings),
-                workspace, tools)
+                workspace, tools, settings)
             try:
                 runner.start()
                 for tool, why in sorted(runner.check().items()):
@@ -461,8 +475,8 @@ def check_plugin(folder: str, out=print) -> tuple:
                 running.stop()
         if _has_tests(candidate.files):
             if plugin_tools.isolation() == plugin_tools.CONTAINER:
-                more, said = _author_tests(record, manifest, grant, workspace,
-                                           out)
+                more, said = _author_tests(record, manifest, grant, settings,
+                                           workspace, out)
                 problems += more
                 notes += said
             else:

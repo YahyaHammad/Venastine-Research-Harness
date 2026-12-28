@@ -1028,7 +1028,7 @@ other name.
 |---|---|---|
 | Write `access.network` in a manifest | `test_the_old_field_says_what_replaced_it` | Declare `contacts` (PN53). `tests/test_plugins.py`'s `contacts()` writes a block |
 | Add a cloud metadata address to `safety/policy_enforcement.py` | `test_the_metadata_lists_are_the_policys` | `plugin_contacts.py` imports nothing of the harness and holds a copy; change both |
-| Show the host list without saying that nothing enforces it | `test_the_question_shows_each_contact_and_that_nothing_holds_it` | Keep `HOSTS_NOT_ENFORCED` until a container is held to its list (PN54) |
+| Show the host list without saying what holds it | `test_the_question_shows_each_contact_and_what_holds_it` | `plugin_tools.hosts_phrase()` goes with every list (PN61) |
 | Let `auto` cover a hazardous tool, or one whose level changed | `TestAutoApproval` | PN55 |
 | Put a key in a spec, an argv or a file | `test_nothing_of_the_key_is_in_the_plugins_store_or_argv`, `test_it_is_in_the_servers_environment_and_nowhere_else` | PN56: the runner's pipe and the server's stdin |
 | Index `plugin_tools._runners` by a plugin's name | `TestTheSplit` | The key is `(plugin, its tools' contact names)`; `()` is the tools that contact nothing (PN57) |
@@ -1042,6 +1042,19 @@ other name.
 | Return a plugin's reply from `run_tool` without `plugin_result.bounded` | `tests/test_plugin_result.py::TestThroughTheRunner` | Every way out that carries the plugin's own words goes through it, a failed call's too |
 | Cut the result as text | `test_a_long_list_keeps_its_first_items_and_the_fields_after_it` | It keeps its shape (owner) |
 | Cut a text before `redact_output_text` has read it, or in the middle of a word | `test_no_piece_of_a_key_survives_a_cut` | `cut_text`, after the policy |
+
+## A plugin is held to the hosts it declares (ROADMAP_v4 §166, PN61-PN66)
+
+| Change | Test | Fix |
+|---|---|---|
+| Give a runner or a server the network with `network=True` | `tests/test_plugin_network.py::TestTheContainers` | It joins `open_network`'s container, with `network_of`. Both together are refused |
+| Run a plugin when its network did not start | `test_a_network_that_does_not_start_is_a_call_that_does_not_run`, `test_it_is_held_or_it_does_not_run` | Refuse the call (PN65). Never fall back to an open network |
+| Put a name or an address in a frame from the inside end | `TestTheInsideEndIsNotTrusted` | A door's number only: the plugin's side chooses nothing else |
+| Look a host up twice for one connection | `test_the_address_judged_is_the_one_connected_to` | Connect to the address that was judged |
+| Add a cloud metadata network to `core/plugin_contacts.py` | `test_what_a_manifest_may_not_name_is_never_connected_to` | `plugin_connector.py` imports nothing of the harness; add it to its `NEVER` list too |
+| A grant row without `private` | `tests/test_plugin_tools.py::TestTheStore` | `set_grant` writes it, and an older row reads as none |
+| A test that calls a plugin's tool with the network granted | `no_plugin_network` in `tests/conftest.py` | Ask for that fixture, unless the network is what is tested |
+| **17164 tests** | `test_the_documented_count_is_the_real_one` | The 122 of `test_plugin_network.py` |
 
 ## The `classified` shell approval mode (batch 248)
 

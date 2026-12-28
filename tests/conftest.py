@@ -1083,6 +1083,18 @@ def public_dns(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
 
 
+@pytest.fixture
+def no_plugin_network(monkeypatch, public_dns):
+    """A plugin's runner and servers without the network that holds them to
+    their hosts, for the tests of everything else about them: its connector
+    is a process of its own, and a machine may not let it make a network.
+    tests/test_plugin_network.py is where that is tested."""
+    from core import plugin_tools
+
+    monkeypatch.setattr(plugin_tools, "open_network",
+                        lambda record, contacts, settings, grant: None)
+
+
 #: What the operating system, not the harness, makes in a home it is handed.
 #: Windows creates the profile's `AppData` folders for any process that asks
 #: the shell for one -- measured: the `powershell -NoProfile` probe that
@@ -1348,6 +1360,8 @@ PROCESS_MEMOS = (
     # that no installed plugin backs.
     ("core.plugin_tools", ("_registered", "_runners"),
      lambda module: module.reset()),
+    # §166 (PN61): what each plugin's connections came to this session.
+    ("core.plugin_network", ("_seen",), lambda module: module.reset()),
     # §166 slice 3 (PN30): the MCP servers this process started for
     # plugins. A leftover is a live server another test calls into.
     ("core.plugin_mcp", ("_servers",), lambda module: module.reset()),

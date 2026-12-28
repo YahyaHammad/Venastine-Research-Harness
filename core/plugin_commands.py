@@ -44,6 +44,7 @@ from core import (
     plugin_contacts,
     plugin_credentials,
     plugin_format,
+    plugin_network,
     plugin_scan,
     plugin_source,
     plugin_store,
@@ -73,7 +74,7 @@ SUBCOMMANDS = {
     "approval": "whether its tool calls ask you first",
     "key": "the keys its tools sign in with",
 }
-_WORKER = ("list", "info", "install", "key")
+_WORKER = ("list", "info", "install", "access", "key")
 _ON_INSTALLED = ("info", "uninstall", "disable", "enable", "config",
                  "access", "approval", "key")
 _ACCESS_WORDS = ("none", "read", "write", "network on", "network off")
@@ -507,7 +508,7 @@ def _tool_lines(plugin_id: str, manifest, files=()) -> list:
     if manifest.contacts:
         lines.append(f"  {what} contact:")
         lines += _contact_lines(manifest, settings, "    ")
-        lines.append(f"  {plugin_tools.HOSTS_NOT_ENFORCED}")
+        lines.append(f"  {plugin_tools.hosts_phrase()}")
     if declared["workspace"] != "none" or manifest.contacts:
         lines.append(
             f"  {what} ask for "
@@ -540,9 +541,9 @@ def _names(tools: list, most: int = 12) -> str:
         f" and {more} more" if more else "")
 
 
-def _contact_lines(manifest, settings: dict, indent: str) -> list:
+def _contact_lines(manifest, settings: dict, indent: str, home=()) -> list:
     return _bounded([indent + _clean(line) for line in
-                     plugin_contacts.lines(manifest.contacts, settings)],
+                     plugin_contacts.lines(manifest.contacts, settings, home)],
                     MAX_LISTED_DEFINITIONS, "lines")
 
 
@@ -684,15 +685,18 @@ def _tools_here(record, manifest, project, shell: Shell) -> None:
     orig = plugin_store.origin(record)
     shell.out(f"  {_asking(record, manifest)}")
     settings, _ = plugin_store.effective_settings(record.name, manifest)
-    if manifest.contacts:
-        shell.out("  They contact:")
-        for line in _contact_lines(manifest, settings, "    "):
-            shell.out(line)
-        shell.out(f"  {plugin_tools.HOSTS_NOT_ENFORCED}")
-        if plugin_contacts.credentials(manifest.contacts):
-            _key_lines(record, manifest, shell)
     granted = (plugin_store.grant(project, record.id, origin=orig)
                if project else None)
+    if manifest.contacts:
+        shell.out("  They contact:")
+        for line in _contact_lines(manifest, settings, "    ",
+                                   granted["private"] if granted else ()):
+            shell.out(line)
+        shell.out(f"  {plugin_tools.hosts_phrase()}")
+        for line in plugin_network.lines(record.name):
+            shell.out(f"    {_clean(line)}")
+        if plugin_contacts.credentials(manifest.contacts):
+            _key_lines(record, manifest, shell)
     declared = plugin_tools.declared_grant(manifest, settings)
     if declared["workspace"] == "none" and not declared["hosts"]:
         shell.out("  They ask for no workspace and no network.")
@@ -770,19 +774,22 @@ def _access(rest: str, shell: Shell) -> None:
                     f"access at most, so it cannot be granted "
                     f"{new['workspace']}.")
         return
+    home = plugin_network.leads_home(new["hosts"])
     # What it asks for was on this screen or the last one, so all of it has
     # been answered about, by the word just typed.
     plugin_store.set_grant(
         project, record.id, new["workspace"], hosts=new["hosts"],
-        credentials=new["credentials"],
+        credentials=new["credentials"], private=home,
         asked=[*(stored["asked"] if stored else ()), *declared["hosts"],
                *declared["credentials"]], origin=orig)
+    plugin_network.asked_again(record.name)
     plugin_tools.stop(record.name)
     shell.out(f"{record.id} in {project}: "
               f"{plugin_tools.access_phrase(new['workspace'], new['hosts'])}"
               f". Its next call runs with that."
-              + (f" {plugin_tools.HOSTS_NOT_ENFORCED}" if new["hosts"]
-                 else ""))
+              + (f" {plugin_tools.hosts_phrase()}" if new["hosts"] else "")
+              + (f" On your own network now: {', '.join(sorted(home))}."
+                 if home else ""))
 
 
 def _no_hosts(record, manifest) -> str:
