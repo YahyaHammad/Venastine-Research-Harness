@@ -157,7 +157,13 @@ class _Draft:
             npiece = _normalise(piece)[0].strip()
             if len(npiece) < _MIN_FRAGMENT:
                 continue
-            found = _find(self.norm, npiece, cursor)
+            # Only the first fragment may wrap to an earlier match: a later
+            # fragment that occurs only before the one before it is skipped,
+            # or the span would run backwards (start > end).
+            if first is None:
+                found = _find(self.norm, npiece, cursor)
+            else:
+                found = self.norm.find(npiece, cursor)
             if found < 0:
                 continue
             if first is None:
