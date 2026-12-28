@@ -1,6 +1,6 @@
 {
   "name": "@yahyahammad/venastine",
-  "version": "0.4.2-b.2.claude-guided-installer.rb51f9fa0aece",
+  "version": "0.4.2-b.3.claude-guided-installer.rb51f9fa0aece",
   "description": "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline.",
   "keywords": [
     "agent",
