@@ -58,7 +58,7 @@ Then `/model OLLAMA <model>`, using the model's name as the server lists it.
 | Where | Lasts | Wins over |
 |---|---|---|
 | `--provider` and `--model` | one launch | everything below |
-| `/model [[PROVIDER] name]` in the TUI | remembered for the next launch | `settings.json`, until you change the value there |
+| `/model [[PROVIDER] name]` in the TUI, or the model picked in `/setup`: the newer of the two | remembered for the next launch | `settings.json`, until you change the value there |
 | `default_provider` and `default_model` in `settings.json` | until you edit it | the built-in default |
 | the built-in default | | `ANTHROPIC` `claude-sonnet-5` |
 

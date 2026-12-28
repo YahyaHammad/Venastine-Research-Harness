@@ -4126,6 +4126,24 @@ def build_parser() -> argparse.ArgumentParser:
              "--grant-tools, --scout, --ssh-target); refuses --tui, mutating "
              "flags and other standalone commands.",
     )
+    # ROADMAP_v4 §178 (GI2, GI19).
+    parser.add_argument(
+        "--setup",
+        action="store_true",
+        help="Open the guided installer: Quick setup asks for a provider and "
+             "a model, Full setup walks through every group of settings. "
+             "Needs a terminal.",
+    )
+    parser.add_argument(
+        "--set",
+        dest="set_values",
+        metavar="NAME=VALUE",
+        action="append",
+        help="Write a setting to config.yaml and exit, for a server or a "
+             "Dockerfile. Repeatable: all of them are written, or none. "
+             "Values are typed as after /config. A setting that decides what "
+             "the harness may do is refused; --preset sets those.",
+    )
     return parser
 
 
@@ -4610,6 +4628,8 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
         refused, use = "--ssh", "use /ssh inside the TUI"
     elif args.doctor:
         refused, use = "--doctor", "use /doctor inside the TUI"
+    elif args.set_values:
+        refused, use = "--set", "use /config inside the TUI"
     elif args.summary is not None:
         refused, use = "--summary", ("open the thread (--thread, or /resume "
                                      "inside the TUI) and use /summary")
@@ -4889,6 +4909,8 @@ def relaunch_argv(request, argv=None) -> list:
                  "--ssh-target", "--preset"):
         rest = _drop_flag(rest, flag)
     rest = _drop_flag(rest, "--trust-project", takes_value=False)
+    # §178. The setup is what asked for this relaunch.
+    rest = _drop_flag(rest, "--setup", takes_value=False)
     picked = ssh_targets.launch_pick()
     if picked is not None:
         rest += ["--ssh-target", picked]
@@ -4931,6 +4953,94 @@ def replace_process(command: list) -> int:
         return subprocess.call(command)
     os.execv(command[0], command)
     raise AssertionError("execv returned")  # pragma: no cover
+
+
+#: What `--setup` can be given with. It is a TUI launch and nothing else.
+_WITH_SETUP = frozenset({"setup", "tui", "trust_project"})
+
+
+def _alone(parser, args, flag: str, allowed) -> None:
+    """Refuse *flag* beside anything that is not in *allowed*."""
+    for action in parser._actions:
+        if (action.dest not in allowed and action.dest != "help"
+                and getattr(args, action.dest, None)
+                != parser.get_default(action.dest)):
+            name = (action.option_strings or ["a query"])[0]
+            parser.error(f"{flag} runs by itself and does not take {name}.")
+
+
+def _has_terminal() -> bool:
+    """Whether somebody can see a screen here and answer it."""
+    try:
+        return _stdin_is_terminal() and sys.stdout.isatty()
+    except (AttributeError, ValueError):        # closed, or replaced
+        return False
+
+
+def _check_setup_args(parser, args) -> None:
+    """`--setup` is `--tui` with the installer open over it (ROADMAP_v4 §178,
+    GI2), so it needs what a TUI needs."""
+    if not args.setup:
+        return
+    from security import hosted
+
+    _alone(parser, args, "--setup", _WITH_SETUP)
+    if hosted.is_shared():
+        parser.error("--setup is off in a shared demo.")
+    if not _has_terminal():
+        parser.error("--setup needs a terminal. For a script, --set "
+                     "name=value writes a setting and --preset picks a "
+                     "preset.")
+    args.tui = True
+
+
+def run_set_command(pairs: list) -> int:
+    """`--set name=value`, all of them or none (ROADMAP_v4 §178, GI19).
+
+    The typed form, the checks and the write are `/config`'s. A setting that
+    `/config` confirms is refused: nobody is here to be asked, and a script
+    that turns one on should say so with `--preset`, whose name says what it
+    is.
+    """
+    from security import hosted
+
+    def refuse(words: str) -> int:
+        print(f"[error] {ansi.for_display(words)} Nothing was written.",
+              file=sys.stderr)
+        return 2
+
+    if hosted.is_shared():
+        return refuse("--set is off in a shared demo: config.yaml is one file "
+                      "that every visitor's session reads.")
+    try:
+        draft = config_edit.Draft()
+        for pair in pairs:
+            name, equals, typed = pair.partition("=")
+            name = name.strip()
+            if not equals or not name:
+                return refuse(f"--set takes name=value, not {pair!r}.")
+            with draft.reading():
+                row = config_edit.find(name)
+            if row is None:
+                return refuse(config_edit.no_such_key(name))
+            if config_edit.authority_key(row.name):
+                return refuse(f"{row.name} decides what the harness may do, "
+                              f"so --set does not write it. Change it in "
+                              f"/config, which asks first, or pick a --preset.")
+            draft.set(row.name, config_edit.parse_value(row, typed))
+        changes = draft.differences()
+        wrote = draft.write()
+    except config_edit.ConfigChanged:
+        return refuse("config.yaml changed while this was being worked out.")
+    except (ValueError, OSError) as exc:
+        return refuse(f"--set: {exc}")
+    if not wrote:
+        print("config.yaml holds that already.")
+    for name, before, after in changes:
+        print(ansi.for_display(
+            f"{name}: {config_edit.shown(before)} -> "
+            f"{config_edit.shown(after)}"))
+    return 0
 
 
 def _check_mode_args(parser, args) -> None:
@@ -5042,6 +5152,10 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _refuse_a_data_command_under_tui(parser, args)
+    if args.set_values:
+        _alone(parser, args, "--set", {"set_values"})
+        return run_set_command(args.set_values)
+    _check_setup_args(parser, args)
     _check_ssh_args(parser, args)
     if args.same_config and not args.compare_runs:
         parser.error("--same-config requires --compare-runs.")
@@ -5311,6 +5425,13 @@ def main(argv=None) -> int:
         if not args.tui:
             for warning in credentials.provider_startup_issues(provider):
                 print(f"[warning] {ansi.for_display(warning)}")
+            if args.summary is None and not args.init:
+                # ROADMAP_v4 §178. A chat or a research run on the plain CLI.
+                from core import setup as _setup
+
+                line = _setup.plain_launch_line()
+                if line:
+                    print(f"[warning] {line}")
 
     # §21b M15. AFTER load_project_config, because scoping needs the
     # resolved project path -- and before any MCP setup, since neither
@@ -5488,8 +5609,11 @@ def main(argv=None) -> int:
             # or modifies --init (LF3); a data command under --tui is
             # refused before anything runs (LF5).
             from core import doctor as _doctor
+            from core import setup as _setup
 
             tui_effort = (settings.get("tui") or {}).get("effort")
+            opens = (_setup.ASKED if args.setup
+                     else _setup.opens_by_itself(_has_terminal()))
             restart = run_tui(
                 provider, model, settings,
                 cli_pinned=args.provider is not None or args.model is not None,
@@ -5504,6 +5628,7 @@ def main(argv=None) -> int:
                     args.model, settings),
                 effort_origin=_doctor.describe_effort_origin(
                     args.effort, settings, tui_effort=tui_effort),
+                **({"setup": opens} if opens else {}),
             )
         elif args.study:
             # ROADMAP_v3 §115 (ME3). After setup_mcp for the reason below,

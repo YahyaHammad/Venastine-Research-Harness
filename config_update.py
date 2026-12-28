@@ -85,6 +85,7 @@ import hashlib
 import json
 import os
 import sys
+from datetime import datetime
 from typing import Any, Optional
 
 import config_moves
@@ -120,6 +121,11 @@ INCOMING_FILE = "incoming.yaml"
 INCOMING_VERSION_FILE = "incoming.version"
 #: ROADMAP_v4 §177. The user's file as it was before its names moved.
 BEFORE_FILE = "before-{version}.yaml"
+#: ROADMAP_v4 §178 (GI16). What the last update changed, as data, for the
+#: menu that opens after one. There until the menu has been answered.
+CHANGES_FILE = "changes.json"
+#: The user's file as it was before a reset (GI17).
+RESET_FILE = "before-reset-{stamp}.yaml"
 #: The SSH settings an old file held, for the launch that imports them.
 SSH_FILE = "ssh-settings.json"
 
@@ -315,7 +321,8 @@ class Report:
             out.append(f"  new     : {len(self.added)} setting(s) this "
                        f"version adds, at their shipped defaults"
                        + (" unless the preset set them"
-                          if self.preset_filled else ""))
+                          if self.preset_filled else "")
+                       + f": {_named(self.added)}")
         if self.action == "reinstalled":
             # A re-extracted package and a deliberate revert to the defaults
             # look identical from here -- both leave config.yaml matching the
@@ -325,6 +332,12 @@ class Report:
                        "again with /config, or delete the yours.yaml named "
                        "by --venastine-doctor.")
         return out
+
+
+def _named(names: list, most: int = 6) -> str:
+    """The first few of *names*, and how many more there are."""
+    more = len(names) - most
+    return ", ".join(names[:most]) + (f" and {more} more" if more > 0 else "")
 
 
 def _short(value: Any) -> str:
@@ -596,6 +609,11 @@ def reconcile(state: Optional[str] = None, first_run: bool = False,
         return Report(action="failed", note=f"{type(exc).__name__}: {exc}")
 
 
+def is_checkout() -> bool:
+    """Whether the live document is git's to manage."""
+    return _is_checkout(LIVE)
+
+
 def _is_checkout(live: str) -> bool:
     """True when git is already managing the live document.
 
@@ -764,6 +782,9 @@ def _merge_into(state: str, live: str, was: str, now: str,
         import config_edit
         config_edit.write(text, newline, expected=base)
 
+    if was_shipped is not None:
+        _save_changes(state, was, now, moves, old_leaves, new_leaves,
+                      added, wanted)
     _carry_ssh(state, moves.ssh)
     _copy_whole(live, yours_path)
     _save(shipped_path, pristine)
@@ -845,6 +866,145 @@ def _not_added(kept: list, old: dict, new: dict) -> list:
             if fresh:
                 found.append((name, fresh))
     return found
+
+
+# ---- What an update changed, as data (ROADMAP_v4 §178, GI16) ----------------
+
+def _save_changes(state: str, was: str, now: str, moves: config_moves.Moved,
+                  old: dict, new: dict, added: list, yours: dict) -> None:
+    """Keep what this update did, for the menu a session shows.
+
+    `defaults` are the settings the user never touched and this release gave
+    another value, which the text report does not have: nothing was restored,
+    so there was nothing to print. Two updates before anybody looked are told
+    as one, from the older version.
+    """
+    changes = {
+        "from": was, "to": now, "added": added,
+        "defaults": [[name, old[name], value] for name, value in new.items()
+                     if name in old and name not in yours
+                     and old[name] != value],
+        "moved": [list(pair) for pair in _was(moves).items()],
+    }
+    before = _changes_in(state)
+    if before:
+        changes["from"] = before["from"]
+        changes["added"] = [name for name in dict.fromkeys(
+            (*before["added"], *added)) if name in new]
+        first = {name: value for name, value, _ in before["defaults"]}
+        changes["defaults"] = [
+            row for row in (
+                [name, first.pop(name, value), after]
+                for name, value, after in changes["defaults"])
+            if row[1] != row[2]]
+        changes["defaults"] += [
+            [name, value, new[name]] for name, value in first.items()
+            if name in new and name not in yours and new[name] != value]
+        changes["moved"] = [list(pair) for pair in dict.fromkeys(
+            tuple(pair) for pair in (*before["moved"], *changes["moved"]))]
+    _save(os.path.join(state, CHANGES_FILE),
+          json.dumps(changes, indent=2, default=str).encode("utf-8"))
+
+
+def _changes_in(state: str) -> dict:
+    """The saved changes, or {} when there are none that can be read."""
+    try:
+        found = json.loads(_read(os.path.join(state, CHANGES_FILE)) or "{}")
+        return ({**found, "from": str(found["from"]), "to": str(found["to"])}
+                if found and all(isinstance(found[part], list) for part in
+                                 ("added", "defaults", "moved")) else {})
+    except (KeyError, TypeError, ValueError):
+        return {}
+
+
+def last_changes(live: Optional[str] = None) -> dict:
+    """What the last update changed and nobody has been shown, or {}."""
+    live = live or LIVE
+    return {} if _is_checkout(live) else _changes_in(state_dir(live))
+
+
+def forget_changes(live: Optional[str] = None) -> None:
+    """They have been shown."""
+    _forget(os.path.join(state_dir(live or LIVE), CHANGES_FILE))
+
+
+# ---- Starting over, and starting from another install (GI17, GI18) -----------
+
+def shipped_text(live: Optional[str] = None) -> Optional[str]:
+    """`config.yaml` as this version shipped it, or None in a checkout, which
+    has git for that, and before the first launch has kept a copy."""
+    live = live or LIVE
+    if _is_checkout(live):
+        return None
+    return _read(os.path.join(state_dir(live), SHIPPED_FILE))
+
+
+def reset(live: Optional[str] = None) -> str:
+    """Put the shipped `config.yaml` back and say where the old one is kept.
+
+    The file alone: no key, chat or `settings.json` (GI17). Raises ValueError
+    when there is no shipped copy, and OSError when it cannot be written.
+    """
+    import config_edit
+
+    live = live or LIVE
+    shipped = shipped_text(live)
+    if shipped is None:
+        raise ValueError("There is no copy of the shipped config.yaml here "
+                         "to go back to.")
+    base, newline = config_edit.read_text()
+    state = state_dir(live)
+    kept = os.path.join(state, RESET_FILE.format(
+        stamp=datetime.now().strftime("%Y%m%d-%H%M%S")))
+    _copy_whole(live, kept)
+    config_edit.write(shipped.replace("\r\n", "\n"), newline, expected=base)
+    # The mirror too, or the next launch reads a file at its defaults beside
+    # a mirror full of edits as a reinstall, and puts them all back.
+    _copy_whole(live, os.path.join(state, YOURS_FILE))
+    return kept
+
+
+def other_installs(live: Optional[str] = None) -> list:
+    """`[(folder, version, {name: value})]` for the installs of this harness
+    on this computer whose settings somebody changed, newest first.
+
+    From the copies the launches of those installs keep, under this version's
+    names, so an install that has been deleted can still be moved from.
+    """
+    import config_schema
+
+    live = live or LIVE
+    here = os.path.realpath(os.path.dirname(live))
+    try:
+        known = json.loads(_read(os.path.join(
+            state_base(), INSTALLS_FILE)) or "{}")
+    except ValueError:
+        return []
+    if not isinstance(known, dict):
+        return []
+    facts = config_schema.read_document(config_schema.FACTS_PATH)
+    found = []
+    for folder, slug in known.items():
+        # The slug is a folder's name and nothing more.
+        if folder == here or not (isinstance(slug, str) and slug.isalnum()):
+            continue
+        state = os.path.join(state_base(), slug)
+        yours, shipped = (os.path.join(state, name)
+                          for name in (YOURS_FILE, SHIPPED_FILE))
+        try:
+            old = config_schema.read_document(shipped)
+            changed = deviations(
+                config_moves.upgrade(config_schema.read_document(yours),
+                                     facts, old).document,
+                config_moves.upgrade(old, facts, old).document)
+            when = os.path.getmtime(yours)
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue                        # nothing there to offer
+        if changed:
+            found.append((when, folder, _read(os.path.join(
+                state, VERSION_FILE)) or "", changed))
+    return [entry[1:] for entry in sorted(
+        found, key=lambda entry: entry[0], reverse=True)]
 
 
 def _carry_ssh(state: str, values: dict) -> None:

@@ -153,6 +153,23 @@ file's subject and not part of it: eleven tables, 195 values, that a release cor
 `models` and `sites` in `config.yaml` hold only what a person changed. When the tables
 were keys, one edited entry kept the whole table from ever being corrected again.
 
+### The guided setup's draft, and what an update leaves behind (ROADMAP_v4 §178)
+
+The installer collects choices in a `config_edit.Draft`: the document's text with each choice
+spliced in, held in memory, and read by `/config`'s own catalogue and editors while the setup
+is open. Its one write goes through the same checks as `/config`'s. If the file was saved by
+something else meanwhile, the choices are put onto that file, and a setting that was itself
+changed there stops the write.
+
+The update merge saves what it did as data too: `changes.json`, beside its other records in
+`~/.config/venastine/config-state/<install>/`, with the settings added, the defaults that
+moved under somebody who had not set them, and the settings that were renamed. The setup reads
+it to decide whether an update is worth a question, and deletes it once it has been seen. Two
+updates in a row are merged into one record.
+
+`venastine --set name=value` is a draft with nobody at the screen. It refuses the keys marked
+AUTHORITY, because there is no one to ask.
+
 ### Two values with no key in the file
 
 Both are derived in `config_schema.derived_values()` because neither is a static

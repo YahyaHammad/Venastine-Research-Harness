@@ -3501,10 +3501,19 @@ class Transcript(RichLog):
     def write_system(self, text: str) -> None:
         self.flush_stream()
         self._emit("system", text)
+        self._overheard(text)
 
     def write_error(self, text: str) -> None:
         self.flush_stream()
         self._emit("error", text)
+        self._overheard(text)
+
+    def _overheard(self, text: str) -> None:
+        """Also to the guided installer while it covers this (§178), so what
+        a sign-in says is read where the person is."""
+        setup = getattr(self.app, "setup", None) if self.is_attached else None
+        if setup is not None:
+            setup.heard(text)
 
     def write_role(self, role: str, text: str, links=(),
                    opens: tuple = ()) -> None:

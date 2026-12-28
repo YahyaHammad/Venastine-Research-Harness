@@ -262,7 +262,8 @@ SshHostKeyScreen,
 QuestionScreen,
 SourcesScreen,
 SettingsScreen,
-SettingEditor {
+SettingEditor,
+StepScreen {
     align: center middle;
 }
 
@@ -333,6 +334,59 @@ SettingEditor {
 #setting-buttons {
     height: auto;
     align: center middle;
+}
+
+/* ROADMAP_v4 §178. The setup's screens: one frame, whose list or text is the
+   child that gives way, so the buttons stay on a 24-row terminal. */
+#setup-dialog {
+    width: 90%;
+    max-width: 100;
+    height: auto;
+    max-height: 22;
+    padding: 0 1;
+    border: thick $primary;
+    background: $surface;
+}
+
+#setup-place {
+    color: $text-muted;
+}
+
+#setup-title {
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#setup-words-box {
+    height: auto;
+    max-height: 12;
+}
+
+#setup-words {
+    height: auto;
+}
+
+#setup-choices {
+    height: auto;
+    max-height: 10;
+    margin-top: 1;
+}
+
+#setup-notice {
+    height: auto;
+    max-height: 3;
+    color: $text-muted;
+}
+
+#setup-buttons {
+    height: auto;
+    align: center middle;
+    margin-top: 1;
+}
+
+#setup-buttons Button {
+    margin: 0 1;
+    min-width: 8;
 }
 
 /* Six of them on one row at 80 columns, for the ordered list. */

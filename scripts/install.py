@@ -416,6 +416,8 @@ def install(ref, root, bin_dir, modify_path=False, uv=None):
         by_name, notes = put_on_path(bin_dir, command, modify_path)
         for note in notes:
             print(note)
+        if (app / "core" / "setup.py").is_file():
+            print("With no model connected yet, the first launch opens a short setup.")
         print(f"Run from your project directory:\n  {'venastine' if by_name else command} --tui")
         return commit
     finally:

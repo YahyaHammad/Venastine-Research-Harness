@@ -110,6 +110,6 @@ The remembered choices live in files of their own in `~/.config/venastine/`, nev
 
 ## Commands the CLI does not have
 
-The CLI has most commands. These are the TUI's alone: `/connect`, `/disconnect`, `/providers`, `/config`, `/copy`, `/critic`, `/embedder`, `/research`, `/init`, `/kill`, `/secrets`, `/ssh`, `/theme`, `/thinking`, `/trigger`, `/window` and `/mentions`. The CLI's `/help` lists each one and where to find it instead, such as a launch flag. The CLI has one the TUI lacks, `/call`, which lists the conversation's tool calls and shows one in full, its answer to ctrl+clicking a tool line.
+The CLI has most commands. These are the TUI's alone: `/connect`, `/disconnect`, `/providers`, `/config`, `/copy`, `/critic`, `/embedder`, `/research`, `/init`, `/kill`, `/secrets`, `/setup`, `/ssh`, `/theme`, `/thinking`, `/trigger`, `/window` and `/mentions`. The CLI's `/help` lists each one and where to find it instead, such as a launch flag. The CLI has one the TUI lacks, `/call`, which lists the conversation's tool calls and shows one in full, its answer to ctrl+clicking a tool line.
 
 *Checked against release {release} (commit `{commit}`). The README's [The TUI](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/README.md#the-tui) section is the reference.*

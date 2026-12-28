@@ -169,6 +169,9 @@ _SPECS = (
     CommandSpec("secrets", "manage the harness-held secret store",
                 "[status|list|set <name>|delete <name>|lock]",
                 absent={CLI: "not yet; run venastine --secrets status."}),
+    # ROADMAP_v4 §178 (GI2). TUI only, /connect's reason: it is screens.
+    CommandSpec("setup", "open the guided installer",
+                absent={CLI: "run venastine --setup."}),
     CommandSpec("skill", "activate a skill for this session",
                 "[name|off <name>|clear]"),
     # ROADMAP_v3 §149 (ST1, ST10). Not in the CLI's chat: the CLI manages

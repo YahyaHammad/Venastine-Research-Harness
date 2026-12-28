@@ -76,6 +76,17 @@ Editing `config.yaml` by hand works too, and also takes effect at the next launc
 
 **Updates keep your edits** on the GitHub installer and on npm, yarn and bun, which merge your values into the new version's file and name any they had to drop. A setting that has a new name keeps your value under it, and your file from before is kept beside the merge's own record, whose place the launch names. An old name you type into the file still works, and the launch says what it is called now. On npm, yarn and bun the one edit that can be lost is one made after your last session and never launched before the update. pnpm puts every install in a new directory and does not carry them across; see [Installation](Installation#with-yarn-bun-or-pnpm).
 
+## The setup after an update
+
+`/setup`, or `venastine --setup`, walks through the settings with the same list and editors as `/config`, and writes them together at the end. After an update it opens by itself only when an everyday or a security setting is new, or has a new default that you were using, and offers four choices:
+
+1. **Keep as is:** your settings stay, and new ones are at their defaults.
+2. **Review what's new:** only the settings that changed.
+3. **Walk through everything:** Full setup.
+4. **Start over with the shipped settings:** `config.yaml` goes back to what this version ships with, after a question that names your security settings. Your file is kept beside it. Keys, conversations and `settings.json` stay.
+
+If another install on this computer has settings of its own, the setup's first screen offers to bring them over.
+
 ## Environment variables
 
 | Variable | Default | Controls |

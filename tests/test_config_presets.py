@@ -566,7 +566,7 @@ class TestAnUpdateCarriesThePreset:
         assert ("  preset  : 1 new setting(s) set as the hardened preset "
                 "sets them") in lines
         assert "    shell_max_file_mb = 1024   [AUTHORITY]" in lines
-        assert any(line.endswith("unless the preset set them")
+        assert any("unless the preset set them: shell_max_file_mb" in line
                    for line in lines)
 
 
