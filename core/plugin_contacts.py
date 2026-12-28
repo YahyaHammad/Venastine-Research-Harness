@@ -24,8 +24,8 @@ It replaced one `network: true`, which said none of that.
 
 PURE, as core/plugin_format.py is, whose helpers it uses: no network, no
 harness state, and no name is looked up. So a name that RESOLVES to an
-address refused here is not refused here; whatever connects has to look
-again at the address it connects to.
+address refused here is not refused here: core/plugin_connector.py, which
+connects, judges every address again.
 """
 
 import ipaddress
@@ -182,6 +182,15 @@ def canonical(text) -> str:
         raise ValueError("an address of many machines is not one host")
     shown = f"[{address}]" if address.version == 6 else str(address)
     return f"{shown}:{number}"
+
+
+def is_address(host: str) -> bool:
+    """Whether a host without its port is an address, not a name."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def is_private(host: str) -> bool:
@@ -426,15 +435,17 @@ def credentials(contacts) -> list:
     return [c.credential for c in contacts if c.credential]
 
 
-def lines(contacts, settings: dict) -> list:
+def lines(contacts, settings: dict, leads_home=()) -> list:
     """What `contacts` say, in the words the trust modal, the first-run
-    question, /plugin info and a pull request's review all use."""
+    question, /plugin info and a pull request's review all use. `leads_home`
+    is the names that were just looked up and lead into your own network."""
     out = []
     for contact in contacts:
         reached = contact.reaches(settings)
         where = ", ".join(
-            host + (" (on your own network)"
-                    if is_private(host) else "")
+            host + (" (on your own network now)" if host in leads_home
+                    else " (on your own network)" if is_private(host)
+                    else "")
             for host in reached) or (
                 f"nowhere until you set {contact.host_setting} with /plugin "
                 f"config")

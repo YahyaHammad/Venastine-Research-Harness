@@ -61,7 +61,7 @@ def test_a_long_list_keeps_its_first_items_and_the_fields_after_it():
     n = len(out["papers"])
     assert n > 10 and out["papers"] == papers[:n]
     assert f"papers has its first {n} of 300 items" in out[NOTE]
-    assert "5,000 (max_read_chars)" in out[NOTE]
+    assert "5,000 (max_tool_output_chars)" in out[NOTE]
 
 
 def test_a_long_text_keeps_its_start():

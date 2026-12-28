@@ -176,7 +176,7 @@ def project(home, tmp_path):
 
 
 @pytest.fixture
-def tools_env(project, tmp_path, monkeypatch):
+def tools_env(project, tmp_path, monkeypatch, no_plugin_network):
     """`process` isolation, a workspace of the test's own, and nothing of
     this module left behind."""
     workspace = tmp_path / "workspace"
@@ -430,7 +430,7 @@ class TestTheStore:
                                hosts=[HOST], credentials=["key"], asked=["b"])
         assert plugin_store.grant(str(tmp_path), "words") == {
             "workspace": "read", "hosts": [HOST], "credentials": ["key"],
-            "asked": sorted([HOST, "key", "b"])}
+            "asked": sorted([HOST, "key", "b"]), "private": []}
         assert plugin_store.grant(str(tmp_path / "other"), "words") is None
 
     def test_a_bad_level_is_refused_and_a_damaged_row_is_asked_again(
@@ -480,7 +480,7 @@ class TestTheStore:
         assert plugin_store.grant(
             str(tmp_path), first.id, origin=first_origin) == {
             "workspace": "write", "hosts": [HOST], "credentials": [],
-            "asked": [HOST]}
+            "asked": [HOST], "private": []}
         assert plugin_store.auto_approved(
             first.name, first.id, origin=first_origin) is True
 
@@ -1160,7 +1160,7 @@ class TestTheGrant:
         assert len(asked.requests) == 1
         assert plugin_store.grant(str(tmp_path / "project"), "words") == {
             "workspace": "none", "hosts": [], "credentials": [],
-            "asked": [HOST]}
+            "asked": [HOST], "private": []}
 
     def test_with_nobody_to_ask_it_runs_with_nothing_and_asks_later(
             self, tools_env, tmp_path):

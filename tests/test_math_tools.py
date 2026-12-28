@@ -1504,7 +1504,7 @@ class TestATruthTableIsRefusedBeforeItIsEnumerated:
 
     def test_a_table_at_the_ceiling_is_still_answered(self):
         """The discriminating half: 8 columns is 256 rows and 33,575
-        characters, which is under `max_read_chars` and is a table a caller
+        characters, which is under `max_tool_output_chars` and is a table a caller
         can legitimately want."""
         expr = " & ".join("v%d" % i for i in range(8))
         out = logic.run({"operation": "truth_table", "expression": expr,

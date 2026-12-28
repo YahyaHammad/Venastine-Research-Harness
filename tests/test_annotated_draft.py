@@ -121,6 +121,32 @@ class TestPlacement:
         assert out == ("Step two runs fast. Step one runs first, then step "
                        "two runs fast. `c001 HIGH` End.")
 
+    def test_a_later_fragment_only_earlier_in_the_draft_is_skipped(self):
+        draft = ("# Section 1\n\nStep two runs fast.\n\n# Section 2\n\n"
+                 "Step one runs first, then it stops.")
+        span = "Step one runs first ... step two runs fast"
+        out = _body(render(_run(draft, [_claim("c001", span)])))
+        assert out.index("# Section 2") < out.index("`c001 HIGH`")
+        assert out.index("Step one runs first") < out.index("`c001 HIGH`")
+
+    def test_an_out_of_order_ellipsis_claim_still_places(self):
+        draft = ("Step one runs first, then step two runs fast. "
+                 "Later, the closing claim is made here.")
+        span = "Step one runs first ... step two runs fast"
+        claims = [_claim("c001", "the closing claim is made here"),
+                  _claim("c002", span)]
+        out = _body(render(_run(draft, claims)))
+        assert out == ("Step one runs first, then step two runs fast. "
+                       "`c002 HIGH` Later, the closing claim is made "
+                       "here. `c001 HIGH`")
+        placed = annotated_draft._Draft(draft).place(
+            span, draft.index("the closing claim is made here"))
+        assert placed is not None
+        start, end = placed
+        assert start <= end
+        assert draft[start:end] == ("Step one runs first, then step two "
+                                    "runs fast")
+
     def test_one_fragment_that_places_is_enough(self):
         draft = "The museum keeps the original wooden frame inside it."
         span = "keeps the original wooden frame ... nowhere in the draft"

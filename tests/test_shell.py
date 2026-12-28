@@ -3556,7 +3556,7 @@ class TestNativeHost:
 
 
 class TestOutputPastTheBoundSaysSo:
-    """A one-shot command's output was cut at `max_read_chars` and nothing in
+    """A one-shot command's output was cut at `max_tool_output_chars` and nothing in
     the result said it had been, so a test run came back without the lines
     that named the failure and read as complete.
 

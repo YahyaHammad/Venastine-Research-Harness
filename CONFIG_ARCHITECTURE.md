@@ -1242,14 +1242,19 @@ max lines per read call
 
 max chars per read call
 
-It is also the bound on an MCP tool's whole result (ROADMAP_v3 §84, A79,
+### `max_tool_output_chars`
+
+The bound on what any other tool returns. It was `max_read_chars` until
+ROADMAP_v4 §177 split the two, and an update gives both the value the one
+key had.
+
+It is the bound on an MCP tool's whole result (ROADMAP_v3 §84, A79,
 batch 225). The server's text is cut at it with a note giving the size it
 had, a structured payload is kept whole if it fits in what the text left
 and dropped with a note if not, and a word the cut splits goes too, so the
-redactor never sees half a credential. One key and not a second one,
-because the compaction headroom check (`compaction_min_headroom_tokens`,
-below) measures one read against this number, and an MCP result is a read
-for that purpose.
+redactor never sees half a credential. The compaction headroom check
+(`compaction_min_headroom_tokens`, below) measures one read against the
+larger of the two keys, since an MCP result is a read for that purpose.
 
 And on a plugin tool's result (ROADMAP_v4 §166, PN60), for the same reason.
 That one is a JSON object of the plugin's own design, so it is shortened
@@ -1350,7 +1355,7 @@ each Streamable HTTP server-sent event whole and fails the call when one
 exceeds `max_sse_event_size`; 2.2.0, on the httpx2 it installed, had no
 limit at all. A result a server STREAMS is one event, so for those this is
 the memory one result can take before the harness sees it -- a bound on
-the transport, NOT on what reaches the model. That one is `max_read_chars`,
+the transport, NOT on what reaches the model. That one is `max_tool_output_chars`,
 applied to the whole result since batch 225 (A79).
 
 WHICH RESULTS IT COVERS, measured rather than read (batch 208). A server
@@ -1376,7 +1381,7 @@ Read per connection by `mcp_client/client.py`, which passes it on BOTH
 Streamable HTTP branches, because a bare URL takes the SDK's default. The
 legacy "sse" transport keeps the SDK's fixed 1 MiB: `sse_client` takes no
 size. An ordinary key rather than harness authority, like
-`max_read_chars`: it is a resource bound, not a permission.
+`max_tool_output_chars`: it is a resource bound, not a permission.
 
 ## Plugins (ROADMAP_v4 §166)
 
@@ -1416,6 +1421,11 @@ modal says so. A plugin's dependencies are built for one or the other, so changi
 reinstalling any plugin that has them; its tools say so rather than run on the wrong build.
 Since batch 251 the key covers a plugin's MCP servers too (PN30): each server is a container of
 its own, or a process behind the same walls, started by the same launcher.
+A plugin that contacts something is held to its hosts in both (PN61, PN65): its container or, on
+Linux, its process has an empty network, and `core/plugin_connector.py` makes each connection from
+outside it. `process` on Linux needs user namespaces for that. Ubuntu 24.04 does not allow them to
+an ordinary program as shipped, so a plugin with contacts is refused there and `container` is the
+answer. There is no key for it: a plugin's list is its manifest's and your yes.
 
 ## Network limits (ROADMAP_v3 §53)
 

@@ -299,7 +299,7 @@ class TestAServersContacts:
 
 class TestTheGrantHoldsHosts:
 
-    def test_the_question_shows_each_contact_and_that_nothing_holds_it(
+    def test_the_question_shows_each_contact_and_what_holds_it(
             self, tools_env, tmp_path):
         install(tmp_path, tool_files(reaches=contacts("probe", more=KEYED)))
         asked = Asked(False)
@@ -308,7 +308,7 @@ class TestTheGrantHoldsHosts:
         assert f"web: {HOST}. What the test looks up." in body
         assert "Used by probe (read)." in body
         assert "Needs your key api_key" in body
-        assert plugin_tools.HOSTS_NOT_ENFORCED in body
+        assert plugin_tools.hosts_phrase() in body
 
     def _again(self, tmp_path, answer, reaches):
         """Installed and allowed with one host, then updated."""
@@ -380,7 +380,7 @@ class TestTheGrantHoldsHosts:
     def test_a_grant_of_some_of_the_hosts_is_no_network(self):
         declared = {"workspace": "none", "network": True,
                     "hosts": ["a:443", "b:443"], "credentials": ["k"]}
-        granted = {"workspace": "none", "hosts": ["a:443"],
+        granted = {"workspace": "none", "hosts": ["a:443"], "private": [],
                    "credentials": ["k"], "asked": ["a:443", "b:443", "k"]}
         assert plugin_tools.capped(granted, declared) == plugin_tools.NO_GRANT
 
