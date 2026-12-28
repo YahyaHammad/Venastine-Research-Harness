@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## Later ellipsis fragments search forward only (`docs/devlog/vivekaashyap/fix-417-fragments-forward-only.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Later fragments in `_Draft._fragments` wrap back before the first fragment** | `test_a_later_fragment_only_earlier_in_the_draft_is_skipped`, `test_an_out_of_order_ellipsis_claim_still_places` | Only the first matched fragment (`first is None`) calls `_find`; later fragments search strictly forward with `self.norm.find(npiece, cursor)` so `place()` never returns `start > end` (#417) |
+| **17166 tests** | `test_the_documented_count_is_the_real_one` | The 122 of `test_plugin_network.py` (#452) and two more in `test_annotated_draft.py` (#451) |
+
 ## Code and tables that touch, and a table that ends an answer (`docs/devlog/YahyaHammad/touching-blocks-448.md`)
 
 | Change | Test | Fix |
