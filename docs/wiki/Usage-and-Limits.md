@@ -45,10 +45,10 @@ A turn or pass ends early for one of three reasons:
 | Stop reason | When |
 |---|---|
 | `complete` | The model answered without calling another tool |
-| `max_steps_reached` | It took 250 steps (`max_iterations` in `config.yaml`), or the number an agent's own `max_steps` sets, which can be higher or lower |
+| `max_steps_reached` | It took 250 steps (`max_steps` in `config.yaml`), or the number an agent's own `max_steps` sets, which can be higher or lower |
 | `token_budget_exceeded` | Only with `max_token_budget` set: the run's billed tokens passed it |
 
-The CLI names the figures behind an early stop, the tokens billed and the conversation's size, so a spending stop is not mistaken for a size problem. `max_tokens` in `config.yaml` (32,000) is a different thing: the most one model call may write, thinking included on current Anthropic models. A model that refuses that much is sent what fits, once (see [Models and Providers](Models-and-Providers#when-a-provider-is-slow-or-fails)), and a reply the ceiling cut says so, naming the figure it was sent.
+The CLI names the figures behind an early stop, the tokens billed and the conversation's size, so a spending stop is not mistaken for a size problem. `max_output_tokens` in `config.yaml` (32,000) is a different thing: the most one model call may write, thinking included on current Anthropic models. A model that refuses that much is sent what fits, once (see [Models and Providers](Models-and-Providers#when-a-provider-is-slow-or-fails)), and a reply the ceiling cut says so, naming the figure it was sent.
 
 ## Network limits
 
@@ -67,20 +67,20 @@ Each ceiling is in decimal megabytes and covers both directions. Each meter is t
 
 | Ceiling | Default | Key in `config.yaml` |
 |---|---|---|
-| Steps in one turn or pass | 250 | `max_iterations` |
-| Output of one model call | 32,000 tokens | `max_tokens` |
+| Steps in one turn or pass | 250 | `max_steps` |
+| Output of one model call | 32,000 tokens | `max_output_tokens` |
 | Claims a research pass asks about in one call | 20 | `research_claims_per_call` |
 | Time for one maths tool call | 20 seconds | `tool_compute_timeout_s` |
 | Waiting for a model's next byte | 600 seconds | `model_call_read_timeout_s` |
 | Retries of a failed model call | 2, so 3 tries | `model_call_max_retries` |
-| Time between the starts of two requests a tool sends to one site | 1 second | `network_host_min_interval_s` |
-| Free space a command leaves on a disk it writes to | 1,024 MB | `sandbox_min_free_disk_mb` |
+| Time between the starts of two requests a tool sends to one site | 1 second | `site_request_gap_s` |
+| Free space a command leaves on a disk it writes to | 1,024 MB | `shell_min_free_disk_mb` |
 | Subagent nesting | 2 deep | `subagent_max_depth` |
 | Subagents from one response at once | 3 | `subagent_max_parallel` |
 | Background sessions at once | 4 | `shell_session_max_live` |
 | One background session's run | 1 hour | `shell_session_timeout_cap_s` |
-| Pre-granted calls in one research run | 150, then it asks again | `max_granted_tool_calls` |
-| An attended research prompt | 600 seconds, then that call is denied | `attended_approval_timeout_s` |
+| Pre-granted calls in one research run | 150, then it asks again | `research_max_granted_calls` |
+| An attended research prompt | 600 seconds, then that call is denied | `approval_wait_s` |
 | A research run's question about sources it could not read | until you answer; a limit you set lets the run go on without them | `wanted_sources_wait_s` |
 | Sources fetched again at once, on "try them again" | 4 | `wanted_sources_retry_parallel` |
 

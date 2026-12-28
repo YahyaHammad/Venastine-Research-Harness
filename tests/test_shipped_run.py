@@ -32,6 +32,7 @@ from uuid import UUID
 import pytest
 
 import config
+import config_schema
 import prompts.system_prompts as system_prompts
 from core import config_loader
 from core.client import ModelResponse, StreamToken
@@ -397,7 +398,11 @@ def test_a_tool_taken_from_a_run_moves_what_is_offered(moved, monkeypatch):
     ("ASSUMPTION_FLAG_PENALTY", "assumption_flag_penalty"),
     ("CRITIC_WEIGHT_FACTOR", "critic_weight_factor")])
 def test_a_scoring_constant_moves_the_scores(moved, monkeypatch, constant, name):
+    # The formula's own and the setting that ships at it: config.yaml holds
+    # these since ROADMAP_v4 §177, and a test holds the two equal.
     monkeypatch.setattr(confidence_scoring, constant, 0.3)
+    monkeypatch.setitem(config_schema.current().__dict__,
+                        f"confidence_{name}", 0.3)
     found = moved()
     assert {"score/claims", f"score/confidence.{name}"} <= found
     assert not any(part.startswith(("prompt/", "wording/")) for part in found)

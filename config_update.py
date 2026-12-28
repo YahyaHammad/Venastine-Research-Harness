@@ -17,12 +17,9 @@ So the live file stays exactly where it was, and this module puts the user's
 values back into it after npm has overwritten it.
 
 WHY NOT A JOURNAL OF `/config` WRITES, which would be half the code. Because
-`/config` cannot write containers at all -- they are view-only by design --
-while README.md sends people to the file BY HAND for exactly those:
-`ensemble_models`, `domain_authority_classes`, `similarity_calibration`,
-`persist_source_text`. A record of what `/config` did would lose the keys the
-documentation tells people to edit by hand. The merge has to work from the
-file's whole content, which is why a pristine copy is kept to diff against.
+people also edit the file by hand, and a record of what `/config` did would
+lose those edits. The merge has to work from the file's whole content, which
+is why a pristine copy is kept to diff against.
 
 THE THREE-WAY MERGE. `~/.config/venastine/config-state/` holds `version`,
 `shipped.yaml` (the pristine `config.yaml` of that version) and `yours.yaml`
@@ -33,6 +30,12 @@ newly shipped file. Keys
 the user never touched therefore adopt the new version's defaults, and keys
 the new version ADDS are simply already present -- that half needs no code at
 all, which is what makes this the right shape.
+
+A SETTING THAT CHANGED ITS NAME IS STILL YOURS (ROADMAP_v4 §177, CV22 to
+CV24). Both files are read under the names this version uses before they are
+compared, by `config_moves`, so a renamed key is neither dropped nor taken
+for one this version adds. The file from before is kept in the same folder
+as `before-<version>.yaml` whenever a name moved.
 
 FIVE RULES, all of them load-bearing.
 
@@ -84,6 +87,8 @@ import os
 import sys
 from typing import Any, Optional
 
+import config_moves
+
 # ---------------------------------------------------------------------------
 # ---- Where things are -----------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -113,6 +118,10 @@ INSTALLS_FILE = "installs.json"
 #: Rule 5.
 INCOMING_FILE = "incoming.yaml"
 INCOMING_VERSION_FILE = "incoming.version"
+#: ROADMAP_v4 §177. The user's file as it was before its names moved.
+BEFORE_FILE = "before-{version}.yaml"
+#: The SSH settings an old file held, for the launch that imports them.
+SSH_FILE = "ssh-settings.json"
 
 
 def state_base() -> str:
@@ -187,7 +196,8 @@ def package_version(live: Optional[str] = None) -> str:
 # ---------------------------------------------------------------------------
 
 #: `action` values. `mirrored` and `skipped` are the silent ones.
-ACTIONS = ("adopted", "updated", "reinstalled", "mirrored", "skipped", "failed")
+ACTIONS = ("adopted", "updated", "reinstalled", "refiled", "mirrored",
+           "skipped", "failed")
 
 
 @dataclasses.dataclass
@@ -215,6 +225,14 @@ class Report:
     #: than the shipped one; and that preset.
     preset_filled: list = dataclasses.field(default_factory=list)
     preset_base: str = ""
+    #: `{new name: old name}` for each kept value whose setting was renamed.
+    moved: dict = dataclasses.field(default_factory=dict)
+    #: What the moves have to say, one sentence each.
+    notes: tuple = ()
+    #: `(name, entries)` this version adds to a list the user changed.
+    not_added: list = dataclasses.field(default_factory=list)
+    #: Where the file from before its names moved is.
+    before: str = ""
 
     @property
     def quiet(self) -> bool:
@@ -228,7 +246,8 @@ class Report:
         if self.action in ("mirrored", "skipped"):
             return True
         if self.action in ("updated", "reinstalled"):
-            return not (self.restored or self.dropped or self.preset_filled)
+            return not (self.restored or self.dropped or self.preset_filled
+                        or self.notes)
         return False
 
     def lines(self) -> list[str]:
@@ -248,13 +267,21 @@ class Report:
         if self.action == "reinstalled":
             head = ("venastine: config.yaml was back at its shipped defaults; "
                     "your settings were put back.")
+        if self.action == "refiled":
+            head = ("venastine: config.yaml was from an earlier version; your "
+                    "settings were moved to this version's file.")
         out = [head, f"  version : {self.detail}"]
+        if self.before:
+            out.append(f"  before  : some settings have new names. Your file "
+                       f"from before is kept at {self.before}")
         authority = [name for name, _, marked in self.restored if marked]
         out.append(f"  kept    : {len(self.restored)} of your settings"
                    + (f", {len(authority)} of them AUTHORITY"
                       if authority else ""))
         for name, value, marked in self.restored:
             out.append(f"    {name} = {_short(value)}"
+                       + (f"   (was {self.moved[name]})"
+                          if name in self.moved else "")
                        + ("   [AUTHORITY]" if marked else "")
                        + ("   (this version changed its default too)"
                           if name in self.overridden else ""))
@@ -262,17 +289,22 @@ class Report:
             out.append(f"  dropped : {len(self.dropped)}")
             for name, value, why in self.dropped:
                 out.append(f"    {name} = {_short(value)}   ({why})")
+        for name, entries in self.not_added:
+            out.append(f"  not added: this version adds "
+                       f"{', '.join(map(str, entries))} to {name}. You "
+                       f"changed that list, so it is as you left it.")
+        out.extend(f"  {note}" for note in self.notes)
         # Earlier releases authorized only fallback. Never copy a former
         # auto-approval or environment permission into a broader grant.
         if (any(name in ("auto_approve_sandbox_fallback",
                          "allow_unisolated_sandbox_fallback") for name, _, _ in self.dropped)
-                or ("allow_host_backend" in self.added and
-                    "allow_insecure_sandbox_fallback" in authority)):
+                or ("host_commands" in self.added and
+                    "host_fallback" in authority)):
             out.append("  Host commands can access your files and network. "
-                       "Review allow_host_backend, auto_approve_host_commands "
-                       "and allow_unisolated_host_commands in config.yaml. "
-                       "Old fallback permissions do not grant these settings. "
-                       "WSL auto-approval now requires auto_approve_wsl_commands.")
+                       "Review host_commands, host_inherit_environment and "
+                       "host_no_limits with /config. Old fallback "
+                       "permissions do not turn them on. For WSL to run "
+                       "without asking, wsl_commands has to be allowed.")
         if self.preset_filled:
             out.append(f"  preset  : {len(self.preset_filled)} new "
                        f"setting(s) set as the {self.preset_base} preset "
@@ -313,24 +345,28 @@ def _short(value: Any) -> str:
 # ---------------------------------------------------------------------------
 
 def leaves(document: dict) -> dict:
-    """Every addressable name in a raw document, dotted for the two tables.
+    """Every value a merge treats on its own, by its `/config` name.
 
     The same address space `config_edit.catalogue()` builds and
     `config_edit.file_value()` reads, so a name produced here can be handed
-    straight to the writer. `tool_permissions` and `tool_approvals` are
-    expanded because their leaves are what a person sets; every other mapping
-    -- `compaction_target_ratios`, `similarity_calibration` -- is ONE value,
-    for the reason the container decision gives: entry-by-entry merging
-    cannot tell a deletion the user made from an entry the new version added.
-    """
-    import config_edit
+    straight to the writer. `tools` is expanded because its entries are what
+    a person sets, and `models` and `sites` because they hold nothing but a
+    person's own entries (ROADMAP_v4 §177, CV7): a release ships them empty,
+    so an entry that is not there was never this file's to add.
 
-    tables = config_edit.TABLES
+    Every other list or table is ONE value, the two command lists among them:
+    a release that adds a command to one says so and does not add it, because
+    that would undo a trim (CV11).
+    """
     flat = {}
     for name, value in document.items():
-        if name in tables and isinstance(value, dict):
-            for leaf, inner in value.items():
-                flat[f"{name}.{leaf}"] = inner
+        if name == "tools" and isinstance(value, dict):
+            for tool, inner in value.items():
+                flat[f"{name}.{tool}"] = inner
+        elif name in ("models", "sites") and isinstance(value, dict):
+            for entry, fields in value.items():
+                for leaf, inner in (fields or {}).items():
+                    flat[f"{name}.{entry}.{leaf}"] = inner
         else:
             flat[name] = value
     return flat
@@ -366,22 +402,6 @@ def deviations(yours: dict, shipped: Optional[dict]) -> dict:
 # ---- The merge ------------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def _set(tree, name: str, value: Any) -> None:
-    """Set a dotted name on a round-trip tree. `propose()`'s own two lines."""
-    if "." in name:
-        table, leaf = name.split(".", 1)
-        tree[table][leaf] = value
-    else:
-        tree[name] = value
-
-
-def _get(tree, name: str):
-    if "." in name:
-        table, leaf = name.split(".", 1)
-        return tree[table][leaf]
-    return tree[name]
-
-
 def _validates(text: str, live: str) -> Optional[str]:
     """None if `text` would start the harness, else why it would not.
 
@@ -400,8 +420,9 @@ def _validates(text: str, live: str) -> Optional[str]:
         return str(exc).split("\n")[0]
 
 
-def merge(wanted: dict, live: str) -> tuple[str, str, list, list, str]:
-    """Apply `wanted` to the live document.
+def merge(wanted: dict, live: str,
+          onto: Optional[str] = None) -> tuple[str, str, list, list, str]:
+    """Apply `wanted` to the live document, or to the text *onto*.
 
     `(text, newline, kept, dropped, base)`, where `base` is the document the
     merge was worked out on, which the write checks the file still holds.
@@ -412,10 +433,8 @@ def merge(wanted: dict, live: str) -> tuple[str, str, list, list, str]:
     what does not -- which is how a single key whose `Literal` lost an option
     costs the user that key rather than every edit they ever made.
 
-    The walk restores the PRISTINE NODE rather than a plain Python value when
-    it backs a key out. ruamel hands back its own scalar types, and putting
-    an equal `str` where a `SingleQuotedScalarString` was would re-quote the
-    line -- a write that silently reformats a line it was not asked to touch.
+    An entry of `models` or `sites` is always a setting: a release ships both
+    empty, so there is nothing for it to be missing from.
     """
     import config_edit
     import config_schema
@@ -428,48 +447,53 @@ def merge(wanted: dict, live: str) -> tuple[str, str, list, list, str]:
             f"config_schema.CONFIG_PATH ({config_schema.CONFIG_PATH}) and the "
             f"file being merged ({live}) disagree. Redirect both.")
 
-    text, newline = config_edit.read_text()
-    tree = config_edit.document(fresh=True)
-    present = leaves(config_schema.read_document(live))
+    base, newline = config_edit.read_text()
+    text = base if onto is None else onto
+    present = leaves(config_schema.parse(text))
 
     kept, dropped = [], []
     candidates = {}
     for name, value in wanted.items():
-        if name not in present:
+        if (name not in present
+                and name.partition(".")[0] not in config_schema.OPEN_TABLES):
             dropped.append((name, value, "not a setting in this version"))
-        elif present[name] != value:
+        elif name not in present or present[name] != value:
             candidates[name] = value
 
     if not candidates:
-        return text, newline, kept, dropped, text
+        return text, newline, kept, dropped, base
 
-    pristine = {name: _get(tree, name) for name in candidates}
-    for name, value in candidates.items():
-        config_edit.place(tree, name, value)
-    candidate_text = config_edit._dump(tree)
-
-    if _validates(candidate_text, live) is not None:
-        for name, node in pristine.items():
-            _set(tree, name, node)
+    candidate_text = _with(text, candidates)
+    if candidate_text is None or _validates(candidate_text, live) is not None:
+        fits: dict = {}
         for name, value in candidates.items():
-            config_edit.place(tree, name, value)
-            trial = config_edit._dump(tree)
-            problem = _validates(trial, live)
-            if problem is None:
-                continue
-            _set(tree, name, pristine[name])
-            dropped.append((name, value, "rejected by this version"))
-        candidate_text = config_edit._dump(tree)
+            trial = _with(text, {**fits, name: value})
+            if trial is None or _validates(trial, live) is not None:
+                dropped.append((name, value, "rejected by this version"))
+            else:
+                fits[name] = value
+        candidate_text = config_edit.with_values(text, fits)
 
-    # `tool_permissions.shell` is an authority key because `tool_permissions`
-    # is one: the nine name whole settings, and a table's leaf carries its
-    # table's standing.
+    # `tools.shell` is an authority key because `tools` is one: they name
+    # whole settings, and a table's leaf carries its table's standing.
     authority = config_schema.HARNESS_AUTHORITY_KEYS
     dropped_names = {name for name, _, _ in dropped}
     for name, value in candidates.items():
         if name not in dropped_names:
             kept.append((name, value, name.split(".")[0] in authority))
-    return candidate_text, newline, kept, dropped, text
+    return candidate_text, newline, kept, dropped, base
+
+
+def _with(text: str, values: dict) -> Optional[str]:
+    """*text* with *values* set, or None when one has no place in it: a
+    hand-edited entry nothing here can address is dropped by name, like any
+    other value this version refuses, rather than failing the merge."""
+    import config_edit
+
+    try:
+        return config_edit.with_values(text, values)
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -650,6 +674,9 @@ def _reconcile(state: str, first_run: bool, live: str) -> Report:
         reinstalled = (os.path.exists(shipped) and os.path.exists(yours)
                        and _same_bytes(live, shipped)
                        and not _same_bytes(yours, shipped))
+        if (not reinstalled and _is_old_file(live)
+                and os.path.exists(shipped) and not _is_old_file(shipped)):
+            return _refile(state, live, version)
         if not reinstalled:
             # THE ORDINARY LAUNCH. Mirror and nothing else -- and only here,
             # after the version has been confirmed unchanged. See rule 1.
@@ -674,10 +701,20 @@ def _merge_into(state: str, live: str, was: str, now: str,
     # STAGED FIRST, before anything below can touch `config.yaml`.
     pristine = _stage(state, live, now)
 
+    facts = config_schema.read_document(config_schema.FACTS_PATH)
     mine = config_schema.read_document(yours_path)
     theirs = config_schema.read_document(live)
     was_shipped = (config_schema.read_document(shipped_path)
                    if os.path.exists(shipped_path) else None)
+
+    # UNDER ONE SET OF NAMES BEFORE ANYTHING IS COMPARED (CV22, CV23). A
+    # moved key is then neither missing from this version nor new in it.
+    moves = config_moves.upgrade(mine, facts, was_shipped)
+    before = _keep_before(state, yours_path, was) if moves.names else ""
+    mine = moves.document
+    if was_shipped is not None:
+        was_shipped = config_moves.upgrade(was_shipped, facts,
+                                           was_shipped).document
 
     wanted = deviations(mine, was_shipped)
     preset_base, filled = preset_fill(mine, was_shipped, theirs)
@@ -699,7 +736,9 @@ def _merge_into(state: str, live: str, was: str, now: str,
     report = Report(action=action, detail=f"{was} -> {now}" if was != now
                     else now, restored=kept, dropped=dropped,
                     overridden=overridden, added=added,
-                    preset_filled=preset_filled, preset_base=preset_base)
+                    preset_filled=preset_filled, preset_base=preset_base,
+                    moved=_was(moves), notes=moves.notes, before=before,
+                    not_added=_not_added(kept, old_leaves, new_leaves))
 
     # THE ORDER IS THE DESIGN (ROADMAP_v3 §119, MR1). A launch can stop at
     # any line below -- a full disk, a read-only file, a closed terminal --
@@ -725,10 +764,17 @@ def _merge_into(state: str, live: str, was: str, now: str,
         import config_edit
         config_edit.write(text, newline, expected=base)
 
+    _carry_ssh(state, moves.ssh)
     _copy_whole(live, yours_path)
     _save(shipped_path, pristine)
     _save(os.path.join(state, VERSION_FILE), now.encode("utf-8"))
     _unstage(state)
+    _tell(state, live, report)
+    return report
+
+
+def _tell(state: str, live: str, report: Report) -> None:
+    """Keep the report for the session to show, and note the install."""
     if not report.quiet:
         # A quiet report used to leave a file holding one newline, which the
         # launcher's doctor line then read as "last merged at <date>".
@@ -736,13 +782,108 @@ def _merge_into(state: str, live: str, was: str, now: str,
                "\n".join(report.lines()) + "\n")
         _forget(os.path.join(state, SEEN_FILE))
     _record_install(live)
+
+
+# ---- Settings that changed their names (ROADMAP_v4 §177) ---------------------
+
+def _is_old_file(live: str) -> bool:
+    """Whether *live* is a whole file from before the names changed.
+
+    BYTES, NOT A PARSE (rule 3): this runs at every launch. `tool_permissions`
+    is in every release before §177 and in none since, and somebody who put a
+    saved copy back by hand would otherwise get a file this version cannot
+    start from.
+    """
+    with open(live, "rb") as handle:
+        return b"\ntool_permissions:" in handle.read()
+
+
+def _refile(state: str, live: str, version: str) -> Report:
+    """Move an old file's values onto the file this version shipped."""
+    import config_edit
+    import config_schema
+
+    facts = config_schema.read_document(config_schema.FACTS_PATH)
+    with open(os.path.join(state, SHIPPED_FILE), encoding="utf-8") as handle:
+        onto = handle.read()
+    moves = config_moves.upgrade(config_schema.read_document(live), facts)
+    before = _keep_before(state, live, version)
+    text, newline, kept, dropped, base = merge(
+        deviations(moves.document, config_schema.parse(onto)), live, onto)
+    report = Report(action="refiled", detail=version, restored=kept,
+                    dropped=dropped, moved=_was(moves), notes=moves.notes,
+                    before=before)
+    config_edit.write(text, newline, expected=base)
+    _carry_ssh(state, moves.ssh)
+    _copy_whole(live, os.path.join(state, YOURS_FILE))
+    _tell(state, live, report)
     return report
+
+
+def _keep_before(state: str, path: str, version: str) -> str:
+    """Keep the file whose names are about to move, and say where (CV24)."""
+    kept = os.path.join(state, BEFORE_FILE.format(
+        version="".join(c for c in version if c.isalnum() or c in ".-")
+        or "unknown"))
+    _copy_whole(path, kept)
+    return kept
+
+
+def _was(moves: config_moves.Moved) -> dict:
+    """`{new: old}` for the names a person would not recognize."""
+    return {new: old for old, new in moves.names if new and new != old}
+
+
+def _not_added(kept: list, old: dict, new: dict) -> list:
+    """What this version adds to a list the user changed (CV11)."""
+    found = []
+    for name, mine, _ in kept:
+        if (isinstance(mine, list) and isinstance(old.get(name), list)
+                and isinstance(new.get(name), list)):
+            fresh = [entry for entry in new[name]
+                     if entry not in old[name] and entry not in mine]
+            if fresh:
+                found.append((name, fresh))
+    return found
+
+
+def _carry_ssh(state: str, values: dict) -> None:
+    """Keep the SSH settings an old file held for this launch to import.
+
+    `config.yaml` has no place for them any more (ROADMAP_v3 §149), and the
+    import belongs to the launch: it needs the targets store, which rule 3
+    keeps out of here.
+    """
+    if values:
+        _save(os.path.join(state, SSH_FILE),
+              json.dumps(values, indent=2, sort_keys=True).encode("utf-8"))
+
+
+def carried_ssh(live: Optional[str] = None) -> dict:
+    """The SSH settings an update found in an old file, or {}."""
+    live = live or LIVE
+    if _is_checkout(live):
+        return {}
+    try:
+        found = json.loads(_read(os.path.join(state_dir(live), SSH_FILE))
+                           or "{}")
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def forget_carried_ssh(live: Optional[str] = None) -> None:
+    """They are imported, or said to be of no use: not again."""
+    _forget(os.path.join(state_dir(live or LIVE), SSH_FILE))
 
 
 def preset_fill(mine: dict, was_shipped: Optional[dict],
                 theirs: dict) -> tuple[str, dict]:
     """`(base, {name: value})`: the keys this version ADDS to the presets,
     at the value of the preset the user's file names (ROADMAP_v3 §141, CP4).
+
+    Every document here is under this version's names already, so a setting
+    that only changed its name is not mistaken for one it adds (CV23).
 
     A preset is written into the file, so after an update every key it
     already covered carries the user's own value across like any other. A

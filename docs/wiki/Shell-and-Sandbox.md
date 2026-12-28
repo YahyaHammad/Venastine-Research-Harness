@@ -7,8 +7,8 @@ The `shell` tool lets the model run commands. It ships **off**, and none of this
 In `config.yaml` (or with `/config` in the TUI), set:
 
 ```yaml
-tool_permissions:
-  shell: true
+tools:
+  shell: allowed
 ```
 
 That gives the model `shell`, which runs one command and returns its output. Four more tools let it keep a command running; turn on the ones you want beside it:
@@ -27,17 +27,17 @@ That gives the model `shell`, which runs one command and returns its output. Fou
 
 ## Approval modes
 
-`shell_approval_mode` in `config.yaml` decides which commands ask you first, together with the backend settings [further down](#choosing-where-a-command-runs). `tool_approvals` has no `shell` key.
+`shell_approval_mode` in `config.yaml` decides which commands ask you first, together with the backend settings [further down](#choosing-where-a-command-runs). `tools.shell` takes `disabled` or `allowed`, never `ask`.
 
 | Mode | Behaviour |
 |---|---|
-| `always` | Every command asks, whatever it does. The one exception is a host command while `auto_approve_host_commands` is on |
+| `always` | Every command asks, whatever it does. The one exception is a host command while `host_commands` is `allowed` |
 | `tiered` | **Shipped.** Only a read-only command whose arguments all stay in the workspace runs without asking. Anything that could run code asks, even inside the container |
 | `classified` | `tiered`, plus a decision model you configure, asked about a single command that would run in the container and that `tiered` would ask about. It runs unasked only if the model's verdict passes your four thresholds. See [below](#a-decision-model-classified). Shown on the startup banner and the TUI's badge |
 | `contained` | Anything the container confines runs without asking unless it needs the network, code included. Reads outside the workspace and network commands still ask. Shown on the startup banner and the TUI's badge |
-| `never` | Nothing asks. A host command is refused unless `auto_approve_host_commands` is on |
+| `never` | Nothing asks. A host command is refused unless `host_commands` is `allowed` |
 
-**`never` takes every question away.** Whatever the model writes runs in the container unasked, and so does a WSL or SSH command, root included, once you have turned that backend on. A host command needs a yes that `never` has nobody to give, so it is refused unless `auto_approve_host_commands` is on. You reach this mode only by writing the word `never`.
+**`never` takes every question away.** Whatever the model writes runs in the container unasked, and so does a WSL or SSH command, root included, once you have turned that backend on. A host command needs a yes that `never` has nobody to give, so it is refused unless `host_commands` is `allowed`. You reach this mode only by writing the word `never`.
 
 `shell_approval_mode` is **refused in a project's `.venastine/settings.json`**, by name: a project's settings outrank your own, and a cloned repository must not be able to set this. An agent can still *add* approval to commands the mode would run unasked, but it can never wave one past the mode. An unknown mode stops the harness at startup rather than guessing, because one guess asks about everything and the other about nothing.
 
@@ -81,7 +81,7 @@ A command bound for the container is classified **once**, and the approval check
 | `SANDBOXED_NET` | Any word is on the network list (`curl`, `pip`, `git`, ...) | Container, with network | **yes** | **yes** |
 | `UNKNOWN` | Could not be classified | none | **yes** | **yes** |
 
-The read-only commands are `inert_commands` in `config.yaml` (`ls`, `cat`, `grep`, `wc` and others), and the network list is `network_allowed_commands`. Every word of a command is checked against the network list, so `cd x && pip install .` is recognised, except for a read-only command, where only the first word counts: `grep pip notes.txt` still runs unasked. The model can also declare `requires_network: true` for something the list cannot see, such as a script that opens a socket. That only ever adds network access, and the command then asks wherever your mode allows a prompt.
+The read-only commands are `read_only_commands` in `config.yaml` (`ls`, `cat`, `grep`, `wc` and others), and the network list is `network_allowed_commands`. Every word of a command is checked against the network list, so `cd x && pip install .` is recognised, except for a read-only command, where only the first word counts: `grep pip notes.txt` still runs unasked. The model can also declare `requires_network: true` for something the list cannot see, such as a script that opens a socket. That only ever adds network access, and the command then asks wherever your mode allows a prompt.
 
 Rules worth knowing, because they explain prompts that might surprise you:
 
@@ -103,7 +103,7 @@ Rules worth knowing, because they explain prompts that might surprise you:
 - the limits are 120 seconds, 2048 MB of memory, one CPU core and 200 processes, with no network unless the command is `SANDBOXED_NET`;
 - output over 50,000 characters keeps its start and its end, with a line between them saying how much was left out. That holds wherever a one-shot command runs.
 
-The image is `docker.io/library/python:3.13-slim`. Change it with `sandbox_docker_image` in `config.yaml` or the `AGENT_SANDBOX_IMAGE` variable, and the limits with the `sandbox_*` keys.
+The image is `docker.io/library/python:3.13-slim`. Change it with `sandbox_image` in `config.yaml` or the `AGENT_SANDBOX_IMAGE` variable, and the limits with the `sandbox_*` keys.
 
 ### Hardening the container
 
@@ -114,10 +114,10 @@ Five more settings tighten what a command can do inside the container. Each ship
 | `sandbox_run_as_user` | Commands run as you, not root (Podman keeps your user id) | Changing a file an earlier root command made; writing the home folder or the image's site-packages |
 | `sandbox_drop_capabilities` | Root in the container has no capabilities | `chown`; on a Linux host, changing your files in the workspace as root |
 | `sandbox_read_only_root` | The container's own files are read-only; `/tmp` stays writable | `pip install` into the image. A virtual environment in the workspace or `/tmp` works |
-| `sandbox_max_disk_growth_mb` | A command is stopped once it has used this much disk (`hardened`: 4,096) | A large download or install, part way |
-| `sandbox_max_file_mb` | No file a command writes may grow past this (`hardened`: 1,024) | The same, for one large file |
+| `shell_max_disk_growth_mb` | A command is stopped once it has used this much disk (`hardened`: 4,096) | A large download or install, part way |
+| `shell_max_file_mb` | No file a command writes may grow past this (`hardened`: 1,024) | The same, for one large file |
 
-Two more ship **on** and stay on in every preset: `sandbox_no_new_privileges` (a setuid program cannot raise what runs it) and `sandbox_drop_mknod_setfcap` (no device nodes or file capabilities left in your workspace). The badge says so while either is off. And `sandbox_min_free_disk_mb: 1024` stops a command, on any route on this machine and not only in the container, once a disk it writes to has less than 1,024 MB (or 1% of its inodes) free. When a command fails the way one of the five above makes commands fail, its result ends with a line naming the setting and how to turn it off.
+Two more ship **on** and stay on in every preset: `sandbox_no_new_privileges` (a setuid program cannot raise what runs it) and `sandbox_drop_mknod_setfcap` (no device nodes or file capabilities left in your workspace). The badge says so while either is off. And `shell_min_free_disk_mb: 1024` stops a command, on any route on this machine and not only in the container, once a disk it writes to has less than 1,024 MB (or 1% of its inodes) free. When a command fails the way one of the five above makes commands fail, its result ends with a line naming the setting and how to turn it off.
 
 **Behind a proxy, networked commands may fail under Podman.** No sandbox command gets this computer's proxy settings as shipped. `sandbox_pass_proxy: true` gives them to a Podman command that has network access. The command and the agent can then read them, a user name and password in the address included, so `/config` warns when you turn it on and the badge says so while it is on. Docker passes none by itself; its own `proxies` setting names a proxy for its containers.
 
@@ -129,9 +129,9 @@ Two more ship **on** and stay on in every preset: `sandbox_no_new_privileges` (a
 
 | The model asks for | The command runs |
 |---|---|
-| no backend | In the container. With neither Docker nor Podman it is refused, unless `allow_host_backend` and `allow_insecure_sandbox_fallback` are both on, and then it runs on your machine instead |
+| no backend | In the container. With neither Docker nor Podman it is refused, unless `host_commands` is not `disabled` and `host_fallback` is on, and then it runs on your machine instead |
 | `container` | In the container only. If no runtime answers, it is refused, never moved to your machine |
-| `host` | On your machine, in the workspace, even while a container is available. Needs `allow_host_backend` |
+| `host` | On your machine, in the workspace, even while a container is available. Needs `host_commands` at `ask` or `allowed` |
 | `wsl` or `ssh` | There and nowhere else, each with its own opt-in ([below](#other-backends-wsl-and-ssh)) |
 
 ### Running commands on your machine
@@ -140,14 +140,15 @@ Two more ship **on** and stay on in every preset: `sandbox_no_new_privileges` (a
 
 | Setting | On, it means |
 |---|---|
-| `allow_host_backend` | The model may ask for `backend: "host"`. Every host command needs it |
-| `allow_insecure_sandbox_fallback` | With `allow_host_backend` on as well, a command that names no backend runs on your machine when neither Docker nor Podman answers. On its own it does nothing |
-| `auto_approve_host_commands` | Ordinary host commands run without asking, in every mode, `always` included |
-| `allow_unisolated_host_commands` | Host commands get your own environment and PATH, which may hold credentials, and lose the CPU, memory and file-size limits on Linux and macOS |
+| `host_commands: ask` | The model may ask for `backend: "host"`, and each one asks you. Every host command needs this or `allowed` |
+| `host_fallback` | With `host_commands` not `disabled` as well, a command that names no backend runs on your machine when neither Docker nor Podman answers. On its own it does nothing |
+| `host_commands: allowed` | Ordinary host commands run without asking, in every mode, `always` included |
+| `host_inherit_environment` | Host commands get your own environment and PATH, which may hold credentials |
+| `host_no_limits` | Host commands lose the CPU, memory and file-size limits on Linux and macOS |
 
-**Every host command asks**, read-only ones and the fallback included. The question says it runs on your machine, in which shell, whether the model asked for that or it is the fallback, and what environment it gets. A yes covers that one command on that route: saying yes to a command for the container never lets it run on your machine. Under `never` there is nobody to ask, so host commands are refused unless `auto_approve_host_commands` is on.
+**Every host command asks**, read-only ones and the fallback included. The question says it runs on your machine, in which shell, whether the model asked for that or it is the fallback, and what environment it gets. A yes covers that one command on that route: saying yes to a command for the container never lets it run on your machine. Under `never` there is nobody to ask, so host commands are refused unless `host_commands` is `allowed`.
 
-`auto_approve_host_commands` removes the question for ordinary commands, and the badge says so for the whole session. Some still ask or are refused:
+`host_commands: allowed` removes the question for ordinary commands, and the badge says so for the whole session. Some still ask or are refused:
 
 - An agent whose settings require approval still gets asked about.
 - A command that names `sudo`, `su`, `doas` or `pkexec` still asks.
@@ -155,9 +156,9 @@ Two more ship **on** and stay on in every preset: `sandbox_no_new_privileges` (a
 - A call with `needs_root` is refused: root is supplied only on WSL and SSH ([below](#root-on-wsl-and-ssh)).
 - The decision model of `classified` never approves a host command.
 
-**What still bounds a host command.** It runs in your own shell (bash on Linux and macOS, PowerShell on Windows; `AGENT_SHELL` overrides it), with a scrubbed environment: a handful of variables such as `HOME` and `LANG`, and no keys. On Linux and macOS its `PATH` is `/usr/bin:/bin`, so a tool installed elsewhere is found only by its full path, or with `allow_unisolated_host_commands`; on Windows your `PATH` is kept. On Linux and macOS a one-shot command also gets 30 CPU-seconds and 2,048 MB of memory; Windows has no such limits. The wall clock, closed stdin, process cleanup, the disk floor, output redaction, and on Windows never finding a program in the current folder all still apply. `allow_unisolated_host_commands` passes your environment and PATH through, though the harness's own control variables and any PATH entry that is not a full path (such as `./node_modules/.bin`) are still left out, and drops the Linux and macOS limits. `/doctor` shows the limits in force.
+**What still bounds a host command.** It runs in your own shell (bash on Linux and macOS, PowerShell on Windows; `AGENT_SHELL` overrides it), with a scrubbed environment: a handful of variables such as `HOME` and `LANG`, and no keys. On Linux and macOS its `PATH` is `/usr/bin:/bin`, so a tool installed elsewhere is found only by its full path, or with `host_inherit_environment`; on Windows your `PATH` is kept. On Linux and macOS a one-shot command also gets 30 CPU-seconds and 2,048 MB of memory; Windows has no such limits. The wall clock, closed stdin, process cleanup, the disk floor, output redaction, and on Windows never finding a program in the current folder all still apply. `host_inherit_environment` passes your environment and PATH through, though the harness's own control variables and any PATH entry that is not a full path (such as `./node_modules/.bin`) are still left out. `host_no_limits` drops the Linux and macOS limits. `/doctor` shows the limits in force.
 
-**Updating from 0.3.49 or earlier asks for your consent again.** `allow_insecure_sandbox_fallback: true` does nothing until you also turn on `allow_host_backend`. `auto_approve_sandbox_fallback` and `allow_unisolated_sandbox_fallback` are gone, and neither carries over: the update drops them, names them, and asks you to review the host settings. A read-only command no longer runs on your machine when there is no container, and a read outside the workspace no longer reads your machine.
+**Updating from 0.3.49 or earlier asks for your consent again.** `host_fallback: true` does nothing until you also set `host_commands` to `ask` or `allowed`. `auto_approve_sandbox_fallback` and `allow_unisolated_sandbox_fallback` are gone, and neither carries over: the update drops them, names them, and asks you to review the host settings. A read-only command no longer runs on your machine when there is no container, and a read outside the workspace no longer reads your machine.
 
 On the hosted demo, a private session keeps only the fallback, and the shared demo offers no shell at all.
 
@@ -175,14 +176,14 @@ In the TUI, the sidebar lists the running sessions, then the five that finished 
 
 Two more places a command can run both ship **off**. Each is named on the startup banner and the TUI's badge while it is on.
 
-- **WSL** (`allow_wsl_backend: true`, optionally `wsl_distro`): the model can ask for a command to run in a WSL distribution instead of the container, for work that needs your machine or a Linux toolchain the image lacks. **WSL is not a sandbox.** It sees your own files, always has the network, has no memory or process limits, and can start Windows programs. So only a read-only command inside the workspace runs there without asking, and a command naming a protected path or a file git runs is refused outright. `auto_approve_wsl_commands: true` lets ordinary WSL commands run without asking under `tiered`, `classified` and `contained`. Under `always` every WSL command still asks, and root still asks in every mode but `never`.
-- **SSH** (`allow_ssh_backend: true`, and a target saved with `/ssh`): the model can run commands on the machine your active target names. **Every command there asks, even a read-only one**, unless the mode is `never`, because the workspace check would be answering about the wrong filesystem. A host key that changes is refused. [Setting up an SSH target](#setting-up-an-ssh-target) below walks through it.
+- **WSL** (`wsl_commands: ask`, optionally `wsl_distro`): the model can ask for a command to run in a WSL distribution instead of the container, for work that needs your machine or a Linux toolchain the image lacks. **WSL is not a sandbox.** It sees your own files, always has the network, has no memory or process limits, and can start Windows programs. So only a read-only command inside the workspace runs there without asking, and a command naming a protected path or a file git runs is refused outright. `wsl_commands: allowed` lets ordinary WSL commands run without asking under `tiered`, `classified` and `contained`. Under `always` every WSL command still asks, and root still asks in every mode but `never`.
+- **SSH** (`ssh_commands: ask`, and a target saved with `/ssh`): the model can run commands on the machine your active target names. **Every command there asks, even a read-only one**, unless the mode is `never`, because the workspace check would be answering about the wrong filesystem. A host key that changes is refused. [Setting up an SSH target](#setting-up-an-ssh-target) below walks through it.
 
 ## Setting up an SSH target
 
 An SSH target is one machine the model may reach: its address, the account, the folder commands start in, the server's host key, and any passwords it needs. You can save several and switch between them. The model only ever reaches the active one, and never picks a machine itself.
 
-1. **Turn the backend on.** Set `allow_ssh_backend: true` in `config.yaml`, or in `/config`. It is part of the frozen security posture, so it applies from the next launch. No preset turns it on.
+1. **Turn the backend on.** Set `ssh_commands: ask` in `config.yaml`, or in `/config`. It is part of the frozen security posture, so it applies from the next launch. No preset turns it on.
 2. **Open `/ssh`** and choose **+ New target**. Outside the TUI, `venastine --ssh add` asks the same questions one at a time.
 3. **Fill in the address.** Press **Import from ~/.ssh/config** and pick an alias to copy its `HostName`, `User`, `Port` and `IdentityFile` into the form for you to check, or type them:
    - **Name**: what you will call it, such as `build-box`.

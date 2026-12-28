@@ -90,7 +90,7 @@ class TestTheWakeText:
         assert "  FAILED a\n  FAILED b" in text
 
     def test_a_coalesced_batch_shares_one_output_budget(self, monkeypatch):
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 100)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 100)
         events = [_event(session_id="s1", output_tail="a" * 500),
                   _event(session_id="s2", output_tail="b" * 500)]
         text, record = sw.build_wake(events)
@@ -134,7 +134,7 @@ class TestRedaction:
         The sweep over every cut position, for every pattern, is in that
         file; this is the one case in the file the wake belongs to.
         """
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 120)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 120)
         line = "[info] waiting for the build to finish............\n"
         tail = line * 3 + 'password = "hunter2hunter2"\n' + line
 
@@ -162,7 +162,7 @@ class TestRedaction:
         """THE CONTROL: computing the flag on the redacted side must not
         have turned it off. A fix that always reported False would pass the
         test above and silently lose the one notice a reader acts on."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 100)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 100)
 
         text, _ = sw.build_wake([_event(output_tail="a" * 500)])
 
@@ -174,7 +174,7 @@ class TestRedaction:
         taken from the redacted text, so a tail bound of 100 means 100
         characters of what the model reads rather than 100 characters of
         something it is not shown."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 100)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 100)
         tail = f"token={SECRET}\n" + "b" * 500
 
         text, _ = sw.build_wake([_event(output_tail=tail)])

@@ -8,7 +8,7 @@ every session of a hosted deployment, which share a pace directory (§135).
 The owner's answers: one second between two requests' STARTS to any host
 with no documented limit; the starts are spaced and the requests overlap,
 so a slow page does not hold up the next one to its host; the gap is
-`network_host_min_interval_s`, which 0 turns off; a documented limit is a
+`site_request_gap_s`, which 0 turns off; a documented limit is a
 constant no key lowers -- OpenAlex, 10 a second with no key and 30 with
 one, counted per address and per key; and robots.txt's Crawl-delay is
 still not read (§136).
@@ -235,11 +235,11 @@ class TestWhichPace:
     def test_the_schema_wants_a_number_of_zero_or_more(self):
         data = dict(config_schema.read_document())
         for value in (-1, "1", True):
-            data["network_host_min_interval_s"] = value
+            data["site_request_gap_s"] = value
             with pytest.raises(ValueError,
-                               match="network_host_min_interval_s"):
+                               match="site_request_gap_s"):
                 config_schema.validate(data)
-        data["network_host_min_interval_s"] = 0
+        data["site_request_gap_s"] = 0
         config_schema.validate(data)
 
 

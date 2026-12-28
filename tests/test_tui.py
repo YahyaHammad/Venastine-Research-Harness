@@ -50,6 +50,7 @@ from tui.app import (
     LoopEventMessage,
     VenastineApp,
     _cmd_config,
+    _config_pending_lines,
     _config_rows,
 )
 from tui.commands import registry as commands
@@ -2167,7 +2168,7 @@ class TestTheWindowAndTheTrigger:
             system, _ = _capture(app)
             _cmd_window(app, "")
             await pilot.pause()
-            assert any("model_context_windows" in line for line in system)
+            assert any("facts.yaml" in line for line in system)
 
             model_windows.remember_window("ANTHROPIC", "claude-sonnet-5", 400_000)
             system2, _ = _capture(app)
@@ -3710,6 +3711,12 @@ def _modal_cases():
         ThreadPickerScreen,
         UsageRunPickerScreen,
     )
+    from tui.settings_screens import (
+        Marks,
+        SettingEditor,
+        SettingsScreen,
+        SettingsSource,
+    )
 
     claim = {"id": "c001", "claim": "Water boils at 100C.",
              "confidence_tier": "HIGH"}
@@ -3817,6 +3824,26 @@ def _modal_cases():
          lambda: SshHostKeyScreen(
              ssh_targets.host_keys(_SSH_KEY_LINE), where="box.example"),
          "#ssh-keys-dialog"),
+        # ROADMAP_v4 §177 (CV16, CV18): the settings list, and the editor
+        # once for each shape a setting has.
+        ("settings",
+         lambda: SettingsScreen(SettingsSource(
+             rows=config_edit.catalogue, search=config_edit.search,
+             marks=lambda row: Marks(confirms=row.authority),
+             edit=lambda name, add="": None)),
+         "#settings-dialog"),
+        *((f"setting-{name}",
+           lambda name=name, add=add: SettingEditor(
+               config_edit.find(name), config_edit.explain(name, typed=False),
+               lambda key, value: "", add),
+           "#setting-dialog")
+          for name, add in (
+              ("max_output_tokens", ""), ("redact_tool_outputs", ""),
+              ("shell_approval_mode", ""), ("preset", ""),
+              ("read_only_commands", ""), ("ensemble_models", ""),
+              ("confidence_tier_thresholds", ""), ("default_model", ""),
+              ("tools.shell", ""), ("sites.domains.new", "domains"),
+              ("models.new.context_window", "context_window"))),
     ]
 
 
@@ -8731,18 +8758,20 @@ class TestTheConfigPanelIsTheCommandPanel:
         assert commands.matching("/help ") == []
 
     def test_a_prefix_narrows_the_keys(self):
-        names = [row.name for row in commands.matching("/config max_it")]
-        assert names == ["config max_iterations"]
+        names = [row.name for row in commands.matching("/config max_st")]
+        assert names == ["config max_steps"]
 
-    def test_both_tool_tables_are_reachable_and_distinct(self):
-        """The user's own example. All 28 tool names live in permissions;
-        all but the three governed solely by `shell_approval_mode` live in
-        approvals, so an unprefixed `shell` could not say which one was
-        meant."""
-        names = [row.name for row in commands.matching("/config tool_")]
-        assert "config tool_permissions.shell" in names
-        assert "config tool_approvals.shell" not in names
-        assert len([n for n in names if n.endswith(".shell")]) == 1
+    def test_each_tool_is_one_row(self):
+        """One word for each tool (ROADMAP_v4 §177, CV4), where two tables
+        had two rows for one tool and `shell` alone could not say which."""
+        names = [row.name for row in commands.matching("/config tools.")]
+        assert len(names) == 33
+        assert names.count("config tools.shell") == 1
+
+    def test_a_tool_offers_the_words_it_takes(self):
+        assert [row.name for row in commands.matching("/config tools.read ")
+                ] == ["config tools.read allowed", "config tools.read ask",
+                      "config tools.read disabled"]
 
     def test_a_closed_vocabulary_is_offered_as_values(self):
         rows = commands.matching("/config shell_approval_mode ")
@@ -8760,16 +8789,22 @@ class TestTheConfigPanelIsTheCommandPanel:
         """A bug fix rather than a preference. `enter` completes while the
         panel is open, so a number offered against a half-typed number
         would be taken INSTEAD of it: with 32000 on offer, typing
-        `/config max_tokens 3` and pressing enter to send would silently
+        `/config max_output_tokens 3` and pressing enter to send would silently
         write 32000, because `32000` starts with `3`. (16000 and `1` until
         batch 302 moved the shipped figure.)"""
-        assert [row.name for row in commands.matching("/config max_tokens ")] \
-            == ["config max_tokens 32000"]
-        assert commands.matching("/config max_tokens 3") == []
-        assert commands.matching("/config max_tokens 18000") == []
+        assert [row.name for row in commands.matching("/config max_output_tokens ")] \
+            == ["config max_output_tokens 32000"]
+        assert commands.matching("/config max_output_tokens 3") == []
+        assert commands.matching("/config max_output_tokens 18000") == []
 
-    def test_a_container_offers_no_values(self):
-        assert commands.matching("/config domain_authority_suffixes ") == []
+    def test_a_table_offers_no_values(self):
+        assert commands.matching("/config sites ") == []
+
+    def test_a_list_offers_what_can_be_done_to_it(self):
+        rows = commands.matching("/config read_only_commands ")
+        assert [row.name for row in rows[:2]] == [
+            "config read_only_commands add",
+            "config read_only_commands remove"]
 
     def test_an_unknown_key_offers_nothing(self):
         assert commands.matching("/config not_a_key ") == []
@@ -8815,30 +8850,33 @@ class TestTheConfigPanelIsTheCommandPanel:
 
 
 class TestTheConfigCommandReports:
-    def test_a_bare_config_says_how_to_browse(self):
+    def test_a_bare_config_opens_the_list(self):
+        """ROADMAP_v4 §177 (CV16): every setting, with no name to know."""
+        from tui.settings_screens import SettingsScreen
+
         app = _bare_app()
         _cmd_config(app, "")
-        written = " ".join(app._transcript.systems)
-        assert "settings" in written
-        assert "/config and a space" in written
-        assert "CONFIG_ARCHITECTURE.md" in written
+        app.push_screen.assert_called_once()
+        assert isinstance(app.push_screen.call_args[0][0], SettingsScreen)
+        assert not app._transcript.errors
 
     def test_one_argument_explains_that_key(self):
         app = _bare_app()
-        _cmd_config(app, "max_tokens")
+        _cmd_config(app, "max_output_tokens")
         written = " ".join(app._transcript.systems)
-        assert "max_tokens: 32000" in written
+        assert "max_output_tokens: 32000" in written
         assert "whole number, above 0" in written
 
     def test_an_unknown_key_points_at_the_nearest(self):
         app = _bare_app()
-        _cmd_config(app, "max_tok")
-        assert "Did you mean max_tokens?" in " ".join(app._transcript.errors)
+        _cmd_config(app, "max_out")
+        assert "Did you mean max_output_tokens?" in " ".join(app._transcript.errors)
 
     def test_an_unknown_key_with_no_neighbour_says_how_to_browse(self):
         app = _bare_app()
         _cmd_config(app, "zzz")
-        assert "browse" in " ".join(app._transcript.errors)
+        assert "Type /config to see them all" in " ".join(
+            app._transcript.errors)
 
 
 class TestAConfigEditedUnderTheSessionIsSaidNotLogged:
@@ -8873,14 +8911,14 @@ class TestAConfigEditedUnderTheSessionIsSaidNotLogged:
         return target
 
     def test_one_argument_says_the_file_moved(self, tmp_path, monkeypatch):
-        target = self._file_without(tmp_path, monkeypatch, "max_tokens")
+        target = self._file_without(tmp_path, monkeypatch, "max_output_tokens")
         app = _bare_app()
 
-        _cmd_config(app, "max_tokens")
+        _cmd_config(app, "max_output_tokens")
 
         written = " ".join(app._transcript.errors)
         assert str(target) in written
-        assert "max_tokens" in written
+        assert "max_output_tokens" in written
         assert "relaunch" in written.lower()
         assert not app._transcript.systems, (
             "the command printed part of an answer before failing")
@@ -8890,7 +8928,7 @@ class TestAConfigEditedUnderTheSessionIsSaidNotLogged:
         first thing this handler reads, so a file it cannot read has to
         stop the command rather than preface it -- zero errors would mean
         the handler raised and the generic sentence arrived instead."""
-        target = self._file_without(tmp_path, monkeypatch, "max_tokens")
+        target = self._file_without(tmp_path, monkeypatch, "max_output_tokens")
         app = _bare_app()
 
         _cmd_config(app, "")
@@ -8908,7 +8946,7 @@ class TestAConfigEditedUnderTheSessionIsSaidNotLogged:
         this clause into `CommandRegistry.matching`, which caught it and
         wrote a traceback to app.log -- per keystroke, while someone
         edited the file in another window."""
-        self._file_without(tmp_path, monkeypatch, "max_tokens")
+        self._file_without(tmp_path, monkeypatch, "max_output_tokens")
 
         with caplog.at_level(logging.ERROR, logger="core.commands"):
             rows = commands.matching("/config max_")
@@ -8928,9 +8966,9 @@ class TestAConfigEditedUnderTheSessionIsSaidNotLogged:
         config_edit.forget_document()
         app = _bare_app()
 
-        _cmd_config(app, "max_tokens")
+        _cmd_config(app, "max_output_tokens")
 
-        assert "max_tokens: 32000" in " ".join(app._transcript.systems)
+        assert "max_output_tokens: 32000" in " ".join(app._transcript.systems)
         assert not app._transcript.errors
 
 
@@ -8940,37 +8978,34 @@ class TestWhatIsPendingIsVisible:
     the two it is showing."""
 
     def _row(self, **kwargs):
-        defaults = dict(name="max_tokens", kind="scalar",
+        defaults = dict(name="max_output_tokens", kind="scalar",
                         values="whole number, above 0",
                         in_file=18000, in_session=16000, authority=False)
         defaults.update(kwargs)
         return config_edit.KeyRow(**defaults)
 
     def test_a_bare_config_lists_the_pending_changes(self, mocker):
+        """Over the list, by the value each has now: the list is where they
+        would be undone."""
         mocker.patch("config_edit.pending_changes", return_value=[
             self._row(),
-            self._row(name="tool_approvals.read", values="true | false",
-                      in_file=True, in_session=False, authority=True)])
-        app = _bare_app()
-        _cmd_config(app, "")
-        written = app._transcript.systems
+            self._row(name="tools.read", values="disabled | ask | allowed",
+                      in_file="ask", in_session="disabled", authority=True)])
+        written = _config_pending_lines()
         assert any("2 change(s) written" in line for line in written)
-        assert "  max_tokens: 16000 → 18000" in written
-        assert "  tool_approvals.read: false → true" in written
+        assert "  max_output_tokens: 16000 → 18000" in written
+        assert "  tools.read: disabled → ask" in written
 
-    def test_a_bare_config_is_silent_when_nothing_is_pending(self, mocker):
+    def test_nothing_is_said_when_nothing_is_pending(self, mocker):
         mocker.patch("config_edit.pending_changes", return_value=[])
-        app = _bare_app()
-        _cmd_config(app, "")
-        assert not any("pending" in line or "waiting" in line
-                       for line in app._transcript.systems)
+        assert _config_pending_lines() == []
 
     def test_the_value_stage_offers_what_the_file_says(self, mocker):
         """Not what the session is running. Offering `replaces 16000` over a
         file that already says 18000 is the drift this batch is about."""
         mocker.patch("config_edit.find", return_value=self._row())
-        rows = _config_rows("max_tokens ")
-        assert [row.name for row in rows] == ["config max_tokens 18000"]
+        rows = _config_rows("max_output_tokens ")
+        assert [row.name for row in rows] == ["config max_output_tokens 18000"]
         assert rows[0].summary == "what the file says"
 
     def test_a_pending_row_says_so_in_the_panel(self, mocker):
@@ -8990,7 +9025,7 @@ class TestWhatIsPendingIsVisible:
 
         assert preferences.remember_model(
             "OPENROUTER", "nex", None, None) is True
-        rows = _config_rows("model_name")
+        rows = _config_rows("default_model")
         assert any("remembered OPENROUTER | nex" in row.summary
                    for row in rows)
 
@@ -9001,7 +9036,7 @@ class TestWhatIsPendingIsVisible:
             "OPENROUTER", "nex", None, None) is True
         app = _bare_app()
         app.provider_name, app.model = "OPENROUTER", "nex"
-        _cmd_config(app, "model_name")
+        _cmd_config(app, "default_model")
         written = " ".join(app._transcript.systems)
         assert "running OPENROUTER | nex" in written
         assert "remembered with /model" in written
@@ -9015,7 +9050,7 @@ class TestWhatIsPendingIsVisible:
         assert preferences.remember_model(
             "OPENROUTER", "nex", None, None) is True
         app = _bare_app()
-        _cmd_config(app, "model_name")
+        _cmd_config(app, "default_model")
         written = " ".join(app._transcript.systems)
         assert "stored, but this session is not running it" in written
 
@@ -9028,19 +9063,19 @@ class TestWritingThroughTheCommand:
     def test_a_refused_value_names_the_key_and_writes_nothing(self, mocker):
         write = mocker.patch("config_edit.write")
         app = _bare_app()
-        _cmd_config(app, "max_tokens -5")
-        assert "max_tokens" in " ".join(app._transcript.errors)
+        _cmd_config(app, "max_output_tokens -5")
+        assert "max_output_tokens" in " ".join(app._transcript.errors)
         write.assert_not_called()
 
     def test_an_ordinary_key_is_written_without_a_modal(self, mocker):
         write = mocker.patch("config_edit.write")
         app = _bare_app()
-        _cmd_config(app, "max_tokens 18000")
+        _cmd_config(app, "max_output_tokens 18000")
         write.assert_called_once()
         app.push_screen.assert_called_once()
         assert "Restart now?" == app.push_screen.call_args[0][0]._title
         written = " ".join(app._transcript.systems)
-        assert "max_tokens is now 18000" in written
+        assert "max_output_tokens is now 18000" in written
         assert "was 32000" in written
 
     def test_an_authority_key_asks_first_and_says_what_it_permits(self,
@@ -9065,7 +9100,7 @@ class TestWritingThroughTheCommand:
     def test_declining_the_authority_modal_writes_nothing(self, mocker):
         write = mocker.patch("config_edit.write")
         app = _bare_app()
-        _cmd_config(app, "tool_approvals.read true")
+        _cmd_config(app, "tools.read ask")
         app.push_screen.call_args[0][1](False)
         write.assert_not_called()
         assert "Nothing written." in app._transcript.systems
@@ -9109,7 +9144,7 @@ class TestWritingThroughTheCommand:
     def test_a_value_that_is_already_set_writes_nothing(self, mocker):
         write = mocker.patch("config_edit.write")
         app = _bare_app()
-        _cmd_config(app, "max_tokens 32000")
+        _cmd_config(app, "max_output_tokens 32000")
         write.assert_not_called()
         assert any("already" in line for line in app._transcript.systems)
 
@@ -9117,7 +9152,7 @@ class TestWritingThroughTheCommand:
                                                                      mocker):
         mocker.patch("config_edit.write", side_effect=OSError("read-only"))
         app = _bare_app()
-        _cmd_config(app, "max_tokens 18000")
+        _cmd_config(app, "max_output_tokens 18000")
         assert "could not be written" in " ".join(app._transcript.errors)
         app.push_screen.assert_not_called()
 
@@ -9133,7 +9168,7 @@ class TestTheConfigSurfaceContainsItsFailures:
         mocker.patch("config_edit.propose",
                      side_effect=OSError(13, "Permission denied"))
         app = _bare_app()
-        _cmd_config(app, "max_tokens 18000")
+        _cmd_config(app, "max_output_tokens 18000")
         assert any("could not be validated" in line
                    for line in app._transcript.errors)
 
@@ -9155,7 +9190,7 @@ class TestTheRestartWaitsForTheRightThings:
         what this refuses to do."""
         mocker.patch("config_edit.write")
         app = _bare_app()
-        _cmd_config(app, "max_tokens 18000")
+        _cmd_config(app, "max_output_tokens 18000")
         # The run starts while the modal is open -- `_bare_app` hands out a
         # plain lambda, so this replaces it rather than setting return_value.
         app._research_is_running = lambda: True
@@ -9171,18 +9206,18 @@ class TestTheRestartWaitsForTheRightThings:
     def test_an_idle_shell_restarts_straight_away(self, mocker):
         mocker.patch("config_edit.write")
         app = _bare_app()
-        _cmd_config(app, "max_tokens 18000")
+        _cmd_config(app, "max_output_tokens 18000")
         app.push_screen.call_args[0][1](True)
-        app.restart_for_config.assert_called_once_with("max_tokens")
+        app.restart_for_config.assert_called_once_with("max_output_tokens")
 
     def test_a_turn_in_flight_queues_the_restart(self, mocker):
         mocker.patch("config_edit.write")
         app = _bare_app()
         app._busy_state = True
-        _cmd_config(app, "max_tokens 18000")
+        _cmd_config(app, "max_output_tokens 18000")
         app.push_screen.call_args[0][1](True)
         app.restart_for_config.assert_not_called()
-        assert app._pending_restart == "max_tokens"
+        assert app._pending_restart == "max_output_tokens"
         assert any("when this turn finishes" in line
                    for line in app._transcript.systems)
 
@@ -9193,7 +9228,7 @@ class TestTheRestartWaitsForTheRightThings:
         mocker.patch("config_edit.write")
         app = _bare_app()
         app._research_is_running = lambda: True
-        _cmd_config(app, "max_tokens 18000")
+        _cmd_config(app, "max_output_tokens 18000")
         app.push_screen.assert_not_called()
         assert app._pending_restart is None
         assert any("research run is in flight" in line
@@ -9202,14 +9237,14 @@ class TestTheRestartWaitsForTheRightThings:
     def test_declining_the_restart_says_when_it_applies(self, mocker):
         mocker.patch("config_edit.write")
         app = _bare_app()
-        _cmd_config(app, "max_tokens 18000")
+        _cmd_config(app, "max_output_tokens 18000")
         app.push_screen.call_args[0][1](False)
         app.restart_for_config.assert_not_called()
         assert any("next launch" in line for line in app._transcript.systems)
 
     def test_cancel_restart_drops_a_queued_one(self):
         app = _bare_app()
-        app._pending_restart = "max_tokens"
+        app._pending_restart = "max_output_tokens"
         _cmd_config(app, "--cancel-restart")
         assert app._pending_restart is None
         assert any("cancelled" in line.lower()
@@ -9231,11 +9266,11 @@ class TestTheRestartWaitsForTheRightThings:
             fired = mocker.patch.object(app, "restart_for_config")
             app._busy = True
             await pilot.pause()
-            app._pending_restart = "max_tokens"
+            app._pending_restart = "max_output_tokens"
 
             app._busy = False
             await pump(pilot)
-            fired.assert_called_once_with("max_tokens")
+            fired.assert_called_once_with("max_output_tokens")
             assert app._pending_restart is None
 
     @pytest.mark.asyncio
@@ -9258,11 +9293,11 @@ class TestTheRestartWaitsForTheRightThings:
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             thread = str(app.memory.thread_id)
-            app.restart_for_config("max_tokens")
+            app.restart_for_config("max_output_tokens")
             await pilot.pause()
         request = app.return_value
         assert isinstance(request, config_edit.RestartRequest)
-        assert request.key == "max_tokens"
+        assert request.key == "max_output_tokens"
         assert request.thread_id == thread
 
     @pytest.mark.asyncio
@@ -9275,7 +9310,7 @@ class TestTheRestartWaitsForTheRightThings:
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             assert app._memory is None
-            app.restart_for_config("max_tokens")
+            app.restart_for_config("max_output_tokens")
             await pilot.pause()
         assert app.return_value.thread_id is None
 
@@ -9284,14 +9319,14 @@ class TestTheRestartWaitsForTheRightThings:
         app = VenastineApp("ANTHROPIC", "test-model", {}, cli_pinned=False)
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
-            app.restart_for_config("max_tokens")
+            app.restart_for_config("max_output_tokens")
             await pilot.pause()
         assert app.return_value.model is None
 
         pinned = VenastineApp("ANTHROPIC", "test-model", {}, cli_pinned=True)
         async with pinned.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
-            pinned.restart_for_config("max_tokens")
+            pinned.restart_for_config("max_output_tokens")
             await pilot.pause()
         assert pinned.return_value.model == "test-model"
         assert pinned.return_value.provider == "ANTHROPIC"

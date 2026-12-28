@@ -208,7 +208,7 @@ class OutputParams(BaseModel):
     limit: Optional[StrictInt] = Field(
         default=None, ge=1,
         description=(f"How many characters to return; at most and by default "
-                     f"{config.MAX_READ_CHARS}."))
+                     f"{config.MAX_TOOL_OUTPUT_CHARS}."))
 
 
 class KillParams(BaseModel):
@@ -593,7 +593,7 @@ def output_run(params: dict, memory=None) -> dict:
         return {"error": invalid}
     if memory is None:
         return _outside("shell_output")
-    limit = min(parsed.limit or config.MAX_READ_CHARS, config.MAX_READ_CHARS)
+    limit = min(parsed.limit or config.MAX_TOOL_OUTPUT_CHARS, config.MAX_TOOL_OUTPUT_CHARS)
     return core_sessions.sessions.output(parsed.session, memory.thread_id,
                                          offset=parsed.offset, limit=limit)
 

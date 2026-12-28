@@ -125,7 +125,7 @@ def _redacted(event: WakeEvent, tail_budget: int) -> tuple[dict, bool]:
     budget dropped anything -- REDACTED BEFORE IT IS CUT (A23).
 
     This used to slice `event.output_tail[-tail_budget:]` and hand the
-    slice to the policy. `_body` divides MAX_READ_CHARS by the number of
+    slice to the policy. `_body` divides MAX_TOOL_OUTPUT_CHARS by the number of
     sessions coalesced into one wake, so two sessions reporting together cut
     at 25,000 characters, and a credential straddling that boundary lost the
     half its pattern anchors on while the value inside the kept half
@@ -203,7 +203,7 @@ def _summary(events: list[WakeEvent]) -> str:
 
 
 def _body(events: list[WakeEvent]) -> list[str]:
-    budget = max(1, int(config.MAX_READ_CHARS) // max(1, len(events)))
+    budget = max(1, int(config.MAX_TOOL_OUTPUT_CHARS) // max(1, len(events)))
     blocks = []
     for event in events:
         clean, cut = _redacted(event, budget)

@@ -240,12 +240,12 @@ class TestOutputBuffer:
 
     def test_and_everything_means_past_one_read(self, monkeypatch):
         """The discriminating input, and the mutation pass is what asked
-        for it: with a 10-character buffer and MAX_READ_CHARS at 50,000,
+        for it: with a 10-character buffer and MAX_TOOL_OUTPUT_CHARS at 50,000,
         `kept[-50_000:]` IS `kept`, so a `last()` that quietly applied the
         one-read bound passed the test above. A23 needs the bound NOT
         applied -- the redactor has to see more than one read's worth, or
         the producer's own cut is the boundary again."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 4)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 4)
         buffer = ss.OutputBuffer(head_chars=100, tail_chars=100)
         buffer.append("abcdefghij")
 
@@ -820,10 +820,10 @@ class TestASessionsOutputIsRedactedBeforeItIsCut:
 
     def test_the_tail_a_wake_reads_has_no_split_credential(
             self, manager, session_starter, monkeypatch):
-        """The producer's own cut, `output.last(MAX_READ_CHARS)` in
+        """The producer's own cut, `output.last(MAX_TOOL_OUTPUT_CHARS)` in
         `_finish`. Every consumer used to redact the slice it was handed, so
         no consumer could put back what this boundary had already split."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 200)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 200)
         _start(manager)
         process = _process(session_starter)
         process.write(self._straddling(200))
@@ -857,7 +857,7 @@ class TestASessionsOutputIsRedactedBeforeItIsCut:
         """`_kill_report` hands `event.output_tail` straight to the model and
         never passed through the wake's redaction at all -- one of the three
         consumers the producer-side fix covers at once."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 200)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 200)
         _start(manager)
         process = _process(session_starter)
         written = self._straddling(200)
@@ -874,7 +874,7 @@ class TestASessionsOutputIsRedactedBeforeItIsCut:
         """The model-driven route, and the reason this one is the severe
         half: the model asks for the next page itself, so both halves of a
         split pattern are in front of it whatever either page says alone."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 200)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 200)
         head = self.FILLER * 8          # 384 characters, a whole line count
         assert len(head) == 384 and len(head) % 200 != 0
         assert len(head) < 400 < len(head) + len(self.SECRET), (
@@ -901,7 +901,7 @@ class TestASessionsOutputIsRedactedBeforeItIsCut:
         """THE CONTROL: a route that redacted everything, or returned one
         page and stopped, would pass the assertion above. Walking
         `next_offset` must still reconstruct what the program wrote."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 50)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 50)
         written = "".join("line %02d\n" % i for i in range(20))
         _start(manager)
         process = _process(session_starter)

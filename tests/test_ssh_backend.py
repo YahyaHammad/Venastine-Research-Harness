@@ -607,7 +607,7 @@ class TestTheRefusalFunnel:
     def test_the_backend_off_refuses_and_names_the_flag(self, ssh_off):
         refusal = shell.uncontained_refusal("ls", BACKEND_SSH)
         assert refusal is not None
-        assert "allow_ssh_backend" in refusal
+        assert "ssh_commands" in refusal
 
     def test_the_backend_off_does_not_ask(self, ssh_off, monkeypatch):
         """A call that will be refused must not spend a human decision
@@ -663,7 +663,7 @@ class TestTheRefusalFunnel:
         set_posture(monkeypatch, allow_wsl_backend=False,
                     allow_ssh_backend=True)
         refusal = shell.uncontained_refusal("ls", BACKEND_WSL)
-        assert refusal is not None and "allow_wsl_backend" in refusal
+        assert refusal is not None and "wsl_commands" in refusal
 
 
 # ===========================================================================

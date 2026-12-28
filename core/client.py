@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import config
+import config_moves
+import config_schema
 import credentials
 from core import provider_errors
 from safety.policy_enforcement import redact_diagnostic_text
@@ -2314,8 +2316,9 @@ def _effort_levels(client, provider_name: str, model: str) -> tuple:
         levels, from_table = _local_effort_levels(provider_name, model)
         if not from_table:
             logger.warning(
-                "No effort levels known for %r on %s; assuming %s. Add an entry "
-                "to model_effort_levels in config.yaml if this is wrong.",
+                "No effort levels known for %r on %s; assuming %s. Set "
+                "effort_levels for it under models in config.yaml if this is "
+                "wrong.",
                 model, provider_name, config.DEFAULT_EFFORT_LEVELS,
             )
     elif provider_name == "CHATGPT":
@@ -2496,20 +2499,17 @@ def describe_effort_levels(
         return [], "google-genai SDK exposes no thinking budget", True
 
     levels, from_table = _local_effort_levels(provider_name, model)
+    origin = (config_schema.fact_origin(model, "effort_levels")
+              if from_table else "default levels, from " +
+              config_schema.fact_origin(config_moves.DEFAULT_MODEL_ENTRY,
+                                        "effort_levels"))
     if provider_name in LIVE_EFFORT_PROVIDERS:
-        table_name = (
-            "model_effort_levels fallback in config.yaml"
-            if from_table
-            else "default_effort_levels fallback in config.yaml"
-        )
         return (
             levels,
-            f"{table_name} (provider API queried on first send)",
+            f"{origin}, as the fallback (provider API queried on first send)",
             False,
         )
-    if from_table:
-        return levels, "model_effort_levels in config.yaml", True
-    return levels, "default_effort_levels in config.yaml", False
+    return levels, origin, from_table
 
 
 def known_context_window(provider_name: str, model: str) -> Optional[int]:
@@ -2593,7 +2593,7 @@ def context_window_for(client, provider_name: str, model: str) -> tuple:
         giving_up = attempts >= MAX_CONTEXT_WINDOW_QUERY_ATTEMPTS
         logger.warning(
             "Could not read a context window for %r from %s (%s); "
-            "model_context_windows in config.yaml will answer instead.%s",
+            "config.yaml or facts.yaml will answer instead.%s",
             model, provider_name, e,
             " Not asking again this session." if giving_up else "")
         if giving_up:
@@ -3104,8 +3104,8 @@ def _resend_without_effort(client, provider_name: str, model: str,
 
     THE SECOND RESEND THIS FILE MAKES, and it is CG10's kind, not a retry:
     the request was wrong for this model, and the second attempt is a
-    different request. `default_effort: high` ships, and a model with no
-    `model_effort_levels` entry is assumed to take every level, so a local
+    different request. `effort: high` ships, and a model with no
+    known `effort_levels` is assumed to take every level, so a local
     model that cannot reason was sent `reasoning_effort` on its first turn
     and refused it -- a local Ollama: `"llama3.2:3b" does not support
     thinking`, a 400 (measured). The owner chose to drop it and resend.
@@ -3158,8 +3158,8 @@ def _resend_without_effort(client, provider_name: str, model: str,
     logger.warning(
         "%s/%s refused reasoning effort %r (%s). Sent again without it, "
         "which it accepted, so no effort is sent to this model again this "
-        "session. To make that permanent, add %r: [] under "
-        "model_effort_levels in config.yaml.",
+        "session. To make that permanent, set effort_levels: [] for %r "
+        "under models in config.yaml.",
         provider_name, model, effort, provider_errors.describe(refusal),
         model)
     return stream

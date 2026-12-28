@@ -572,7 +572,7 @@ def small_read(monkeypatch):
     wake test (`test_a_coalesced_batch_shares_one_output_budget`) shrinks it
     the same way and for the same reason.
     """
-    monkeypatch.setattr(config, "MAX_READ_CHARS", 400)
+    monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 400)
     return 400
 
 

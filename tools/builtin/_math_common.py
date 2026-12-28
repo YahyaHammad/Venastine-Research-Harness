@@ -108,7 +108,7 @@ class MathResultTooLarge(MathParseError):
 
     Two causes, one message family, because the model's remedy is the same
     for both: CPython caps `int -> str` at 4,300 digits, and a math result
-    is bounded at `config.MAX_READ_CHARS`. See `serialize`.
+    is bounded at `config.MAX_TOOL_OUTPUT_CHARS`. See `serialize`.
     """
 
 
@@ -657,7 +657,7 @@ def serialize(value: Any, what: str = "") -> Any:
     this harness recovers from a prompt that overflows the window. A
     result 49x `compaction_min_headroom_tokens` cannot be contained by it.
 
-    `config.MAX_READ_CHARS` rather than a new constant, because that is
+    `config.MAX_TOOL_OUTPUT_CHARS` rather than a new constant, because that is
     the number the arithmetic already names, and it is read at CALL time
     so a config change needs no reimport. Measured blast radius at 50,000:
     nothing in the legitimacy battery is refused -- `series order=200` is
@@ -688,7 +688,7 @@ def serialize(value: Any, what: str = "") -> Any:
     # is what the child actually writes, escaping included, so the number
     # in the message is the number that would have been sent.
     size = len(json.dumps(rendered))
-    ceiling = int(config.MAX_READ_CHARS)
+    ceiling = int(config.MAX_TOOL_OUTPUT_CHARS)
     if size > ceiling:
         raise MathResultTooLarge(
             "%s was computed but is too large to return (%d characters, "

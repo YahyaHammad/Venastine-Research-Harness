@@ -21,15 +21,15 @@ WSL's disk images and this harness's database live by default) and, on
 Linux and macOS, `/` (where a Linux Docker keeps containers by default) is
 read every POLL_S. A command is stopped, through its route's own stop, when
 
-  the floor   a disk has less than `sandbox_min_free_disk_mb` free (or, where
+  the floor   a disk has less than `shell_min_free_disk_mb` free (or, where
               the system counts them, less than 1% of its inodes) AND has
               lost more than a little since the command started -- so a
               disk that was already low does not stop every command, and
               a command that has written nothing is never the one stopped;
-  growth      a disk has lost more than `sandbox_max_disk_growth_mb` since
+  growth      a disk has lost more than `shell_max_disk_growth_mb` since
               the command started (off by default).
 
-`sandbox_max_file_mb` is the third bound and is not watched: it is the
+`shell_max_file_mb` is the third bound and is not watched: it is the
 runtime's `--ulimit fsize` and the host fallback's RLIMIT_FSIZE, which the
 kernel enforces on each write (`file_limit_bytes`).
 
@@ -61,7 +61,7 @@ from security import posture
 
 logger = logging.getLogger(__name__)
 
-#: One MB as `config.yaml`'s other sandbox sizes mean it (`sandbox_memory_mb`
+#: One MB as `config.yaml`'s other sandbox sizes mean it (`shell_memory_mb`
 #: is multiplied by the same).
 MB = 1024 * 1024
 
@@ -89,7 +89,7 @@ _stat = os.stat
 
 def file_limit_bytes() -> int:
     """The largest file a command may write, in bytes, or 0 for no limit
-    (`sandbox_max_file_mb`, read from the frozen posture)."""
+    (`shell_max_file_mb`, read from the frozen posture)."""
     return max(0, int(posture.current().disk_bounds.max_file_mb)) * MB
 
 
@@ -147,13 +147,13 @@ class DiskGuard:
             used = disk.start_free - free
             if self._floor and free < self._floor and used > FLOOR_SLACK_BYTES:
                 return (f"the disk holding {disk.where} fell below "
-                        f"sandbox_min_free_disk_mb ({self._floor_mb:,} MB): "
+                        f"shell_min_free_disk_mb ({self._floor_mb:,} MB): "
                         f"{_mb(free)} free, {_mb(used)} used since the "
                         f"command started")
             if self._growth and used > self._growth:
                 return (f"it used {_mb(used)} of the disk holding "
                         f"{disk.where} since it started, more than "
-                        f"sandbox_max_disk_growth_mb "
+                        f"shell_max_disk_growth_mb "
                         f"({self._growth_mb:,} MB)")
             if (self._floor and inodes is not None
                     and disk.start_inodes is not None):

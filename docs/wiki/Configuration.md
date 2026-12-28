@@ -51,27 +51,30 @@ Three fixed sets of the security and tool settings -- `default` (what ships), `h
 
 ## Which value wins
 
-For the provider and model: a launch flag, then `settings.json`, then `config.yaml`'s `model_name` (or `AGENT_MODEL`). A choice made with `/model` in the TUI comes back at the next launch and wins over `settings.json` until you change the value there.
+For the provider and model: a launch flag, then `settings.json`, then `config.yaml`'s `default_model` (or `AGENT_MODEL`). A choice made with `/model` in the TUI comes back at the next launch and wins over `settings.json` until you change the value there.
 
 For agents, skills and MCP servers the order is the other way round: **built in, then yours, then the project's**. There, "more specific" would mean "arrived with a repository you cloned", so a project's file can never replace one of yours. A plugin's agents and skills carry the plugin's name, such as `example:checklist`, so they replace nothing.
 
 ## Changing `config.yaml` from a session
 
-In the TUI, `/config` browses and sets the harness's own settings:
+In the TUI, **`/config` on its own opens a list of every setting**, so you never need to know a name or open the file. The ones most people change come first, under their groups; **Show all settings** at the bottom opens the rest. Type in the box at the top to search by name, by what a setting does, or by a name it had before. Each row shows the value in the file and says if it was changed, waits for a restart, asks before it changes, or is overridden, and by what. Press Enter on a row to change it: a word, a number, a list or a table each get their own editor.
+
+The same changes can be typed:
 
 | Command | Does |
 |---|---|
-| `/config ` (with the space) | Lists every setting, the two tool tables entry by entry, with the values each takes and the value in the file. Completing a key offers its values |
 | `/config <key>` | Explains one, including anything that outranks it, such as an environment variable or a `settings.json` key |
-| `/config <key> <value>` | Sets it. Values are parsed as YAML, so `/config tool_permissions.read true` works |
+| `/config <key> <value>` | Sets it, for example `/config effort medium` or `/config tools.read ask`. Typing `/config ` with the space completes names and values |
+| `/config <list> add <entry>` or `remove <entry>` | Changes one entry of a list, for example `/config network_allowed_commands add uv` |
+| `/config models.<model>.<fact> <value>` | Says something about a model, for example `/config models.my-model.context_window 262144` |
+| `/config sites.domains.<website> <kind or score>` | Says how much to trust a website, for example `/config sites.domains.example.org 0.7`. `remove` in place of the value takes yours out again |
 | `/config preset <name>` | Applies `hardened`, `permissive` or `default` at the next launch: lists every setting it is about to change, asks, then writes them all. See [Presets](Presets) |
-| `/config` alone | Lists the changes waiting for a relaunch, oldest first |
 
-A change is checked against the whole file before it is written, keeps every comment in `config.yaml`, and offers to relaunch, because the file is read once, at startup. A key marked AUTHORITY, one that changes what may run without asking, asks you to confirm first, naming what it permits. The one exception is `sandbox_pass_proxy`, which warns instead of asking. A list, or a whole table, is shown but must be edited in the file.
+A change is checked against the whole file before it is written, keeps every comment in `config.yaml`, and offers to relaunch, because the file is read once, at startup. A key marked AUTHORITY, one that changes what may run without asking, asks you to confirm first, naming what it permits. The one exception is `sandbox_pass_proxy`, which warns instead of asking.
 
 Editing `config.yaml` by hand works too, and also takes effect at the next launch. [Installation](Installation#check-your-install) says where the file is for each kind of install.
 
-**Updates keep your edits** on the GitHub installer and on npm, yarn and bun, which merge your values into the new version's file and name any they had to drop. On npm, yarn and bun the one edit that can be lost is one made after your last session and never launched before the update. pnpm puts every install in a new directory and does not carry them across; see [Installation](Installation#with-yarn-bun-or-pnpm).
+**Updates keep your edits** on the GitHub installer and on npm, yarn and bun, which merge your values into the new version's file and name any they had to drop. A setting that has a new name keeps your value under it, and your file from before is kept beside the merge's own record, whose place the launch names. An old name you type into the file still works, and the launch says what it is called now. On npm, yarn and bun the one edit that can be lost is one made after your last session and never launched before the update. pnpm puts every install in a new directory and does not carry them across; see [Installation](Installation#with-yarn-bun-or-pnpm).
 
 ## Environment variables
 

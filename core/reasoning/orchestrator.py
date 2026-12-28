@@ -129,7 +129,7 @@ from tools.registry import registry
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PROVIDER = "ANTHROPIC"
+DEFAULT_PROVIDER = config.DEFAULT_PROVIDER
 # FLAGGED_TIERS is confidence_scoring's, imported above (ROADMAP_v3 §105).
 MAX_RETRIES = config.MAX_PIPELINE_RETRIES
 # The JSON-retry budget lives in core/reasoning/json_retry.py since the
@@ -608,7 +608,7 @@ def _check_not_truncated(pass_id: str, response, trace: list[str] | None,
             f"condition returns the last response as it stands, so a pass "
             f"cut off mid-tool-call yields an empty string -- and every "
             f"later pass would be working from nothing. "
-            f"(max_iterations in config.yaml and a configured settings.json "
+            f"(max_steps in config.yaml and a configured settings.json "
             f"max_token_budget spend cap are the two ceilings that "
             f"produce this.)"
         )

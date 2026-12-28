@@ -29,7 +29,7 @@ KEY = "ghp_" + "a1B2" * 9
 
 @pytest.fixture(autouse=True)
 def small_bound(monkeypatch):
-    monkeypatch.setattr(config, "MAX_READ_CHARS", BOUND)
+    monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", BOUND)
 
 
 def size(value) -> int:
@@ -61,7 +61,7 @@ def test_a_long_list_keeps_its_first_items_and_the_fields_after_it():
     n = len(out["papers"])
     assert n > 10 and out["papers"] == papers[:n]
     assert f"papers has its first {n} of 300 items" in out[NOTE]
-    assert "5,000 (max_read_chars)" in out[NOTE]
+    assert "5,000 (max_tool_output_chars)" in out[NOTE]
 
 
 def test_a_long_text_keeps_its_start():
@@ -159,7 +159,7 @@ def test_one_long_text_far_down_is_left_out_whole():
 
 @pytest.mark.parametrize("bound", [1, 30, 200])
 def test_a_tiny_bound_still_answers(monkeypatch, bound):
-    monkeypatch.setattr(config, "MAX_READ_CHARS", bound)
+    monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", bound)
     for result in ({"text": "word " * 100}, {"a": [1] * 500, "b": "c" * 500}):
         assert "shortened" in bounded(result, "t")[NOTE]
 
@@ -193,12 +193,12 @@ class TestThroughTheRunner:
         assert "result has its first" in call({"plain": True})[NOTE]
 
     def test_a_failed_call_is_held_to_it_too(self, long, monkeypatch):
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 50_000)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 50_000)
         out = call({"fail": True})
         assert "ValueError: word" in out["error"] and NOTE not in out
         assert all(len(line) <= plugin_tools.MAX_ERROR_CHARS
                    for line in out["trace"])
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 1_000)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 1_000)
         out = call({"fail": True})
         assert "ValueError: word" in out["error"] and NOTE in out
         assert size(out) < 2_500

@@ -137,7 +137,12 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
             "host_selectable": security.host_selectable,
             "allow_host_fallback": security.host_fallback_active,
             "auto_approve_host_commands": security.auto_approve_host_commands,
-            "allow_unisolated_host_commands": security.allow_unisolated_host_commands,
+            # The one switch these two were (ROADMAP_v4 §177, CV6), kept so
+            # that a run from before still compares.
+            "allow_unisolated_host_commands": (
+                security.host_inherit_environment and security.host_no_limits),
+            "host_inherit_environment": security.host_inherit_environment,
+            "host_no_limits": security.host_no_limits,
             "auto_approve_wsl_commands": security.auto_approve_wsl_commands,
             "allow_wsl": security.allow_wsl_backend,
             "allow_ssh": security.allow_ssh_backend,
@@ -153,6 +158,11 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         "artifacts": {"report_style": config.REPORT_STYLE,
                       "persist_source_text": config.PERSIST_SOURCE_TEXT},
     }
+    if config.MAX_TOOL_OUTPUT_CHARS != config.MAX_READ_CHARS:
+        # ROADMAP_v4 §177 (CV6). One setting was both until then, so a run
+        # where they are equal is recorded as one from before is.
+        settings["limits"]["max_tool_output_chars"] = \
+            config.MAX_TOOL_OUTPUT_CHARS
     if knock_out is not None:
         # ROADMAP_v3 §115 (ME8). Only on a knock-out run, so a full run's
         # settings are what they were, and a comparison of the two names

@@ -939,7 +939,7 @@ class TestACall:
     def test_a_result_is_bounded_as_your_servers_are(self, mcp_env, tmp_path,
                                                      project, monkeypatch):
         """A79's bound, through the same normaliser."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 1000)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 1000)
         install(tmp_path, mcp_files())
         text = call("big", {"count": 5000})["content"]
         assert "[MCP result cut" in text and len(text) < 1400
@@ -1221,7 +1221,7 @@ class TestAServerThatMisbehaves:
     def test_its_error_is_bounded_as_a_result_is(self, mcp_env, tmp_path,
                                                  project, monkeypatch):
         """s5-1. A server's error message reached the model whole."""
-        monkeypatch.setattr(config, "MAX_READ_CHARS", 1000)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 1000)
         install(tmp_path, mcp_files())
         error = call("hugeerror", {"count": 5000})["error"]
         assert "[MCP error cut: it had" in error and len(error) < 1400

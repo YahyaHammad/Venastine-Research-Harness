@@ -159,7 +159,7 @@ def _resource_limits():
     import resource
 
     cpu_seconds = max(1, int(math.ceil(config.TOOL_COMPUTE_TIMEOUT_S)))
-    mem_bytes = config.SANDBOX_MEMORY_MB * 1024 * 1024
+    mem_bytes = config.TOOL_COMPUTE_MEMORY_MB * 1024 * 1024
 
     def _set_limits():
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))

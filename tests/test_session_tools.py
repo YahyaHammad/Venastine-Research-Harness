@@ -279,7 +279,7 @@ class TestHostFallbackApproval:
     @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
     @pytest.mark.parametrize("unisolated", [False, True])
     def test_host_prompt_authorizes_only_this_call(self, monkeypatch, name, unisolated):
-        set_posture(monkeypatch, allow_unisolated_host_commands=unisolated)
+        set_posture(monkeypatch, host_inherit_environment=unisolated, host_no_limits=unisolated)
         notice, result = self._through_loop(name, lambda request: True)
         assert "on the HOST" in notice
         assert ("host environment and PATH" in notice) is unisolated
@@ -294,7 +294,7 @@ class TestHostFallbackApproval:
     @pytest.mark.parametrize("auto", [False, True])
     def test_container_prompt_cannot_authorize_fallback(self, monkeypatch, name, auto):
         set_posture(monkeypatch, shell_approval_mode="always",
-                    auto_approve_host_commands=auto, allow_unisolated_host_commands=True)
+                    auto_approve_host_commands=auto, host_inherit_environment=True, host_no_limits=True)
         monkeypatch.setattr(shell, "is_docker_available", lambda: True)
         monkeypatch.setattr(shell, "known_runtime", lambda: "docker")
 
@@ -363,7 +363,7 @@ class TestHostFallbackApproval:
     def test_disabled_host_denies_all_read_tiers_even_with_both_overrides(
             self, monkeypatch, mocker, name, backend, mode):
         set_posture(monkeypatch, shell_approval_mode=mode, allow_host_backend=False,
-                    auto_approve_host_commands=True, allow_unisolated_host_commands=True)
+                    auto_approve_host_commands=True, host_inherit_environment=True, host_no_limits=True)
         # Use the actual runners here. No mock may stand in for the final denial.
         from security import sandbox
         # Release the fixture's mock with the same patcher. Layering a
@@ -384,7 +384,7 @@ class TestHostFallbackApproval:
                 result = registry.dispatch(name, args, memory=_FakeMemory(),
                                            approval_callback=lambda *a: True)
             assert "error" in result and "ran_on" not in result
-            assert ("allow_host_backend" if backend else "No container runtime") in result["error"]
+            assert ("host_commands" if backend else "No container runtime") in result["error"]
 
     @pytest.mark.parametrize("name", ["shell", *COMMAND_GATED])
     def test_host_auto_does_not_answer_for_explicit_container(self, monkeypatch, name):
@@ -713,7 +713,7 @@ class TestTheOtherThree:
     def test_output_is_paged_and_redacted(self, manager, session_starter, monkeypatch, host_tool):
         if host_tool:
             set_posture(monkeypatch, allow_host_backend=True, auto_approve_host_commands=True,
-                        allow_unisolated_host_commands=True, shell_approval_mode="always")
+                        host_inherit_environment=True, host_no_limits=True, shell_approval_mode="always")
             params = _params(backend="host")
             if host_tool == "shell_monitor":
                 params["pattern"] = "key"
@@ -741,14 +741,14 @@ class TestTheOtherThree:
         TAIL of output longer than the cap.
 
         Two earlier drafts could not see it. The first wrote 200 characters
-        and asserted `<= MAX_READ_CHARS`, which is true of any short page --
+        and asserted `<= MAX_TOOL_OUTPUT_CHARS`, which is true of any short page --
         it survived the mutation that removed the cap outright. The second
         wrote past the cap but read from offset 0, where a page stops at the
         head buffer's own bound (10 000) and is shorter than the 50 000 cap
         whether or not the cap exists.
         """
         head = int(config.SHELL_SESSION_OUTPUT_HEAD_CHARS)
-        written = head + config.MAX_READ_CHARS * 3
+        written = head + config.MAX_TOOL_OUTPUT_CHARS * 3
         _start()
         session_starter.started[0]["process"].write("x" * written)
         assert _until(lambda: manager.row("s1").output_chars == written)
@@ -756,10 +756,10 @@ class TestTheOtherThree:
         result = registry.dispatch(
             "shell_output",
             {"session": "s1", "offset": head,
-             "limit": config.MAX_READ_CHARS * 10},
+             "limit": config.MAX_TOOL_OUTPUT_CHARS * 10},
             memory=_FakeMemory())
 
-        assert len(result["text"]) == config.MAX_READ_CHARS
+        assert len(result["text"]) == config.MAX_TOOL_OUTPUT_CHARS
         assert result["more"] is True
 
     def test_the_agents_own_kill_reports_instead_of_waking_it(

@@ -52,7 +52,7 @@ _OPERATIONS = Literal["simplify", "equivalent", "satisfiable", "tautology", "tru
 # parameter"), because the symbol count is derived from the expression and
 # is not a parameter anyone can cap.
 #
-# Measured on the real `logic.run`, with `config.MAX_READ_CHARS` (50,000)
+# Measured on the real `logic.run`, with `config.MAX_TOOL_OUTPUT_CHARS` (50,000)
 # as the ceiling the other five tools get in `serialize`:
 #
 #     columns   rows    chars returned   secs

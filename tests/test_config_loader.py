@@ -1486,7 +1486,10 @@ def test_the_shipped_compaction_defaults_come_from_the_yaml():
     shipped = config_loader.shipped_defaults()["compaction"]
     assert set(shipped) == set(config_loader._COMPACTION_DEFAULTS)
     for key, field in config_loader._COMPACTION_DEFAULTS.items():
-        assert shipped[key] == getattr(cfg, field)
+        # `auto` is a number here (ROADMAP_v4 §177, CV12).
+        assert shipped[key] == (config_schema.trigger_tokens(cfg)
+                                if key == "trigger_tokens"
+                                else getattr(cfg, field))
 
 
 def test_the_shipped_config_yaml_covers_the_whole_schema():
@@ -1601,23 +1604,26 @@ class TestWhichWorkspaceIsAlsoTheProject:
 
 
 def test_the_two_permission_tables_declare_the_same_tools():
-    """The tables agree, up to the one deliberate asymmetry: the
-    shell-mode tools need a permissions field like every tool, but their
-    approval lives solely in `shell_approval_mode`, so `tool_approvals`
-    has no key for them. Checked against the SHIPPED file rather than
-    against the registry, so a key added to one table and forgotten in the
-    other is caught without importing the tool layer."""
+    """One word for each tool answers both questions (ROADMAP_v4 §177, CV4),
+    up to the one deliberate asymmetry: a shell-mode tool cannot be set to
+    `ask`, because its approval lives solely in `shell_approval_mode`.
+    Checked against the SHIPPED file and the schema rather than against the
+    registry, so a tool added to one and forgotten in the other is caught
+    without importing the tool layer."""
     import config_schema
     from security.permissions import APPROVAL_BY_SHELL_MODE
 
-    document = config_schema.read_document()
-    permissions = set(document["tool_permissions"])
-    approvals = set(document["tool_approvals"])
-    assert permissions - approvals == set(APPROVAL_BY_SHELL_MODE), (
-        f"only in tool_permissions: {sorted(permissions - approvals)}; "
-        f"only in tool_approvals: {sorted(approvals - permissions)}")
-    assert approvals - permissions == set()
-    assert permissions == set(config_schema.ToolPermissionsModel.model_fields)
+    tools = config_schema.read_document()["tools"]
+    assert set(tools) == set(config_schema.ToolsModel.model_fields)
+    assert set(tools.values()) <= {"disabled", "ask", "allowed"}
+    assert (set(config_schema.TOOL_NAMES)
+            - set(config_schema.APPROVABLE_TOOLS)) == set(
+                APPROVAL_BY_SHELL_MODE)
+    for tool in APPROVAL_BY_SHELL_MODE:
+        with pytest.raises(ValueError, match=f"tools.{tool}"):
+            config_schema.validate(
+                _edited_document(tools={**tools, tool: "ask"}),
+                source="test")
 
 
 def test_the_environment_reaches_the_model_and_not_only_the_globals(monkeypatch):
@@ -1642,11 +1648,13 @@ def test_the_environment_reaches_the_model_and_not_only_the_globals(monkeypatch)
     monkeypatch.setenv("APP_DB_PATH", "somewhere-else.db")
     rebuilt = config_schema.load(force=True)
     try:
-        assert rebuilt.model_name == "a-model-nothing-ships"
+        assert rebuilt.default_model == "a-model-nothing-ships"
         assert rebuilt.db_path == "somewhere-else.db"
         namespace = config_schema.as_module_namespace(rebuilt)
         for name in config_schema.ENV_OVERRIDES:
-            assert namespace[name] == getattr(rebuilt, name.lower()), name
+            setting = name.lower()
+            assert namespace[config_schema.constant_name(setting)] == \
+                getattr(rebuilt, setting), name
         # And the live module is UNMOVED, which is the half that matters:
         # setting the variable after import changes nothing in this process.
         assert config.MODEL_NAME != "a-model-nothing-ships"
@@ -1752,42 +1760,36 @@ def _edited_document(**edits):
 
 #: (label, edit callable, the key the error message must name)
 _INCOHERENT = [
-    ("strategy absent from its own roster",
-     lambda d: d.update(compaction_strategies=["chain"],
-                        compaction_strategy="rederive"),
-     "compaction_strategy"),
     ("a strategy nobody implements",
-     lambda d: d.update(compaction_strategies=["rederive", "chain", "hybrid"]),
-     "compaction_strategies"),
-    ("an empty strategy roster",
-     lambda d: d.update(compaction_strategies=[]),
-     "compaction_strategies"),
-    ("an empty checklist vocabulary",
-     lambda d: d.update(todo_statuses=[]),
-     "todo_statuses"),
-    ("venue credit without its unknown fallback",
-     lambda d: d["scholar_venue_credit"].pop("unknown"),
-     "scholar_venue_credit"),
-    ("venue credit without repository",
-     lambda d: d["scholar_venue_credit"].pop("repository"),
-     "scholar_venue_credit"),
-    ("authority classes without restricted_registry",
-     lambda d: d["domain_authority_classes"].pop("restricted_registry"),
-     "domain_authority_classes"),
-    ("a host suffix naming a class that does not exist",
-     lambda d: d["domain_authority_suffixes"].update(gov="no_such_class"),
-     "domain_authority_suffixes"),
+     lambda d: d.update(compaction_strategy="hybrid"),
+     "compaction_strategy"),
+    ("a website of a kind that does not exist",
+     lambda d: d["sites"]["domains"].update({"example.org": "no_such_kind"}),
+     "sites.domains"),
+    ("a kind of website with a score above one",
+     lambda d: d["sites"]["classes"].update(university=1.5),
+     "sites.classes"),
     ("a calibration band with no ceiling",
-     lambda d: d.update(default_similarity_calibration={"floor": 0.1}),
-     "default_similarity_calibration"),
+     lambda d: d["models"].update(m={"similarity": {"floor": 0.1}}),
+     "models.m.similarity"),
     ("a calibration band inverted",
-     lambda d: d.update(
-         default_similarity_calibration={"floor": 0.9, "ceiling": 0.2}),
-     "default_similarity_calibration"),
-    ("a negative output ceiling", lambda d: d.update(max_tokens=-5),
-     "max_tokens"),
-    ("a step ceiling of zero", lambda d: d.update(max_iterations=0),
-     "max_iterations"),
+     lambda d: d["models"].update(
+         default={"similarity": {"floor": 0.9, "ceiling": 0.2}}),
+     "models.default.similarity"),
+    ("a fact about a model that nothing reads",
+     lambda d: d["models"].update(m={"colour": "red"}), "models.m.colour"),
+    ("tier thresholds that do not descend",
+     lambda d: d["confidence_tier_thresholds"].update(LOW=0.9),
+     "confidence_tier_thresholds"),
+    ("a word no tool takes", lambda d: d["tools"].update(read="on"),
+     "tools.read"),
+    ("a compaction trigger that is neither auto nor a number",
+     lambda d: d.update(compaction_trigger_tokens="sometimes"),
+     "compaction_trigger_tokens"),
+    ("a negative output ceiling", lambda d: d.update(max_output_tokens=-5),
+     "max_output_tokens"),
+    ("a step ceiling of zero", lambda d: d.update(max_steps=0),
+     "max_steps"),
     ("a fraction above one",
      lambda d: d.update(compaction_trigger_fraction=5.0),
      "compaction_trigger_fraction"),
@@ -1798,11 +1800,6 @@ _INCOHERENT = [
      "scholar_venue_weight"),
     ("a context window of zero",
      lambda d: d.update(default_context_window=0), "default_context_window"),
-    # #213: three keys whose lax type accepted values that fail far away.
-    ("a port that is a boolean", lambda d: d.update(ssh_port=True),
-     "ssh_port"),
-    ("a negative port", lambda d: d.update(ssh_port=-1), "ssh_port"),
-    ("a port past 65535", lambda d: d.update(ssh_port=99999), "ssh_port"),
     ("an empty database path", lambda d: d.update(db_path=""), "db_path"),
     # ROADMAP_v3 §59. An unknown name is skipped at the key press, because
     # the user and project tiers are found later; an EMPTY one names nothing
@@ -1860,9 +1857,10 @@ def test_the_shipped_config_yaml_satisfies_every_invariant():
 
     cfg = config_schema.validate(config_schema.read_document(),
                                  source="shipped")
-    assert cfg.compaction_strategy in cfg.compaction_strategies
+    assert cfg.compaction_strategy in config_schema.COMPACTION_STRATEGIES
     assert cfg.compaction_strength in cfg.compaction_target_ratios
-    assert cfg.default_effort in cfg.default_effort_levels
+    facts = config_schema.effective_facts(cfg)
+    assert cfg.effort in facts["default_effort_levels"]
 
 
 # ---------------------------------------------------------------------------
@@ -1904,15 +1902,15 @@ def test_a_candidate_never_becomes_the_live_document(tmp_path):
 
     import config_schema
 
-    data = _edited_document(model_name="a-model-nothing-ships")
+    data = _edited_document(default_model="a-model-nothing-ships")
     draft = tmp_path / "draft.yaml"
     with open(draft, "w", encoding="utf-8", newline="\n") as handle:
         YAML().dump(data, handle)
 
-    before = config_schema.current().model_name
+    before = config_schema.current().default_model
     assert config_schema.load(
-        path=str(draft)).model_name == "a-model-nothing-ships"
-    assert config_schema.current().model_name == before
+        path=str(draft)).default_model == "a-model-nothing-ships"
+    assert config_schema.current().default_model == before
 
 
 def test_path_and_force_together_are_refused():

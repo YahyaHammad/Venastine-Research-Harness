@@ -95,7 +95,7 @@ TEARDOWN_BUDGET_S = _harness_config.TEARDOWN_BUDGET_S
 # payload actually carries, and the cut is visible for the reason
 # _catalog_text's is.
 #
-# The result AS A WHOLE has its own bound, `max_read_chars` (A79); see
+# The result AS A WHOLE has its own bound, `max_tool_output_chars` (A79); see
 # _normalize.
 MAX_ERROR_DETAIL_CHARS = 500
 
@@ -331,7 +331,7 @@ def _normalize(result, tool_name: str = "") -> dict:
     .is_error); §17's sketch reads the v1 camelCase spellings and would
     silently see is_error as always-False against v2.
 
-    THE RESULT IS BOUNDED HERE, AS A WHOLE, AT `max_read_chars` (A79).
+    THE RESULT IS BOUNDED HERE, AS A WHOLE, AT `max_tool_output_chars` (A79).
     Every other producer of third-party text bounds what it hands on, and
     this one handed on anything: 10 MB of text, of structured content or
     of an error message went through whole, into the thread and the
@@ -342,11 +342,11 @@ def _normalize(result, tool_name: str = "") -> dict:
     since a JSON document cut short can read as complete. A server that
     follows the MCP spec sends structured output as text as well, so the
     text usually carries what was dropped, and the note says when it was
-    a repeat (see `_repeats`). The bound is `max_read_chars`
+    a repeat (see `_repeats`). The bound is `max_tool_output_chars`
     because it is already how much one read is, and the compaction
     headroom check measures a read against it.
     """
-    bound = int(_harness_config.MAX_READ_CHARS)
+    bound = int(_harness_config.MAX_TOOL_OUTPUT_CHARS)
     blocks = getattr(result, "content", None) or []
     kept, dropped = [], []
     for block in blocks:
@@ -396,11 +396,11 @@ def _normalize(result, tool_name: str = "") -> dict:
         # After the non-text note, so neither note is what the cut takes.
         note = (f"[MCP result cut: the server sent {sent:,} characters of "
                 f"text, and the {shown:,} shown end at the last word break "
-                f"inside the bound, max_read_chars ({bound:,})]")
+                f"inside the bound, max_tool_output_chars ({bound:,})]")
         text = f"{text}\n{note}" if text else note
         logger.warning(
             "MCP tool %s returned %d characters of text; it was cut to %d "
-            "(max_read_chars is %d) and the result says so in band.",
+            "(max_tool_output_chars is %d) and the result says so in band.",
             tool_name or "<unknown>", sent, shown, bound)
 
     structured = getattr(result, "structured_content", None)
@@ -426,7 +426,7 @@ def _normalize(result, tool_name: str = "") -> dict:
                 why = "it could not be rendered as JSON to be measured"
             else:
                 why = (f"it is {size:,} characters as JSON, and the text "
-                       f"left {room:,} of the bound, max_read_chars "
+                       f"left {room:,} of the bound, max_tool_output_chars "
                        f"({bound:,})")
             if _repeats(structured, full):
                 why += "; it repeats the server's text"
@@ -434,7 +434,7 @@ def _normalize(result, tool_name: str = "") -> dict:
             text = f"{text}\n{note}" if text else note
             logger.warning(
                 "MCP tool %s returned structured content of %s characters "
-                "with %d left of max_read_chars; it was dropped and the "
+                "with %d left of max_tool_output_chars; it was dropped and the "
                 "result says so in band.",
                 tool_name or "<unknown>",
                 "unmeasurable" if size is None else size, room)
@@ -461,14 +461,14 @@ PING_TIMEOUT_S = 5.0
 
 
 def _bounded_error(text: str) -> str:
-    """An error's text as a result's would be: at most `max_read_chars`,
+    """An error's text as a result's would be: at most `max_tool_output_chars`,
     with a note when cut. A server's own message went to the model whole
     (batch 274), where A79 bounds its results."""
-    bound = int(_harness_config.MAX_READ_CHARS)
+    bound = int(_harness_config.MAX_TOOL_OUTPUT_CHARS)
     if len(text) <= bound:
         return text
     return (cut_text(text, bound) + f" [MCP error cut: it had {len(text):,} "
-            f"characters, and the first {bound:,} are shown, max_read_chars]")
+            f"characters, and the first {bound:,} are shown, max_tool_output_chars]")
 
 
 def _result(future, timeout: float, cancel):

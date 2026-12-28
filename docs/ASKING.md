@@ -116,9 +116,9 @@ What the passes ask of a model, so you know what the figures are measuring:
   written, for what it opened and did not finish. It costs more, and it is off as shipped, because
   nobody has yet graded what it buys.
 - **Eight passes answer in JSON** (0, 2, 3a, 3b, 3c, 4, 6a and 6b). An answer that does not parse
-  is sent a correction and asked again, up to `max_json_retries` times (shipped 2), and the run
+  is sent a correction and asked again, up to `research_format_retries` times (shipped 2), and the run
   stops if the last answer fails too. That is the table's "JSON corrections" figure.
-- **Pass 3a answers for every factual claim in one reply.** `max_tokens` (shipped 32,000) bounds
+- **Pass 3a answers for every factual claim in one reply.** `max_output_tokens` (shipped 32,000) bounds
   that reply, and on some providers it bounds thinking and text together, so a high effort leaves
   less room for the answer. A reply cut by the ceiling is used if it still parses; otherwise the run
   stops and names the setting, and resuming asks for the whole answer once. A question with many
@@ -130,7 +130,7 @@ What the passes ask of a model, so you know what the figures are measuring:
 ## Effort
 
 Effort asks a reasoning model how long to think. The level comes from `--effort`, else `effort` in
-`settings.json`, else `default_effort` in `config.yaml` (shipped `high`); in the TUI, `/effort` sets
+`settings.json`, else `effort` in `config.yaml` (shipped `high`); in the TUI, `/effort` sets
 it. It rides every pass and every correction.
 
 **`auto` sends no level**, so the provider's own default runs, and the harness never learns what
@@ -142,7 +142,7 @@ happened in.
 ## Context window
 
 The harness learns a model's input window from the provider where it can, from your own answer to
-`/window`, or from `model_context_windows` in `config.yaml`, and it condenses a pass's context
+`/window`, or from `models` in `config.yaml`, and it condenses a pass's context
 before the window fills. A source is fetched once per run and held whole (up to 200,000
 characters); later reads of it, by any pass, come from the run's copy. A larger window means a pass
 condenses less often; it does not change what the run reads.
@@ -150,12 +150,12 @@ condenses less often; it does not change what the run reads.
 ## Setup: the shell, and what the host fallback does
 
 A research run reads the web and the files you supply. It does not need the shell tools, which ship
-off (`tool_permissions.shell: false`). If you turn them on, the commands the agent runs go in a
+off (`tools.shell: disabled`). If you turn them on, the commands the agent runs go in a
 container, from Docker or Podman, with networking off unless the command is one that needs it
 (`network_allowed_commands`) or the call declares that it does.
 
 **Host commands run directly on this machine, as you, with full file and network access.**
-The agent can request them with `allow_host_backend: true` in `config.yaml`. Adding
-`allow_insecure_sandbox_fallback: true` also permits fallback when the backend is omitted
-and no container runtime answers. With `auto_approve_host_commands: true`, ordinary host
+The agent can request them with `host_commands: ask` in `config.yaml`. Adding
+`host_fallback: true` also permits fallback when the backend is omitted
+and no container runtime answers. With `host_commands: allowed`, ordinary host
 commands run without asking even under `always`. See [SECURITY.md](SECURITY.md) for the risk of that pair.

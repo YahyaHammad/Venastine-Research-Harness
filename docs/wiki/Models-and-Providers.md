@@ -50,7 +50,7 @@ Then `/model OLLAMA <model>`, using the model's name as the server lists it.
 
 - **Keep the `/v1`.** Without it the server answers `404 page not found`, and the harness's error says the address is the problem, not the model.
 - **An empty key is fine.** The harness sends a placeholder, because the openai SDK will not build a client without one.
-- **A model that cannot reason** may refuse the reasoning effort the harness sends. When it refuses with an error that mentions reasoning or thinking, the request is sent once more without it, and that model gets no effort for the rest of the session. The warning names the `model_effort_levels` entry in `config.yaml` that makes this permanent.
+- **A model that cannot reason** may refuse the reasoning effort the harness sends. When it refuses with an error that mentions reasoning or thinking, the request is sent once more without it, and that model gets no effort for the rest of the session. The warning names the `models` entry in `config.yaml` that makes this permanent.
 - **Its context window** may not be what the server reports. Set it with `/window <tokens>`; see [Conversations and Memory](Conversations-and-Memory#how-long-conversations-are-condensed).
 
 ## Choosing a model
@@ -85,12 +85,12 @@ Effort asks a reasoning model how long to think before it answers. It applies to
 | `/effort [level\|auto]` in the TUI | This session only; it offers only the levels the current model accepts |
 | `tui.effort` in `settings.json` | The TUI's remembered level |
 | `effort` in `settings.json` | Both shells |
-| `default_effort` in `config.yaml` | Shipped as `high` |
+| `effort` in `config.yaml` | Shipped as `high` |
 
 The level is checked against the model that will receive it:
 
 - **Anthropic** models report the levels they accept (`low` up to `max`), so a new model needs no entry anywhere.
-- **OpenAI-compatible** models are looked up in `model_effort_levels` in `config.yaml`. A model listed with an empty list takes no effort parameter, so the level is dropped rather than refused. An unlisted model is assumed to take `default_effort_levels`, with a warning naming it.
+- **OpenAI-compatible** models are looked up in the harness's own table, with your entries under `models` in `config.yaml` on top (`/config models.<model>.effort_levels low medium high`). A model listed with an empty list takes no effort parameter, so the level is dropped rather than refused. An unlisted model is assumed to take every level, with a warning naming it.
 - **Google** levels become thinking budgets, from 2,048 tokens at `low` to dynamic at `max`.
 
 **Seeing the reasoning is a separate question.** Anthropic, and OpenAI-compatible providers that send it, stream the reasoning into the transcript. OpenAI's Chat Completions API returns none, and Google's thought summaries are not requested because they would be billed as extra output, so on those two the model still thinks and you see only the answer. `/thinking` and `tui.show_thinking` change the display, never the reasoning.
@@ -103,7 +103,7 @@ A reply that was all reasoning, with no text and no tool call, is asked again on
 
 **A request that brings back no reply is an error that says what came back**, never an empty turn: an answer that is not a stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content. Something in front of the model can answer that way to what a thread holds, so the error says so, and it is not retried.
 
-**A model that refuses the output ceiling is sent what fits, once.** Every call asks for up to `max_tokens` (32,000) of output. A model capped lower, or a server whose window must hold the prompt and the ceiling together, may refuse that; when its error names the ceiling, the call is sent again with what fits, and a cap the model states is kept for the session. A reply the ceiling cut names the figure it was sent.
+**A model that refuses the output ceiling is sent what fits, once.** Every call asks for up to `max_output_tokens` (32,000) of output. A model capped lower, or a server whose window must hold the prompt and the ceiling together, may refuse that; when its error names the ceiling, the call is sent again with what fits, and a cap the model states is kept for the session. A reply the ceiling cut names the figure it was sent.
 
 **A call waits up to `model_call_read_timeout_s` (600 seconds) for each byte.** That is per read, not per answer, so a long answer that keeps arriving is never cut off. Ten minutes is long because a thinking model on a busy server can be silent for minutes before its first word. Lower it in `config.yaml` if your provider is never that slow; it takes effect at the next launch. The lookups for a model's context window and effort levels wait 30 seconds.
 

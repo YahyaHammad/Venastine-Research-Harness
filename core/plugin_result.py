@@ -2,7 +2,7 @@
 core/plugin_result.py
 
 ROADMAP_v4 §166 (PN60). How much of a plugin tool's result reaches the
-model: `max_read_chars`, the bound an MCP tool's result has.
+model: `max_tool_output_chars`, the bound an MCP tool's result has.
 
 A LONGER ONE KEEPS ITS SHAPE (owner). A plugin returns a JSON object, and
 what the model needs next -- a total, the marker of the next page -- is
@@ -40,7 +40,7 @@ MAX_DEPTH = 12
 
 def bounded(result: dict, tool: str) -> dict:
     """`result`, or a shorter one that says what it left out."""
-    bound = int(config.MAX_READ_CHARS)
+    bound = int(config.MAX_TOOL_OUTPUT_CHARS)
     try:
         size = _size(result)
     except RecursionError:
@@ -59,11 +59,11 @@ def bounded(result: dict, tool: str) -> dict:
     if len(notes) > MAX_PLACES:
         places.append(f"and {len(notes) - MAX_PLACES} more places")
     kept[NOTE] = (f"This result had {size:,} characters and may have "
-                  f"{bound:,} (max_read_chars), so it was shortened: "
+                  f"{bound:,} (max_tool_output_chars), so it was shortened: "
                   f"{'; '.join(places)}. The rest is whole. Ask the tool for "
                   f"less, or for the next part, if it takes that.")
     logger.warning("Plugin tool %s returned %d characters; it was shortened "
-                   "(max_read_chars is %d) and the result says so in band.",
+                   "(max_tool_output_chars is %d) and the result says so in band.",
                    tool, size, bound)
     return kept
 

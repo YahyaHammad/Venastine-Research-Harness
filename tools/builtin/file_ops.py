@@ -51,7 +51,7 @@ SECURITY MODEL (ROADMAP §6, deviated per user decision):
   `write` and `edit`, and git also runs files the working tree holds: the
   folder `core.hooksPath` names, a `.husky` folder, and pre-commit's and
   lefthook's configuration (`security/git_hooks.py` says which). A write
-  or an edit to one asks whatever `tool_approvals` says, with a warning
+  or an edit to one asks whatever `tools` in config.yaml says, with a warning
   naming why, or is refused under `file_hook_write: refuse` (hardened); a
   handler reached unapproved with one refuses. `read` is unaffected.
 
@@ -291,7 +291,7 @@ def _file_approval_check(tool_name: str, params: dict) -> bool:
     if not _inside(paths[1]):
         return True
     # ROADMAP_v3 §143 (HK2). A write or an edit to a file git runs on this
-    # machine asks whatever `tool_approvals` says: inside the workspace is
+    # machine asks whatever `tools` in config.yaml says: inside the workspace is
     # not inside the sandbox for a file the next commit runs.
     if tool_name in _WRITING_TOOLS and _hook_of(paths) is not None:
         return True
@@ -499,7 +499,7 @@ def approval_view(tool_name: str, params) -> tuple[Optional[str], bool]:
       * a link out of the workspace: the warning, naming the real file;
       * a path written outside it: the resolved file, in a plain line, or
         in the warning's form under `file_outside_warning`;
-      * inside it (asked because `tool_approvals` says so): nothing.
+      * inside it (asked because `tools` in config.yaml says so): nothing.
 
     The notice is ASCII apart from the paths, and the paths are `_quoted`:
     the mark itself is each shell's to draw, because a CLI whose stdout

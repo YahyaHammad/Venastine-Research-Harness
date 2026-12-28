@@ -70,7 +70,7 @@ logger = logging.getLogger(__name__)
 # TWO keys for one body (the requested spelling and the answering one). 500
 # keys is therefore the most such a pass can reach, and this sits above it so
 # that the cap bounds a PROCESS -- which runs many passes and many runs --
-# without biting inside one. A `max_iterations` set above 255 can outgrow it.
+# without biting inside one. A `max_steps` set above 255 can outgrow it.
 # So can a pass that asks for several NEW documents in every reply; entries
 # last 300 s, and a research pass reads what it already fetched from its
 # run's copy (§106) and not from here.
@@ -970,7 +970,7 @@ def host_pace(url: str, headers: Optional[dict] = None
               ) -> Optional[tuple[str, float]]:
     """(turn name, gap in seconds) for a request to *url*, or None when it
     is not paced: no host, or an undocumented host with
-    `network_host_min_interval_s` at 0. *headers* say whether the request
+    `site_request_gap_s` at 0. *headers* say whether the request
     carries a key, which is a count of its own where the host documents one
     (OpenAlex)."""
     try:
@@ -1006,7 +1006,7 @@ def _host_turn(url: str, headers: Optional[dict] = None) -> None:
 def service_turn(service: str) -> None:
     """The turn of a tool whose library picks its own hosts -- `web_search`,
     whose `ddgs` client reaches several -- paced as one service at
-    `network_host_min_interval_s`."""
+    `site_request_gap_s`."""
     gap = float(config.NETWORK_HOST_MIN_INTERVAL_S)
     if gap > 0:
         _take(f"service-{service}", gap)

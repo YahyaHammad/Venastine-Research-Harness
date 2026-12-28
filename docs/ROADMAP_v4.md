@@ -64,7 +64,7 @@ is recorded as an owner decision in `DEVLOG.md`.
 - **§174. An arXiv paper is read from its HTML, with its licence and at arXiv's own pace** - **(DRAFT, short entry: no pull request yet)**
 - **§175. A Claude request asks for its repeated prefix to be cached** - **(DRAFT, short entry: #329)**
 - **§176. A tool call that failed twice, unchanged, is not run a third time** - **(DRAFT, short entry: #330)**
-- **§177. The settings in `config.yaml` are revised and brought together** - **(DRAFT, short entry: no pull request yet)**
+- **§177. Settings that say what they do, all of them in `/config`** - **(BUILT)** (the owner asked for the `config.yaml` keys to be revised, since some overlap, some control too much at once and some confuse; one word replaces each pair of switches, about twenty misleading names change, shipped facts about models and websites leave the file, every setting has a place in `config.yaml`, and every one can be found and changed in `/config` without knowing its name; old names carry over on update; CV1-CV24)
 - **§178. A guided installer sets the harness up and walks through updates** - **(DRAFT, short entry: no pull request yet)**
 
 ---
@@ -953,13 +953,238 @@ third time, with nobody asked and nothing run. Any call that succeeds clears the
 
 ---
 
-## §177. The settings in `config.yaml` are revised and brought together
+## §177. Settings that say what they do, all of them in `/config`
 
-**SHORT ENTRY. Being designed, with no branch and no pull request yet.**
+**The owner's request, designed 2026-12-27 and BUILT on 0.4.2 the day after.** The owner asked for "a revision and consolidation of config.yaml keys (some controls overlap, some arent granular enough, some are too confusing, etc)", to go with the guided installer (§178), which is built on top of this section. They took each choice below after seeing the options, and added one rule: every setting must be reachable in `/config` without knowing its name, "because the main reason /config exists is to avoid having to open config.yaml manually in a text editor".
 
-The owner's request (2026-12-27): some keys overlap, some do too much at once and some are hard to
-understand. The keys are gone through and consolidated, so that each one does one clear thing. It
-goes with §178, which asks about them.
+Designed against 0.3.81 (`8d98609`), so the counts of what was wrong are that version's.
+
+### What was wrong
+
+`config.yaml` holds 171 keys and 457 values in 1,580 lines.
+
+- **Overlap.** Each tool has two switches in two tables, `tool_permissions` (may it run) and `tool_approvals` (does it ask), which answer one question: off, ask or free. Host commands and WSL have the same pair, and three of the four host keys do nothing until the first is on. `model_name`, `default_effort` and `subagent_review` have other names in `settings.json`.
+- **Too coarse.** `allow_unisolated_host_commands` both passes on your environment and lifts the processor, memory and file limits. `sandbox_memory_mb` also limits the maths tools and PDF reading. `max_read_chars` also cuts shell output, MCP results and maths results.
+- **Confusing.** `compaction_trigger_tokens` looks like the size at which a chat is condensed and has no effect on it: only the same name in `settings.json` does. No key names the provider, so changing the model alone sends the new name to Anthropic. `sandbox_cpu_seconds` does nothing in the sandbox. `sandbox_timeout_seconds` covers host, WSL and SSH commands too. `subagent_review` reviews the finished run, not subagents. "Host" means a website in one key and this computer in all the others.
+- **Out of reach.** Eighteen lists and tables can be read in `/config` and not changed there. Another 19 settings that work today exist only in `settings.json`, the spend cap among them, and `/config` doesn't show those at all.
+- **Tables that stop updating.** The update merge treats a table as one value. Measured with the real merge: after one added website and one added model, a release's new website, a corrected score and a new model never arrived.
+- **Of no use.** `compaction_strategies` and `todo_statuses` list words that the code fixes anyway. The six `ssh_*` keys are retired (§149).
+
+### Decisions (CV1-CV24)
+
+**The shape of the file**
+
+| # | Decision |
+|---|---|
+| **CV1** | **`config.yaml` stays one flat list.** Each key gets three facts: a group, a level (everyday or advanced) and a one-line summary in plain words, in `config_catalog.py`. The 12 groups are Models, Spending and limits, Research, Sources and search, Protection, Tools, Shell and sandbox, Files and workspace, Conversations and memory, Agents, Connections, and Display. The file is ordered by group. A test fails for a key that lacks one of the three, so a new key can't arrive without them |
+| **CV2** | **About twenty misleading names change**, and names that are fine don't. The full list is in the key table below. A key that also exists in `settings.json` takes the name it has there |
+| **CV3** | **`config.py`'s constants keep their names.** Run records, `--compare-runs` and about 700 uses in code and tests read those, so an old run and a new one still compare. One table maps a key to its constant where the two differ |
+
+**One word instead of paired switches**
+
+| # | Decision |
+|---|---|
+| **CV4** | **`tools:` holds one word for each tool: `disabled`, `ask` or `allowed`.** 62 switches become 33 words. The shell tools whose prompts `shell_approval_mode` decides take only `disabled` or `allowed`. The words avoid on and off because a YAML 1.1 reader turns those into true and false |
+| **CV5** | **`host_commands`, `wsl_commands` and `ssh_commands` take the same words.** SSH takes only `disabled` or `ask`, because it always asks. `host_fallback` replaces `allow_insecure_sandbox_fallback` and still needs host commands on |
+| **CV6** | **`allow_unisolated_host_commands` splits** into `host_inherit_environment` and `host_no_limits`. `sandbox_memory_mb` splits into `shell_memory_mb` and `tool_compute_memory_mb`, and `max_read_chars` keeps file reads and gives the rest to `max_tool_output_chars` |
+
+**Shipped facts**
+
+| # | Decision |
+|---|---|
+| **CV7** | **Eleven tables of facts leave `config.yaml` for a data file shipped beside it.** They hold 195 of the 457 values. `config.yaml` keeps only what a person changed, one entry at a time, under `models:` and `sites:` |
+| **CV8** | **`models:` is keyed by model name**, with the fields `context_window`, `effort_levels`, `sampling_params`, `similarity` and `embed_prefixes`. Each field is matched to a model as its table is today (a normalized name, an exact name, or the longest piece of the name). A reserved entry, `default`, holds the values for a model that no entry matches, and Google's thinking budgets |
+| **CV9** | **`sites:` has three parts:** `domains` (a website to a class name, or to a score from 0 to 1), `classes` (a class to its score) and `venues` (a kind of publication to its credit). `source_scoring.domain_overrides` in `settings.json` still outranks `domains` |
+| **CV10** | **`null` removes a shipped entry.** An override that names a class a later release has dropped brings the class's score along |
+| **CV11** | **The two command lists stay whole in `config.yaml`.** A release that adds a command to one that you changed names the command and doesn't add it, because that would undo a trim |
+
+**One place for every setting**
+
+| # | Decision |
+|---|---|
+| **CV12** | **Every setting that works has a key in `config.yaml`, and `settings.json` only overrides it.** 19 keys are new there: `default_provider`, `max_token_budget`, `research_approval_mode`, eight for claim confidence, four for reading sources and four for the display. What a project's `settings.json` may set doesn't change, and neither does the list of names it refuses |
+| **CV13** | **The harness never rewrites `settings.json`.** Installs of different versions share the user's copy, and an older one refuses to start on a name that it doesn't know |
+| **CV14** | **Nothing is removed for being rarely used.** Only the two fixed word lists and the six retired keys go. Advanced settings are marked advanced, never hidden |
+
+**`/config`**
+
+| # | Decision |
+|---|---|
+| **CV15** | **Every setting can be found and changed in `/config` without knowing its name and without opening the file.** This is the rule that the rest serve. A test walks every key, finds it through the groups and through a search for its summary, and fails if it has no editor |
+| **CV16** | **`/config` on its own opens a list of settings.** The everyday ones come first under their groups. Below them a row reads "Show all 176 settings", counted live, and opens the same 12 groups in full. A search box at the top looks through names, old names, summaries and group names, across all settings whichever view is open, and marks an advanced match as advanced. `/config <key>` and `/config <key> <value>` work as they do now, with completion |
+| **CV17** | **Each row shows** the name, the summary, the value in the file, and marks for: changed from shipped, waiting for a restart, needs confirming, and overridden, with what overrides it |
+| **CV18** | **Six editors cover everything:** one plain value; a word for each tool; a list of command words (add, remove); an ordered list (add, remove, move), for `agent_cycle` and `ensemble_models`; a table with fixed entries, saved as one change, for `compaction_target_ratios`, `confidence_grounding_weights` and `confidence_tier_thresholds`; and an open table (add, change, remove one entry), for `models:` and `sites:` |
+| **CV19** | **Each has a typed form too:** `/config tools.read ask`, `/config network_allowed_commands add uv`, `/config agent_cycle plan build`, `/config models.my-model.context_window 262144`, `/config sites.domains.example.org university`. Website and model names contain dots, so the parts of a name are read by table: the first two for `sites`, and the first and last for `models` |
+| **CV20** | **A write changes one entry and keeps every comment.** `place` anchors the text after a list to its last item, so adding or removing at the end has to move that anchor. A list or table counts as waiting for a restart once its content differs, compared by content, since the file holds a list where the program holds a set |
+| **CV21** | **Settings that need confirming still do**, entry by entry, with the sentence for that key. The two command lists join them, because `/config` could not write those before and now can |
+
+**Carrying old names over**
+
+| # | Decision |
+|---|---|
+| **CV22** | **One table of moves** in a small module of its own, `config_moves.py`, used by the update merge, the config reader, `/config` and the installer. It imports only the standard library, since the merge runs at every launch (`config_update.py`'s rule 3) |
+| **CV23** | **The rules for a value that moves.** A rename moves it. A split gives both new keys the old value. A pair becomes the word for what the two did together. A value that had no effect is named and not switched on. If a security value can't be moved exactly, or an old and a new name are both present and disagree, the stricter one is used and named. No launch stops because of an old name. A moved key is not a new key, so `preset_fill` runs after the moves |
+| **CV24** | **The file from before is kept** in the install's `config-state` folder, and the launch says where. An old name in a file edited by hand is read as the new one and named at launch, and the file itself changes only when that setting is next written. The moves stay for every 0.x release |
+
+### How a value reaches its new name
+
+1. **On an npm or installer update,** `config_update` works out the person's changes against the release they were made in, moves them with the table, and applies them to the new file. For the eleven tables, only entries that differ from that release become overrides. Then `preset_fill` runs, then the report, which gets a `moved` line for each.
+2. **With no saved baseline** (a first adoption), changes are measured against the new shipped file, moved back to old names for the comparison.
+3. **A whole old file copied over the new one** lacks the keys added since, and today that stops the launch. When the version matches and the file holds old names, the merge runs again with that file as the person's. In a git checkout nothing is merged, as today: the reader takes the old names and reports a key that is missing.
+4. **At launch,** one line says how many settings moved and where the earlier file is, and names each value that wasn't carried exactly.
+
+### Checked
+
+Before building, with prototypes on the real `config.yaml` and the real merge code:
+
+- All 128 combinations of the host, WSL and SSH switches do the same after the move as before.
+- Every tool in every state does the same. A disabled tool that was also set to ask is named, since the new word can't remember that.
+- 3,000 random edits to the shipped tables read back exactly, and against a changed release only the edited entries stood.
+- Without the table of moves, the merge would treat 18 moved security settings as new and write the preset's value over the person's. With it, none.
+- Renaming a key with no carry-over puts it back at its shipped value, which can be the looser one. **So no rename may ship before CV22 to CV24.**
+
+And with the code itself (`tests/test_settings_moves.py`, `tests/test_settings_list.py`):
+
+- The new `config.yaml` publishes what 0.4.2's did: every constant and both tool tables are equal.
+- An edited 0.4.2 file comes through an update with each value under its new name, its comments and the new file's kept, and an old file put back by hand is moved the same way.
+- A walk opens every one of the 176 settings from the list, finds it by its group and by its summary, and gets an editor for it.
+
+### Settled while building
+
+- **The catalogue and the moves are two small modules of their own,** `config_catalog.py` and `config_moves.py`. The schema module was already the largest of the three, and the merge can't import it (CV22).
+- **Both names in one file, with different values:** a security setting takes the stricter one (CV23) and any other the one under its new name.
+- **`facts.yaml` keeps the eleven tables under their old names.** They are what the code reads, and nobody edits them.
+- **The three plugin settings of 0.4.x** (`plugins_enabled`, `plugin_marketplace`, `plugin_tool_isolation`) keep their names, in Tools.
+- **The six retired `ssh_*` keys left the file.** An update that finds one keeps the values beside its own record for the launch, which imports them as before (§149, ST9).
+- **`hardened` no longer has a word for `write` and `edit` asking.** They ship disabled in it as they did, and turning one on is now a choice between `ask` and `allowed`.
+
+### What the owner chose, and what was turned down
+
+- **A flat file with groups in the code,** over nested sections and over two files. Nesting changes all 171 addresses, and every open draft that adds a key would have to be redone. Two files make people learn which one a key is in.
+- **One word for tools and commands,** over doing it for the command switches only, which leaves the largest overlap.
+- **Facts in a shipped data file,** over merging the tables entry by entry in `config.yaml`. That also fixes the updates, and leaves the file as long as it was.
+- **Every setting in `config.yaml` with `settings.json` on top,** over only explaining the two better, and over dropping the user's `settings.json`, which older installs on the same computer still read.
+- **Keeping every advanced setting,** over turning about 40 into constants. Someone with an unusual setup would have to edit code, and several were the owner's own additions.
+- **Searching summaries as well as names.** `matching()` completes from the start of a name on purpose, because the panel completes what is typed. That stays for the panel. The search box is separate and completes nothing.
+
+### The key table
+
+Keys that aren't listed keep their name and meaning.
+
+| Group | Today | After |
+|---|---|---|
+| Models | (only in `settings.json`) | `default_provider` |
+| Models | `model_name` | `default_model` |
+| Models | `default_effort` | `effort` |
+| Models | `max_tokens` | `max_output_tokens` |
+| Models | `model_context_windows` | `models:` |
+| Models | `model_effort_levels` | `models:` |
+| Models | `models_rejecting_sampling_params` | `models:` |
+| Models | `default_effort_levels` | `models:` |
+| Models | `google_thinking_budgets` | `models:` |
+| Models | `similarity_calibration` | `models:` |
+| Models | `default_similarity_calibration` | `models:` |
+| Models | `embedder_prefixes` | `models:` |
+| Spending and limits | (only in `settings.json`) | `max_token_budget` |
+| Spending and limits | `max_iterations` | `max_steps` |
+| Research | `max_pipeline_retries` | `research_revision_rounds` |
+| Research | `subagent_review` | `research_review` |
+| Research | (only in `settings.json`) | `research_approval_mode` |
+| Research | `max_json_retries` | `research_format_retries` |
+| Research | `max_granted_tool_calls` | `research_max_granted_calls` |
+| Research | (only in `settings.json`) | `confidence_grounding_weight_factor` |
+| Research | (only in `settings.json`) | `confidence_critic_weight_factor` |
+| Research | (only in `settings.json`) | `confidence_assumption_flag_penalty` |
+| Research | (only in `settings.json`) | `confidence_non_factual_score_cap` |
+| Research | (only in `settings.json`) | `confidence_source_quality_floor` |
+| Research | (only in `settings.json`) | `confidence_authority_full_credit` |
+| Research | (only in `settings.json`) | `confidence_grounding_weights` |
+| Research | (only in `settings.json`) | `confidence_tier_thresholds` |
+| Protection | `attended_approval_timeout_s` | `approval_wait_s` |
+| Protection | `inert_commands` | `read_only_commands` |
+| Sources and search | `network_host_min_interval_s` | `site_request_gap_s` |
+| Sources and search | `scholar_venue_credit` | `sites:` |
+| Sources and search | `domain_authority_classes` | `sites:` |
+| Sources and search | `domain_authority_suffixes` | `sites:` |
+| Sources and search | (only in `settings.json`) | `source_window_chars` |
+| Sources and search | (only in `settings.json`) | `source_max_windows` |
+| Sources and search | (only in `settings.json`) | `source_claim_min_chars` |
+| Sources and search | (only in `settings.json`) | `source_top_k` |
+| Tools | `tool_permissions` | `tools` |
+| Tools | `tool_approvals` | `tools` |
+| Shell and sandbox | `allow_host_backend` | `host_commands` |
+| Shell and sandbox | `auto_approve_host_commands` | `host_commands` |
+| Shell and sandbox | `allow_insecure_sandbox_fallback` | `host_fallback` |
+| Shell and sandbox | `allow_unisolated_host_commands` | `host_inherit_environment`, `host_no_limits` |
+| Shell and sandbox | `allow_wsl_backend` | `wsl_commands` |
+| Shell and sandbox | `auto_approve_wsl_commands` | `wsl_commands` |
+| Shell and sandbox | `allow_ssh_backend` | `ssh_commands` |
+| Shell and sandbox | `sandbox_docker_image` | `sandbox_image` |
+| Shell and sandbox | `sandbox_timeout_seconds` | `shell_timeout_s` |
+| Shell and sandbox | `sandbox_memory_mb` | `shell_memory_mb`, `tool_compute_memory_mb` |
+| Shell and sandbox | `sandbox_cpu_seconds` | `host_cpu_s` |
+| Shell and sandbox | `sandbox_min_free_disk_mb` | `shell_min_free_disk_mb` |
+| Shell and sandbox | `sandbox_max_disk_growth_mb` | `shell_max_disk_growth_mb` |
+| Shell and sandbox | `sandbox_max_file_mb` | `shell_max_file_mb` |
+| Shell and sandbox | `ssh_host` | removed |
+| Shell and sandbox | `ssh_user` | removed |
+| Shell and sandbox | `ssh_port` | removed |
+| Shell and sandbox | `ssh_identity_file` | removed |
+| Shell and sandbox | `ssh_remote_workspace` | removed |
+| Shell and sandbox | `ssh_host_key` | removed |
+| Files and workspace | `max_read_chars` | `max_read_chars`, `max_tool_output_chars` |
+| Conversations and memory | `compaction_strategies` | removed |
+| Conversations and memory | `todo_statuses` | removed |
+| Connections | `teardown_budget_s` | `shutdown_wait_s` |
+| Display | (only in `settings.json`) | `theme` |
+| Display | (only in `settings.json`) | `animations` |
+| Display | (only in `settings.json`) | `show_thinking` |
+| Display | (only in `settings.json`) | `todo_position` |
+
+`compaction_trigger_tokens` keeps its name and starts to work: `auto`, the default, or a number of tokens. The everyday settings are:
+
+- **Models:** `default_provider`, `default_model`, `effort`, `max_output_tokens`, `critic_model`, `embedder_model`, `ensemble_mode`, `ensemble_models`
+- **Spending and limits:** `max_token_budget`, `max_steps`, `network_window_hours`, `network_limit_tools_mb`, `network_limit_provider_mb`, `network_limit_mcp_mb`
+- **Research:** `report_style`, `research_revision_rounds`, `research_review`, `research_unattended`, `research_approval_mode`, `persist_source_text`
+- **Sources and search:** `scholar_lookup`, `scholar_mailto`, `respect_robots_txt`
+- **Protection:** `preset`, `shell_approval_mode`, `allow_git_writes`, `redact_tool_outputs`
+- **Tools:** `tools`
+- **Shell and sandbox:** `host_commands`, `host_fallback`, `wsl_commands`, `ssh_commands`, `sandbox_image`, `shell_timeout_s`
+- **Files and workspace:** `workspace_dir`
+- **Conversations and memory:** `compaction_trigger_tokens`, `compaction_strength`, `max_injected_memories`
+- **Agents:** `agent_cycle`
+
+### What §177 deliberately does not change
+
+- **One file, one place, read once at start.** There is no user copy and no variable that points elsewhere, and a change still needs a relaunch.
+- **Shipped behavior.** Every default is what it was, `max_tool_output_chars` and the other halves of a split included.
+- **`shell_approval_mode`, the classifier's keys and the presets.** A preset covers the same settings under their new names.
+- **A project's `settings.json`.** The names it may set and the names it is refused stay.
+- **Plugin settings (§166).** They stay in `/plugin config`. `/config` shows one row that says so.
+- **The false-source study.** It runs its own checkout, pinned to 0.3.70.
+
+### To build, in order
+
+One pull request, after #287 has merged.
+
+1. Groups, levels and summaries in the schema, with their test.
+2. `config_moves.py`, with the merge, the reader and the report using it.
+3. The new names, words and splits, and the 19 new keys.
+4. The shipped data file, `models:` and `sites:`.
+5. The editors, the list and the search.
+6. What names the keys: the presets, `/doctor`, the hosted demo's lists, `/init --project-config`, README's tables, `CONFIG_ARCHITECTURE.md`, `AGENTS.md` and about 55 test files. `CONFIG_ARCHITECTURE.md` also says that `/config` can't write containers and gives an old count of authority keys.
+
+The open drafts that add a key need only its three facts.
+
+**Test at least:** each move, on a real file with comments, comparing what the harness does before and after; a list edited at its first, middle and last entry with every comment still there; CV15's walk; an update across the change from 0.3.70 and from the release just before; the merge stopped at each step and retried; a checkout; and `/config` in an 80-column terminal.
+
+### Gap register (§177)
+
+- **Going back to 0.3** drops the new names, security settings included, and lists what it dropped, because the older version can't be changed. The kept file is the way back. The release notes have to say so.
+- **The CLI has no `/config`.** §178 adds `--set` for a script. A person using only the CLI has that and the file.
+- **`theme`** can be set in three places: the key, `settings.json` and `/theme`. What `/theme` remembers still wins until the configured value changes, as today.
+- **Environment variables** still outrank five keys, and `/config` says so on the row.
+- **Not tried:** the search on real people, and the list on Windows or macOS.
 
 ---
 

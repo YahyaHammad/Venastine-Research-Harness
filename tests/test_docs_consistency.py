@@ -3556,24 +3556,24 @@ DOCUMENTED_CEILINGS = [
      "killable subprocesses under a {}-second wall clock"),
     ("README.md", "tool_compute_timeout_s",
      "| `tool_compute_timeout_s` | {} |"),
-    ("README.md", "sandbox_timeout_seconds",
+    ("README.md", "shell_timeout_s",
      "200 processes, {} seconds, no network"),
-    ("README.md", "sandbox_timeout_seconds",
+    ("README.md", "shell_timeout_s",
      "the container runs under a {}-second wall clock"),
-    ("README.md", "sandbox_timeout_seconds",
+    ("README.md", "shell_timeout_s",
      "`docker.io/library/python:3.13-slim`; {} s,"),
-    ("README.md", "sandbox_memory_mb", "wall clock, {} MB of memory"),
-    ("README.md", "sandbox_memory_mb", "s, {} MB, 1 CPU core"),
+    ("README.md", "shell_memory_mb", "wall clock, {} MB of memory"),
+    ("README.md", "shell_memory_mb", "s, {} MB, 1 CPU core"),
     ("README.md", "sandbox_max_pids", "{} processes, 120 seconds"),
-    ("README.md", "sandbox_cpu_seconds",
-     "`sandbox_cpu_seconds` ({} CPU-s) is a budget"),
+    ("README.md", "host_cpu_s",
+     "`host_cpu_s` ({} CPU-s) is a budget"),
     # S02-08 (batch 142). The prose three pages up states this
     # number too, and nothing matched it: `grep -c "30 CPU-seconds"` -> 1
     # and `grep -c "30 CPU-s,"` -> 1, two separate claims with one gate.
     # Changing the value in config.yaml turned the table row red and
     # left the sentence saying 30 for ever, which is the failure this
     # gate's own docstring names.
-    ("README.md", "sandbox_cpu_seconds",
+    ("README.md", "host_cpu_s",
      "{} CPU-seconds and the same memory ceiling"),
     ("README.md", "max_read_chars", "truncated at {:,} characters"),
     ("README.md", "default_context_window", "| {}k fallback |"),
@@ -4977,7 +4977,7 @@ def test_the_readme_has_the_ssh_section_its_settings_row_points_at():
     text = _doc("README.md")
     assert "\n### SSH targets\n" in text
     row = next(line for line in text.splitlines()
-               if line.startswith("| `allow_ssh_backend`"))
+               if line.startswith("| `ssh_commands`"))
     assert "(#ssh-targets)" in row
     section = text.split("\n### SSH targets\n", 1)[1].split("\n### ", 1)[0]
     for needed in ("`/ssh`", "--ssh add", "Import from ~/.ssh/config",
@@ -4998,13 +4998,12 @@ def test_the_credentials_table_names_the_third_store():
 
 
 def test_config_architecture_documents_targets_not_retired_keys():
-    """ST44: one retired entry and a section for the targets file."""
+    """ST44: a section for the targets file, and no entry for the six keys,
+    which have left the file (ROADMAP_v4 §177)."""
     text = _doc("CONFIG_ARCHITECTURE.md")
     assert "### SSH targets (`ssh_targets.json`)" in text
     headings = [line for line in text.splitlines() if line.startswith("### ")]
-    retired = [line for line in headings if "`ssh_host`" in line]
-    assert len(retired) == 1 and retired[0].endswith("-- retired")
-    for key in ("ssh_identity_file", "ssh_remote_workspace", "ssh_host_key"):
+    for key in ("ssh_host", "ssh_identity_file", "ssh_remote_workspace", "ssh_host_key"):
         assert f"### `{key}`" not in headings
 
 

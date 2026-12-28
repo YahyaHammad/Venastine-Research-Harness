@@ -1707,7 +1707,7 @@ class TestAnMcpResultIsBounded:
     """TECHNICAL_DEBT 48. 10 MB of text, of structured content or of an
     error message used to go through `_normalize` whole, into the thread
     and the model's context. The whole result is bounded at
-    `max_read_chars` now: text is cut with a note, a structured payload is
+    `max_tool_output_chars` now: text is cut with a note, a structured payload is
     kept whole or dropped with one, and a word the cut splits goes too.
 
     Most tests here shrink the bound to 1,000 so the shapes are small;
@@ -1721,7 +1721,7 @@ class TestAnMcpResultIsBounded:
     def _bound(self, request, monkeypatch):
         import config
         if "shipped" not in request.node.name:
-            monkeypatch.setattr(config, "MAX_READ_CHARS", self.BOUND)
+            monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", self.BOUND)
 
     _result = staticmethod(TestTheNonTextPlaceholderIsAppended._result)
 
@@ -1738,7 +1738,7 @@ class TestAnMcpResultIsBounded:
         shown = self._server_text(out["content"])
         assert 0 < len(shown) <= self.BOUND
         assert "the server sent 5,000 characters of text" in out["content"]
-        assert f"max_read_chars ({self.BOUND:,})" in out["content"]
+        assert f"max_tool_output_chars ({self.BOUND:,})" in out["content"]
         messages = [r.getMessage() for r in caplog.records]
         assert len(messages) == 1 and "mcp__srv__verbose" in messages[0]
 
@@ -1806,9 +1806,9 @@ class TestAnMcpResultIsBounded:
     def test_ten_megabytes_comes_back_inside_the_shipped_bound(self):
         """The measurement this entry was filed from, at the shipped
         value: a 10 MB text block and a 10 MB structured payload each
-        come back inside `max_read_chars`."""
+        come back inside `max_tool_output_chars`."""
         import config
-        bound = config.MAX_READ_CHARS
+        bound = config.MAX_TOOL_OUTPUT_CHARS
         big = "word " * (2 * 1024 * 1024)
 
         text_only = _normalize(self._result([("text", big)]))

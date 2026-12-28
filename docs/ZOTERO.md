@@ -53,7 +53,7 @@ This is ROADMAP_v3 §113's WT4.
 | `zotero-fulltext==0.6.2` | The version that was read and tested. It is a small project, so a new version is worth reading before you move to it |
 | `--exclude-newer` | Holds the packages the server depends on to those published by that date. Move both on purpose, together, and run step 3 with the new ones |
 | `--offline` | Runs what step 3 fetched and asks nobody. Without it `uvx` checks the package index (PyPI) again at most launches, and the server does not start when that cannot be reached |
-| `ZOTERO_MAX_FULLTEXT_CHARS` | **Do not leave this out.** The server's own page is 60,000 characters, and the harness cuts one MCP result at `max_read_chars` (50,000). The cut page still says to go on from the end of the whole one, so the paragraphs in between are never read. If you lower `max_read_chars`, set this to 14,000 less than it: what surrounds the paragraphs takes room too |
+| `ZOTERO_MAX_FULLTEXT_CHARS` | **Do not leave this out.** The server's own page is 60,000 characters, and the harness cuts one MCP result at `max_tool_output_chars` (50,000). The cut page still says to go on from the end of the whole one, so the paragraphs in between are never read. If you lower `max_tool_output_chars`, set this to 14,000 less than it: what surrounds the paragraphs takes room too |
 | `ZOTERO_STARTUP_SYNC` | Off, the server answers at once and reads your library's list on the first call, which has three minutes. On, it reads the list before it answers, and a large library can miss the 20 seconds |
 
 No API key belongs here. Zotero's local API needs none to read, and

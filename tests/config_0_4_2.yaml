@@ -1,0 +1,506 @@
+# The settings Venastine 0.4.2 shipped, values only: the last release before
+# ROADMAP_v4 §177 renamed them. tests/test_settings_moves.py carries this file
+# through an update. Not read by the harness. `hf_oauth_client_id` is empty,
+# since a secret scanner takes the public id it held for a key.
+model_name: claude-sonnet-5
+max_tokens: 32000
+max_iterations: 250
+model_call_max_retries: 2
+model_call_retry_base_delay_s: 3.0
+model_call_read_timeout_s: 600
+subagent_max_depth: 2
+subagent_max_parallel: 3
+agent_cycle:
+  - plan
+  - build
+max_pipeline_retries: 2
+max_json_retries: 2
+research_claims_per_call: 20
+plan_wider_queries: false
+read_whole_sources: false
+read_pages_together: false
+recheck_conclusions: false
+ensemble_mode: false
+ensemble_models: null
+models_rejecting_sampling_params:
+  - claude-fable-5
+  - claude-fable-5-1
+  - claude-haiku-5-5
+  - claude-mythos-5
+  - claude-mythos-5-1
+  - claude-opus-4-7
+  - claude-opus-4-8
+  - claude-opus-5
+  - claude-opus-5-5
+  - claude-sonnet-5
+  - claude-sonnet-5-5
+  - gemini-3.5-flash-lite
+  - gemini-3.6-flash
+critic_model: null
+embedder_model: null
+similarity_calibration:
+  text-embedding-3:
+    floor: 0.1
+    ceiling: 0.65
+  text-embedding-ada:
+    floor: 0.7
+    ceiling: 0.92
+  e5-:
+    floor: 0.7
+    ceiling: 0.92
+  multilingual-e5:
+    floor: 0.7
+    ceiling: 0.92
+  bge-:
+    floor: 0.55
+    ceiling: 0.85
+  gte-:
+    floor: 0.55
+    ceiling: 0.88
+  nomic-embed:
+    floor: 0.4
+    ceiling: 0.8
+  embed-english:
+    floor: 0.25
+    ceiling: 0.8
+  voyage:
+    floor: 0.35
+    ceiling: 0.85
+  gemini-embedding:
+    floor: 0.35
+    ceiling: 0.85
+default_similarity_calibration:
+  floor: 0.25
+  ceiling: 0.85
+embedder_prefixes:
+  e5-:
+    query: 'query: '
+    passage: 'passage: '
+  multilingual-e5:
+    query: 'query: '
+    passage: 'passage: '
+  bge-:
+    query: 'Represent this sentence for searching relevant passages: '
+    passage: ''
+  gte-:
+    query: ''
+    passage: ''
+  nomic-embed:
+    query: 'search_query: '
+    passage: 'search_document: '
+  gemini-embedding:
+    query_task_type: RETRIEVAL_QUERY
+    passage_task_type: RETRIEVAL_DOCUMENT
+  text-embedding-004:
+    query_task_type: RETRIEVAL_QUERY
+    passage_task_type: RETRIEVAL_DOCUMENT
+domain_authority_classes:
+  restricted_registry: 0.9
+  intergovernmental: 0.9
+  standards_body: 0.88
+  peer_reviewed_publisher: 0.85
+  established_news: 0.65
+  preprint_server: 0.6
+  reference_tertiary: 0.55
+  generic_org: 0.55
+  generic_commercial: 0.45
+  blog_platform: 0.3
+  forum_qa: 0.25
+  social_media: 0.15
+  content_farm: 0.1
+default_domain_authority: 0.45
+domain_authority_suffixes:
+  gov: restricted_registry
+  mil: restricted_registry
+  int: restricted_registry
+  edu: restricted_registry
+  who.int: intergovernmental
+  un.org: intergovernmental
+  europa.eu: intergovernmental
+  oecd.org: intergovernmental
+  imf.org: intergovernmental
+  worldbank.org: intergovernmental
+  iaea.org: intergovernmental
+  ietf.org: standards_body
+  rfc-editor.org: standards_body
+  w3.org: standards_body
+  iso.org: standards_body
+  iec.ch: standards_body
+  ieee.org: standards_body
+  unicode.org: standards_body
+  ecma-international.org: standards_body
+  nature.com: peer_reviewed_publisher
+  science.org: peer_reviewed_publisher
+  sciencemag.org: peer_reviewed_publisher
+  nejm.org: peer_reviewed_publisher
+  thelancet.com: peer_reviewed_publisher
+  bmj.com: peer_reviewed_publisher
+  cell.com: peer_reviewed_publisher
+  pnas.org: peer_reviewed_publisher
+  sciencedirect.com: peer_reviewed_publisher
+  springer.com: peer_reviewed_publisher
+  link.springer.com: peer_reviewed_publisher
+  onlinelibrary.wiley.com: peer_reviewed_publisher
+  wiley.com: peer_reviewed_publisher
+  tandfonline.com: peer_reviewed_publisher
+  sagepub.com: peer_reviewed_publisher
+  acm.org: peer_reviewed_publisher
+  aps.org: peer_reviewed_publisher
+  acs.org: peer_reviewed_publisher
+  plos.org: peer_reviewed_publisher
+  frontiersin.org: peer_reviewed_publisher
+  mdpi.com: peer_reviewed_publisher
+  jstor.org: peer_reviewed_publisher
+  pubmed.ncbi.nlm.nih.gov: peer_reviewed_publisher
+  arxiv.org: preprint_server
+  biorxiv.org: preprint_server
+  medrxiv.org: preprint_server
+  chemrxiv.org: preprint_server
+  ssrn.com: preprint_server
+  papers.ssrn.com: preprint_server
+  osf.io: preprint_server
+  researchsquare.com: preprint_server
+  semanticscholar.org: preprint_server
+  reuters.com: established_news
+  apnews.com: established_news
+  bbc.com: established_news
+  bbc.co.uk: established_news
+  ft.com: established_news
+  economist.com: established_news
+  nytimes.com: established_news
+  washingtonpost.com: established_news
+  wsj.com: established_news
+  theguardian.com: established_news
+  npr.org: established_news
+  pbs.org: established_news
+  bloomberg.com: established_news
+  nikkei.com: established_news
+  afp.com: established_news
+  dw.com: established_news
+  wikipedia.org: reference_tertiary
+  wikimedia.org: reference_tertiary
+  wiktionary.org: reference_tertiary
+  britannica.com: reference_tertiary
+  org: generic_org
+  medium.com: blog_platform
+  substack.com: blog_platform
+  wordpress.com: blog_platform
+  blogspot.com: blog_platform
+  blogger.com: blog_platform
+  tumblr.com: blog_platform
+  wixsite.com: blog_platform
+  ghost.io: blog_platform
+  reddit.com: forum_qa
+  quora.com: forum_qa
+  stackexchange.com: forum_qa
+  stackoverflow.com: forum_qa
+  news.ycombinator.com: forum_qa
+  4chan.org: content_farm
+  x.com: social_media
+  twitter.com: social_media
+  facebook.com: social_media
+  instagram.com: social_media
+  tiktok.com: social_media
+  threads.net: social_media
+  linkedin.com: social_media
+  mastodon.social: social_media
+  bsky.app: social_media
+  youtube.com: social_media
+  vk.com: social_media
+  weibo.com: social_media
+  t.me: social_media
+  pinterest.com: content_farm
+  answers.com: content_farm
+  ehow.com: content_farm
+  scribd.com: content_farm
+  coursehero.com: content_farm
+  chegg.com: content_farm
+authority_adjustment_cap: 0.15
+persist_source_text: true
+report_style: synthesis
+synthesis_outline: false
+scholar_lookup: false
+scholar_api_url: https://api.openalex.org
+scholar_timeout_s: 8.0
+scholar_max_retries: 2
+scholar_retry_base_delay_s: 1.0
+scholar_cache_ttl_s: 900
+scholar_mailto: ''
+scholar_venue_weight: 0.4
+scholar_citation_weight: 0.4
+scholar_author_weight: 0.2
+scholar_venue_credit:
+  journal: 1.0
+  conference: 1.0
+  book series: 0.85
+  repository: 0.55
+  unknown: 0.6
+scholar_h_saturation: 60
+scholar_min_cohort_size: 200
+scholar_min_citation_age_days: 60
+scholar_retracted_authority: 0.05
+lineage_max_seeds: 10
+lineage_citers_per_seed: 20
+lineage_field_works: 15
+lineage_field_min_citers: 3
+lineage_group_min_share: 0.02
+lineage_group_min_works: 5
+lineage_nearby_groups: 12
+completeness_lineage: false
+default_effort: high
+model_effort_levels:
+  gpt-4o: []
+  gpt-4o-mini: []
+  gpt-4.1: []
+  gpt-4.1-mini: []
+  gpt-4.1-nano: []
+  gpt-3.5-turbo: []
+default_effort_levels:
+  - low
+  - medium
+  - high
+  - xhigh
+  - max
+  - ultra
+google_thinking_budgets:
+  low: 2048
+  medium: 8192
+  high: 16384
+  xhigh: 24576
+  ultra: 32768
+  max: -1
+db_path: app.db
+workspace_dir: .
+workspace_is_project: false
+file_link_escape: ask
+file_outside_warning: false
+file_hook_write: ask
+max_file_size_bytes: 25000000
+max_read_lines: 500
+max_read_chars: 50000
+max_image_bytes: 3932160
+initializer_agent: initializer
+init_read_chars: 20000
+init_max_steps: 12
+init_max_hub_chars: 1000000
+init_diff_shown_lines: 2000
+teardown_budget_s: 10.0
+mcp_max_event_bytes: 16777216
+plugins_enabled: true
+plugin_marketplace: YahyaHammad/Venastine-Research-Harness
+plugin_tool_isolation: container
+network_window_hours: 24
+network_limit_tools_mb: 0
+network_limit_provider_mb: 0
+network_limit_mcp_mb: 0
+fetch_max_html_mb: 2
+fetch_max_pdf_mb: 32
+respect_robots_txt: true
+network_host_min_interval_s: 1.0
+preset: default
+shell_binary: ''
+allow_host_backend: false
+allow_insecure_sandbox_fallback: false
+auto_approve_host_commands: false
+allow_unisolated_host_commands: false
+auto_approve_wsl_commands: false
+allow_wsl_backend: false
+wsl_distro: ''
+allow_ssh_backend: false
+allow_git_writes: false
+ssh_host: ''
+ssh_user: ''
+ssh_port: 22
+ssh_identity_file: ''
+ssh_remote_workspace: ''
+ssh_host_key: ''
+ssh_binary: ''
+shell_approval_mode: tiered
+shell_classifier_style: systemone
+shell_classifier_url: ''
+shell_classifier_model: ''
+shell_classifier_credential: ''
+shell_classifier_timeout_s: 10
+shell_classifier_on_fail: ask
+shell_classifier_min_containedness: 0.75
+shell_classifier_max_risk: 0.25
+shell_classifier_max_modification: 0.5
+shell_classifier_max_network: 0.5
+sandbox_docker_image: docker.io/library/python:3.13-slim
+sandbox_timeout_seconds: 120
+sandbox_memory_mb: 2048
+sandbox_cpu_seconds: 30
+sandbox_max_pids: 200
+sandbox_no_new_privileges: true
+sandbox_drop_capabilities: false
+sandbox_run_as_user: false
+sandbox_read_only_root: false
+sandbox_drop_mknod_setfcap: true
+sandbox_pass_proxy: false
+sandbox_min_free_disk_mb: 1024
+sandbox_max_disk_growth_mb: 0
+sandbox_max_file_mb: 0
+shell_session_timeout_cap_s: 3600
+shell_session_idle_timeout_s: 600
+shell_session_max_live: 4
+shell_session_max_consecutive_wakes: 10
+shell_session_output_head_chars: 10000
+shell_session_output_tail_chars: 190000
+redact_tool_outputs: true
+tool_compute_timeout_s: 20
+network_allowed_commands:
+  - pip
+  - pip3
+  - curl
+  - wget
+  - git
+  - npm
+  - yarn
+  - pnpm
+  - apt
+  - apt-get
+  - yum
+  - dnf
+  - brew
+  - cargo
+inert_commands:
+  - ls
+  - cat
+  - pwd
+  - echo
+  - grep
+  - wc
+  - head
+  - tail
+  - date
+  - whoami
+  - uname
+  - which
+  - where
+  - type
+  - file
+  - stat
+  - du
+  - df
+  - tree
+  - diff
+  - md5sum
+  - sha256sum
+max_granted_tool_calls: 150
+attended_approval_timeout_s: 600
+wanted_sources_wait_s: 0
+wanted_sources_retry_parallel: 4
+research_unattended: false
+subagent_review: false
+max_review_findings: 25
+max_review_refinements: 3
+compaction_trigger_fraction: 0.9
+compaction_min_headroom_tokens: 16000
+compaction_max_headroom_fraction: 0.25
+compaction_trigger_tokens: 40000
+compaction_warning_margin_tokens: 8000
+compaction_keep_recent_tokens: 4000
+compaction_keep_recent_turns: 3
+pin_max_trigger_fraction: 0.5
+compaction_strength: 3
+compaction_max_retries: 2
+compaction_target_ratios:
+  1: 0.4
+  2: 0.25
+  3: 0.15
+  4: 0.1
+  5: 0.05
+compaction_ratio_tolerance: 0.5
+compaction_strategy: chain
+compaction_strategies:
+  - rederive
+  - chain
+max_injected_memories: 50
+max_catalog_text_chars: 300
+compactor_agent: compactor
+summary_target_chars: 2000
+max_injected_refs: 3
+todo_statuses:
+  - pending
+  - in_progress
+  - completed
+max_todo_items: 50
+compaction_pipeline_backstop_tokens: 20000
+model_context_windows:
+  claude-opus-5: 1000000
+  claude-sonnet-5: 1000000
+  claude-fable-5: 1000000
+  claude-opus-4-8: 1000000
+  claude-opus-4-7: 1000000
+  claude-opus-4-6: 1000000
+  claude-sonnet-4-6: 1000000
+  claude-haiku-4-5: 200000
+  gpt-5.1: 400000
+  gemini-2.5-pro: 1000000
+  qwen3.8-max-preview: 983616
+default_context_window: 256000
+hf_oauth_client_id: ''
+tool_permissions:
+  web_search: true
+  fetch_url: true
+  get_time: true
+  arxiv_search: true
+  citations: true
+  symbolic_math: true
+  linear_algebra: true
+  probability_stats: true
+  discrete_math: true
+  logic: true
+  geometry: true
+  read: false
+  view_image: false
+  write: false
+  edit: false
+  shell: false
+  shell_background: false
+  shell_monitor: false
+  shell_interactive: false
+  shell_input: false
+  shell_sessions: true
+  shell_output: true
+  shell_kill: true
+  load_skill: true
+  spawn_subagent: true
+  pin: true
+  unpin: true
+  remember: true
+  read_project_doc: true
+  write_project_doc: true
+  ask_user: true
+  todo_write: true
+  read_source: true
+tool_approvals:
+  web_search: false
+  fetch_url: false
+  get_time: false
+  arxiv_search: false
+  citations: false
+  symbolic_math: false
+  linear_algebra: false
+  probability_stats: false
+  discrete_math: false
+  logic: false
+  geometry: false
+  read: false
+  view_image: false
+  write: false
+  edit: false
+  shell_input: false
+  shell_sessions: false
+  shell_output: false
+  shell_kill: false
+  load_skill: false
+  spawn_subagent: true
+  pin: false
+  unpin: false
+  remember: true
+  read_project_doc: false
+  write_project_doc: true
+  ask_user: false
+  todo_write: false
+  read_source: false
