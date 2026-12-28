@@ -473,13 +473,13 @@ def _rewritten_names(expr_str: str, code: str, local_dict: dict) -> set:
     `determinant([[mass,0],[0,mass]])` then answers `a**2*m**2*s**4` as a
     successful result naming a quantity nobody asked about (batch 131).
 
-    Decided by comparing what was written against what came back rather than
-    by reimplementing SymPy's `_token_splittable`: whatever that predicate
-    does with a given spelling, a name is reported here exactly when it is
-    not among the result's free symbols. Three exclusions, each for its own
-    reason:
+    Decided by comparing what was written against `code`, the source SymPy
+    wrote for it, rather than by reimplementing SymPy's `_token_splittable`:
+    whatever that predicate does with a given spelling, a name is reported
+    here exactly when `code` makes no Symbol of it. Three exclusions, each
+    for its own reason:
 
-      * a ONE-character name cannot be split, so it is never interesting;
+      * a ONE-character name cannot be split, so it is not looked up;
       * a name in `_ALLOWED_NAMES` is a SymPy binding the caller may well
         have meant -- `E` is Euler's number and `sin` is a function, and
         deciding that those were mistakes is not this function's business
