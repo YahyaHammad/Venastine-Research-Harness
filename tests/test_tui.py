@@ -3897,7 +3897,8 @@ def _setup_owner(route=""):
         custom=nothing,
         offers=lambda: [(f"p{index}", f"Provider {index}", "Paste a key")
                         for index in range(20)],
-        edit=nothing, work=nothing, finish=nothing, confirm=nothing,
+        connected=lambda: ["DEEPSEEK", "OPENAI"], edit=nothing, work=nothing,
+        finish=nothing, confirm=nothing,
         reset=nothing, say=nothing), provider="OPENAI")
     owner.route = route
     for name, value in (("max_steps", 77), ("max_output_tokens", 9000),

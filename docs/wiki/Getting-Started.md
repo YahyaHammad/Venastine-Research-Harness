@@ -31,7 +31,7 @@ The first `venastine --tui` opens a guided setup, once:
 - **Quick setup** asks for a provider, a sign-in or a key, and a model.
 - **Full setup** asks for the same, checks for Docker or Podman, and then walks through the settings by group. Skip what you like, or press **Skip the rest**. Quick setup's last screen leads into it.
 
-Nothing is written to `config.yaml` until the last screen, which lists every change. A key is saved when you give it. Esc on any screen closes the setup and leaves you in the app. `/setup` or `venastine --setup` opens it again, and [Configuration](Configuration#the-setup-after-an-update) says when an update does.
+Nothing is written to `config.yaml` until the last screen, which lists every change. A key is saved when you give it. Esc on any screen closes the setup and leaves you in the app. The line-based CLI has no screens for it, so it only says how to open it. `/setup` or `venastine --setup` opens it at any time, and [Configuration](Configuration#the-setup-after-an-update) says when an update does.
 
 ## Connect a model
 

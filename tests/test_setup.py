@@ -21,8 +21,13 @@ import config_update
 import credentials
 from core import setup
 from tests.conftest import settle
+from tests.test_cli import (  # noqa: F401 -- fixtures, used by name below
+    startup,
+    tui_launch,
+)
 from tests.test_config_update import _read, _set_scalar, _write
-from tui.app import VenastineApp, _cmd_setup
+from tui import preferences
+from tui.app import VenastineApp, _cmd_model, _cmd_setup
 from tui.screens import ConfirmScreen, SecretScreen
 from tui.settings_screens import SettingEditor
 from tui.setup_screens import (
@@ -879,6 +884,205 @@ class TestSet:
             main.main(["--set", "max_steps=9", "--thread",
                        "6b1f1f0e-0000-4000-8000-000000000000"])
         assert caught.value.code == 2
+
+
+class TestAPlainLaunchFirst:
+    """A launch without `--tui` has no screen for the setup. It says so, and
+    it doesn't count as having been through one."""
+
+    @pytest.fixture
+    def launched(self, box, tui_launch, monkeypatch):  # noqa: F811
+        """`main.main`, with what the TUI was asked to open on."""
+        import main
+
+        monkeypatch.setattr(credentials, "LLM_PROVIDERS_FILE",
+                            str(box.providers))
+        monkeypatch.setattr(main, "_has_terminal", lambda: True)
+
+        def launch(*argv):
+            tui_launch.clear()
+            main.main(list(argv))
+            return tui_launch[0].get("setup") if tui_launch else "plain"
+
+        return launch
+
+    @pytest.mark.parametrize("argv", [
+        [], ["--mode", "research", "q"], ["--trust-project"],
+        ["--set", "max_steps=9"], ["--memories"], ["--doctor"],
+        ["--thread", "6b1f1f0e-0000-4000-8000-000000000000"]],
+        ids=lambda argv: argv[0] if argv else "chat")
+    def test_the_next_tui_launch_still_offers_it(self, launched, argv):
+        assert launched(*argv) == "plain"
+        assert setup.steps_done() == set()
+        assert launched("--tui") == setup.FIRST
+
+    def test_ten_of_them_still_do_not_count(self, launched):
+        for _ in range(10):
+            launched()
+        assert launched("--tui") == setup.FIRST
+
+    def test_nor_does_an_update_that_came_on_one(self, box, launched):
+        """The launch that merges an update writes the version it saw. That
+        is a record of the merge, and the setup reads another."""
+        launched()
+        _update(box, max_steps=100)
+        launched()
+        assert launched("--tui") == setup.FIRST
+
+    def test_the_menu_after_an_update_waits_for_a_tui_launch(
+            self, box, launched):
+        _connected(box)
+        _update(box, max_steps=100)
+        launched()
+        box.run()
+        launched()
+        assert launched("--tui") == setup.UPDATE
+
+    @pytest.mark.parametrize("argv", [[], ["--mode", "research", "q"]])
+    def test_it_says_in_one_line_how_to_open_it(
+            self, launched, capsys, argv):
+        launched(*argv)
+        lines = [line for line in capsys.readouterr().out.splitlines()
+                 if "guided setup" in line]
+        assert len(lines) == 1
+        assert lines[0].startswith("[warning] ")
+        assert "venastine --setup" in lines[0]
+
+    def test_it_says_nothing_with_a_provider(self, box, launched, capsys):
+        _connected(box)
+        launched()
+        assert "guided setup" not in capsys.readouterr().out
+
+    def test_nor_beside_a_command_that_is_no_session(self, launched, capsys):
+        launched("--memories")
+        launched("--summary", "--thread",
+                 "6b1f1f0e-0000-4000-8000-000000000000")
+        launched("--tui")
+        assert "guided setup" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize("name, value", [
+        ("security.hosted.is_shared", True),
+        ("credentials.store_problem", "locked")])
+    def test_nor_where_it_would_be_no_help(self, box, monkeypatch, name,
+                                           value):
+        assert setup.plain_launch_line()
+        monkeypatch.setattr(name, lambda: value)
+        assert setup.plain_launch_line() == ""
+
+    def test_a_failure_to_tell_is_silence(self, box, monkeypatch):
+        def broken():
+            raise RuntimeError("no")
+
+        monkeypatch.setattr(setup, "provider_is_set_up", broken)
+        assert setup.plain_launch_line() == ""
+
+
+@pytest.mark.asyncio
+class TestTheModelIsWhicheverWasChosenLast:
+    """The setup and `/model` write one remembered field."""
+
+    #: What a launch resolves with no flag and no settings.json: the pair in
+    #: config.yaml, which the remembered one outranks in the TUI.
+    def _next_launch(self):
+        app = VenastineApp(config_edit.file_value("default_provider"),
+                           config_edit.file_value("default_model"), {})
+        return app.provider_name, app.model
+
+    def _two(self, box):
+        entry = {"API_URL": "https://api.example/v1", "API_KEY": "k",
+                 "is_v1_compatible": True}
+        box.providers.write_text(json.dumps(
+            {"OPENAI": entry, "DEEPSEEK": entry, "ANTHROPIC": entry}),
+            encoding="utf-8")
+
+    async def _by_model(self, *pair):
+        app = VenastineApp("OPENAI", "model-a", {})
+        async with app.run_test(size=(80, 24)) as pilot:
+            _cmd_model(app, " ".join(pair))
+            await pilot.pause()
+
+    async def _by_setup(self, name, app=None, provider="keep"):
+        """Quick setup, with a provider that is connected already."""
+        app = app or VenastineApp("OPENAI", "model-a", {})
+        setup.record("note")
+        async with app.run_test(size=(80, 24)) as pilot:
+            _cmd_setup(app, "")
+            await _on(pilot, app, WelcomeScreen)
+            await _pick(pilot, app, QUICK_ROUTE)
+            await _on(pilot, app, ConnectScreen)
+            await _pick(pilot, app, provider)
+            screen = await _on(pilot, app, ModelScreen)
+            assert await settle(pilot, lambda: screen._models)
+            screen.query_one("#setup-model").value = name
+            await _press(pilot, app, "next")
+            await _on(pilot, app, FinishScreen)
+            await _press(pilot, app, "next")
+            assert await settle(pilot, lambda: app.setup is None)
+        return app
+
+    async def test_setup_then_model(self, box, restarted):
+        self._two(box)
+        await self._by_setup("model-b")
+        assert self._next_launch() == ("OPENAI", "model-b")
+        await self._by_model("DEEPSEEK", "deep")
+        assert self._next_launch() == ("DEEPSEEK", "deep")
+        # The line-based CLI reads no remembered pair: the setup's is there.
+        assert config_edit.file_value("default_model") == "model-b"
+
+    async def test_model_then_setup(self, box, restarted):
+        self._two(box)
+        await self._by_model("DEEPSEEK", "deep")
+        # The app itself starts on that one, so the setup turns to the other.
+        app = await self._by_setup("model-b", provider="use-OPENAI")
+        assert app.provider_name == "DEEPSEEK"
+        assert self._next_launch() == ("OPENAI", "model-b")
+
+    async def test_model_then_a_setup_that_picks_the_unchanged_default(
+            self, box, restarted):
+        """Nothing in config.yaml changes, so the field alone can say it."""
+        self._two(box)
+        default = (config_edit.file_value("default_provider"),
+                   config_edit.file_value("default_model"))
+        await self._by_model("DEEPSEEK", "deep")
+        assert self._next_launch() == ("DEEPSEEK", "deep")
+        before = _read(box.live)
+        app = await self._by_setup(
+            default[1], VenastineApp(*default, {}, cli_pinned=True))
+        assert _read(box.live) == before
+        assert not app._cli_pinned
+        assert self._next_launch() == default
+
+    async def test_what_settings_json_names_does_not_win_over_it(
+            self, box, restarted):
+        self._two(box)
+        named = {"default_provider": "DEEPSEEK", "default_model": "team"}
+        await self._by_setup(
+            "model-b", VenastineApp("OPENAI", "x", dict(named),
+                                    cli_pinned=True))
+        app = VenastineApp("DEEPSEEK", "team", named)
+        assert (app.provider_name, app.model) == ("OPENAI", "model-b")
+
+    async def test_a_setup_that_asks_for_no_model_remembers_none(
+            self, box, restarted):
+        """A review of an update, on a launch whose model came from a flag:
+        that model was for this launch."""
+        self._two(box)
+        setup.record("note")
+        setup.record(setup.FINISHED)
+        _update(box, max_steps=100)
+        app = VenastineApp("DEEPSEEK", "for-now", {}, cli_pinned=True,
+                           launch_setup=setup.UPDATE)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await _on(pilot, app, UpdateScreen)
+            await _pick(pilot, app, "What's new")
+            await _on(pilot, app, GroupScreen)
+            app.setup.draft.set("max_steps", 50)
+            await _press(pilot, app, "next")
+            await _on(pilot, app, FinishScreen)
+            await _press(pilot, app, "next")
+            assert await settle(pilot, lambda: restarted)
+        assert preferences.load_model() is None
+        assert app._cli_pinned
 
 
 class TestTheFlag:

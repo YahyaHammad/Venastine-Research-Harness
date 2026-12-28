@@ -103,6 +103,26 @@ def opens_by_itself(terminal: bool) -> Optional[str]:
         return None
 
 
+def plain_launch_line() -> str:
+    """What the line-based CLI says in place of the setup, or "".
+
+    It has no screens to show one on, so it says so while no provider is set
+    up. It records nothing: a `--tui` launch after it opens the setup as a
+    first launch does. Never raises, for `opens_by_itself`'s reason.
+    """
+    try:
+        import credentials
+
+        if (hosted.is_shared() or credentials.store_problem()
+                or provider_is_set_up()):
+            return ""
+    except Exception:                   # noqa: BLE001 -- GI5
+        logger.exception("Could not tell whether a provider is set up")
+        return ""
+    return ("The guided setup needs the full-screen interface, so it does not "
+            "open here. Run venastine --setup to connect a model.")
+
+
 # ---- What an update brought (GI3) --------------------------------------------
 
 class New(NamedTuple):

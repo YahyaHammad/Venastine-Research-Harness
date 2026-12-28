@@ -1269,12 +1269,14 @@ Vigil adds its own steps: the background service, modes, notifications, and the 
 
 ### Decided while building
 
-- **Only a `--tui` launch opens it by itself.** `venastine` alone is the line-based CLI, which has no screens. It says that no provider is set up, as before, and `venastine --setup` opens the wizard.
+- **Only a `--tui` launch opens it by itself.** `venastine` alone is the line-based CLI, which has no screens. While no provider is set up, a chat or a research run there says in one line that the setup needs the full-screen interface, and that `venastine --setup` opens it (owner, 2026-12-28).
+- **A plain launch doesn't count as having been through it** (owner, 2026-12-28). Nothing the line-based CLI writes is read as a finished or closed setup, the update merge's record of the version it saw included, so the next `--tui` launch still opens it. The menu after an update waits for a `--tui` launch too.
 - **No hosted deployment opens it by itself,** a private copy of the demo included. `/setup` works in a private one and is refused in a shared one.
 - **An endpoint at a plain `http://` address counts as set up without a key,** because that is what a model on this computer is.
 - **Full setup also walks through Files and workspace, Conversations and memory, and Agents,** which GI8 doesn't name. Each has an everyday setting, and a new group with one gets a screen by itself. "Skip the rest" on each goes to the last screen.
 - **Settings from another install are confirmed in one question** that lists each security setting among them with its sentence. Saying no still brings the others.
-- **The model chosen here wins over a remembered `/model` choice** and over the one `settings.json` names. Otherwise Start would open on another model than the one it listed.
+- **The setup and `/model` write one remembered field, so whichever was used last is what opens** (owner, 2026-12-28), with `/model`'s own rule that a later edit of `settings.json` wins. The setup also writes `default_provider` and `default_model`, which the line-based CLI reads: it reads no remembered model. A setup that asked for no model, such as a review of what's new, remembers none.
+- **A provider that is connected already can be picked without its key,** so running the setup again to change the model doesn't ask for one.
 - **What several updates changed is told together** when nobody looked at the menu in between: the oldest value, and the newest.
 
 ### Gap register (§178)

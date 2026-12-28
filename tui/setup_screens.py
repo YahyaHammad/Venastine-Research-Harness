@@ -75,6 +75,8 @@ class Host(NamedTuple):
     custom: Callable[[], None]
     #: `[(preset name, provider, words)]` for what can be connected here.
     offers: Callable[[], list]
+    #: The providers that are connected already, by name.
+    connected: Callable[[], list]
     #: `(setup, name, add)`: open a setting's editor on the draft.
     edit: Callable[..., None]
     #: `(function, done)`: run one in a worker, and hand back its answer.
@@ -107,6 +109,8 @@ class Setup:
         self.route = ""
         self.provider = provider
         self.model = model
+        #: Whether that model was chosen in this run, and not only running.
+        self.model_picked = False
         #: Whether a key or a sign-in was saved in this run.
         self.saved = False
         #: What a sign-in's provider starts people on, when it names one.
@@ -208,9 +212,14 @@ class Setup:
 
     # ---- What the steps report -------------------------------------------------
 
+    def turn_to(self, provider: str, suggested: str = "") -> None:
+        """Another provider, so a model of the last one no longer counts."""
+        self.provider, self.suggested, self.model = provider, suggested, ""
+        self.model_picked = False
+
     def connected(self, provider: str, suggested: str = "") -> None:
         """`/connect` finished for *provider*: on to its models."""
-        self.provider, self.suggested, self.model = provider, suggested, ""
+        self.turn_to(provider, suggested)
         self.saved = True
         if isinstance(self._screen, ConnectScreen) and self._screen.is_attached:
             self._screen.dismiss(NEXT)
@@ -222,6 +231,7 @@ class Setup:
 
     def picked(self, model: str) -> None:
         self.model = model
+        self.model_picked = True
         self.draft.set("default_provider", self.provider)
         self.draft.set("default_model", model)
 
@@ -401,6 +411,8 @@ class ConnectScreen(StepScreen):
         if owner.provider:
             rows.append(("keep", f"Keep {owner.provider}",
                          "Connected already"))
+        rows += [(f"use-{name}", f"Use {name}", "Connected already")
+                 for name in owner.host.connected() if name != owner.provider]
         rows += [(f"offer-{name}", words, how)
                  for name, words, how in owner.host.offers()]
         rows.append(("custom", "Another endpoint",
@@ -415,6 +427,9 @@ class ConnectScreen(StepScreen):
     def on_option_list_option_selected(self, event) -> None:
         name = event.option_id or ""
         if name == "keep":
+            self.dismiss(NEXT)
+        elif name.startswith("use-"):
+            self.owner.turn_to(name.removeprefix("use-"))
             self.dismiss(NEXT)
         elif name == "custom":
             self.owner.host.custom()

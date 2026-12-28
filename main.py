@@ -5425,6 +5425,13 @@ def main(argv=None) -> int:
         if not args.tui:
             for warning in credentials.provider_startup_issues(provider):
                 print(f"[warning] {ansi.for_display(warning)}")
+            if args.summary is None and not args.init:
+                # ROADMAP_v4 §178. A chat or a research run on the plain CLI.
+                from core import setup as _setup
+
+                line = _setup.plain_launch_line()
+                if line:
+                    print(f"[warning] {line}")
 
     # §21b M15. AFTER load_project_config, because scoping needs the
     # resolved project path -- and before any MCP setup, since neither

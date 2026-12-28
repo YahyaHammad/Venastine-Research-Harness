@@ -6452,10 +6452,7 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     # transcript through TranscriptLogHandler, and claiming a save that
     # did not happen is the one thing this must not do. The switch
     # itself applies either way.
-    if preferences.remember_model(
-            provider, model,
-            app._settings.get("default_provider"),
-            app._settings.get("default_model")):
+    if _remember_model(app, provider, model):
         app._transcript.write_system("Remembered for the next launch.")
 
     # Effort is per-model: a level the old model accepted may be rejected
@@ -6463,6 +6460,14 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     # provider 400. Same check the mount path runs on a persisted level.
     if app.effort:
         app.start_effort_lookup(None, validate_only=True)
+
+
+def _remember_model(app: VenastineApp, provider: str, model: str) -> bool:
+    """Keep the pair just chosen, by `/model` or by the setup, for the next
+    launch, with what settings.json names now: an edit there re-asserts it."""
+    return preferences.remember_model(
+        provider, model, app._settings.get("default_provider"),
+        app._settings.get("default_model"))
 
 
 def _cmd_effort(app: VenastineApp, args: str) -> None:
@@ -8622,7 +8627,7 @@ def _setup_offers() -> list:
         how = ("Continue with ChatGPT" if preset.sign_in == "chatgpt"
                else "Sign in" if _signs_in_here(preset) else "Paste a key")
         if preset.provider in connected:
-            how += ". Connected already"
+            how += ", in place of the one here"
         rows.append((preset.name, preset.label, how))
     return rows
 
@@ -8719,33 +8724,23 @@ def _setup_finish(app: VenastineApp, owner) -> str:
                 f"nothing was written. Close this and open /setup again.")
     except (ValueError, OSError, config_edit.ConfigChanged) as exc:
         return f"config.yaml could not be written ({exc}). Nothing changed."
-    provider, model = owner.provider, owner.model
-    picked = bool(model) and (provider, model) != (app.provider_name, app.model)
-    if model:
-        _setup_remember(app, provider, model)
-    owner.finished()
-    if wrote or picked:
-        # The choice made here outranks a flag this launch was given.
+    other = False
+    if owner.model_picked:
+        # The field `/model` writes, so whichever of the two was used last is
+        # what the next launch opens on. config.yaml has the pair as well,
+        # for the line-based CLI, which reads no remembered one.
+        _remember_model(app, owner.provider, owner.model)
+        other = (owner.provider, owner.model) != (app.provider_name, app.model)
+        # And it outranks a flag this launch was given.
         app._cli_pinned = False
+    owner.finished()
+    if wrote or other:
         app.restart_for_config("your setup")
     else:
         while isinstance(app.screen, ModalScreen):
             app.pop_screen()
         app._transcript.write_system("Set up. Nothing had to change.")
     return ""
-
-
-def _setup_remember(app: VenastineApp, provider: str, model: str) -> None:
-    """Let the model just chosen win where something else would outrank
-    config.yaml: a pair `/model` remembered, or one settings.json names."""
-    from tui import preferences
-
-    named = (app._settings.get("default_provider"),
-             app._settings.get("default_model"))
-    kept = preferences.load_model()
-    if (kept and (kept["provider"], kept["model"]) != (provider, model)
-            or any(named) and named != (provider, model)):
-        preferences.remember_model(provider, model, *named)
 
 
 def _setup_open(app: VenastineApp, why: str = "asked") -> None:
@@ -8761,6 +8756,7 @@ def _setup_open(app: VenastineApp, why: str = "asked") -> None:
             connect=lambda name: _cmd_connect(app, name),
             keys_go=_connect_policy()[2],
             custom=lambda: _setup_custom(app), offers=_setup_offers,
+            connected=lambda: sorted(model_connect.connected_providers()),
             edit=lambda owner, name, add="": _config_edit_row(
                 app, name, add, owner.draft),
             work=lambda function, done: _setup_work(app, function, done),
