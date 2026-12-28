@@ -1159,15 +1159,15 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
         assert "warnings" not in out
 
     def test_a_name_that_cancels_out_of_the_result_is_judged_on_what_it_was(self):
-        """The detector asks "is this name among the result's free symbols",
-        which is the wrong question on its own for a name that CANCELS.
+        """A name that CANCELS is judged on the source SymPy was given, not
+        on what is left of it.
 
-        `mass*0` evaluates to 0, whose free symbols are empty, so a
-        declared `mass` and a single-letter `y` both look identical to a
-        split name unless the declaration and the length are checked first.
-        Those two exclusions exist for this case and nothing else, so
-        without this test they could be deleted silently -- and the first
-        version of this test could not see it, because it asked
+        `mass*0` evaluates to 0, whose free symbols are empty, and a
+        declared `mass` is not written as a Symbol in the source either, so
+        it looks identical to a split name unless the declaration is
+        checked first. Without this test that exclusion could be deleted
+        silently -- and the first version of this test could not see it,
+        because it asked
         `linear_algebra` where `safe_parse` runs once per CELL and a
         declared name therefore always survives its own parse. The mutation
         pass caught that; the undeclared half below is the control that
@@ -1195,6 +1195,34 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
             {"operation": "differentiate", "expression": "sin(x)"})
         assert "warnings" not in symbolic_math.run(
             {"operation": "evaluate", "expression": "1e5"})
+
+    def test_an_underscore_or_greek_name_that_cancels_or_is_bound_is_silent(self):
+        """A valid name that was kept whole is not a split name, even when it
+        leaves the result's free symbols: cancelled by subtraction, bound by
+        Sum/integrate, or consumed by Eq. The detector must judge the parsed
+        source, not whether the name survives evaluation (issue #422)."""
+        for payload in (
+            {"operation": "simplify", "expression": "x_1 - x_1"},
+            {"operation": "simplify", "expression": "alpha - alpha"},
+            {"operation": "simplify", "expression": "Sum(k_1, (k_1, 1, 5))"},
+            {"operation": "simplify", "expression": "integrate(x_1, (x_1, 0, 1))"},
+        ):
+            out = symbolic_math.run(payload)
+            assert "warnings" not in out, out
+
+    def test_a_name_that_eq_consumes_is_silent_and_a_split_one_is_not(self):
+        """#422's fifth case. `Eq(x_1, x_1)` is `True`, which has no symbols
+        at all, so this is also the plain-bool result. The second call is
+        the control: the same expression still warns for a name that was
+        split."""
+        whole = logic.run({"operation": "satisfiable",
+                           "expression": "Eq(x_1, x_1)"})
+        assert whole["result"] is True
+        assert "warnings" not in whole
+
+        split = logic.run({"operation": "satisfiable",
+                           "expression": "Eq(mass, mass)"})
+        assert split["warnings"] and "mass" in split["warnings"][0]
 
     def test_every_parsing_tool_can_declare_a_symbol(self):
         """The structural guard, and the one that would have caught this
