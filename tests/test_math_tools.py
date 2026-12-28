@@ -1196,6 +1196,20 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
         assert "warnings" not in symbolic_math.run(
             {"operation": "evaluate", "expression": "1e5"})
 
+    def test_an_underscore_or_greek_name_that_cancels_or_is_bound_is_silent(self):
+        """A valid name that was kept whole is not a split name, even when it
+        leaves the result's free symbols: cancelled by subtraction, bound by
+        Sum/integrate, or consumed by Eq. The detector must judge the parsed
+        source, not whether the name survives evaluation (issue #422)."""
+        for payload in (
+            {"operation": "simplify", "expression": "x_1 - x_1"},
+            {"operation": "simplify", "expression": "alpha - alpha"},
+            {"operation": "simplify", "expression": "Sum(k_1, (k_1, 1, 5))"},
+            {"operation": "simplify", "expression": "integrate(x_1, (x_1, 0, 1))"},
+        ):
+            out = symbolic_math.run(payload)
+            assert "warnings" not in out, out
+
     def test_every_parsing_tool_can_declare_a_symbol(self):
         """The structural guard, and the one that would have caught this
         class rather than this instance.

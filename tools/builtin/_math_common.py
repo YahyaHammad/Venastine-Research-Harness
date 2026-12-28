@@ -460,7 +460,10 @@ def _reject_escaped_value(value: Any, _depth: int = 0) -> None:
 _NAME_TOKEN = re.compile(r"(?<![\w.])[A-Za-z_][A-Za-z0-9_]*")
 
 
-def _rewritten_names(expr_str: str, result: Any, local_dict: dict) -> set:
+_EMITTED_SYMBOL = re.compile(r"Symbol\s*\(\s*['\"]([^'\"]+)['\"]")
+
+
+def _rewritten_names(expr_str: str, code: str, local_dict: dict) -> set:
     """The multi-character names the caller wrote that did NOT survive the
     parse as themselves.
 
@@ -484,17 +487,16 @@ def _rewritten_names(expr_str: str, result: Any, local_dict: dict) -> set:
       * a DECLARED name is in `local_dict` and therefore already protected,
         which is the whole point of declaring it.
     """
-    try:
-        survived = {str(s) for s in result.free_symbols}
-    except AttributeError:
-        # A plain bool/int/str result has no free symbols; nothing survived,
-        # which is the right answer for a name that should have.
-        survived = set()
+    # Judged on the source SymPy was given, not on the result: a name that
+    # was kept whole is emitted as Symbol('name') before evaluation, and it
+    # stays emitted whether it cancels, is bound by Sum/integrate, or is
+    # consumed by Eq (issue #422). A split name emits only its letters.
+    emitted = set(_EMITTED_SYMBOL.findall(code))
     found = set()
     for token in _NAME_TOKEN.findall(expr_str):
         if len(token) < 2 or token in _ALLOWED_NAMES or token in local_dict:
             continue
-        if token not in survived:
+        if token not in emitted:
             found.add(token)
     return found
 
@@ -610,7 +612,7 @@ def safe_parse(expr_str: str, symbols: Optional[list[str]] = None,
         result = eval_expr(code, local_dict, _SAFE_GLOBALS)
         _reject_escaped_value(result)
         if rewritten is not None:
-            rewritten.update(_rewritten_names(expr_str, result, local_dict))
+            rewritten.update(_rewritten_names(expr_str, code, local_dict))
         return result
     except MathParseError:
         # A refusal from _validate_ast already says which name or node was
