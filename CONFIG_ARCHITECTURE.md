@@ -1379,6 +1379,11 @@ modal says so. A plugin's dependencies are built for one or the other, so changi
 reinstalling any plugin that has them; its tools say so rather than run on the wrong build.
 Since batch 251 the key covers a plugin's MCP servers too (PN30): each server is a container of
 its own, or a process behind the same walls, started by the same launcher.
+A plugin that contacts something is held to its hosts in both (PN61, PN65): its container or, on
+Linux, its process has an empty network, and `core/plugin_connector.py` makes each connection from
+outside it. `process` on Linux needs user namespaces for that. Ubuntu 24.04 does not allow them to
+an ordinary program as shipped, so a plugin with contacts is refused there and `container` is the
+answer. There is no key for it: a plugin's list is its manifest's and your yes.
 
 ## Network limits (ROADMAP_v3 §53)
 

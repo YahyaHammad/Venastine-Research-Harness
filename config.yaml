@@ -789,11 +789,12 @@ plugin_marketplace: YahyaHammad/Venastine-Research-Harness
 # AUTHORITY -- where a plugin's tools and MCP servers run. container (the
 # default): each plugin's runner, and each of its MCP servers, in a
 # container of its own, from sandbox_docker_image, with the
-# shell's limits, no network and no workspace unless the project granted
-# them; it needs Docker or Podman. process: each plugin as a process of its
+# shell's limits, no host but those the project granted, and no workspace
+# unless it granted one; it needs Docker or Podman. process: each plugin as a process of its
 # own on this computer, with its dependencies built for this Python. On
-# Linux the process holds itself to the grant with Landlock and seccomp, or
-# refuses every call; on Windows and macOS NOTHING holds it, and its code
+# Linux the process holds itself to the grant with Landlock, seccomp and a
+# network of its own, or refuses every call (Ubuntu 24.04 as shipped does
+# not let it have one); on Windows and macOS NOTHING holds it, and its code
 # can read, write and send anything you can. Changing this means
 # reinstalling a plugin that has dependencies, which are built for one or
 # the other.

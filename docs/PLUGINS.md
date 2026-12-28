@@ -104,7 +104,9 @@ will read, the packages it installs, and where its code runs.
   to the model. A plugin can never choose its own image. Tools that contact the same things share
   a container, and a tool that contacts nothing never sits in one that has the network.
 - `process`: each plugin as a process of its own on this computer. On Linux it holds itself
-  to what you granted with Landlock and seccomp, and refuses every call if it cannot. **On
+  to what you granted with Landlock, seccomp and a network of its own, and refuses every call if
+  it cannot. Some systems do not let a process have its own network, Ubuntu 24.04 as shipped among
+  them; use a container there. **On
   Windows and macOS nothing holds it**: its code can read, write and send anything you can,
   and the trust modal says so in capitals.
 
@@ -116,9 +118,22 @@ anything else runs it with no workspace and no network. The answer is kept for t
 never exceeds what the plugin declared. If an update contacts another host, or you change the
 setting that holds one, you are asked again, and until you say yes its tools have no network.
 
-**The host list is not enforced yet.** It is what the plugin says and what you agree to. A tool
-that contacts something has the network, and nothing yet stops its code from reaching another
-address. Every place that shows you the list says so. A later version will hold it to the list.
+**It reaches the hosts you agreed to and nothing else.** Its container has no network. Each host
+you allowed is one address inside it, which leads to the harness on your computer, and the harness
+looks the host up and connects. The plugin's code cannot reach another address, look up another
+name, or use an allowed address to ask for another site. This holds in a container and under
+`process` on Linux. Under `process` on Windows and macOS nothing holds it, and every place that
+shows you the list says so in capitals.
+
+- **What it cannot do** is judge what the plugin sends. A host you allowed can be sent anything the
+  tool can read, and what happens to it there is up to that host.
+- **Your own network.** Hosts are looked up when you are asked, and one that leads into your own
+  network is marked. If one starts leading there later, connections to it are refused and you are
+  asked again. A host that leads to your computer itself is always refused.
+- **What happened** is in `/plugin info <id>`: each host's connections and bytes this session, what
+  was refused and why, and the names the plugin looked up without declaring them.
+- **Your proxy** is used for contacts of kind `web`, when your environment names an `http://` one for
+  https. The plugin never sees its address or password.
 
 **Asking first.** Every call of a plugin's tool asks you first, like an MCP server's.
 `/plugin approval <id> auto` stops that for one plugin, in every project, and the harness
@@ -401,6 +416,16 @@ contacts:
 - **Pick the level by the worst a call can do.** `read` changes nothing. `costly` spends something
   that can be counted. Anything else is `hazardous`, and always asks. On an `instrument` or a
   `range` a call is `read` or `hazardous`. A tool under two contacts has the higher of its levels.
+- **Connect as you always do.** `requests`, `httpx`, gRPC and SSH libraries work unchanged, by the
+  host's name and port. No proxy setting is needed, and none is passed in.
+- **Only TCP, and only to your list.** There is no UDP, so no HTTP/3, and no ping. Any name you did
+  not declare has no address, so a missing host fails as `Name or service not known`.
+- **On port 443 the connection has to be TLS, for that host's name.** On another port of a `web`
+  contact, TLS is held to the name if you use it. Other kinds pass as they are on every port but 443.
+- **A refused connection is reset.** Connecting inside always works at once, because the harness
+  makes the real connection after it, so a bare `connect` does not show that a host is up. A failed
+  call's `network` field says what was refused, in the harness's words. The model sees it too.
+- **64 connections at once,** and none is closed for being quiet.
 - **Leave out a tool that contacts nothing,** so that it runs with no network.
 - **An MCP server is one process,** so if one of its tools contacts something, list every tool of
   that server, each with its own level.
@@ -595,7 +620,7 @@ the code on this computer instead, without your own tests.
   install builds in: its lock installs, each tool's module imports and defines `run`, each MCP
   server starts and serves exactly the tools its `mcp.json` lists, and pip-audit finds nothing
   in the lock. Your own tests in `tests/` run too if you have any, with pytest, in a container
-  with no workspace, no token and the network only if your manifest declares `contacts`. A server
+  with no workspace, no token and no host but those your manifest declares under `contacts`. A server
   that signs in with a key is started there with one that does not work, so it has to start and
   list its tools without using it. They are
   optional, and passing them is not the review: they are your code.

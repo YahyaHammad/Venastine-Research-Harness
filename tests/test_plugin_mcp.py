@@ -264,7 +264,7 @@ def project(home, tmp_path):
 
 
 @pytest.fixture
-def mcp_env(project, tmp_path, monkeypatch):
+def mcp_env(project, tmp_path, monkeypatch, no_plugin_network):
     """`process` isolation, a workspace of the test's own, and no server
     left running."""
     workspace = tmp_path / "workspace"
@@ -756,11 +756,9 @@ class TestTheContainerArgv:
     def test_a_read_grant_mounts_the_workspace_read_only(self, tmp_path,
                                                          monkeypatch):
         argv = self._argv(tmp_path, monkeypatch,
-                          {**plugin_tools.NO_GRANT, "workspace": "read",
-                           "network": True})
+                          {**plugin_tools.NO_GRANT, "workspace": "read"})
         mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
         assert any(m.endswith(":/workspace:ro") for m in mounts), mounts
-        assert "--network" not in argv
 
     def _spec(self, monkeypatch, isolation, grant) -> dict:
         monkeypatch.setattr(config, "PLUGIN_TOOL_ISOLATION", isolation)
