@@ -669,7 +669,7 @@ harness did not write.
   the line names are not the remedy (item 96).
 - Redaction ordering relative to the cut (`test_redact_before_cut` names the invariant).
   **ANSWERED, and the answer is four cut sites** (S11-05, fixed in batch 148 as §65's A23).
-  A session's output is cut by the producer at `max_read_chars`, by the wake's per-session
+  A session's output is cut by the producer at `max_tool_output_chars`, by the wake's per-session
   division, by the view's display budget and by `shell_output`'s paging, and the redactor ran
   after every one of them. The three credential SHAPES leak at each tail cut; the PAGING route
   leaks all seven, including the fixed-length vendor tokens, because the model asks for the

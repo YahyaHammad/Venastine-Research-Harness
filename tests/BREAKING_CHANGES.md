@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## Later ellipsis fragments search forward only (`docs/devlog/vivekaashyap/fix-417-fragments-forward-only.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Later fragments in `_Draft._fragments` wrap back before the first fragment** | `test_a_later_fragment_only_earlier_in_the_draft_is_skipped`, `test_an_out_of_order_ellipsis_claim_still_places` | Only the first matched fragment (`first is None`) calls `_find`; later fragments search strictly forward with `self.norm.find(npiece, cursor)` so `place()` never returns `start > end` (#417) |
+| **17166 tests** | `test_the_documented_count_is_the_real_one` | The 122 of `test_plugin_network.py` (#452) and two more in `test_annotated_draft.py` (#451) |
+
 ## Code and tables that touch, and a table that ends an answer (`docs/devlog/YahyaHammad/touching-blocks-448.md`)
 
 | Change | Test | Fix |
@@ -1028,7 +1035,7 @@ other name.
 |---|---|---|
 | Write `access.network` in a manifest | `test_the_old_field_says_what_replaced_it` | Declare `contacts` (PN53). `tests/test_plugins.py`'s `contacts()` writes a block |
 | Add a cloud metadata address to `safety/policy_enforcement.py` | `test_the_metadata_lists_are_the_policys` | `plugin_contacts.py` imports nothing of the harness and holds a copy; change both |
-| Show the host list without saying that nothing enforces it | `test_the_question_shows_each_contact_and_that_nothing_holds_it` | Keep `HOSTS_NOT_ENFORCED` until a container is held to its list (PN54) |
+| Show the host list without saying what holds it | `test_the_question_shows_each_contact_and_what_holds_it` | `plugin_tools.hosts_phrase()` goes with every list (PN61) |
 | Let `auto` cover a hazardous tool, or one whose level changed | `TestAutoApproval` | PN55 |
 | Put a key in a spec, an argv or a file | `test_nothing_of_the_key_is_in_the_plugins_store_or_argv`, `test_it_is_in_the_servers_environment_and_nowhere_else` | PN56: the runner's pipe and the server's stdin |
 | Index `plugin_tools._runners` by a plugin's name | `TestTheSplit` | The key is `(plugin, its tools' contact names)`; `()` is the tools that contact nothing (PN57) |
@@ -1042,6 +1049,19 @@ other name.
 | Return a plugin's reply from `run_tool` without `plugin_result.bounded` | `tests/test_plugin_result.py::TestThroughTheRunner` | Every way out that carries the plugin's own words goes through it, a failed call's too |
 | Cut the result as text | `test_a_long_list_keeps_its_first_items_and_the_fields_after_it` | It keeps its shape (owner) |
 | Cut a text before `redact_output_text` has read it, or in the middle of a word | `test_no_piece_of_a_key_survives_a_cut` | `cut_text`, after the policy |
+
+## A plugin is held to the hosts it declares (ROADMAP_v4 §166, PN61-PN66)
+
+| Change | Test | Fix |
+|---|---|---|
+| Give a runner or a server the network with `network=True` | `tests/test_plugin_network.py::TestTheContainers` | It joins `open_network`'s container, with `network_of`. Both together are refused |
+| Run a plugin when its network did not start | `test_a_network_that_does_not_start_is_a_call_that_does_not_run`, `test_it_is_held_or_it_does_not_run` | Refuse the call (PN65). Never fall back to an open network |
+| Put a name or an address in a frame from the inside end | `TestTheInsideEndIsNotTrusted` | A door's number only: the plugin's side chooses nothing else |
+| Look a host up twice for one connection | `test_the_address_judged_is_the_one_connected_to` | Connect to the address that was judged |
+| Add a cloud metadata network to `core/plugin_contacts.py` | `test_what_a_manifest_may_not_name_is_never_connected_to` | `plugin_connector.py` imports nothing of the harness; add it to its `NEVER` list too |
+| A grant row without `private` | `tests/test_plugin_tools.py::TestTheStore` | `set_grant` writes it, and an older row reads as none |
+| A test that calls a plugin's tool with the network granted | `no_plugin_network` in `tests/conftest.py` | Ask for that fixture, unless the network is what is tested |
+| **17164 tests** | `test_the_documented_count_is_the_real_one` | The 122 of `test_plugin_network.py` |
 
 ## The `classified` shell approval mode (batch 248)
 
@@ -1253,7 +1273,7 @@ registers a command of its own into a shell's registry declares it in
 | Change | Test | Fix |
 |---|---|---|
 | Hand an MCP result on without the bound, or bound only `structured_content` | `test_text_over_the_bound_is_cut_and_says_what_it_had`, `test_ten_megabytes_comes_back_inside_the_shipped_bound`, `test_a_real_server_through_the_real_registry_is_bounded` | Cut the whole result in `_normalize` at `max_read_chars` (A79, TECHNICAL_DEBT 48) |
-| Bound MCP results by a number other than `max_read_chars` | the same three, which shrink the setting | Read `config.MAX_READ_CHARS` at call time; the headroom check measures a read against it |
+| Bound MCP results by a number other than `max_tool_output_chars` | the same three, which shrink the setting | Read `config.MAX_TOOL_OUTPUT_CHARS` at call time; the headroom check measures a read against it |
 | Cut at the bound without dropping the word the cut splits | `test_a_word_the_cut_splits_goes_whole` | `_cut` backs off with `fragment_end`, A72's rule; the redactor cannot match half a credential |
 | Change `TOKEN_CHARS` or `fragment_end` for one of its two cuts | `test_a_word_the_cut_splits_goes_whole`, `test_a_model_facing_page_shows_neither_half`, `test_the_gap_grows_by_what_moved_and_the_total_does_not` | One definition in `safety/policy_enforcement.py`, read by the MCP cut and the shell buffer |
 | Cut a structured payload, or measure it against the whole bound instead of what the text left | `test_structured_past_the_room_is_dropped_never_cut` | Keep it whole or drop it with a note |
@@ -6855,7 +6875,7 @@ the only reason it lands now is that the review happened now.
 | **Stating the fallback's rlimits without naming the platform** | nothing -- `_unix_resource_limits()` returning None is not a number a gate can compare | Batch 142 (S02-06). It returns None on Windows, so there that route enforces NEITHER of the two numbers README named, and with S02-01 and S02-03 open it had three bounds and none of them held. The project knew -- the module docstring says Unix-only and DEVLOG 702 records the decision; the user-facing document was the one that did not. `test_every_documented_ceiling_matches_the_live_config` cannot see this class: both numbers were right, and whether a limit BINDS is outside what it asks |
 | **Removing an entry from `.github/bandit-baseline.json`** | `scripts/bandit-count-check.py`, now at full sensitivity for that file | Batch 142, ruled by the owner. Nine rows could no longer match anything (`sandbox.py` B603 7 -> 0 and B607 3 -> 1 after batch 141's annotations), which WAS the count check's blind spot: eight new subprocess findings before it fired, measured. Not a regeneration -- TECHNICAL_DEBT 22 is about re-running bandit, which rewrites every `filename` into the local path form; every kept object was carried across byte for byte, so the diff is 0 insertions and 220 deletions. ONE B607 row is kept deliberately: `Issue.__eq__` ignores the line number and the three messages are identical, so dropping all three would make the surviving live finding NEW |
 | **Adding a tracked `.py` file without checking bandit against it** | the bandit job, which was RED on this branch until batch 142 | `bandit.yml` scans `git ls-files '*.py'`, so a NEW FILE's findings are new by definition -- there is no baseline row for a file that did not exist. Batch 141 created `scripts/bandit-count-check.py`, reported "both bandit checks clean", and was wrong: the run that claim rested on cannot have included the file it had just written. Four findings, annotated per site. Rewriting the baseline's paths for a local run replaces the LEADING `./` with `.\` and nothing else -- bandit on Windows emits `.\x/y.py`, so replacing every separator makes all 127 entries miss and reports the whole baseline as new |
-| **Returning a math result larger than `config.MAX_READ_CHARS`** | `TestAMathResultIsBoundedAtTheProducer` | Batch 143 (S06-02), ruled by the owner. No math tool bounded its own output; the only ceiling was `tools/isolation.MAX_CHILD_OUTPUT_BYTES`, a 4 MB **transport** limit. Measured: a 14-symbol truth table from 27 characters of input returned 3,440,679 characters -- 860,169 proxy tokens, 49x `compaction_min_headroom_tokens` -- and `core/compaction.py` is explicit that nothing in this harness recovers from a prompt that overflows the window. The number is `config.MAX_READ_CHARS` rather than a new constant because `config.yaml` already calls it "the largest a single bounded read can return" and sizes the headroom from it; it is read at CALL time, and `test_the_ceiling_is_the_config_value_and_is_read_per_call` is what fails if it becomes a literal. REFUSE, not truncate: half a result is a wrong answer presented as an answer |
+| **Returning a math result larger than `config.MAX_TOOL_OUTPUT_CHARS`** | `TestAMathResultIsBoundedAtTheProducer` | Batch 143 (S06-02), ruled by the owner. No math tool bounded its own output; the only ceiling was `tools/isolation.MAX_CHILD_OUTPUT_BYTES`, a 4 MB **transport** limit. Measured: a 14-symbol truth table from 27 characters of input returned 3,440,679 characters -- 860,169 proxy tokens, 49x `compaction_min_headroom_tokens` -- and `core/compaction.py` is explicit that nothing in this harness recovers from a prompt that overflows the window. The number is `config.MAX_TOOL_OUTPUT_CHARS` rather than a new constant because `config.yaml` already calls it "the largest a single bounded read can return" and sizes the headroom from it; it is read at CALL time, and `test_the_ceiling_is_the_config_value_and_is_read_per_call` is what fails if it becomes a literal. REFUSE, not truncate: half a result is a wrong answer presented as an answer |
 | **Applying that cap per recursion level instead of to the finished result** | `test_the_size_is_measured_on_the_finished_structure` | Batch 143. `_rendered` exists as a separate function so `serialize` measures once, on the whole structure. 120 rows of 120 one-character cells is 57,600 characters of JSON while every inner list is 480, so a per-level check passes a result the transport would still have to carry |
 | **Enumerating a truth table before checking how many columns it has** | `test_the_rows_are_never_built` | Batch 143 (S06-02). H5's trade: refuse at the boundary rather than pay a full budget to learn the answer cannot be returned. `truth_table` materialises 2**n rows into a list where n comes from a model-supplied string, and the ceiling is on the COLUMN COUNT because that is the one math output whose size is predictable from the input. This does NOT reverse H4 -- a free-symbol count is derived from the expression and is not a parameter anyone can cap. The test patches `logic.truth_table` with a double that records and raises, because a check placed after the enumeration satisfies every other assertion in the class while still paying 1.36s and 3.4 MB for rows it throws away |
 | **Changing `_MAX_TRUTH_TABLE_SYMBOLS` without the document that states it** | `test_architecture_states_the_real_truth_table_ceiling` | Batch 143. The number lives in `logic.py` and in ARCHITECTURE's tool contracts -- shape 1, a value derived in two places, which this same surface carried twice already (S06-10's four ungated copies of a test count, S06-11's 231 against a gated 230). The gate reads both, DERIVES the row count rather than letting the prose restate it, and asserts the input bound and the output bound still agree about where the edge is |

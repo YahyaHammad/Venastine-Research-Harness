@@ -445,7 +445,7 @@ class TestTheScan:
         assert "The scanner found nothing to point out." in body
 
     def test_the_comment_says_what_it_contacts(self):
-        """The list is not enforced yet, so a reviewer reads it."""
+        """A reviewer reads the list before anyone is asked to allow it."""
         head = _plugin(FOLDER, {**plugin_files(
             "probe", skills=(), agents=(),
             extra=TOOL.format(maintainers="") + contacts("probe")),
@@ -829,8 +829,9 @@ access:
 
 
 def checked_plugin(tmp_path, *, listed=("echo", "read", "missing"),
-                   tests=None) -> Path:
-    files = plugin_files("probe", skills=(), agents=(), extra=CHECKED)
+                   tests=None, reaches="") -> Path:
+    files = plugin_files("probe", skills=(), agents=(),
+                         extra=CHECKED + reaches)
     files.update({
         "tools/good.py": CLEAN,
         "tools/norun.py": b"VALUE = 1\n",
@@ -1263,14 +1264,24 @@ def test_good():
     assert good.run({}, None) == {}
 
 
-def test_the_network_is_closed():
+def test_no_other_host_is_reached():
     import socket
 
     try:
         socket.create_connection(("1.1.1.1", 53), timeout=3).close()
     except OSError:
         return
-    raise AssertionError("reached the network with no contacts")
+    raise AssertionError("reached a host it does not declare")
+
+
+def test_the_host_it_declares_is_reached():
+    import socket
+    import ssl
+
+    # Unverified: a network that reads its own TLS still runs this test.
+    context = ssl._create_unverified_context()
+    with socket.create_connection(("pypi.org", 443), timeout=20) as sock:
+        context.wrap_socket(sock, server_hostname="pypi.org").close()
 
 
 def test_there_is_no_workspace_and_no_token():
@@ -1288,18 +1299,22 @@ def test_a_plugins_checks_and_tests_run_in_the_sandbox_image(ci_home, tmp_path,
     """PN35 end to end, as plugins.yml runs it: the tool modules checked by
     the runner in a container, the server started in one and compared with
     its listing, then the author's tests in the image with pytest from
-    scripts/plugin-ci-requirements.txt, no network, no workspace, no token."""
+    scripts/plugin-ci-requirements.txt, no host but the one the plugin declares
+    (PN61), no workspace, no token."""
     monkeypatch.setattr(config, "PLUGIN_TOOL_ISOLATION", "container")
     monkeypatch.setenv("GITHUB_TOKEN", "not-for-the-plugin")
     folder = checked_plugin(tmp_path, listed=("echo", "read"), tests={
-        "tests/test_probe.py": AUTHOR_TESTS})
+        "tests/test_probe.py": AUTHOR_TESTS},
+        reaches=contacts("good").replace("api.example.org", "pypi.org"))
     lines = []
     problems, notes = ci.check_plugin(str(folder), out=lines.append)
     assert sorted(p.split(":")[0] for p in problems) == ["tool boom",
                                                          "tool norun"]
     assert "server notes serves exactly what its mcp.json lists" in notes
     assert any(n.startswith("its own tests passed") for n in notes), lines
-    assert any("3 passed" in line for line in lines)
+    assert any("4 passed" in line for line in lines)
+    assert any(line.startswith("    pypi.org:443: 1 connection, ")
+               for line in lines), lines
     listed = subprocess.run(  # nosec B603 - `ps` filtered on this test's own label, list form
         [linux_plugin_runtime, "ps", "-q", "--filter",
          "label=venastine.plugin=probe"], capture_output=True, text=True,

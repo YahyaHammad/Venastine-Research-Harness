@@ -886,6 +886,8 @@ def grant(project_path: str, plugin_id: str, *,
     when nobody has been asked there yet. `hosts` and `credentials` are what
     was granted; `asked` is every host and credential a person has answered
     about, a no included, so one that is not in it is a new question (PN54).
+    `private` is the granted names you were shown leading into your own
+    network (PN63); a row from before that has none.
     Keyed by full plugin id (never short name alone), and
     when `origin` is given the stored row must match it too, so a different
     plugin reusing the name or id never inherits an earlier grant (PN48).
@@ -898,12 +900,14 @@ def grant(project_path: str, plugin_id: str, *,
         return None
     if origin is not None and row.get("origin") != origin:
         return None
+    private = row.get("private", [])
     return {"workspace": row["workspace"],
-            **{k: list(row[k]) for k in ("hosts", "credentials", "asked")}}
+            **{k: list(row[k]) for k in ("hosts", "credentials", "asked")},
+            "private": list(private) if _texts(private) else []}
 
 
 def set_grant(project_path: str, plugin_id: str, workspace: str, *,
-              hosts=(), credentials=(), asked=(),
+              hosts=(), credentials=(), asked=(), private=(),
               origin: Optional[str] = None) -> None:
     """Keep an answer. What is granted counts as asked about."""
     if workspace not in WORKSPACE_LEVELS:
@@ -911,7 +915,8 @@ def set_grant(project_path: str, plugin_id: str, workspace: str, *,
                          f"{workspace!r}")
     row = {"workspace": workspace, "hosts": sorted(set(hosts)),
            "credentials": sorted(set(credentials)),
-           "asked": sorted({*hosts, *credentials, *asked})}
+           "asked": sorted({*hosts, *credentials, *asked}),
+           "private": sorted(set(private) & set(hosts))}
     if origin is not None:
         row["origin"] = origin
     with _locked():

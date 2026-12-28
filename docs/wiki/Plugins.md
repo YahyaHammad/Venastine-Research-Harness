@@ -51,12 +51,14 @@ To update a plugin, run the same install command again. Your settings are kept w
 /plugin access <id> network off      on or off
 ```
 
-**The host list is not enforced.** A plugin names the hosts its tools contact, and that is what you agree to. Nothing stops its code from reaching another address once it has the network, so give the network only to a plugin you trust with what it can see.
+**It reaches the hosts it names and nothing else.** A plugin names each host its tools contact, and that is what you agree to. The harness makes those connections for it, and every other address is out of its reach. One case is not held, `process` on Windows and macOS, and the prompt says so in capitals. A host you allow can still be sent anything the plugin can see, so allow it only to a plugin you trust with that.
+
+`/plugin info <id>` shows what it reached this session, and what was refused. A host that leads into your own network is marked when you are asked. If one starts leading there later, it is refused until you say yes again.
 
 **Where the code runs** is `plugin_tool_isolation` in `config.yaml`:
 
 - `container`, as shipped: containers of the plugin's own, with the shell sandbox's image and limits. Without Docker or Podman, the model is not offered the tools.
-- `process`: on your computer directly. Linux holds the code to what you granted. **On Windows and macOS nothing holds it**, and it can read, write and send anything you can.
+- `process`: on your computer directly. Linux holds the code to what you granted, or refuses to run it where the system does not allow that, as Ubuntu 24.04 does not. **On Windows and macOS nothing holds it**, and it can read, write and send anything you can.
 
 **Keys.** When a plugin signs in somewhere, `/plugin key <id> <name>` asks for the key at a prompt that hides it and keeps it in the encrypted secrets store. Only the tools that use a key are given it, and they can send it wherever they can reach. `/plugin key <id> <name> --forget` takes it back.
 

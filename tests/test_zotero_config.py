@@ -99,19 +99,19 @@ class TestAPageFits:
         assert f'"paragraph": {MOST_PARAGRAPHS},' not in content
 
     @WRITTEN
-    @pytest.mark.parametrize("bound", [config.MAX_READ_CHARS, 30_000, 20_000])
+    @pytest.mark.parametrize("bound", [config.MAX_TOOL_OUTPUT_CHARS, 30_000, 20_000])
     def test_the_guides_rule_for_a_lower_bound_holds(
             self, bound, indent, monkeypatch):
         less = int(re.search(r"set this to ([\d,]+) less than it",
                              GUIDE).group(1).replace(",", ""))
-        assert config.MAX_READ_CHARS - less == int(
+        assert config.MAX_TOOL_OUTPUT_CHARS - less == int(
             entry().env["ZOTERO_MAX_FULLTEXT_CHARS"])
-        monkeypatch.setattr(config, "MAX_READ_CHARS", bound)
+        monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", bound)
         result, text = page(bound - less, indent)
         assert _normalize(result, "fulltext")["content"].startswith(text)
 
     def test_the_guide_gives_the_bound_that_ships(self):
-        assert f"`max_read_chars` ({config.MAX_READ_CHARS:,})" in " ".join(
+        assert f"`max_tool_output_chars` ({config.MAX_TOOL_OUTPUT_CHARS:,})" in " ".join(
             GUIDE.split())
 
 

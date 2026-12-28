@@ -60,6 +60,7 @@ from core import (
     plugin_contacts,
     plugin_credentials,
     plugin_format,
+    plugin_network,
     plugin_result,
     plugin_store,
 )
@@ -116,10 +117,20 @@ def confined_here() -> bool:
 
 # ---- what the modal and /plugin info say ---------------------------------
 
-#: PN54. The list is declared, shown and granted, and nothing yet holds a
-#: container to it. Everywhere a person reads the list, they read this.
-HOSTS_NOT_ENFORCED = ("Nothing holds it to this list yet: code that has the "
-                      "network can reach any address.")
+def holds_hosts() -> bool:
+    """Whether a plugin's code is held to its hosts where it runs now
+    (PN61, PN65)."""
+    return isolation() == CONTAINER or confined_here()
+
+
+def hosts_phrase() -> str:
+    """What holds the list of hosts a person is reading. Everywhere the
+    list is shown, this is shown with it."""
+    if holds_hosts():
+        return "It can reach these and nothing else."
+    return (f"NOTHING HOLDS IT TO THIS LIST on "
+            f"{platform.system() or 'this system'} without a container: its "
+            f"code can reach any address you can.")
 
 
 def access_phrase(workspace: str, hosts) -> str:
@@ -361,16 +372,17 @@ def registered(plugin_name: str) -> list:
 _LEVELS = ("none", "read", "write")
 
 NO_GRANT = {"workspace": "none", "network": False, "hosts": [],
-            "credentials": []}
+            "credentials": [], "private": []}
 
 
-def _effective(workspace: str, hosts, credentials) -> dict:
-    """A grant as a runner takes it. `network` is whether its container has
-    one at all, which is all a container can be told until the host list is
-    enforced."""
+def _effective(workspace: str, hosts, credentials, private=()) -> dict:
+    """A grant as a runner takes it. `network` is whether it reaches
+    anything; `private` is the hosts that may lead into your own network
+    because you were shown that they do (PN63)."""
     hosts = sorted(hosts)
     return {"workspace": workspace, "network": bool(hosts), "hosts": hosts,
-            "credentials": sorted(credentials) if hosts else []}
+            "credentials": sorted(credentials) if hosts else [],
+            "private": sorted(set(private) & set(hosts))}
 
 
 def declared_grant(manifest, settings: dict) -> dict:
@@ -383,14 +395,14 @@ def declared_grant(manifest, settings: dict) -> dict:
 
 def capped(granted: dict, declared: dict) -> dict:
     """A stored grant, never past what is declared now. ALL ITS HOSTS OR NO
-    NETWORK: with one of them refused, a container that has the network for
-    the others could reach that one too."""
+    NETWORK (PN54, and the owner again on 2026-12-26 for PN64): one question,
+    and no plugin runs with some of its tools failing."""
     workspace = min(granted["workspace"], declared["workspace"],
                     key=_LEVELS.index)
     allowed = set(declared["hosts"]) <= set(granted["hosts"])
     return _effective(workspace, declared["hosts"] if allowed else (),
                       set(declared["credentials"]) & set(
-                          granted["credentials"]))
+                          granted["credentials"]), granted["private"])
 
 
 def narrowed(grant: dict, contacts, settings: dict) -> dict:
@@ -399,7 +411,8 @@ def narrowed(grant: dict, contacts, settings: dict) -> dict:
         grant["workspace"],
         set(grant["hosts"]) & set(plugin_contacts.hosts(contacts, settings)),
         set(grant["credentials"]) & {
-            c.name for c in plugin_contacts.credentials(contacts)})
+            c.name for c in plugin_contacts.credentials(contacts)},
+        grant["private"])
 
 
 def unasked(granted: dict, declared: dict) -> list:
@@ -423,7 +436,12 @@ def _grant(record, manifest, project: Optional[str], channel,
     stored = (plugin_store.grant(project, record.id, origin=orig)
               if project else None)
     new = unasked(stored, declared) if stored is not None else []
-    if stored is not None and not new:
+    # PN63: refused since it leads into your own network now. With nobody to
+    # ask it stays refused, and what else was granted stays granted.
+    moved = sorted(plugin_network.moved(record.name)
+                   & set(capped(stored, declared)["hosts"])) if stored else []
+    if stored is not None and not new and (
+            not moved or channel is None or not project):
         return capped(stored, declared)
     before = capped({**stored, "hosts": []}, declared) if stored else NO_GRANT
     if channel is None or not project:
@@ -437,14 +455,19 @@ def _grant(record, manifest, project: Optional[str], channel,
         refused = "Don't allow runs it with no workspace and no network."
         asked = declared
     else:
-        opening = (f"{record.id} now also asks for {', '.join(new)}, which "
-                   f"this project has not been asked about.")
+        opening = " ".join([
+            *([f"{record.id} now also asks for {', '.join(new)}, which this "
+               f"project has not been asked about."] if new else []),
+            *([f"{', '.join(moved)} leads into your own network now, which "
+               f"it did not when you allowed {record.id} to reach it."]
+              if moved else [])])
         refused = ("Don't allow runs it with no network. Its workspace access "
                    "stays as it is.")
         asked = {**declared, "workspace": before["workspace"]}
-    lines = plugin_contacts.lines(manifest.contacts, settings)
+    home = plugin_network.leads_home(declared["hosts"])
+    lines = plugin_contacts.lines(manifest.contacts, settings, home)
     reach = ("What it contacts:\n" + "\n".join(f"  {x}" for x in lines)
-             + f"\n\n{HOSTS_NOT_ENFORCED}\n\n") if lines else ""
+             + f"\n\n{hosts_phrase()}\n\n") if lines else ""
     body = (f"{opening}\n\n{reach}"
             f"Project: {project}\nWorkspace: "
             f"{os.path.realpath(config.WORKSPACE_DIR)}\n\n"
@@ -456,14 +479,16 @@ def _grant(record, manifest, project: Optional[str], channel,
         kind=interaction.CONFIRM,
         payload={"title": f"What may {record.id} touch here?", "body": body,
                  "confirm_label": "Allow"}))
-    granted = asked if yes is True else dict(before)
+    granted = ({**asked, "private": sorted(home)} if yes is True
+               else dict(before))
+    plugin_network.asked_again(record.name)
     plugin_store.set_grant(
         project, record.id, granted["workspace"], hosts=granted["hosts"],
-        credentials=granted["credentials"],
+        credentials=granted["credentials"], private=granted["private"],
         asked=[*(stored["asked"] if stored else ()), *declared["hosts"],
                *declared["credentials"]], origin=orig)
     return _effective(granted["workspace"], granted["hosts"],
-                      granted["credentials"])
+                      granted["credentials"], granted["private"])
 
 
 def _secret_ask(channel):
@@ -492,13 +517,28 @@ class RunnerError(Exception):
     """A call that did not get a result from the plugin's code."""
 
 
+def open_network(record, contacts, settings: dict, grant: dict):
+    """The network a runner or a server of this plugin runs in, started, or
+    None: it was granted none, or nothing can hold it here and every prompt
+    said so (PN65). plugin_network.NetworkError when it does not start, and
+    then the plugin does not either: it never falls back to an open one."""
+    if not grant["network"] or not holds_hosts():
+        return None
+    network = plugin_network.Network(record, contacts, settings,
+                                     grant["hosts"], grant["private"])
+    network.start(enclosed=isolation() == PROCESS)
+    return network
+
+
 class Runner:
     """One plugin's runner process for this session, for `tools`: all of its
     own, or those that share their contacts (PN57)."""
 
     def __init__(self, record, manifest, grant: dict, workspace: str,
-                 tools=None):
+                 tools=None, settings: Optional[dict] = None):
         self.tools = tuple(manifest.tools if tools is None else tools)
+        self.settings = dict(settings or {})
+        self.network = None
         self.record = record
         self.manifest = manifest
         self.grant = dict(grant)
@@ -517,14 +557,18 @@ class Runner:
 
     def _container_argv(self) -> list:
         record, grant = self.record, self.grant
+        joined = self.network
         mounts = [(RUNNER, RUNNER_INSIDE, "ro"),
                   (record.root, PLUGIN_INSIDE, "ro")]
         if self.manifest.requirements:
             mounts.append((record.deps_root, DEPS_INSIDE, "ro"))
         self.container = f"venastine-plugin-{record.name}-{secrets.token_hex(4)}"
+        if joined is not None:
+            mounts += joined.mounts
         return sandbox._docker_argv(
-            "", self.workspace, grant["network"], False,
+            "", self.workspace, False, False,
             sandbox.known_runtime(), self.container,
+            network_of=joined.container if joined is not None else "",
             workspace_access={"none": "none", "read": "ro",
                               "write": "rw"}[grant["workspace"]],
             mounts=tuple(mounts), keep_stdin=True,
@@ -561,6 +605,15 @@ class Runner:
             if problem:
                 raise RunnerError(f"plugin tools run in a container, and "
                                   f"{problem}")
+        try:
+            self.network = open_network(
+                self.record, plugin_contacts.for_tools(
+                    self.manifest, [t.name for t in self.tools]),
+                self.settings, self.grant)
+        except plugin_network.NetworkError as exc:
+            raise RunnerError(f"what holds it to its hosts did not start, so "
+                              f"it does not run: {exc}") from exc
+        if self.isolation == CONTAINER:
             os.makedirs(self.workspace, exist_ok=True)
             argv, cwd, env = self._container_argv(), None, None
         else:
@@ -568,6 +621,8 @@ class Runner:
             if self.grant["workspace"] != "none":
                 os.makedirs(self.workspace, exist_ok=True)
             argv = [sys.executable, "-I", "-S", "-B", RUNNER]
+            if self.network is not None:
+                argv = self.network.join(argv)
             cwd = (os.path.realpath(self.workspace)
                    if self.grant["workspace"] != "none" else self.tmp)
             env = sandbox._scrubbed_env()
@@ -595,7 +650,8 @@ class Runner:
             raise RunnerError("the runner did not say it was ready")
 
     def alive(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+        return (self.proc is not None and self.proc.poll() is None
+                and (self.network is None or self.network.alive()))
 
     def stop(self) -> None:
         proc, self.proc = self.proc, None
@@ -631,9 +687,16 @@ class Runner:
                            self.record.id)
 
     def _cleanup(self) -> None:
+        # After the plugin's own container, which was in it.
+        self._end_network()
         if self.tmp:
             shutil.rmtree(self.tmp, ignore_errors=True)
             self.tmp = None
+
+    def _end_network(self) -> None:
+        network, self.network = self.network, None
+        if network is not None:
+            network.stop()
 
     # -- the pipe ----------------------------------------------------------
 
@@ -643,6 +706,8 @@ class Runner:
             line = stream.readline(MAX_REPLY_BYTES + 1)
             if not line:
                 self._replies.put(None)
+                # An idle runner exits by itself, and its network with it.
+                self._end_network()
                 return
             if len(line) > MAX_REPLY_BYTES or not line.endswith(b"\n"):
                 self._replies.put({"type": "broken", "reason":
@@ -723,12 +788,17 @@ class Runner:
         with self._call_lock:
             self._next += 1
             call_id = self._next
+            network = self.network
+            if network is not None:
+                network.begin()
             self._send({"type": "call", "id": call_id, "tool": tool,
                         "params": params, "settings": settings,
                         "credentials": credentials or {}})
             while True:
                 reply = self._wait(config.SANDBOX_TIMEOUT_SECONDS, cancel)
                 if reply.get("type") == "result" and reply.get("id") == call_id:
+                    if not reply.get("ok") and network is not None:
+                        reply["network"] = network.note()
                     return reply
 
     def check(self) -> dict:
@@ -895,8 +965,8 @@ def _manifest(record):
 
 def _runner_key(record, grant: dict, workspace: str) -> tuple:
     """What a runner was started with; a change to any of it is another."""
-    return (isolation(), grant["workspace"], tuple(grant["hosts"]), workspace,
-            record.installed_at)
+    return (isolation(), grant["workspace"], tuple(grant["hosts"]),
+            tuple(grant["private"]), workspace, record.installed_at)
 
 
 def group(manifest, tool: str) -> tuple:
@@ -939,7 +1009,7 @@ def _runner(record, manifest, tool: str, grant: dict,
                                   f"{reinstall_command(record)} builds them "
                                   f"again")
             runner = Runner(record, manifest, grant, workspace,
-                            groups(manifest)[shared])
+                            groups(manifest)[shared], settings)
             runner.start()
             _runners[slot] = runner
         return runner
@@ -992,6 +1062,10 @@ def run_tool(plugin_name: str, tool: str, params: dict, *,
             result if isinstance(result, dict) else {"result": result}, name)
     error = {"error": f"{record.id}'s tool {tool} failed: "
                       f"{_said(reply.get('error', 'no reason given'))}"}
+    if reply.get("network"):
+        # The harness's words, not the plugin's: a library says "connection
+        # reset" of a host that was refused.
+        error["network"] = reply["network"]
     if isinstance(reply.get("trace"), list):
         # Its last line is the error again, as long as the error was.
         error["trace"] = [_said(line) for line in reply["trace"]]

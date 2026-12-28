@@ -23,7 +23,7 @@ LAST_WORDS = "The final sentence names the heron rookery at Eelgrass Point."
 
 
 def long_text(paragraphs: int = 150, chars: int = 900) -> str:
-    """About 135,000 characters, nearly three times `max_read_chars`, with
+    """About 135,000 characters, nearly three times `max_tool_output_chars`, with
     the quotes, backslashes and accents that JSON makes longer."""
     filler = 'The "tidal" creek\\marsh étude measured sediment again. '
     body = [(f"Paragraph {n}. " + filler * 40)[:chars].strip()
