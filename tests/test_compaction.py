@@ -2088,6 +2088,35 @@ class TestTheAllPinnedDoorIsOpenToBothStrategies:
         assert outcome["status"] == "all-pinned", outcome
         assert fake_storage.latest_checkpoint(memory.thread_id) is None
 
+    def test_a_forced_chain_fallback_with_nothing_unpinned_is_all_pinned(
+            self, fake_storage, summaries, mocker):
+        """S4 / #423. Under strategy="rederive" the forced-chain fallback
+        re-built the segment as chain does, and the all-pinned guard was not
+        re-checked, so the compactor was handed only the previous summary
+        and the checkpoint was overwritten with a re-summary of itself. The
+        rederive span is forced over budget here so the fallback runs."""
+        memory = ConversationMemory()
+        calls = summaries("PRIOR SUMMARY TEXT", "Second summary.")
+        _thread(memory, turns=6)
+        first = compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                                   overrides=OVERRIDES)
+        assert first["status"] == "folded", first
+        _thread(memory, turns=4)
+        memory.pin_last(8)
+        mocker.patch.object(compaction, "_input_budget", return_value=1)
+        before = len(calls)
+
+        outcome = compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                                     overrides=OVERRIDES)
+
+        assert outcome["status"] == "all-pinned", outcome
+        assert outcome["kind"] == "compaction_blocked"
+        assert len(calls) == before, (
+            "the compactor was called with only the previous summary")
+        live = fake_storage.latest_checkpoint(memory.thread_id)
+        assert live["summary_text"] == "PRIOR SUMMARY TEXT", (
+            "the stored summary was replaced by a re-summary of itself")
+
 
 class TestASmallWindowSaysThatItCannotCompact:
     """S11-03 / A24. The floor TECHNICAL_DEBT 42 raised is applied with no

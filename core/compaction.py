@@ -1218,6 +1218,19 @@ def _truncate_oldest(text: str, budget: int) -> tuple:
     return f"{notice}\n{text[-keep_chars:]}", notice
 
 
+def _all_pinned_outcome() -> dict:
+    """The outcome for a fold whose newly foldable span is entirely pinned.
+    Shared by the direct empty-segment check and the forced-chain rebuild
+    (#423), so both report the same state and neither calls the compactor."""
+    return {
+        "status": "all-pinned",
+        "kind": "compaction_blocked",
+        "text": ("Context is full, but everything foldable is pinned. "
+                 "Unpin something with /unpin, or let more unpinned "
+                 "turns accumulate."),
+    }
+
+
 def _input_budget(model: str, provider_name: Optional[str] = None) -> int:
     """One-call INPUT ceiling for a summarizer prompt, in proxy tokens.
 
@@ -1461,13 +1474,7 @@ def compact(memory, model: str, provider_name: str,
         # explicit /compact is refused here for the same reason the
         # no-progress guard refuses one -- degrading a summary is not a
         # tighter compaction of it.
-        return {
-            "status": "all-pinned",
-            "kind": "compaction_blocked",
-            "text": ("Context is full, but everything foldable is pinned. "
-                     "Unpin something with /unpin, or let more unpinned "
-                     "turns accumulate."),
-        }
+        return _all_pinned_outcome()
 
     original = len(segment_text)
     target = _target_chars(original, settings["strength"])
@@ -1488,6 +1495,12 @@ def compact(memory, model: str, provider_name: str,
             memory.thread_id, len(segment_text) // CHARS_PER_TOKEN, budget)
         chaining = True
         segment, segment_text = _build(True)
+        if not segment:
+            # #423: the chained rebuild is the same pinned state reached by
+            # the fallback. Without this, the compactor is handed only the
+            # previous summary and the checkpoint is overwritten with a
+            # re-summary of itself, reported as "0 earlier messages".
+            return _all_pinned_outcome()
         original = len(segment_text)
         target = _target_chars(original, settings["strength"])
         forced_chain_note = (" Chained onto the previous summary because "
