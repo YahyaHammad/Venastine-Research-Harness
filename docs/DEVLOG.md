@@ -39740,6 +39740,12 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
+---
+
+## Fix — Skip alignment markers and hidden rows in MathML `<mtable>` (#389, 2026-12-29)
+
+- Filter empty rows in `mtable` and exclude `maligngroup`/`malignmark` children in `mtr`/`mlabeledtr` inside `tools/builtin/_math_text.py` `element()`, while keeping empty `<mtd></mtd>` cells, with tests in `tests/test_page_equations.py`.
+
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
