@@ -13,6 +13,7 @@ correctly regardless.
 
 from __future__ import annotations
 
+import math
 import statistics as pystats
 from typing import Literal, Optional
 
@@ -119,8 +120,6 @@ def _cdf_at(dist, x):
             # Binomial (and some discretes) return a dict table via two-arg form
             table = sstats.cdf(dist, x)
             if isinstance(table, dict):
-                import math
-
                 try:
                     # Discrete CDF at x is sum up to floor(x)
                     key = int(math.floor(float(x)))
@@ -195,7 +194,7 @@ def run(params: dict) -> dict:
                 parsed.operation == "distribution_pdf"
                 and parsed.distribution in ("binomial", "poisson")
             )
-            if is_discrete_pdf and isinstance(x_arg, float) and not x_arg.is_integer():
+            if is_discrete_pdf and isinstance(x_arg, float) and not math.isnan(x_arg) and not x_arg.is_integer():
                 raw = sympy.Integer(0)
             else:
                 # Discrete distributions expect int; float 5.0 should be treated as 5

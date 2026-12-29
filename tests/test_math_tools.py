@@ -2174,3 +2174,54 @@ class TestPoissonPdfDiscreteSupport:
         })
         assert out_int["result"] == out_flt["result"]
         assert float(out_int["result"]) == pytest.approx(0.224041807655388)
+
+    def test_discrete_pdf_does_not_return_zero_for_nan(self):
+        from tools.builtin import probability_stats
+
+        out_poisson = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "poisson",
+            "distribution_params": {"lambda": 3},
+            "x": float("nan"),
+        })
+        assert out_poisson.get("result") != "0"
+        assert out_poisson["result"] == "nan"
+
+        out_binomial = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "binomial",
+            "distribution_params": {"n": 5, "p": 0.5},
+            "x": float("nan"),
+        })
+        assert out_binomial.get("result") != "0"
+        assert "error" in out_binomial
+
+    @pytest.mark.parametrize("x", [-1, -0.5, 2.5])
+    def test_binomial_pdf_returns_zero_for_negative_or_non_integer_x(self, x):
+        from tools.builtin import probability_stats
+
+        out = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "binomial",
+            "distribution_params": {"n": 5, "p": 0.5},
+            "x": x,
+        })
+        assert out["result"] == "0"
+
+    def test_binomial_pdf_preserves_integer_and_integer_float_values(self):
+        from tools.builtin import probability_stats
+
+        out_int = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "binomial",
+            "distribution_params": {"n": 5, "p": 0.5},
+            "x": 2,
+        })
+        out_flt = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "binomial",
+            "distribution_params": {"n": 5, "p": 0.5},
+            "x": 2.0,
+        })
+        assert out_int["result"] == out_flt["result"]
+        assert float(out_int["result"]) == pytest.approx(0.3125)
