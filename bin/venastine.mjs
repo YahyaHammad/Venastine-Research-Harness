@@ -673,10 +673,24 @@ async function main() {
   // Launcher-owned flags are PREFIXED because main.py takes a positional
   // `query`: a bare `venastine doctor` would be sent to the model as a
   // research question rather than reaching this file.
-  const assumeYes = argv.includes('--venastine-yes');
-  const wantDoctor = argv.includes('--venastine-doctor');
-  const wantReinstall = argv.includes('--venastine-reinstall');
-  const passthrough = argv.filter((a) => !a.startsWith('--venastine-'));
+  // Anything after a bare `--` belongs to main.py and passes through verbatim.
+  const separator = argv.indexOf('--');
+  const own = separator === -1 ? argv : argv.slice(0, separator);
+  const afterSeparator = separator === -1 ? [] : argv.slice(separator);
+
+  // An unknown --venastine-* flag is a typo, not a question for the harness:
+  // refuse it before anything is built or run.
+  const LAUNCHER_FLAGS = ['--venastine-yes', '--venastine-doctor', '--venastine-reinstall'];
+  const unknown = own.filter((a) => a.startsWith('--venastine-') && !LAUNCHER_FLAGS.includes(a));
+  if (unknown.length) {
+    fail(`venastine: unknown option ${unknown.join(', ')}\n`
+      + `valid launcher options: ${LAUNCHER_FLAGS.join(', ')} (put other arguments after --)`);
+  }
+
+  const assumeYes = own.includes('--venastine-yes');
+  const wantDoctor = own.includes('--venastine-doctor');
+  const wantReinstall = own.includes('--venastine-reinstall');
+  const passthrough = [...own.filter((a) => !a.startsWith('--venastine-')), ...afterSeparator];
 
   const python = findPython();
   const rt = runtimePaths();
