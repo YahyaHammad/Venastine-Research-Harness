@@ -280,6 +280,13 @@ class _Part:
         self.texts.append(text)
         self.tags.append(tag)
 
+    def add_empty(self, tag: str, *, hidden: bool) -> None:
+        # Hidden operands keep their position in a fraction or script.
+        # Only visible cells occupy columns in a table row.
+        if hidden and self.tag in ("mtr", "mlabeledtr"):
+            return
+        self.add("", tag)
+
 
 class _Render(HTMLParser):
     """Pass two: the region's prose, with structure and link markers."""
@@ -333,7 +340,7 @@ class _Render(HTMLParser):
         self.stack.append((tag, furniture))
         if furniture:
             if self.math and not self.dropped:
-                self.math[-1].add("", tag)     # its place, and no text
+                self.math[-1].add_empty(tag, hidden=True)
             self.dropped += 1
         elif self._visible():
             self._open(tag, attrs)
@@ -342,7 +349,9 @@ class _Render(HTMLParser):
         # `<br/>` and friends: a start with no end to wait for.
         self.index += 1
         if self.math and self._visible():
-            self.math[-1].add("", tag.lower())
+            tag = tag.lower()
+            hidden = _is_furniture(tag, _attrs(attrs), self.drop_header)
+            self.math[-1].add_empty(tag, hidden=hidden)
         else:
             self._void(tag.lower())
 
