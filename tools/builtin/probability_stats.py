@@ -191,11 +191,13 @@ def run(params: dict) -> dict:
             if parsed.x is None:
                 return {"error": f"x is required for {parsed.operation}"}
             x_arg = parsed.x
+            import math
+
             is_discrete_pdf = (
                 parsed.operation == "distribution_pdf"
                 and parsed.distribution in ("binomial", "poisson")
             )
-            if is_discrete_pdf and isinstance(x_arg, float) and not x_arg.is_integer():
+            if is_discrete_pdf and isinstance(x_arg, float) and not math.isnan(x_arg) and not x_arg.is_integer():
                 raw = sympy.Integer(0)
             else:
                 # Discrete distributions expect int; float 5.0 should be treated as 5
