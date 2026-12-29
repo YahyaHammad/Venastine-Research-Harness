@@ -485,17 +485,17 @@ class TestHowCloseAFoldComes:
     reasoning back. The provider here counts the request that is really sent,
     so nothing in these tests shares the arithmetic they check."""
 
-    SYSTEM = _prose(random.Random(1), 20_000)
-    TOOLS = [{"name": f"tool_{i}", "description": _prose(random.Random(i), 600),
+    SYSTEM = " ".join(_WORDS * 160)
+    TOOLS = [{"name": f"tool_{number}", "description": " ".join(_WORDS * 5),
               "input_schema": {"type": "object", "properties": {}}}
-             for i in range(20)]
+             for number in range(20)]
 
     def _count(self, memory, provider):
         return (_tokens(self.SYSTEM) + _tokens(json.dumps(self.TOOLS))
                 + _tokens(_wire(memory.messages, provider)))
 
     def _fold(self, kinds, provider, reasoning):
-        rng = random.Random(7)
+        rng = random.Random(7)  # nosec B311 - a seeded sample of words
         memory = ConversationMemory()
         for number in range(12):
             memory.add_user_message(_prose(rng, 300))
