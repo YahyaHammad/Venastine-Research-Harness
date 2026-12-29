@@ -342,6 +342,23 @@ class TestTheCapHoldsATable:
 
         assert _commits(pending) == pending
 
+    @pytest.mark.parametrize("delimiter", ["---", "|---|"])
+    def test_a_pipe_in_the_fence_info_string_does_not_extend_the_table(self, delimiter):
+        pending = f"| a |\n{delimiter}\n```a|b\nx=1\n```\n"
+
+        blocks = md.split_blocks(pending)
+        assert isinstance(blocks[0], md.TableBlock)
+        assert md.CodeBlock("a|b", "x=1\n") in blocks
+        assert md.commit_span("", pending) == (len(pending), False)
+
+    def test_the_table_releases_while_the_next_fence_is_incomplete(self):
+        fence = "```a|b\nx=1\n```\n"
+        # From the opening marker through the closer awaiting its newline,
+        # only the table can be drawn.
+        for end in range(len(md.FENCE), len(fence)):
+            pending = TABLE + fence[:end]
+            assert md.commit_span("Intro\n", pending) == (len(TABLE), False), repr(pending)
+
     def test_a_pipe_in_prose_is_released_by_the_next_line(self):
         """The cost of the rule, bounded. A line carrying a pipe cannot be
         classified until the line under it is seen -- but one character
