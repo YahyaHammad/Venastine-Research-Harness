@@ -39740,12 +39740,6 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
----
-
-## Fix — `split_marker_end` keeps `[L<n>]` intact when cut after `[` (#404, 2026-12-29)
-
-- Search up to `min(len(text), end + 1)` in `tools/builtin/_page_text.py` `split_marker_end` so boundaries falling right between `[` and `L` advance past the marker, with tests in `tests/test_page_text.py`.
-
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
