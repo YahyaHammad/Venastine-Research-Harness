@@ -39740,6 +39740,12 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
+---
+
+## Fix — Validate `env` and `headers` as objects in `mcp.json` (#408, 2026-12-29)
+
+- Reject non-object `env` and `headers` entries in `mcp_client/config.py` `_parse_entry()` as named `transport="unknown"` failures so `ServerConfig.describe()` never raises and sibling servers still load, with tests in `tests/test_mcp_config.py`.
+
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper

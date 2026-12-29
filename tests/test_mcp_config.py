@@ -616,6 +616,48 @@ def test_list_args_still_accepted(roots):
     assert cfg.args == ["-y", "pkg"]
 
 
+@pytest.mark.parametrize("bad_env", [123, ["FOO=bar"], "FOO=bar", True])
+def test_non_object_env_becomes_a_named_failure_and_keeps_siblings(
+    roots, bad_env
+):
+    _write(
+        roots["user"] / "mcp.json",
+        {
+            "bad": {"command": "npx", "args": ["-y", "pkg"], "env": bad_env},
+            "good": {"command": "npx", "args": ["-y", "ok"]},
+        },
+    )
+    configs = mcp_config.load_server_configs(str(roots["project"]),
+                                             trusted=False)
+    bad = configs["bad"]
+    assert bad.transport == "unknown"
+    assert bad.env == {}
+    assert "env" in bad.error
+    assert "UNUSABLE" in bad.describe()
+    assert configs["good"].transport == "stdio"
+
+
+@pytest.mark.parametrize("bad_headers", [123, [1, 2], "Authorization: x", False])
+def test_non_object_headers_becomes_a_named_failure_and_keeps_siblings(
+    roots, bad_headers
+):
+    _write(
+        roots["user"] / "mcp.json",
+        {
+            "bad": {"url": "https://example.com/mcp", "headers": bad_headers},
+            "good": {"url": "https://example.com/ok"},
+        },
+    )
+    configs = mcp_config.load_server_configs(str(roots["project"]),
+                                             trusted=False)
+    bad = configs["bad"]
+    assert bad.transport == "unknown"
+    assert bad.headers == {}
+    assert "headers" in bad.error
+    assert "UNUSABLE" in bad.describe()
+    assert configs["good"].transport == "http"
+
+
 # ---------------------------------------------------------------------------
 # ---- Batch 121: the user tier is created, so its location is not a guess ---
 # ---------------------------------------------------------------------------
