@@ -171,7 +171,7 @@ def element(tag: str, children: list, tags: list | None = None) -> str:
                 c for c, child_tag in zip(children, tags)
                 if child_tag not in ("maligngroup", "malignmark")
             ]
-        return ", ".join(children)
+        return ", ".join(children) if any(children) else ""
     return _row(children)
 
 
