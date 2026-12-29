@@ -756,7 +756,7 @@ def test_header_control_characters_fail_without_leaking_value(roots, bad_hdr):
     assert configs["good"].transport == "http"
 
 
-@pytest.mark.parametrize("bad_cwd", [123, ["/tmp"], True])
+@pytest.mark.parametrize("bad_cwd", [123, ["/work/dir"], True])
 def test_non_string_cwd_becomes_a_named_failure(roots, bad_cwd):
     _write(
         roots["user"] / "mcp.json",

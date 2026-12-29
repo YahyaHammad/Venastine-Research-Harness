@@ -1949,9 +1949,9 @@ def test_plugin_client_reason_keeps_process_env_paths_while_scrubbing_validation
     not redacted, while Pydantic ValidationError still drops input_value."""
     cfg = mcp_config.ServerConfig(
         name="plug/srv", tier="plugin", path="<test>", transport="stdio",
-        command="python", env={"HOME": "/tmp/plugin-home"},
+        command="python", env={"HOME": "/opt/plugin-home"},
     )
     why = MCPClient._reason(
-        RuntimeError("missing binary under /tmp/plugin-home"), cfg=cfg
+        RuntimeError("missing binary under /opt/plugin-home"), cfg=cfg
     )
-    assert "/tmp/plugin-home" in why
+    assert "/opt/plugin-home" in why
