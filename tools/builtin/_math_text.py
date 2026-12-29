@@ -164,8 +164,13 @@ def element(tag: str, children: list, tags: list | None = None) -> str:
     if tag == "mfenced":
         return f"({', '.join(c for c in children if c)})"
     if tag == "mtable":
-        return "; ".join(children)
+        return "; ".join(c for c in children if c)
     if tag in ("mtr", "mlabeledtr"):
+        if tags and len(tags) == len(children):
+            children = [
+                c for c, child_tag in zip(children, tags)
+                if child_tag not in ("maligngroup", "malignmark")
+            ]
         return ", ".join(children)
     return _row(children)
 

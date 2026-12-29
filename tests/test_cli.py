@@ -2823,6 +2823,7 @@ _USED_BEFORE = {
     # ROADMAP_v3 §149 (ST10): the target SSH commands go to for this launch,
     # picked below the posture, so both shells send them there.
     "--ssh-target": "ssh_targets.pick_for_launch, below posture.apply_cli",
+    "--version": "argparse action='version', before main()",
 }
 #: REFUSED -- parser.error before anything connects. Each with an argv
 #: that reaches the refusal.
@@ -3903,3 +3904,30 @@ class TestTheTerminalActuallyStopsEchoing:
         monkeypatch.setattr(reader, "_start", lambda: None)
         monkeypatch.setattr(reader, "_ended", lambda: False)
         assert reader.readline_masked("pass: ") is None
+
+
+class TestCliVersionFlag:
+    def test_version_prints_package_version_and_creates_no_files(
+            self, tmp_path, monkeypatch, capsys):
+        import config_update
+        import main
+
+        monkeypatch.setattr(config_update, "LIVE", str(tmp_path / "config.yaml"))
+        (tmp_path / "package.json").write_text('{"version": "0.3.99"}', encoding="utf-8")
+        with pytest.raises(SystemExit) as excinfo:
+            main.build_parser().parse_args(["--version"])
+        assert excinfo.value.code == 0
+        assert capsys.readouterr().out.strip() == "venastine 0.3.99"
+        assert not (tmp_path / "app.db").exists()
+        assert not (tmp_path / "logs").exists()
+
+    def test_version_falls_back_to_unknown_without_package_json(
+            self, tmp_path, monkeypatch, capsys):
+        import config_update
+        import main
+
+        monkeypatch.setattr(config_update, "LIVE", str(tmp_path / "config.yaml"))
+        with pytest.raises(SystemExit) as excinfo:
+            main.build_parser().parse_args(["--version"])
+        assert excinfo.value.code == 0
+        assert capsys.readouterr().out.strip() == "venastine unknown"

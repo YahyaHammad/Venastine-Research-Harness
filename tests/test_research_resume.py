@@ -696,6 +696,20 @@ class TestWhereARunResumes:
         ]
         assert resume.legacy_stage(trace) == ("D0", None)
 
+    def test_a_trace_that_exits_the_revision_loop_resumes_at_the_later_stage(self):
+        trace = [
+            "Pass 5: confidence tiers assigned.",
+            "Pass 6a: revised 1 claim.",
+            "Pass 6b: ...",
+            "Pass 6c: annotation complete.",
+            "Merge: final claim set assembled -- 3 claim(s).",
+            "Final synthesis failed.",
+        ]
+        assert resume.legacy_stage(trace) == ("Merge", None)
+        assert resume.legacy_stage(trace[:4]) == ("Pass 6c", None)
+        stage, refusal = resume.legacy_stage(trace[:3])
+        assert stage is None and "6a/6b" in refusal
+
     def test_a_point_is_json_and_holds_whole_claims(self):
         from core.reasoning.base import Claim
         run = _bare_run()

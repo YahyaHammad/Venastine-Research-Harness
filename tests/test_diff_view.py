@@ -143,6 +143,10 @@ class TestTheWrap:
         code that comes back left-aligned is a different line of code."""
         assert diffs.wrap_source("        deeply indented", 40) == \
             ["        deeply indented"]
+        assert diffs.wrap_source("        very_long_identifier_here", 20) == \
+            ["        very_long_id", "entifier_here"]
+        assert diffs.wrap_source("    first second third", 16) == \
+            ["    first second", "third"]
 
     def test_an_unmeasurable_width_returns_the_line_whole(self):
         """A widget built bare in this suite has no size, and `_wrap_width`

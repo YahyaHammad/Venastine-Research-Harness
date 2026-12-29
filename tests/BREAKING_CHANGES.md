@@ -15,6 +15,24 @@ other name.
 
 ---
 
+## Twelve fixes and `--version` by Anand0295 (`docs/devlog/YahyaHammad/consolidate-460-473.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Discrete `distribution_pdf` evaluates SymPy's `gamma(k + 1)` at negative or non-integer `x`** | `test_poisson_pdf_returns_zero_for_negative_or_non_integer_x`, `test_poisson_pdf_preserves_integer_and_integer_float_values` | Return `sympy.Integer(0)` for negative or non-integer `x` in `binomial`/`poisson` PDF (#406, #460) |
+| **`logic` `equivalent` falls back to `simplify_logic` structural equality above 8 variables** | `test_equivalent_handles_more_than_eight_variables` | Decide equivalence via `not satisfiable(sympy.Not(sympy.Equivalent(expr, expr_b)))` (#405, #461) |
+| **`config_edit.explain()` hides `settings.json` overrides when a key also has an env var** | `test_default_model_reports_settings_json_alongside_env_var`, `test_default_model_mentions_settings_json_even_when_unset`, `test_research_unattended_reports_settings_override` | Check `if row.settings_key:` independently of `if row.environment_variable:` and format `settings.json {row.settings_key}` in `_settings_tier_lines()` (#410, #462) |
+| **Non-dict `env` or `headers` in `mcp.json` crashes `ServerConfig.describe()`** | `test_non_object_env_becomes_a_named_failure_and_keeps_siblings`, `test_non_object_headers_becomes_a_named_failure_and_keeps_siblings` | Validate `env`/`headers` as `dict` in `_parse_entry()`, keeping `{}` and recording a named `transport="unknown"` failure (#408, #464) |
+| **`split_marker_end()` misses `[L<n>]` when the page boundary lands right after `[`** | `test_a_page_boundary_never_splits_a_marker` | Pass `min(len(text), end + 1)` as `text.rfind("[L", ...)`'s upper bound (#404, #465) |
+| **`diffs.wrap_source()` breaks inside leading indentation when the first token exceeds `width`** | `test_leading_indentation_survives` | Require `rest[:space].strip()` before breaking at `space`, falling back to hard-cutting at `fit` (#407, #467) |
+| **Slash-command whitespace/case parsing diverges across `matching()`, `dispatch()`, and CLI waiting refusal** | `test_matching_and_dispatch_agree_on_whitespace_and_case`, `test_cli_refused_while_waiting_handles_uppercase_and_whitespace` | Route all callers through `core.commands.parse_slash_command()` and resolve aliases in `_refused_while_waiting()` (#421, #468) |
+| **`resume.legacy_stage()` refuses runs that completed the 6a/6b loop and reached `Pass 6c`/`Merge`** | `test_a_trace_that_exits_the_revision_loop_resumes_at_the_later_stage` | Track `in_loop` across `LEGACY_STAGE_LINES` and refuse only when the last matching line is inside 6a/6b (#414, #469) |
+| **`study.status()` still prints `not applicable` after a case receives a new pipeline run** | `test_it_is_asked_again_when_the_case_has_another_pipeline_run` | Pass `is_na=not_applicable(state, case.id, arm)` to `_cell_status()` so stale `not_applicable` cells show as `not run` (#418, #470) |
+| **`_math_text` emits stray separators for MathML alignment markers and hidden table rows** | `test_mathml_table_skips_alignment_markers_and_hidden_rows` | Skip empty rows in `mtable` and `maligngroup`/`malignmark` tags in `mtr`/`mlabeledtr`, keeping empty `<mtd></mtd>` cells (#389, #471) |
+| **Table delimiter parsing disagrees between `split_blocks` and `commit_span`** | `test_table_delimiter_parity_for_single_column_and_indented_delimiters` | Reject `verbatim()` lines in `_delimiter_aligns()` and `_delimiter_possible()`, and skip the validated delimiter row via `in_table_delimiter` in `commit_span()` (#426, #472) |
+| **`--version` flag is missing or breaks `_alone()` / CLI flag census** | `test_version_prints_package_version_and_creates_no_files`, `test_version_falls_back_to_unknown_without_package_json`, `test_every_flag_has_exactly_one_answer` | Keep `action="version"` using `config_update.package_version()`, `"version"` ignored beside `"help"` in `_alone()`, and `"--version"` in `_USED_BEFORE` (#374, #473) |
+| **17480 tests** | `test_the_documented_count_is_the_real_one` | +24 across `test_math_tools.py` (+6), `test_config_edit.py` (+3), `test_mcp_config.py` (+8), `test_command_catalog.py` (+2), `test_research_resume.py` (+1), `test_page_equations.py` (+1), `test_markdown_render.py` (+1), and `test_cli.py` (+2) |
+
 ## A fold of pinned messages, and names wrongly called split (`docs/devlog/YahyaHammad/pinned-folds-and-split-names-456-457.md`)
 
 | Change | Test | Fix |

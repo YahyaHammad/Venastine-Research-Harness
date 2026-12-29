@@ -195,7 +195,7 @@ def split_marker_end(text: str, end: int) -> int:
     first digit on one page and its second on the next, and neither half
     would name a link.
     """
-    start = text.rfind("[L", max(0, end - 8), end)
+    start = text.rfind("[L", max(0, end - 8), min(len(text), end + 1))
     if start == -1:
         return end
     close = text.find("]", start, start + 10)

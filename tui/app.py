@@ -79,7 +79,7 @@ from core.client import (
     effort_choice,
     effort_levels_for_model,
 )
-from core.commands import TUI, absent_reason
+from core.commands import TUI, absent_reason, parse_slash_command
 from core.file_mentions import FileIndex, active_mention
 from core.loop import (
     DEFAULT_PROVIDER,
@@ -3593,7 +3593,7 @@ class VenastineApp(App):
             # own, written when the turn starts and not before.
             return
         if text.startswith("/"):
-            name = text[1:].split(" ")[0]
+            name, _ = parse_slash_command(text)
             # CONTAINED HERE, not inside CommandRegistry.dispatch, and the
             # split is the same one that keeps policy out of
             # tools/registry.py: the registry is MECHANISM, and what a
