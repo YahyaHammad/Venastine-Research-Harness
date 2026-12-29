@@ -252,15 +252,26 @@ def _parse_entry(name: str, entry: Any, tier: str, path: str) -> ServerConfig:
         "refusing the entry by name, because neither answer is safe for "
         "this flag")
 
+    raw_env = entry.get("env")
+    raw_headers = entry.get("headers")
+
     cfg = ServerConfig(
         name=name, tier=tier, path=path, transport="unknown",
-        env=entry.get("env") or {},
+        env=raw_env if isinstance(raw_env, dict) else {},
         cwd=entry.get("cwd"),
-        headers=entry.get("headers") or {},
+        headers=raw_headers if isinstance(raw_headers, dict) else {},
         auto_approve=bool(auto_approve),
         disabled=bool(disabled),
         raw=entry,
     )
+
+    if raw_env is not None and not isinstance(raw_env, dict):
+        cfg.error = "'env' must be an object"
+        return cfg
+
+    if raw_headers is not None and not isinstance(raw_headers, dict):
+        cfg.error = "'headers' must be an object"
+        return cfg
 
     if disabled is None:
         # A NAMED FAILURE, not a chosen answer (batch 150). `False` ran a
