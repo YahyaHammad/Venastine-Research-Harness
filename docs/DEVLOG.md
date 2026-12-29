@@ -39740,12 +39740,6 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
----
-
-## Fix — `_reduce_for_google()` handles JSON Schema `"type"` arrays (#420, 2026-12-29)
-
-- Reduce list-valued `"type"` arrays (e.g. `["string", "null"]` and multi-type unions) in `core/client.py` `_reduce_for_google()`, with tests in `tests/test_client_translation.py` and `tests/test_sdk_conformance.py`.
-
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
