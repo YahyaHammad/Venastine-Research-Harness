@@ -15,6 +15,15 @@ other name.
 
 ---
 
+## A fence after a streamed table, and hidden MathML cells (`docs/devlog/YahyaHammad/consolidate-490-491.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`commit_span` reads a fence opener with a pipe in it as a table row** | `test_a_pipe_in_the_fence_info_string_does_not_extend_the_table`, `test_the_table_releases_while_the_next_fence_is_incomplete` | Ask `_is_fence_line` before `_is_row` while in a table, as `split_blocks` does. Otherwise the closing fence is taken for an opener, and the rest of the answer is held |
+| **A hidden cell or `<mphantom>` in a MathML table row leaves a separator** | `test_mathml_table_omits_hidden_children` | Drop it in `_page_text.py`, where hidden and blank can still be told apart. Do not drop every empty string: a visible blank cell keeps its column |
+| **A MathML table row with no text leaves `, ;`** | `test_mathml_table_skips_empty_rows_but_keeps_blank_cells` | Return `""` for a row with no text in any cell |
+| **17525 tests** | `test_the_documented_count_is_the_real_one` | +12: `test_markdown_render.py` (+3) and `test_page_equations.py` (+9) |
+
 ## Four contributor PRs: arXiv date filters, launcher flags, discrete NaN PDF, and streamed endings (`docs/devlog/YahyaHammad/consolidate-474-476-485-487.md`)
 
 | Change | Test | Fix |
