@@ -1560,6 +1560,17 @@ class TestATruthTableIsRefusedBeforeItIsEnumerated:
         assert logic.run({"operation": "tautology", "expression": expr,
                           "variables": names})["result"] is False
 
+    def test_equivalent_handles_more_than_eight_variables(self):
+        for n in (9, 14):
+            names = [f"v{i}" for i in range(n)]
+            lhs = "~(" + " | ".join(names) + ")"
+            rhs = " & ".join(f"~{v}" for v in names)
+            non_equiv = " | ".join(f"~{v}" for v in names)
+            assert logic.run({"operation": "equivalent", "expression": lhs,
+                              "expression_b": rhs, "variables": names})["result"] is True
+            assert logic.run({"operation": "equivalent", "expression": lhs,
+                              "expression_b": non_equiv, "variables": names})["result"] is False
+
 
 # ===========================================================================
 # ---- S06-04: permutations costs what the operation costs -----------------
