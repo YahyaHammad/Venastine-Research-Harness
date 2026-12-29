@@ -1202,8 +1202,9 @@ def commit_span(committed: str, pending: str):
             in_table_delimiter = False
             continue
 
+        is_fence = _is_fence_line(line)
         if fence_open:
-            if _is_fence_line(line):
+            if is_fence:
                 fence_open = False
                 # ONLY once that line has ended. §38's own pin is this
                 # case: a block whose closing fence has no newline after
@@ -1215,17 +1216,14 @@ def commit_span(committed: str, pending: str):
                     block_at = None
             continue
 
-        # A table ends at the first line that is not a row, and a fence
-        # opener is one -- so this is settled BEFORE the fence branch. The
-        # other order clears the table's hold by never reaching it, and
-        # then the fence's own hold reports a later offset than the table
-        # it silently swallowed.
+        # As in split_blocks, a fence ends the table even if its info
+        # string contains a pipe. Release the table before holding the fence.
         if in_table:
-            if _is_row(line):
+            if not is_fence and _is_row(line):
                 continue
             in_table, block_at = False, None
 
-        if _is_fence_line(line):
+        if is_fence:
             fence_open, block_at = True, _hold(block_at, start)
             continue
 
