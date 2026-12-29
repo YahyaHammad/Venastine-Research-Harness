@@ -39740,12 +39740,6 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
----
-
-## Fix — Poisson `distribution_pdf` discrete support (#406, 2026-12-29)
-
-- Return `sympy.Integer(0)` for negative or non-integer `x` in `tools/builtin/probability_stats.py` `distribution_pdf` for discrete distributions (`binomial`, `poisson`), with regression tests in `tests/test_math_tools.py`.
-
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
