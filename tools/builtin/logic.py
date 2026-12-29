@@ -206,7 +206,7 @@ def run(params: dict) -> dict:
             expr_b = safe_parse(parsed.expression_b, symbols=var_names,
                                 rewritten=rewritten)
             _require_boolean(expr_b, "expression_b", rewritten)
-            result = simplify_logic(expr) == simplify_logic(expr_b)
+            result = not satisfiable(sympy.Not(sympy.Equivalent(expr, expr_b)))
 
         elif op == "satisfiable":
             result = bool(satisfiable(expr))

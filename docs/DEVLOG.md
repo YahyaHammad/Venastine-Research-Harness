@@ -39740,6 +39740,12 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
+---
+
+## Fix — `logic` `equivalent` SAT check for >8 variables (#405, 2026-12-29)
+
+- Use `not satisfiable(sympy.Not(sympy.Equivalent(expr, expr_b)))` for `equivalent` in `tools/builtin/logic.py` so formulas with more than 8 variables are not limited by `simplify_logic(..., force=False)`, with tests in `tests/test_math_tools.py`.
+
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
