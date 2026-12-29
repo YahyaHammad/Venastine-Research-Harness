@@ -39740,12 +39740,6 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
----
-
-## Feature — `arxiv_search` submission date range filters (#379, 2026-12-29)
-
-- Add optional `submitted_from` and `submitted_to` (`YYYY-MM-DD`) fields to `ArxivSearchParams`, emit `submittedDate:[YYYYMMDDTTTT TO YYYYMMDDTTTT]` in `_build_search_query()`, and include both dates in the `run()` cache key in `tools/builtin/arxiv.py`, with tests in `tests/test_paging.py`.
-
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
