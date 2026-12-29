@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## Plugin tests on a Linux that cannot confine the runner, and an unusable package version (`docs/devlog/YahyaHammad/consolidate-493-496.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new test starts a plugin tool or MCP server in process mode without `needs_process`** | It fails on Linux ARM64, or without Landlock, with `refused to run` or a `KeyError` | Mark it `needs_process` from `tests/test_plugin_tools.py`. `needs_walls` is for a test of the Linux walls themselves: it also skips macOS and Windows, where the runner starts |
+| **`package_version()` turns whatever `version` holds into text, or takes the root for an object** | `test_package_version_ignores_unusable_metadata`, `test_version_falls_back_to_unknown_for_unusable_metadata` | Return `""` unless the root is an object and `version` is text that isn't blank. `--version` then prints `unknown` |
+| **17533 tests** | `test_the_documented_count_is_the_real_one` | +8: `test_cli.py` (+2) and `test_config_update.py` (+6) |
+
 ## A fence after a streamed table, and hidden MathML cells (`docs/devlog/YahyaHammad/consolidate-490-491.md`)
 
 | Change | Test | Fix |
