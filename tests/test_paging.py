@@ -1708,3 +1708,40 @@ def _bounds(module, field):
               else arxiv.ArxivSearchParams)
     return [m for m in params.model_fields[field].metadata
             if hasattr(m, "le")]
+
+
+class TestArxivSubmittedDateRange:
+    def test_submitted_dates_format_query_and_separate_cache_keys(self, mocker):
+        calls = []
+
+        def fake_api(query, max_results, sort_by, start=0):
+            calls.append(query)
+            return _feed(1, total=1)
+
+        mocker.patch.object(arxiv, "_call_arxiv_api", side_effect=fake_api)
+        arxiv._cache.clear()
+
+        arxiv.run({"keywords": "diffusion"})
+        arxiv.run({"keywords": "diffusion", "submitted_from": "2025-01-01"})
+        arxiv.run({
+            "keywords": "diffusion",
+            "category": "cs.LG",
+            "submitted_from": "2025-01-01",
+            "submitted_to": "2025-06-30",
+        })
+
+        assert calls[0] == "all:diffusion"
+        assert calls[1] == "(all:diffusion) AND submittedDate:[202501010000 TO 299912312359]"
+        assert calls[2] == "(cat:cs.LG AND all:diffusion) AND submittedDate:[202501010000 TO 202506302359]"
+
+    def test_invalid_submitted_date_or_order_is_rejected(self):
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            arxiv.ArxivSearchParams(keywords="x", submitted_from="2025/01/01")
+        with pytest.raises(ValueError, match="invalid calendar date"):
+            arxiv.ArxivSearchParams(keywords="x", submitted_to="2025-02-30")
+        with pytest.raises(ValueError, match="submitted_from must not be after submitted_to"):
+            arxiv.ArxivSearchParams(
+                keywords="x",
+                submitted_from="2025-06-01",
+                submitted_to="2025-01-01",
+            )
