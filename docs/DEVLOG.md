@@ -39740,6 +39740,12 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
+---
+
+## Fix — `legacy_stage()` resumes runs that exited the 6a/6b loop (#414, 2026-12-29)
+
+- Track `in_loop` across `LEGACY_STAGE_LINES` in `core/reasoning/resume.py` `legacy_stage()` so pre-§98 runs that reached `Pass 6c` or `Merge` after the 6a/6b loop resume cleanly instead of refusing early, with tests in `tests/test_research_resume.py`.
+
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
