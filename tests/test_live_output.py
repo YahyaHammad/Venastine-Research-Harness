@@ -987,6 +987,16 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
     side of a fence.
     """
 
+    # Issue #411. Start with a paragraph so the stream is already open
+    # when the final table, pipe line or unclosed fence arrives.
+    FINAL_TABLE = (
+        "The costs:\n\n"
+        "| Pass | Calls |\n"
+        "|---|---|\n"
+        "| 1 | 4 |")
+    PROSE_WITH_PIPE = "Choose one:\n\nred | blue"
+    UNCLOSED_FENCE = "Try this:\n\n```py\nx = 1"
+
     CASES = {
         "one line": "One short line.",
         "paragraphs": (
@@ -1111,11 +1121,13 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
         # A table is held until something follows it, so the flush is what
         # draws one that ends an answer. It kept the last newline, which
         # drew a blank row under the table that a replay did not have.
-        "a table that ends an answer": (
-            "The costs:\n\n"
-            "| Pass | Calls |\n"
-            "|---|---|\n"
-            "| 1 | 4 |\n"),
+        "a table that ends an answer": FINAL_TABLE + "\n",
+        "a table followed by a blank line": FINAL_TABLE + "\n\n",
+        # A pipe in prose could still be a table header until the next line.
+        "a final line with a pipe": PROSE_WITH_PIPE + "\n",
+        "a blank line after prose with a pipe": PROSE_WITH_PIPE + "\n\n",
+        "an unclosed fence": UNCLOSED_FENCE + "\n",
+        "an unclosed fence ending in a blank line": UNCLOSED_FENCE + "\n\n",
     }
 
     @staticmethod
@@ -1134,7 +1146,8 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
                     app.post_message(LoopEventMessage(
                         LoopEvent(token_delta=text[i:i + 5])))
                 await pilot.pause()
-                transcript.flush_stream()
+                assert transcript.flush_stream() == text
+                assert transcript.last_answer() == text
             else:
                 transcript.write_answer(text)
             await pilot.pause()
@@ -1144,7 +1157,10 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
     @pytest.mark.parametrize("name", list(CASES))
     async def test_the_two_paths_agree(self, name):
         text = self.CASES[name]
-        assert await self._rows(text, True) == await self._rows(text, False)
+        streamed = await self._rows(text, True)
+        assert streamed == await self._rows(text, False)
+        if text.endswith("\n\n"):
+            assert streamed[-1] == "" and streamed[-2] != "", streamed
 
     # -- TECHNICAL_DEBT 24 -------------------------------------------------
     #
