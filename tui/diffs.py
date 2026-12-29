@@ -121,9 +121,12 @@ def wrap_source(text: str, width: int) -> list:
     while cell_len(rest) > width:
         fit = _chars_within(rest, width)
         space = rest.rfind(" ", 1, fit + 1)
-        cut = space if space > 0 else fit
-        rows.append(rest[:cut])
-        rest = rest[cut:].lstrip(" ") if space > 0 else rest[cut:]
+        if space > 0 and rest[:space].strip():
+            rows.append(rest[:space])
+            rest = rest[space:].lstrip(" ")
+        else:
+            rows.append(rest[:fit])
+            rest = rest[fit:]
         if not rest:
             break
     if rest:
