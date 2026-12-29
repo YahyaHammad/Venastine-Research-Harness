@@ -13,6 +13,7 @@ correctly regardless.
 
 from __future__ import annotations
 
+import math
 import statistics as pystats
 from typing import Literal, Optional
 
@@ -119,8 +120,6 @@ def _cdf_at(dist, x):
             # Binomial (and some discretes) return a dict table via two-arg form
             table = sstats.cdf(dist, x)
             if isinstance(table, dict):
-                import math
-
                 try:
                     # Discrete CDF at x is sum up to floor(x)
                     key = int(math.floor(float(x)))
@@ -191,8 +190,6 @@ def run(params: dict) -> dict:
             if parsed.x is None:
                 return {"error": f"x is required for {parsed.operation}"}
             x_arg = parsed.x
-            import math
-
             is_discrete_pdf = (
                 parsed.operation == "distribution_pdf"
                 and parsed.distribution in ("binomial", "poisson")

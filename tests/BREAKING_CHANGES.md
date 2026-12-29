@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## Four contributor PRs: arXiv date filters, launcher flags, discrete NaN PDF, and streamed endings (`docs/devlog/YahyaHammad/consolidate-474-476-485-487.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`arxiv_search` ignores or misformats `submitted_from`/`submitted_to` date filters or shares cache entries with undated queries** | `test_submitted_dates_format_query_and_separate_cache_keys`, `test_invalid_submitted_date_or_order_is_rejected` | Validate `YYYY-MM-DD` dates and ordering in `ArxivSearchParams`, parenthesize the base query with `submittedDate:[YYYYMMDD0000 TO YYYYMMDD2359]` in `_build_search_query()`, include both dates in `run()`'s cache key, and record the `wording/arxiv_search` ME4 owner exception in `docs/changes/arxiv-submitted-date-range.jsonl` (#379, #474) |
+| **`bin/venastine.mjs` silently strips unknown `--venastine-*` flags or filters arguments after `--`** | `test_an_unknown_launcher_flag_is_refused_before_anything_is_built`, `test_an_unknown_launcher_flag_after_double_dash_passes_through` | Split `argv` at bare `--`, reject unknown `--venastine-*` options before `findPython()`/`ensureRuntime()` with exit 1 listing valid flags, and pass everything from `--` onward verbatim to `main.py` (#413, #476) |
+| **Discrete `distribution_pdf` (`binomial`/`poisson`) silently returns `"0"` for `x = NaN`** | `test_discrete_pdf_does_not_return_zero_for_nan`, `test_binomial_pdf_returns_zero_for_negative_or_non_integer_x`, `test_binomial_pdf_preserves_integer_and_integer_float_values` | Guard the non-integer float short-circuit in `tools/builtin/probability_stats.py` with `not math.isnan(x_arg)` so `NaN` falls through instead of returning `0` (#481, #485) |
+| **Streamed answers ending in a table, pipe line, or unclosed fence with `\n` or `\n\n` diverge from `write_answer()` or drop trailing newlines from stored text** | `test_the_two_paths_agree` | Keep `_close_answer` routing held trailing chunks through `_write_stream_chunk` (dropping one structural `\n` on screen while preserving intentional `\n\n` blank rows and keeping `flush_stream()` / `last_answer()` byte-identical) (#411, #487) |
+| **17513 tests** | `test_the_documented_count_is_the_real_one` | +14 across `test_paging.py` (+2), `test_installers.py` (+2), `test_math_tools.py` (+5), and `test_live_output.py` (+5) |
+
 ## Validate MCP env/headers/cwd values and redact connect-failure diagnostics (`docs/devlog/YahyaHammad/mcp-config-secret-redaction.md`)
 
 | Change | Test | Fix |

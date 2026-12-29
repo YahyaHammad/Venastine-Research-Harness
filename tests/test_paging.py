@@ -1723,6 +1723,7 @@ class TestArxivSubmittedDateRange:
 
         arxiv.run({"keywords": "diffusion"})
         arxiv.run({"keywords": "diffusion", "submitted_from": "2025-01-01"})
+        arxiv.run({"keywords": "diffusion", "submitted_to": "2025-06-30"})
         arxiv.run({
             "keywords": "diffusion",
             "category": "cs.LG",
@@ -1732,7 +1733,8 @@ class TestArxivSubmittedDateRange:
 
         assert calls[0] == "all:diffusion"
         assert calls[1] == "(all:diffusion) AND submittedDate:[202501010000 TO 299912312359]"
-        assert calls[2] == "(cat:cs.LG AND all:diffusion) AND submittedDate:[202501010000 TO 202506302359]"
+        assert calls[2] == "(all:diffusion) AND submittedDate:[199101010000 TO 202506302359]"
+        assert calls[3] == "(cat:cs.LG AND all:diffusion) AND submittedDate:[202501010000 TO 202506302359]"
 
     def test_invalid_submitted_date_or_order_is_rejected(self):
         with pytest.raises(ValueError, match="YYYY-MM-DD"):
