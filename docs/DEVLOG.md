@@ -39740,12 +39740,6 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
----
-
-## Fix — Align table delimiter handling between `split_blocks()` and `commit_span()` (#426, 2026-12-29)
-
-- Reject `verbatim()` lines in `_delimiter_aligns()` / `_delimiter_possible()` and advance `commit_span()` past the validated delimiter row in `tui/markdown.py` so 4-space-indented delimiters and pipe-less single-column delimiters match between written and streamed rendering, with tests in `tests/test_markdown_render.py`.
-
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
