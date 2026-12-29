@@ -3758,8 +3758,15 @@ def build_parser() -> argparse.ArgumentParser:
     until §29 (N7): there WAS no main(), so the startup sequence this
     sentence implies is testable sat under `if __name__` and no test
     could reach any of it. See main()."""
+    from config_update import package_version
+
     parser = argparse.ArgumentParser(
         description="Venastine Research Harness — interactive CLI",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"venastine {package_version() or 'unknown'}",
     )
     parser.add_argument(
         "query",
@@ -4962,7 +4969,7 @@ _WITH_SETUP = frozenset({"setup", "tui", "trust_project"})
 def _alone(parser, args, flag: str, allowed) -> None:
     """Refuse *flag* beside anything that is not in *allowed*."""
     for action in parser._actions:
-        if (action.dest not in allowed and action.dest != "help"
+        if (action.dest not in allowed and action.dest not in ("help", "version")
                 and getattr(args, action.dest, None)
                 != parser.get_default(action.dest)):
             name = (action.option_strings or ["a query"])[0]

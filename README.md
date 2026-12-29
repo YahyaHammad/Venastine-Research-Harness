@@ -1279,6 +1279,7 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 
 | Flag | Effect |
 |---|---|
+| `--version` | Print the harness version and exit |
 | `--thread UUID` | Resume a stored conversation; what you said replays so you can see what you are picking up |
 | `--mode chat\|research` | Which loop to run. Chat is the default |
 | `--tui` | Launch the full-screen interface instead of the line-based CLI |
