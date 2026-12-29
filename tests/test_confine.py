@@ -141,6 +141,8 @@ class TestWhatTheChildMayRead:
         monkeypatch.setattr(confine.sys, "platform", "linux")
         monkeypatch.setattr(confine.platform, "machine", lambda: "aarch64")
         assert "aarch64" in confine.lock_down()
+        monkeypatch.setattr(confine.platform, "machine", lambda: "x86_64")
+        assert confine.supported() is None
 
 
 class TestTheSwitch:

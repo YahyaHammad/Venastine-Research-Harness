@@ -192,7 +192,11 @@ def package_version(live: Optional[str] = None) -> str:
     path = os.path.join(os.path.dirname(live or LIVE), "package.json")
     try:
         with open(path, encoding="utf-8") as handle:
-            return str(json.load(handle).get("version", ""))
+            manifest = json.load(handle)
+        if not isinstance(manifest, dict):
+            return ""
+        version = manifest.get("version")
+        return version.strip() if isinstance(version, str) else ""
     except (OSError, ValueError):
         return ""
 

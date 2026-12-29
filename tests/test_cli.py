@@ -3921,6 +3921,19 @@ class TestCliVersionFlag:
         assert not (tmp_path / "app.db").exists()
         assert not (tmp_path / "logs").exists()
 
+    @pytest.mark.parametrize("contents", ["[]", '{"version": null}'])
+    def test_version_falls_back_to_unknown_for_unusable_metadata(
+            self, tmp_path, monkeypatch, capsys, contents):
+        import config_update
+        import main
+
+        monkeypatch.setattr(config_update, "LIVE", str(tmp_path / "config.yaml"))
+        (tmp_path / "package.json").write_text(contents, encoding="utf-8")
+        with pytest.raises(SystemExit) as excinfo:
+            main.build_parser().parse_args(["--version"])
+        assert excinfo.value.code == 0
+        assert capsys.readouterr().out.strip() == "venastine unknown"
+
     def test_version_falls_back_to_unknown_without_package_json(
             self, tmp_path, monkeypatch, capsys):
         import config_update

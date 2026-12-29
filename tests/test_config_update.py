@@ -740,3 +740,9 @@ class TestAnUpdateCarriesThePreset:
         after = config_schema.read_document(str(install.live))
         assert after["shell_max_file_mb"] == 0
         assert report.preset_filled == []
+
+
+@pytest.mark.parametrize("manifest", [[], 123, "x", {"version": None}, {"version": 42}, {"version": " "}])
+def test_package_version_ignores_unusable_metadata(tmp_path, manifest):
+    (tmp_path / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert config_update.package_version(str(tmp_path / "config.yaml")) == ""
