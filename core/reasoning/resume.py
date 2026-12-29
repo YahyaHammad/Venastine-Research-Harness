@@ -427,18 +427,23 @@ def legacy_stage(trace) -> tuple:
     last stage whose checkpoint line the trace holds, None before Pass 0.
     `refusal` is a reason when that line is inside the 6a/6b loop."""
     stage = None
+    in_loop = False
     for line in trace or ():
         if not isinstance(line, str):
             continue
         for prefix, mapped in LEGACY_STAGE_LINES:
             if line.startswith(prefix):
                 if mapped is None:
-                    return None, (
-                        "it stopped inside the 6a/6b revision loop, and it "
-                        "was recorded before resume points existed, so its "
-                        "trace cannot say what that round had changed")
-                stage = mapped
+                    in_loop = True
+                else:
+                    stage = mapped
+                    in_loop = False
                 break
+    if in_loop:
+        return None, (
+            "it stopped inside the 6a/6b revision loop, and it "
+            "was recorded before resume points existed, so its "
+            "trace cannot say what that round had changed")
     return stage, None
 
 
