@@ -39740,6 +39740,12 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
+---
+
+## Fix — Unify slash-command whitespace and case parsing (#421, 2026-12-29)
+
+- Add `parse_slash_command()` in `core/commands.py` and use it across `CommandRegistry.dispatch()`, `cli_commands._refused_while_waiting()`, `cli_commands.run_command()`, and `tui/app.py` so `matching()`, `dispatch()`, and waiting refusals handle leading whitespace, space-after-slash, and uppercase commands consistently, with tests in `tests/test_command_catalog.py`.
+
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
