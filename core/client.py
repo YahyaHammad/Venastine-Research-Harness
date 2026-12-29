@@ -1446,6 +1446,32 @@ def _chatgpt_reasoning(model: Optional[str], msg: dict) -> list:
             if b.get("type") == "reasoning"]
 
 
+def sent_reasoning_chars(provider_name: str, model: Optional[str],
+                         messages) -> int:
+    """How many characters of stored reasoning a request built from `messages`
+    carries to this provider and model (ROADMAP_v3 §128, CX2 as amended).
+
+    Beside the rules it follows, because they decide it: `_echoed_blocks`' pair
+    on every route, and on the OpenAI-compatible one the entry's
+    `echoes_reasoning`, whose text alone is sent. The other three send their
+    blocks whole, signature included, so a block counts as `compaction._chars`
+    counts a call, by its printed length.
+
+    It is read only as a share of the whole request, so a blank that §152 puts
+    in a turn with no reasoning is not worth counting.
+    """
+    blocks = [b for msg in messages
+              for b in _echoed_blocks(provider_name, model, msg)]
+    if not blocks:
+        # Before the entry is read: most requests carry none.
+        return 0
+    if provider_name in ("ANTHROPIC", "CHATGPT", "GOOGLE"):
+        return sum(len(str(b)) for b in blocks)
+    if not load_provider_data().get(provider_name, {}).get("echoes_reasoning"):
+        return 0
+    return sum(len(b.get("text") or "") for b in blocks)
+
+
 #: ROADMAP_v3 §82 (GS3). Google's stand-in for a thought signature, for a
 #: function call the target model did not write. Gemini 3 refuses a request
 #: whose current turn holds an unsigned call, and a thread that switched

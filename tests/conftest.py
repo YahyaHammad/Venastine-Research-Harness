@@ -1997,6 +1997,8 @@ class FakeMemory:
         # and each estimate recorded, in order.
         self.input_tokens_estimated = False
         self.recorded_estimates = []
+        # §128 (CX2 as amended): the last counted call and what it was sent.
+        self.last_measured_call = None
         # Batch 27 (#4): mirrors the real memory's session-scoped billing
         # accumulator -- same shape, same scope (per object, never
         # persisted), so growth tests can assert the thread total.
@@ -2029,16 +2031,20 @@ class FakeMemory:
         # double has no rows, and what a loop test asks is what was held.
         self.attached_images.append((tool_call_id, media_type, data))
 
-    def record_input_tokens(self, tokens):
+    def record_input_tokens(self, tokens, sent=None):
         self.recorded_tokens.append(tokens)
         if tokens:
             self.last_input_tokens = tokens
+            self.last_measured_call = (
+                {"tokens": int(tokens), **sent} if sent else None)
             self.input_tokens_estimated = False
 
-    def record_input_estimate(self, tokens):
+    def record_input_estimate(self, tokens, *, keep_measured_call=False):
         self.recorded_estimates.append(tokens)
         self.last_input_tokens = max(0, int(tokens))
         self.input_tokens_estimated = True
+        if not keep_measured_call:
+            self.last_measured_call = None
 
     def record_billed(self, tokens):
         self.billed_tokens += int(tokens or 0)

@@ -18,21 +18,31 @@ good.
 
   CX1  the figure is an estimate, marked as one, until a call measures it;
        a measurement clears the mark, a zero does not
-  CX2  a fold sets it at once -- the last measurement, less the estimated
-       view that went, plus the one that replaced it -- and says so in the
-       fold's own line; `/compact` redraws the sidebar
+  CX2  a fold sets it at once and says so in the fold's own line; `/compact`
+       redraws the sidebar. As amended (docs/devlog/YahyaHammad/
+       context-after-a-fold.md): what is left, at the characters a token came
+       to on the last call the provider counted. It was the last measurement
+       less the estimated view that went, which the owner found 3 to 6 times
+       too high on two models that are sent their reasoning back
   CX3  a call that reported no input count replaces the old figure with an
        estimate of what the thread now holds
   CX4  both shells mark an estimated figure: the sidebar `ctx ~N…,
        estimated`, the CLI's stopped-early figures `(estimated)`
 """
 
+import json
+import random
+import re
 from types import SimpleNamespace
 
 import pytest
 
-from core import compaction, config_loader
-from core.memory import INPUT_ESTIMATED, ConversationMemory
+from core import client, compaction, config_loader
+from core.memory import (
+    INPUT_ESTIMATED,
+    INPUT_MEASURED_CALL,
+    ConversationMemory,
+)
 from tests.conftest import FakeMemory, make_model_response, make_stream_sequence
 
 OVERRIDES = {"keep_recent_turns": 2, "keep_recent_tokens": 1,
@@ -41,9 +51,10 @@ OVERRIDES = {"keep_recent_turns": 2, "keep_recent_tokens": 1,
 
 
 class _Resp:
-    def __init__(self, text="", tool_calls=()):
+    def __init__(self, text="", tool_calls=(), thinking=None):
         self.text = text
         self.tool_calls = list(tool_calls)
+        self.thinking = thinking
 
 
 def _thread(memory, turns=6, body="x" * 400):
@@ -136,8 +147,54 @@ class TestAFold:
         after = compaction.estimated_tokens(memory.messages)
         assert outcome["status"] == "folded"
         assert after < before
-        assert memory.last_input_tokens == 100_000 - (before - after)
+        assert after < memory.last_input_tokens < 100_000
         assert memory.input_tokens_estimated
+
+    def test_what_is_left_is_priced_at_the_last_count(
+            self, fake_storage, summary):
+        """CX2 as amended. 2 characters a token on the last call, so 2
+        characters a token on what the fold left, the system prompt and the
+        tools included."""
+        memory = ConversationMemory()
+        _thread(memory)
+        memory.record_input_tokens(50_000, {"chars": 100_000, "fixed": 30_000})
+        compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                           overrides=OVERRIDES)
+        left = compaction._chars(memory.messages)
+        assert memory.last_input_tokens == (30_000 + left) // 2
+
+    def test_a_thread_counted_before_calls_were_kept_is_scaled_by_its_view(
+            self, fake_storage, summary):
+        """A thread resumed from an earlier version: a count, and nothing on
+        what it was a count of."""
+        memory = ConversationMemory()
+        _thread(memory)
+        memory.record_input_tokens(100_000)
+        before = compaction._chars(memory.messages)
+        compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                           overrides=OVERRIDES)
+        after = compaction._chars(memory.messages)
+        assert memory.last_input_tokens == 100_000 * after // before
+
+    def test_a_second_fold_is_priced_at_the_count_not_at_the_first_estimate(
+            self, fake_storage, summary):
+        """Two folds with no call between them, on a thread resumed after the
+        first: both read the one call that was counted."""
+        memory = ConversationMemory()
+        _thread(memory)
+        call = {"chars": 100_000, "fixed": 30_000}
+        memory.record_input_tokens(50_000, call)
+        compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                           overrides=OVERRIDES)
+        memory = ConversationMemory(thread_id=memory.thread_id)
+        assert memory.last_measured_call == {"tokens": 50_000, **call}
+
+        _thread(memory, turns=4)
+        outcome = compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                                     overrides=OVERRIDES)
+        assert outcome["status"] == "folded"
+        left = compaction._chars(memory.messages)
+        assert memory.last_input_tokens == (30_000 + left) // 2
 
     def test_the_fold_says_what_it_is_now(self, fake_storage, summary):
         memory = ConversationMemory()
@@ -237,6 +294,18 @@ class TestACallThatReportedNoUsage:
         assert memory.input_tokens_estimated
         assert memory.last_input_tokens != 180_000
 
+    def test_the_call_the_old_figure_came_from_goes_with_it(
+            self, turn, fake_storage):
+        """The next fold would price the thread by a provider it has left."""
+        memory = ConversationMemory()
+        memory.add_user_message("q")
+        memory.record_input_tokens(180_000, {"chars": 9, "fixed": 1})
+        turn(memory, _answer({"input_tokens": 0, "output_tokens": 0},
+                             ("input_tokens", "output_tokens")))
+        assert memory.last_measured_call is None
+        assert INPUT_MEASURED_CALL not in fake_storage.get_thread(
+            memory.thread_id)["extra_data"]
+
     def test_a_measured_call_is_recorded_as_before(self, turn):
         memory = FakeMemory()
         turn(memory, _answer({"input_tokens": 9_000, "output_tokens": 10}))
@@ -251,6 +320,221 @@ class TestACallThatReportedNoUsage:
                              ("output_tokens",)))
         assert memory.recorded_tokens == [9_000]
         assert memory.recorded_estimates == []
+
+
+# ===========================================================================
+# ---- CX2 as amended: the size of a counted call, and how close a fold comes --
+# ===========================================================================
+
+ECHO, PLAIN = "ECHO_PROVIDER", "PLAIN_PROVIDER"
+MODEL = "a-model"
+
+
+@pytest.fixture
+def providers(monkeypatch):
+    monkeypatch.setattr(client, "load_provider_data", lambda: {
+        ECHO: {"is_v1_compatible": True, "echoes_reasoning": True},
+        PLAIN: {"is_v1_compatible": True, "echoes_reasoning": False}})
+
+
+def _thinking(provider, text, model=MODEL):
+    """One turn's stored reasoning, in the block that provider's branch of
+    `call_model_stream` keeps."""
+    block = {
+        "ANTHROPIC": {"type": "thinking", "thinking": text, "signature": "s"},
+        "CHATGPT": {"type": "reasoning",
+                    "summary": [{"type": "summary_text", "text": text}]},
+    }.get(provider, {"type": "reasoning", "text": text})
+    return {"provider": provider, "model": model, "blocks": [block]}
+
+
+def _wire(messages, provider, model=MODEL):
+    """The messages as `call_model_stream` sends them, as text."""
+    entry = client.load_provider_data().get(provider, {})
+    return json.dumps(client._messages_for_provider(
+        provider, messages, model, entry.get("echoes_reasoning", False)))
+
+
+class TestTheReasoningThatIsSent:
+
+    @pytest.mark.parametrize("wrote, sent_to, model, travels", [
+        (ECHO, ECHO, MODEL, True),
+        (PLAIN, PLAIN, MODEL, False),
+        ("ANTHROPIC", "ANTHROPIC", MODEL, True),
+        ("CHATGPT", "CHATGPT", MODEL, True),
+        (ECHO, ECHO, "another-model", False),
+        (ECHO, "ANTHROPIC", MODEL, False),
+    ])
+    def test_it_is_counted_exactly_where_it_travels(
+            self, providers, wrote, sent_to, model, travels):
+        """Held against the request itself, so a route whose rule changes
+        fails here rather than miscounting in silence."""
+        text = "because of this " * 50
+        messages = [{"role": "user", "content": "q"},
+                    {"role": "assistant", "text": "a", "tool_calls": [],
+                     "thinking": _thinking(wrote, text)}]
+        assert (text in _wire(messages, sent_to, model)) is travels
+        counted = client.sent_reasoning_chars(sent_to, model, messages)
+        if travels:
+            assert len(text) <= counted < len(text) + 200
+        else:
+            assert counted == 0
+
+    def test_a_google_signature_is_counted(self):
+        messages = [{"role": "assistant", "text": "", "thinking": {
+            "provider": "GOOGLE", "model": MODEL, "blocks": [
+                {"type": "thought_signature", "call_id": "c",
+                 "signature": "A" * 400}]}}]
+        assert client.sent_reasoning_chars("GOOGLE", MODEL, messages) >= 400
+
+    def test_none_of_the_folded_reasoning_goes_back(
+            self, fake_storage, summary, providers):
+        """The owner's question: is the reasoning from before the fold sent
+        again after it? No: the turns that stayed carry theirs, and nothing
+        else does."""
+        memory = ConversationMemory()
+        for index in range(6):
+            memory.add_user_message(f"question {index} " + "x" * 400)
+            memory.add_assistant_message(_Resp(
+                f"answer {index}",
+                thinking=_thinking(ECHO, f"reasoning-{index}")))
+        assert all(f"reasoning-{i}" in _wire(memory.messages, ECHO)
+                   for i in range(6))
+
+        compaction.compact(memory, MODEL, ECHO, overrides=OVERRIDES)
+
+        for view in (memory, ConversationMemory(thread_id=memory.thread_id)):
+            sent = _wire(view.messages, ECHO)
+            assert [i for i in range(6) if f"reasoning-{i}" in sent] == [4, 5]
+
+
+class TestACountedCallIsKeptWithItsSize:
+
+    def test_the_loop_keeps_what_the_call_was_sent(self, mocker, fake_storage,
+                                                   providers):
+        """The system prompt, the tools and the reasoning included. Not the
+        reply, which joins the thread before the count is recorded and which
+        the count does not cover."""
+        from core.loop import RunAgentLoop
+
+        memory = ConversationMemory()
+        memory.add_user_message("the question")
+        memory.add_assistant_message(
+            _Resp("an answer", thinking=_thinking(ECHO, "because " * 90)))
+        memory.add_user_message("another")
+        thread = compaction._chars(memory.messages) + len("because " * 90)
+        response = _answer({"input_tokens": 9_000, "output_tokens": 10})
+        response.text = "a long reply " * 500
+        mocker.patch("core.loop.api_initialization", return_value=object())
+        call_model = mocker.patch("core.loop.call_model_stream",
+                                  side_effect=make_stream_sequence(response))
+        list(RunAgentLoop._run(
+            memory=memory, system_prompt="be brief", provider_name=ECHO,
+            model=MODEL, context=None, max_steps=3))
+
+        tools = call_model.call_args.args[5]
+        assert tools
+        fixed = len("be brief") + len(str(tools))
+        call = memory.last_measured_call
+        assert call == {"tokens": 9_000, "fixed": fixed,
+                        "chars": fixed + thread}
+        again = ConversationMemory(thread_id=memory.thread_id)
+        assert again.last_measured_call == call
+
+    def test_a_later_count_replaces_it(self, fake_storage):
+        memory = ConversationMemory()
+        memory.record_input_tokens(10, {"chars": 40, "fixed": 4})
+        memory.record_input_tokens(0, {"chars": 9, "fixed": 9})
+        assert memory.last_measured_call["tokens"] == 10
+        memory.record_input_tokens(20)
+        assert memory.last_measured_call is None
+
+
+#: Near enough a tokenizer for what matters here: words are cheap, and digits
+#: and punctuation are not. Prose comes to about 4 characters a token, and
+#: records and hashes to between 1 and 2.
+_PIECES = re.compile(r" ?[A-Za-z]{1,6}|[0-9]{1,2}|\s+|[^\sA-Za-z0-9]")
+
+
+def _tokens(text) -> int:
+    return len(_PIECES.findall(text))
+
+
+_WORDS = ("the model reads every source before it writes an answer and says "
+          "which claim rests on which page because a reader will want to "
+          "check that later").split()
+
+
+def _prose(rng, size):
+    return " ".join(rng.choices(_WORDS, k=size // 5))
+
+
+def _records(rng, size):
+    return json.dumps([{"id": rng.randrange(10**9), "year": 2020,
+                        "score": round(rng.random(), 6)}
+                       for _ in range(size // 50)])
+
+
+def _hashes(rng, size):
+    return "\n".join(f"{rng.getrandbits(160):040x}" for _ in range(size // 41))
+
+
+class TestHowCloseAFoldComes:
+    """The owner's report (0.4.10): 200-300k shown after folding 400-500k, and
+    50-100k counted by the next call, on two providers that are sent their
+    reasoning back. The provider here counts the request that is really sent,
+    so nothing in these tests shares the arithmetic they check."""
+
+    SYSTEM = " ".join(_WORDS * 160)
+    TOOLS = [{"name": f"tool_{number}", "description": " ".join(_WORDS * 5),
+              "input_schema": {"type": "object", "properties": {}}}
+             for number in range(20)]
+
+    def _count(self, memory, provider):
+        return (_tokens(self.SYSTEM) + _tokens(json.dumps(self.TOOLS))
+                + _tokens(_wire(memory.messages, provider)))
+
+    def _fold(self, kinds, provider, reasoning):
+        rng = random.Random(7)  # nosec B311 - a seeded sample of words
+        memory = ConversationMemory()
+        for number in range(12):
+            memory.add_user_message(_prose(rng, 300))
+            for step in range(4):
+                call = SimpleNamespace(id=f"c{number}-{step}", name="read",
+                                       input={"path": "core/loop.py"})
+                memory.add_assistant_message(_Resp(
+                    _prose(rng, 200), [call],
+                    _thinking(provider, _prose(rng, reasoning))))
+                memory.add_tool_result(call.id, {
+                    "content": rng.choice(kinds)(rng, 4_000)})
+        measured = self._count(memory, provider)
+        memory.record_input_tokens(measured, compaction.request_size(
+            self.SYSTEM, self.TOOLS, memory.messages, provider, MODEL))
+        before = compaction.estimated_tokens(memory.messages)
+        outcome = compaction.compact(memory, MODEL, provider,
+                                     overrides=OVERRIDES)
+        assert outcome["status"] == "folded"
+        after = compaction.estimated_tokens(memory.messages)
+        real = self._count(memory, provider)
+        was = max(after, measured - (before - after))
+        return memory.last_input_tokens / real, was / real
+
+    @pytest.mark.parametrize("provider, reasoning", [
+        (PLAIN, 1_500), (ECHO, 1_500), (ECHO, 5_000)])
+    @pytest.mark.parametrize("kinds", [
+        (_prose,), (_prose, _records), (_records, _hashes)],
+        ids=["prose", "mixed", "data"])
+    def test_near_what_the_next_call_is_sent(
+            self, fake_storage, summary, providers, kinds, provider,
+            reasoning):
+        """High on data, where one rate prices the system prompt and the tools
+        as if they were data too; the gap register has it."""
+        now, was = self._fold(kinds, provider, reasoning)
+        assert 0.85 < now < 1.45
+        if provider == ECHO or kinds != (_prose,):
+            # The control: these are threads the old figure was wrong on.
+            assert was > 1.4
+            assert was - 1 > 2 * abs(now - 1)
 
 
 # ===========================================================================

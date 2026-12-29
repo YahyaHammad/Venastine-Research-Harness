@@ -15,6 +15,15 @@ other name.
 
 ---
 
+## The size after a fold, priced at the last counted call (`docs/devlog/YahyaHammad/context-after-a-fold.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A fold takes the folded part off the count at 4 characters a token again, or prices what is left at anything but the last counted call's rate** | `test_near_what_the_next_call_is_sent`, `test_what_is_left_is_priced_at_the_last_count`, `test_a_second_fold_is_priced_at_the_count_not_at_the_first_estimate` | `_size_after_fold` in `core/compaction.py`, from `memory.last_measured_call` |
+| **A route changes which stored reasoning goes back in a request** | `test_it_is_counted_exactly_where_it_travels` | Make `sent_reasoning_chars` in `core/client.py` follow the same rule as `_messages_for_provider` |
+| **The loop calls `memory.record_input_tokens(tokens, sent)`** | every test that drives `_run` with a memory of its own | `sent` is `compaction.request_size` of the call, taken before it. `FakeMemory` accepts it and keeps `last_measured_call`; a stand-in handed to `compact` needs that too |
+| **17548 tests** | `test_the_documented_count_is_the_real_one` | +23: `test_context_after_compaction.py` |
+
 ## A fence after a streamed table, and hidden MathML cells (`docs/devlog/YahyaHammad/consolidate-490-491.md`)
 
 | Change | Test | Fix |

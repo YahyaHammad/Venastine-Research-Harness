@@ -2240,6 +2240,14 @@ class RunAgentLoop:
             # attempt that succeeded is counted or persisted (D20). A failed
             # stream reports no usage to count in any case.
             retry = 0
+            # ROADMAP_v3 §128 (CX2 as amended). The size of what this step
+            # sends, for the count that comes back. Taken before the call,
+            # because the reply joins `memory.messages` before the count is
+            # recorded, and the count does not cover it.
+            from core import compaction
+            sent = compaction.request_size(
+                system_prompt, tool_schemas, memory.messages,
+                provider_name, model)
             # §61 CN4. The deltas are accumulated HERE because no
             # provider branch can supply them after a cut: the Anthropic
             # one builds its text from `stream.get_final_message()`,
@@ -2414,12 +2422,11 @@ class RunAgentLoop:
             # trigger, by the zero-guard below. It is replaced by an
             # estimate of what this thread now holds, marked as one.
             if "input_tokens" in getattr(response, "usage_unreported", ()):
-                from core import compaction
                 memory.record_input_estimate(
                     compaction.estimated_tokens(memory.messages))
             else:
                 memory.record_input_tokens(
-                    response.usage.get("input_tokens", 0))
+                    response.usage.get("input_tokens", 0), sent)
 
             if max_total_tokens is not None and total_tokens_used >= max_total_tokens:
                 response.stop_reason = "token_budget_exceeded"

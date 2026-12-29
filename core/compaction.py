@@ -27,7 +27,10 @@ MEASUREMENT IS BY CHARACTERS, AND SAYS SO (M10). §21 asks for the summary's
 tokens to be counted; no tokenizer is available offline, and
 usage["input_tokens"] measures a whole prompt rather than a segment of one.
 Chars/4 applied to both sides of a ratio is self-consistent, which is all a
-ratio check needs -- it is never compared against a provider's count.
+ratio check needs -- it is never compared against a provider's count. The one
+figure that has to agree with a provider, the size shown after a fold, does not
+use it: it takes the characters per token from that provider's last count
+(_size_after_fold).
 """
 
 import json
@@ -148,6 +151,53 @@ def estimated_tokens(messages) -> int:
     what it was sent and needs no estimate at all.
     """
     return _chars(messages) // CHARS_PER_TOKEN
+
+
+def _sent_chars(messages, provider_name: str, model: str) -> int:
+    """`_chars`, plus the stored reasoning this provider is sent back.
+
+    Apart from `_chars` because the floors and the pin cap weigh what the
+    compactor may fold, and it is never given the reasoning."""
+    from core.client import sent_reasoning_chars
+
+    return _chars(messages) + sent_reasoning_chars(
+        provider_name, model, messages)
+
+
+def request_size(system_prompt, tool_schemas, messages,
+                 provider_name: str, model: str) -> dict:
+    """What one call is about to be sent, in characters: `chars` for all of
+    it, and `fixed` for the system prompt and the tool schemas, which are in
+    every request and which no fold removes (ROADMAP_v3 §128, CX2 as
+    amended). core/loop.py records it with the provider's count."""
+    fixed = len(str(system_prompt)) + len(str(tool_schemas))
+    return {"fixed": fixed,
+            "chars": fixed + _sent_chars(messages, provider_name, model)}
+
+
+def _size_after_fold(memory, before: int, provider_name: str,
+                     model: str) -> int:
+    """How many tokens the next call will be sent, now that `memory` holds the
+    folded view (ROADMAP_v3 §128, CX2 as amended).
+
+    The last measured call says how many characters a token came to on this
+    thread with this provider, so what is left is priced at that. Taking the
+    folded part off the count at CHARS_PER_TOKEN, as this did until then, left
+    behind everything the folded part had cost beyond that rate: data runs at
+    under two characters a token, and reasoning was not counted at all.
+
+    `before` is `_sent_chars` of the view that went. It stands in for the call
+    on a thread last measured before calls were kept, which leaves out the
+    system prompt and the tools: low by those, until the next call.
+
+    Never under the view's own estimate, so an unmeasured thread gets that,
+    and so does one whose provider's count cannot be right.
+    """
+    after = _sent_chars(memory.messages, provider_name, model)
+    call = memory.last_measured_call or {
+        "tokens": memory.last_input_tokens, "chars": before, "fixed": 0}
+    scaled = call["tokens"] * (call["fixed"] + after) // max(1, call["chars"])
+    return max(estimated_tokens(memory.messages), scaled)
 
 
 # Models already warned about, so the fallback notice is said once per
@@ -1558,22 +1608,14 @@ def compact(memory, model: str, provider_name: str,
         summary = f"{summary}\n\n{truncation_notice}"
 
     strategy = "chain" if chaining else "rederive"
-    # ROADMAP_v3 §128 (CX1, CX2). What the next call will be sent, from what
-    # this fold took out: the last measurement less the estimated size of
-    # the view that went, plus the one that replaced it. The system prompt
-    # and the tool schemas are in the measurement and in neither estimate,
-    # so they are carried rather than lost, which is why this is not just
-    # `estimated_tokens` of what is left. Marked as an estimate until a call
-    # measures it; until this, the figure was the size of the conversation
-    # before the fold, on the sidebar and at the trigger.
-    measured = memory.last_input_tokens
-    before = estimated_tokens(memory.messages)
+    # ROADMAP_v3 §128 (CX1, CX2). What the next call will be sent, marked as an
+    # estimate until a call measures it; until this, the figure was the size of
+    # the conversation before the fold, on the sidebar and at the trigger.
+    before = _sent_chars(memory.messages, provider_name, model)
     save_checkpoint(memory.thread_id, summary, watermark, strategy)
     memory.apply_checkpoint()
-    after = estimated_tokens(memory.messages)
-    # An unmeasured thread (0) comes out as `after`, by the max.
-    now = max(after, measured - (before - after))
-    memory.record_input_estimate(now)
+    now = _size_after_fold(memory, before, provider_name, model)
+    memory.record_input_estimate(now, keep_measured_call=True)
     folded = len(segment)
     logger.info("Compacted thread %s: %s messages -> %s chars (%s).",
                 memory.thread_id, folded, len(summary), strategy)
