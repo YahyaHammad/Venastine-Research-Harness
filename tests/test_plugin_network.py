@@ -52,12 +52,14 @@ from core.plugin_connector import (
     LinkBroken,
     Outside,
 )
-from security import confine, sandbox
+from security import sandbox
 from tests.test_plugin_tools import (  # noqa: F401 -- `home` and `project` are fixtures
     Asked,
     call,
     home,
     install,
+    needs_process,
+    needs_walls,
     project,
     tool_files,
 )
@@ -713,6 +715,7 @@ class TestANameThatLeadsHome:
         return plugin_store.grant(config_loader.get_project_path(), record.id,
                                   origin=plugin_store.origin(record))
 
+    @needs_process
     @pytest.mark.parametrize("addresses, private", [
         (["10.0.0.5"], [HOST]),
         (["93.184.216.34", "10.0.0.5"], [HOST]),
@@ -731,6 +734,7 @@ class TestANameThatLeadsHome:
         assert (f"{HOST} (on your own network now)" in body) is bool(private)
         assert self._grant()["private"] == private
 
+    @needs_process
     def test_a_no_allows_nothing(self, grants, tmp_path):
         grants["api.example.org"] = ["10.0.0.5"]
         install(tmp_path, tool_files(network=True))
@@ -746,6 +750,7 @@ class TestANameThatLeadsHome:
         seen._heard({"event": "refused", "host": HOST, "private": True,
                      "reason": "it leads into your own network now"})
 
+    @needs_process
     def test_one_that_moved_there_is_asked_about_again(self, grants, tmp_path):
         self._moved(grants, tmp_path)
         asked = Asked()
@@ -756,11 +761,13 @@ class TestANameThatLeadsHome:
         call({"action": "echo"}, channel=asked.channel)
         assert len(asked.requests) == 1
 
+    @needs_process
     def test_and_a_no_to_that_takes_the_network(self, grants, tmp_path):
         self._moved(grants, tmp_path)
         result = call({"action": "echo"}, channel=Asked(False).channel)
         assert result["network"] is False and result["access"] == "read"
 
+    @needs_process
     def test_with_nobody_there_it_stays_refused_and_the_rest_granted(
             self, grants, tmp_path):
         self._moved(grants, tmp_path)
@@ -866,9 +873,7 @@ def escapes(output: str) -> dict:
     return dict(line.split(": ", 1) for line in output.splitlines())
 
 
-@pytest.mark.skipif(
-    not LINUX or confine.supported() is not None
-    or confine.landlock_abi() < 1, reason="needs Linux with Landlock")
+@needs_walls
 class TestAProcessOnLinux:
 
     @pytest.fixture
