@@ -797,6 +797,7 @@ class TestALineageThatIsNotThere:
         _run(st, store, [])
         ids = _cells(st, store, pipeline={})
         assert study.missing_cells(st, study.load_state(st)) == [(st.cases[0], LINEAGE)]
+        assert f"{LINEAGE} not run" in study.status(st)
         store.runs[UUID(ids["pipeline"])]["resume"] = self.SEEDS
         calls = []
         _run(st, store, calls)

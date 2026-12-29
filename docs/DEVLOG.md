@@ -39740,6 +39740,12 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
+---
+
+## Fix — `study.status()` reports stale `not_applicable` cells as `not run` (#418, 2026-12-29)
+
+- Pass `not_applicable(state, case.id, arm)` into `_cell_status()` in `core/reasoning/study.py` so cells marked `not_applicable` for an earlier pipeline run display as `not run` once the case gets a new pipeline run, matching `Cells complete` and `missing_cells()`, with a test in `tests/test_trial_arms.py`.
+
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
