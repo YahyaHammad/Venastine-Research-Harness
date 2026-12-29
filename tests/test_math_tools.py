@@ -2129,3 +2129,37 @@ class TestTheBackstopFailsClosedPastItsDepthCap:
         out = linear_algebra.run({"operation": "eigenvectors",
                                   "matrix_a": [["1", "2"], ["3", "4"]]})
         assert "error" not in out
+
+
+class TestPoissonPdfDiscreteSupport:
+    """Discrete PMFs must be 0 outside non-negative integers."""
+
+    @pytest.mark.parametrize("x", [2.5, -0.5, -1.5, -1])
+    def test_poisson_pdf_returns_zero_for_negative_or_non_integer_x(self, x):
+        from tools.builtin import probability_stats
+
+        out = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "poisson",
+            "distribution_params": {"lambda": 3},
+            "x": x,
+        })
+        assert out["result"] == "0"
+
+    def test_poisson_pdf_preserves_integer_and_integer_float_values(self):
+        from tools.builtin import probability_stats
+
+        out_int = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "poisson",
+            "distribution_params": {"lambda": 3},
+            "x": 2,
+        })
+        out_flt = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "poisson",
+            "distribution_params": {"lambda": 3},
+            "x": 2.0,
+        })
+        assert out_int["result"] == out_flt["result"]
+        assert float(out_int["result"]) == pytest.approx(0.224041807655388)
