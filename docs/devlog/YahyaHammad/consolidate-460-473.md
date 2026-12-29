@@ -17,6 +17,7 @@
   - `#471` (for `#389`): skip empty rows in MathML `mtable` and `maligngroup`/`malignmark` tags in `mtr`/`mlabeledtr` while preserving blank `<mtd></mtd>` cells.
   - `#472` (for `#426`): reject `verbatim()` delimiter lines and skip validated delimiters in `markdown.commit_span()` so streaming and `split_blocks` agree.
   - `#473` (for `#374`): add `--version` reading `config_update.package_version()`, ignore `"version"` beside `"help"` in `_alone()`, and list it in `_USED_BEFORE` and `README.md`.
+- **Update `httpx2`'s row in `docs/THIRD_PARTY_NOTICES.md` from `BSD-3-Clause` to `BSD-3-Clause AND MIT`.** Verified directly against the installed `httpx2 2.18.4` wheel: its `License-Expression` is `BSD-3-Clause AND MIT` (`LICENSE.md` is BSD-3-Clause, while `httpx2/_sse.py` and `httpx2/websockets/__init__.py` carry MIT License headers), and `BSD-3-Clause AND MIT` still satisfies older `2.12.x`–`2.18.x` releases that declare `BSD-3-Clause` alone.
 
 **Rejected:**
 

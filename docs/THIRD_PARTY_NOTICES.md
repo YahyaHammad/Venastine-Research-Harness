@@ -45,7 +45,7 @@ fails the suite until this file says so.
 | anthropic | `==2.5.0` | Apache-2.0 (relicensed from MIT at 2.0.0; the wheel also ships `LICENSE-MIT`, which still covers every release made under MIT and the outside contributions merged before the change) | Yes | https://pypi.org/project/anthropic/ |
 | ddgs | `==9.16.1` | MIT | Yes | https://pypi.org/project/ddgs/ |
 | httpx | `==0.28.1` | BSD-3-Clause | Yes | https://pypi.org/project/httpx/ |
-| httpx2 | `>=2.12.0,<3` | BSD-3-Clause | Yes | https://pypi.org/project/httpx2/ |
+| httpx2 | `>=2.12.0,<3` | BSD-3-Clause AND MIT | Yes | https://pypi.org/project/httpx2/ |
 | openai | `==3.45.0` | Apache-2.0 | Yes | https://pypi.org/project/openai/ |
 | google-genai | `==2.34.0` | Apache-2.0 | Yes | https://pypi.org/project/google-genai/ |
 | pydantic | `==2.14.2` | MIT | Yes | https://pypi.org/project/pydantic/ |
