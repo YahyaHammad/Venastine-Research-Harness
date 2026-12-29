@@ -254,12 +254,21 @@ def _parse_entry(name: str, entry: Any, tier: str, path: str) -> ServerConfig:
 
     raw_env = entry.get("env")
     raw_headers = entry.get("headers")
+    raw_cwd = entry.get("cwd")
+
+    env = (raw_env if isinstance(raw_env, dict)
+           and all(isinstance(k, str) and isinstance(v, str)
+                   for k, v in raw_env.items()) else {})
+    headers = (raw_headers if isinstance(raw_headers, dict)
+               and all(isinstance(k, str) and isinstance(v, str)
+                       for k, v in raw_headers.items()) else {})
+    cwd = raw_cwd if isinstance(raw_cwd, str) else None
 
     cfg = ServerConfig(
         name=name, tier=tier, path=path, transport="unknown",
-        env=raw_env if isinstance(raw_env, dict) else {},
-        cwd=entry.get("cwd"),
-        headers=raw_headers if isinstance(raw_headers, dict) else {},
+        env=env,
+        cwd=cwd,
+        headers=headers,
         auto_approve=bool(auto_approve),
         disabled=bool(disabled),
         raw=entry,
@@ -268,9 +277,39 @@ def _parse_entry(name: str, entry: Any, tier: str, path: str) -> ServerConfig:
     if raw_env is not None and not isinstance(raw_env, dict):
         cfg.error = "'env' must be an object"
         return cfg
+    if isinstance(raw_env, dict):
+        # Validate values here rather than letting StdioServerParameters raise
+        # a Pydantic ValidationError whose message echoes `input_value` verbatim
+        # into logs and stderr. Name only the key and type, never the value.
+        for key, value in raw_env.items():
+            if not isinstance(key, str):
+                cfg.error = "'env' keys must be strings"
+                return cfg
+            if not isinstance(value, str):
+                cfg.error = (f"'env' values must be strings "
+                             f"(key {key!r} is {type(value).__name__})")
+                return cfg
 
     if raw_headers is not None and not isinstance(raw_headers, dict):
         cfg.error = "'headers' must be an object"
+        return cfg
+    if isinstance(raw_headers, dict):
+        for key, value in raw_headers.items():
+            if not isinstance(key, str):
+                cfg.error = "'headers' keys must be strings"
+                return cfg
+            if not isinstance(value, str):
+                cfg.error = (f"'headers' values must be strings "
+                             f"(key {key!r} is {type(value).__name__})")
+                return cfg
+            if any(ch in key or ch in value for ch in ("\r", "\n", "\x00")):
+                cfg.headers = {}
+                cfg.error = (f"'headers' entry {key!r} contains an illegal "
+                             "control character")
+                return cfg
+
+    if raw_cwd is not None and not isinstance(raw_cwd, str):
+        cfg.error = "'cwd' must be a string"
         return cfg
 
     if disabled is None:

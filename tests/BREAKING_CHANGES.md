@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## Validate MCP env/headers/cwd values and redact connect-failure diagnostics (`docs/devlog/YahyaHammad/mcp-config-secret-redaction.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Non-string `env`/`headers` values, control-char `headers`, or non-string `cwd` in `mcp.json` reach transport startup** | `test_non_string_env_values_fail_without_leaking_value`, `test_non_string_header_values_fail_without_leaking_value`, `test_header_control_characters_fail_without_leaking_value`, `test_non_string_cwd_becomes_a_named_failure` | Reject non-string `env`/`headers` entries, control-char headers, and non-string `cwd` in `mcp_client/config.py:_parse_entry()` without echoing values |
+| **MCP connect/close failure diagnostics echo raw Pydantic `input_value`, `h11` header bytes, or configured credentials** | `test_connect_failure_never_echoes_pydantic_input_value_for_env`, `test_reason_redacts_h11_header_value_config_secrets_and_url_userinfo`, `test_plugin_client_reason_keeps_process_env_paths_while_scrubbing_validation` | Format `ValidationError` with `include_input=False`, scrub `h11` `Illegal header value`, and redact configured credentials and URL userinfo in `MCPClient._reason()` |
+| **17499 tests** | `test_the_documented_count_is_the_real_one` | +19 across `test_mcp_config.py` (+16) and `test_mcp_client.py` (+3) |
+
 ## Twelve fixes and `--version` by Anand0295 (`docs/devlog/YahyaHammad/consolidate-460-473.md`)
 
 | Change | Test | Fix |

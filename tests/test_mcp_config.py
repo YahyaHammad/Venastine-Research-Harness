@@ -658,6 +658,123 @@ def test_non_object_headers_becomes_a_named_failure_and_keeps_siblings(
     assert configs["good"].transport == "http"
 
 
+@pytest.mark.parametrize(
+    "bad_val, secret",
+    [
+        (987654321012, "987654321012"),
+        ({"token": "sekrit-env-999"}, "sekrit-env-999"),
+        (["sekrit-env-999"], "sekrit-env-999"),
+        (None, ""),
+        (True, ""),
+    ],
+)
+def test_non_string_env_values_fail_without_leaking_value(
+    roots, bad_val, secret
+):
+    _write(
+        roots["user"] / "mcp.json",
+        {
+            "bad": {"command": "npx", "args": ["-y", "pkg"],
+                    "env": {"API_SECRET": bad_val}},
+            "good": {"command": "npx", "args": ["-y", "ok"]},
+        },
+    )
+    configs = mcp_config.load_server_configs(str(roots["project"]),
+                                             trusted=False)
+    bad = configs["bad"]
+    assert bad.transport == "unknown"
+    assert bad.env == {}
+    assert "env" in bad.error and "API_SECRET" in bad.error
+    described = bad.describe()
+    assert "UNUSABLE" in described
+    if secret:
+        assert secret not in bad.error
+        assert secret not in described
+    assert configs["good"].transport == "stdio"
+
+
+@pytest.mark.parametrize(
+    "bad_val, secret",
+    [
+        (987654321012, "987654321012"),
+        ({"token": "sekrit-hdr-999"}, "sekrit-hdr-999"),
+        (["sekrit-hdr-999"], "sekrit-hdr-999"),
+        (None, ""),
+        (False, ""),
+    ],
+)
+def test_non_string_header_values_fail_without_leaking_value(
+    roots, bad_val, secret
+):
+    _write(
+        roots["user"] / "mcp.json",
+        {
+            "bad": {"url": "https://example.com/mcp",
+                    "headers": {"Authorization": bad_val}},
+            "good": {"url": "https://example.com/ok"},
+        },
+    )
+    configs = mcp_config.load_server_configs(str(roots["project"]),
+                                             trusted=False)
+    bad = configs["bad"]
+    assert bad.transport == "unknown"
+    assert bad.headers == {}
+    assert "headers" in bad.error and "Authorization" in bad.error
+    described = bad.describe()
+    assert "UNUSABLE" in described
+    if secret:
+        assert secret not in bad.error
+        assert secret not in described
+    assert configs["good"].transport == "http"
+
+
+@pytest.mark.parametrize(
+    "bad_hdr",
+    [
+        "Bearer sekrit-hdr-444\n",
+        "Bearer sekrit-hdr-444\r\nX-Injected: 1",
+        "Bearer sekrit-hdr-444\x00",
+    ],
+)
+def test_header_control_characters_fail_without_leaking_value(roots, bad_hdr):
+    _write(
+        roots["user"] / "mcp.json",
+        {
+            "bad": {"url": "https://example.com/mcp",
+                    "headers": {"Authorization": bad_hdr}},
+            "good": {"url": "https://example.com/ok"},
+        },
+    )
+    configs = mcp_config.load_server_configs(str(roots["project"]),
+                                             trusted=False)
+    bad = configs["bad"]
+    assert bad.transport == "unknown"
+    assert bad.headers == {}
+    assert "control character" in bad.error
+    assert "sekrit-hdr-444" not in bad.error
+    assert "sekrit-hdr-444" not in bad.describe()
+    assert configs["good"].transport == "http"
+
+
+@pytest.mark.parametrize("bad_cwd", [123, ["/work/dir"], True])
+def test_non_string_cwd_becomes_a_named_failure(roots, bad_cwd):
+    _write(
+        roots["user"] / "mcp.json",
+        {
+            "bad": {"command": "npx", "cwd": bad_cwd},
+            "good": {"command": "npx"},
+        },
+    )
+    configs = mcp_config.load_server_configs(str(roots["project"]),
+                                             trusted=False)
+    bad = configs["bad"]
+    assert bad.transport == "unknown"
+    assert bad.cwd is None
+    assert "cwd" in bad.error
+    assert "UNUSABLE" in bad.describe()
+    assert configs["good"].transport == "stdio"
+
+
 # ---------------------------------------------------------------------------
 # ---- Batch 121: the user tier is created, so its location is not a guess ---
 # ---------------------------------------------------------------------------
