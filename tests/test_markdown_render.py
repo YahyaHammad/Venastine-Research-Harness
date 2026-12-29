@@ -1103,3 +1103,14 @@ class TestTheDigestBoundary:
         assert (armed[0][0] != url) is elided, (
             f"expected elided={elided} at {length} characters, drew "
             f"{armed[0][0]!r}")
+
+
+def test_table_delimiter_parity_for_single_column_and_indented_delimiters():
+    single_col = "| a |\n---\n| 1 |\n"
+    blocks = md.split_blocks(single_col)
+    assert any(isinstance(b, md.TableBlock) and b.rows == [["1"]] for b in blocks)
+    assert md.commit_span("", single_col) == (0, False)
+
+    indented_delim = "| a | b |\n    |---|---|\n| 1 | 2 |\nprose\n"
+    assert not any(isinstance(b, md.TableBlock) for b in md.split_blocks(indented_delim))
+    assert md.commit_span("", indented_delim) == (len(indented_delim), False)
