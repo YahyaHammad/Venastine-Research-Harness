@@ -167,6 +167,15 @@ class TestTheCatalogueCoversTheFile:
         assert "$AGENT_MODEL" in row.outranked_by
         assert "settings.json default_model" in row.outranked_by
 
+    def test_uppercase_key_names_work_in_authority_key_explain_and_propose(self):
+        assert config_edit.authority_key("HOST_COMMANDS") == "host_commands"
+        assert config_edit.authority_key("ALLOW_HOST_BACKEND") == "host_commands"
+        assert config_edit.authority_key("TOOL_PERMISSIONS.SHELL") == "tools"
+        assert config_edit.explain("HOST_COMMANDS") == config_edit.explain("host_commands")
+        assert config_edit.explain("WORKSPACE_DIR") == config_edit.explain("workspace_dir")
+        assert config_edit.propose("MAX_OUTPUT_TOKENS", 18000).name == "max_output_tokens"
+        assert config_edit.propose("MAX_TOKENS", 18000).name == "max_output_tokens"
+
 
 class TestTheDescriptionsComeFromTheSchema:
     """Generated, not written down. 132 rows and one function, so a range

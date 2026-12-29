@@ -39740,6 +39740,12 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
+---
+
+## Fix — `config_edit.authority_key()` resolves uppercase and legacy names (#409, 2026-12-29)
+
+- Resolve canonical key names via `find(name)` in `config_edit.authority_key()` so uppercase and legacy spellings (e.g. `ALLOW_HOST_BACKEND`, `TOOL_PERMISSIONS.SHELL`) work consistently, with tests in `tests/test_config_edit.py`.
+
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
