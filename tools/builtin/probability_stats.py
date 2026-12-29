@@ -191,12 +191,22 @@ def run(params: dict) -> dict:
             if parsed.x is None:
                 return {"error": f"x is required for {parsed.operation}"}
             x_arg = parsed.x
-            # Discrete distributions expect int; float 5.0 should be treated as 5
-            if parsed.distribution in ("binomial", "poisson") and isinstance(x_arg, float) and x_arg.is_integer():
-                x_arg = int(x_arg)
-            raw = (sstats.density(dist)(x_arg)
-                   if parsed.operation == "distribution_pdf"
-                   else _cdf_at(dist, x_arg))
+            is_discrete_pdf = (
+                parsed.operation == "distribution_pdf"
+                and parsed.distribution in ("binomial", "poisson")
+            )
+            if is_discrete_pdf and isinstance(x_arg, float) and not x_arg.is_integer():
+                raw = sympy.Integer(0)
+            else:
+                # Discrete distributions expect int; float 5.0 should be treated as 5
+                if parsed.distribution in ("binomial", "poisson") and isinstance(x_arg, float) and x_arg.is_integer():
+                    x_arg = int(x_arg)
+                if is_discrete_pdf and isinstance(x_arg, int) and x_arg < 0:
+                    raw = sympy.Integer(0)
+                else:
+                    raw = (sstats.density(dist)(x_arg)
+                           if parsed.operation == "distribution_pdf"
+                           else _cdf_at(dist, x_arg))
             result = str(_maybe_evalf(raw, parsed.evaluate, parsed.precision))
 
     except Exception as e:
