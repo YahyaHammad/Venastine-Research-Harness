@@ -1886,3 +1886,72 @@ def test_a_cut_error_detail_ends_between_words():
     detail = mcp_client_module._detail({"m": padding + word})
     assert detail.endswith("\u2026") and len(detail) <= limit
     assert "kk" not in detail
+
+
+def test_connect_failure_never_echoes_pydantic_input_value_for_env(caplog):
+    """Defense in depth: even when a ServerConfig bypasses _parse_entry with
+    a non-string env entry, ValidationError must not echo input_value into
+    failures or logs."""
+    cfg = mcp_config.ServerConfig(
+        name="srv", tier="user", path="<test>", transport="stdio",
+        command="npx", env={"API_SECRET": {"token": "direct-secret-555"}},
+    )
+    client = MCPClient({"srv": cfg})
+    with caplog.at_level("WARNING", logger="mcp_client.client"):
+        try:
+            client.connect_all(timeout=5.0)
+        finally:
+            client.disconnect_all()
+
+    why = client.failures["srv"]
+    assert "ValidationError" in why and "env.API_SECRET" in why
+    assert "direct-secret-555" not in why
+    assert "direct-secret-555" not in caplog.text
+
+
+def test_reason_redacts_h11_header_value_config_secrets_and_url_userinfo():
+    """MCPClient._reason scrubs raw header bytes from h11 LocalProtocolError,
+    configured header/env literals, and embedded URL passwords."""
+    import h11
+
+    cfg = mcp_config.ServerConfig(
+        name="srv", tier="user", path="<test>", transport="sse",
+        url="https://example.test/sse",
+        headers={"Authorization": " Bearer my-sse-secret-888"},
+        env={"CUSTOM_TOKEN": "env-secret-value-777"},
+    )
+
+    h11_err = h11.LocalProtocolError(
+        "Illegal header value b' Bearer my-sse-secret-888'"
+    )
+    why_hdr = MCPClient._reason(h11_err, cfg=cfg)
+    assert "[REDACTED]" in why_hdr
+    assert "my-sse-secret-888" not in why_hdr
+
+    why_tok = MCPClient._reason(
+        RuntimeError("rejected token my-sse-secret-888 and env-secret-value-777"),
+        cfg=cfg,
+    )
+    assert "my-sse-secret-888" not in why_tok
+    assert "env-secret-value-777" not in why_tok
+    assert "[REDACTED]" in why_tok
+
+    why_url = MCPClient._reason(
+        RuntimeError("connect failed for http://alice:url-pass-777@host/mcp"),
+        cfg=cfg,
+    )
+    assert "url-pass-777" not in why_url
+    assert "http://alice:[REDACTED]@host/mcp" in why_url
+
+
+def test_plugin_client_reason_keeps_process_env_paths_while_scrubbing_validation():
+    """Plugin servers carry process env in cfg.env; ordinary path words are
+    not redacted, while Pydantic ValidationError still drops input_value."""
+    cfg = mcp_config.ServerConfig(
+        name="plug/srv", tier="plugin", path="<test>", transport="stdio",
+        command="python", env={"HOME": "/tmp/plugin-home"},
+    )
+    why = MCPClient._reason(
+        RuntimeError("missing binary under /tmp/plugin-home"), cfg=cfg
+    )
+    assert "/tmp/plugin-home" in why
