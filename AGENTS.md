@@ -102,7 +102,7 @@ python main.py --init --project-config             # §24 I17: .venastine/settin
 # §23 slice 2: the model asks with `ask_user` and keeps a checklist with
 #   `todo_write`; the TUI panel's placement is the `tui.todo_position` setting
 
-pytest                                            # 17525 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
+pytest                                            # 17548 tests, offline. 1:37 on 16 cores at batch 207 (9:06 serial at batch 114)
 pytest tests/test_orchestrator.py                 # one file
 pytest tests/test_orchestrator.py::test_name      # one test
 pytest -k "grounding" -x                          # by keyword, stop on first failure
@@ -2239,8 +2239,10 @@ Invariants that look like simplification opportunities but are not:
   genuinely uncapped. Size reasoning reads `turn_new_tokens`/`last_input_tokens`,
   never the spend figure. **`last_input_tokens` is an ESTIMATE where no call has
   measured it** (ROADMAP_v3 §128, CX1-CX4, batch 303): a fold sets it at once --
-  the measurement less the estimated view that went, plus the one that replaced
-  it -- and a call that reported no input count replaces it with an estimate,
+  what is left, at the characters a token came to on the last call the provider
+  counted (`last_measured_call`, kept with its size by `record_input_tokens`;
+  `docs/devlog/YahyaHammad/context-after-a-fold.md`), never by subtracting at 4
+  characters a token -- and a call that reported no input count replaces it with an estimate,
   each through `record_input_estimate`, which marks it (`input_tokens_estimated`,
   persisted as `last_input_estimated`) until `record_input_tokens` measures one.
   Before, a fold left the pre-fold size on the sidebar and at the trigger until

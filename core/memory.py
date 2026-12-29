@@ -107,6 +107,12 @@ def append_harness_row(thread_id: UUID, text: str, harness: dict) -> None:
 #: `last_input_tokens` as an estimate no call has measured yet.
 INPUT_ESTIMATED = "last_input_estimated"
 
+#: ROADMAP_v3 §128 (CX2 as amended). The extra_data key holding the last
+#: MEASURED call beside the size of what it was sent: `tokens`, the provider's
+#: count; `chars`, the whole request; `fixed`, the part of `chars` no fold
+#: removes, the system prompt and the tool schemas.
+INPUT_MEASURED_CALL = "last_input_measured_call"
+
 
 class ConversationMemory:
     def __init__(self, thread_id: Optional[UUID] = None,
@@ -243,18 +249,38 @@ class ConversationMemory:
         """
         return int(self._extra.get("last_input_tokens") or 0)
 
-    def record_input_tokens(self, tokens: int) -> None:
+    def record_input_tokens(self, tokens: int,
+                            sent: Optional[dict] = None) -> None:
         """Store the measurement from the call that just returned. Ignores
         a zero, which is what D21's raise exists to prevent reaching here
         and what a provider reporting no usage would otherwise write over
         a real earlier number. A measurement replaces an estimate, so the
-        figure stops saying it is one (ROADMAP_v3 §128, CX1)."""
+        figure stops saying it is one (ROADMAP_v3 §128, CX1).
+
+        `sent` is `compaction.request_size` of that call. Kept with the
+        count it belongs to, so the next fold knows how many characters
+        this provider's tokens came to on this thread (CX2)."""
         if tokens:
             self.set_extra("last_input_tokens", int(tokens))
+            self._set_measured_call(
+                {"tokens": int(tokens), **sent} if sent else None)
             if self._extra.get(INPUT_ESTIMATED):
                 self.set_extra(INPUT_ESTIMATED, None)
 
-    def record_input_estimate(self, tokens: int) -> None:
+    def _set_measured_call(self, call: Optional[dict]) -> None:
+        if call is not None or INPUT_MEASURED_CALL in self._extra:
+            self.set_extra(INPUT_MEASURED_CALL, call)
+
+    @property
+    def last_measured_call(self) -> Optional[dict]:
+        """`{"tokens", "chars", "fixed"}` of the last call a provider counted
+        (INPUT_MEASURED_CALL), or None: nothing counted yet, or counted by a
+        version that did not keep it. It outlives a fold, whose own figure is
+        an estimate and must not become the next one's yardstick."""
+        return self._extra.get(INPUT_MEASURED_CALL)
+
+    def record_input_estimate(self, tokens: int, *,
+                              keep_measured_call: bool = False) -> None:
         """Store an ESTIMATE of what the next call will be sent, marked as
         one until a call measures it (ROADMAP_v3 §128, CX1-CX3).
 
@@ -265,9 +291,15 @@ class ConversationMemory:
         earlier provider measured -- possibly days and a thread's worth ago.
         Both the sidebar's `ctx` and §21's trigger read this, so both see
         the estimate rather than the stale count.
+
+        `keep_measured_call` is the fold's: the same provider is still the
+        last one that counted. After a call that reported nothing it is not,
+        so the kept call goes with the count it belonged to.
         """
         self.set_extra("last_input_tokens", max(0, int(tokens)))
         self.set_extra(INPUT_ESTIMATED, True)
+        if not keep_measured_call:
+            self._set_measured_call(None)
 
     @property
     def input_tokens_estimated(self) -> bool:

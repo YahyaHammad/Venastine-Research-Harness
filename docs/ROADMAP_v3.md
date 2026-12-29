@@ -5186,6 +5186,13 @@ built.
 | **CX3** | **A call that reported no input count replaces the figure with an estimate of what the thread now holds** (owner). `input_tokens` in `ModelResponse.usage_unreported` (§97's record of a coerced zero) routes to `record_input_estimate(estimated_tokens(memory.messages))`; an unreported OUTPUT count alone is still a measurement of the input |
 | **CX4** | **Both shells mark an estimate.** The sidebar reads `usage · ctx ~41k/200k (fold 180k), estimated · billed 118k`, and the mark is in the line's change-guard, so a measurement that lands on the estimate's number still clears it. The CLI's only `ctx` is its stopped-early figures, which read `ctx ~41,000 (estimated)` |
 
+*CX2's formula was amended on 2026-12-30, the owner's choice* (`docs/devlog/YahyaHammad/context-after-a-fold.md`). A fold
+now prices what is left at the characters a token came to on the last call the provider counted, the
+system prompt, the tool schemas and the reasoning that is sent back included:
+`max(estimated_tokens(view), tokens * (fixed + after) / chars)`. The loop keeps the size of each counted
+call beside its count, in the extra_data key `last_input_measured_call`. When the figure is set, where it
+shows and how it is marked are as decided above.
+
 CX1-CX4 are the owner's answer to one question, "Estimate, marked", over clearing the figure until
 a call measured it, which would have left the trigger on the character estimate alone -- low, since
 it leaves out the system prompt and the tool schemas.
@@ -5216,7 +5223,9 @@ fail; the 7 that pass are the measured paths, which were right before and are un
 ### Gap register (§128)
 
 - **The estimate is a character count.** It is right to within the estimator's ratio, and a figure
-  near the trigger may fold a step earlier or later than a measurement would.
+  near the trigger may fold a step earlier or later than a measurement would. *Since CX2 was amended it
+  is one learned rate for the whole request, so it reads high, by about a third at most as measured,
+  on a thread of nothing but data, whose rate the system prompt and the tools don't share.*
 - **A fold the next call fails after leaves the estimate in place** until a call succeeds, marked
   as an estimate the whole time.
 - **The CLI shows `ctx` only on a stopped turn**, as before; a fold there is told by the fold's own
