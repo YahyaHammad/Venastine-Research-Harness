@@ -39740,6 +39740,12 @@ not in the classifiers, the README's badge or CI, which is the owner's choice an
 
 The version is 0.3.66-b.1 (`claude-py315-pins`).
 
+---
+
+## Fix — `diffs.wrap_source()` preserves leading indentation when first token exceeds width (#407, 2026-12-29)
+
+- Ignore split points inside leading whitespace (`not rest[:space].strip()`) in `tui/diffs.py` `wrap_source()` so indented lines with a long first token hard-cut at `width` instead of breaking inside indentation, with tests in `tests/test_diff_view.py`.
+
 ## Batch (number set at merge) -- a paper's abstract page, PDF and HTML are held apart (ROADMAP_v3 §106, SO9) (2026-12-24)
 
 **Asked for:** the owner asked whether a run could read arXiv papers from their HTML. Looking at how a run holds a paper
