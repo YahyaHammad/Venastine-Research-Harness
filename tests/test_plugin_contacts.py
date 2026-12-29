@@ -40,6 +40,7 @@ from tests.test_plugin_tools import (
     call,
     home,
     install,
+    needs_process,
     project,
     tool_files,
     tools_env,
@@ -299,6 +300,7 @@ class TestAServersContacts:
 
 class TestTheGrantHoldsHosts:
 
+    @needs_process
     def test_the_question_shows_each_contact_and_what_holds_it(
             self, tools_env, tmp_path):
         install(tmp_path, tool_files(reaches=contacts("probe", more=KEYED)))
@@ -324,16 +326,19 @@ class TestTheGrantHoldsHosts:
     NEW = contacts("probe").replace("[api.example.org]",
                                     "[api.example.org, new.example.org]")
 
+    @needs_process
     def test_an_update_that_adds_a_host_asks_again(self, tools_env, tmp_path):
         result, body = self._again(tmp_path, True, self.NEW)
         assert result["network"] is True and result["access"] == "read"
         assert "now also asks for new.example.org:443, which" in body
 
+    @needs_process
     def test_a_no_to_it_takes_the_network_and_not_the_workspace(
             self, tools_env, tmp_path):
         result, _ = self._again(tmp_path, False, self.NEW)
         assert result["network"] is False and result["access"] == "read"
 
+    @needs_process
     def test_with_nobody_there_the_new_host_means_no_network(
             self, tools_env, tmp_path):
         install(tmp_path, tool_files(network=True))
@@ -344,6 +349,7 @@ class TestTheGrantHoldsHosts:
         assert "Not asked about here yet: new.example.org:443" in run(
             "info words").text
 
+    @needs_process
     def test_an_update_that_only_drops_a_host_asks_nothing(
             self, tools_env, tmp_path):
         install(tmp_path, tool_files(reaches=self.NEW))
@@ -353,10 +359,12 @@ class TestTheGrantHoldsHosts:
         assert call({"action": "echo"}, channel=asked.channel)["network"]
         assert asked.requests == []
 
+    @needs_process
     def test_a_new_credential_is_asked_about_too(self, tools_env, tmp_path):
         _, body = self._again(tmp_path, True, contacts("probe", more=OPTIONAL))
         assert "now also asks for api_key, which" in body
 
+    @needs_process
     def test_changing_the_setting_that_holds_the_host_asks_again(
             self, tools_env, tmp_path):
         files = tool_files(reaches=block(hosts=None, host_setting="greeting"))
@@ -469,6 +477,7 @@ def keyed(tools_env, tmp_path, store):
 
 class TestKeys:
 
+    @needs_process
     def test_a_key_is_given_kept_encrypted_and_handed_to_its_own_tool(
             self, keyed):
         assert "not given, and its tools need it" in run("key words").text
@@ -483,6 +492,7 @@ class TestKeys:
         assert call({}, tool="two")["keys"] == {}
         assert "api_key: given" in run("info words").text
 
+    @needs_process
     def test_nothing_of_the_key_is_in_the_plugins_store_or_argv(self, keyed):
         run("key words api_key", typed=[MASTER, KEY])
         call({})
@@ -494,10 +504,12 @@ class TestKeys:
             assert KEY not in " ".join(map(str, runner.proc.args))
             assert KEY not in json.dumps(runner._init())
 
+    @needs_process
     def test_a_missing_required_key_refuses_and_names_the_command(self, keyed):
         assert "/plugin key words api_key asks for it" in call({})["error"]
         assert "keys" in call({}, tool="two")
 
+    @needs_process
     def test_a_locked_store_is_opened_at_the_first_call(self, keyed):
         run("key words api_key", typed=[MASTER, KEY])
         secrets.lock()
@@ -519,6 +531,7 @@ class TestKeys:
         secrets.lock()
         assert why in call({}, channel=Asked(typed).channel)["error"]
 
+    @needs_process
     def test_an_optional_key_is_done_without(self, tools_env, tmp_path, store):
         install(tmp_path, three(contacts("probe", more=OPTIONAL)))
         run("access words network on")
@@ -533,6 +546,7 @@ class TestKeys:
             assert call({}, channel=asked.channel)["keys"] == {}
         assert len(asked.requests) == 1
 
+    @needs_process
     def test_no_key_goes_to_a_plugin_refused_the_network(self, keyed):
         run("key words api_key", typed=[MASTER, KEY])
         run("access words network off")
@@ -632,12 +646,14 @@ class TestCleanedBeforeItIsCut:
         run("access words network on")
         run("key words api_key", typed=[MASTER, KEY])
 
+    @needs_process
     def test_a_failed_calls_error(self, spills):
         error = call({})["error"]
         assert "RuntimeError: xxx" in error and "[REDACTED" in error
         assert len(error) < plugin_tools.MAX_ERROR_CHARS + 100
         assert not pieces(error)
 
+    @needs_process
     def test_what_a_runner_that_died_had_printed(self, spills):
         error = call({"print": True})["error"]
         assert "the runner exited" in error and "bbb" in error
@@ -658,6 +674,7 @@ class TestBothShellsAsk:
     """`/plugin key` through each shell's own handler, so neither lends it a
     prompt that shows what is typed or that never answers."""
 
+    @needs_process
     def test_the_cli_reads_it_masked(self, keyed, capsys):
         import cli_commands
 
@@ -680,6 +697,7 @@ class TestBothShellsAsk:
             ask=pytest.fail, ask_masked=interrupted), "key words api_key")
         assert "nothing was kept" in capsys.readouterr().out
 
+    @needs_process
     def test_the_tui_asks_from_a_worker_with_the_masked_screen(self, keyed):
         from tui import app
 
@@ -709,6 +727,7 @@ class TestAServersKey:
         run("access notes network on")
         run("key notes api_key", typed=[MASTER, KEY])
 
+    @needs_process
     def test_it_is_in_the_servers_environment_and_nowhere_else(self, served):
         assert echo()["mode"] == f"Bearer {KEY}"
         (server,) = plugin_mcp._servers.values()
@@ -718,6 +737,7 @@ class TestAServersKey:
                 with open(os.path.join(folder, name), "rb") as handle:
                     assert KEY.encode() not in handle.read()
 
+    @needs_process
     def test_a_new_key_starts_the_server_again(self, served):
         pid = echo()["pid"]
         assert echo()["pid"] == pid
@@ -768,6 +788,7 @@ class TestAServersKey:
 
 class TestTheSplit:
 
+    @needs_process
     def test_tools_with_other_contacts_run_apart(self, tools_env, tmp_path):
         install(tmp_path, three(contacts("probe", "two")))
         run("access words network on")
@@ -778,6 +799,7 @@ class TestTheSplit:
         assert set(plugin_tools._runners) == {
             ("words", ("web",)), ("words", ())}
 
+    @needs_process
     def test_stopping_the_plugin_stops_each(self, tools_env, tmp_path):
         install(tmp_path, three(contacts("probe")))
         call({})
