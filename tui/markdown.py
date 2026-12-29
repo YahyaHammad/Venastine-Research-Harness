@@ -502,7 +502,7 @@ def _delimiter_aligns(text: str, columns: int):
     asking: a `|---|` under a three-column header is not a table with a
     mistake in it, it is not a table.
     """
-    if not text.strip():
+    if verbatim(text) or not text.strip():
         return None
     cells = _cells(text)
     if len(cells) != columns:
@@ -536,7 +536,7 @@ def _delimiter_possible(prefix: str) -> bool:
     Deciding this from a prefix is what keeps a `|` inside a sentence from
     holding the whole paragraph that follows it.
     """
-    return all(char in _DELIMITER_CHARS for char in prefix)
+    return not verbatim(prefix) and all(char in _DELIMITER_CHARS for char in prefix)
 
 
 # ---------------------------------------------------------------------------
@@ -1189,6 +1189,7 @@ def commit_span(committed: str, pending: str):
     line_at = None
     lines = pending.splitlines(keepends=True)
     in_table = False
+    in_table_delimiter = False
     offset = 0
 
     for index, raw in enumerate(lines):
@@ -1196,6 +1197,10 @@ def commit_span(committed: str, pending: str):
         offset += len(raw)
         complete = raw.endswith("\n")
         line = _strip_eol(raw)
+
+        if in_table_delimiter:
+            in_table_delimiter = False
+            continue
 
         if fence_open:
             if _is_fence_line(line):
@@ -1230,7 +1235,9 @@ def commit_span(committed: str, pending: str):
                 block_at = _hold(block_at, start)
                 continue
             if verdict:
-                in_table, block_at = True, _hold(block_at, start)
+                in_table, in_table_delimiter, block_at = (
+                    True, True, _hold(block_at, start)
+                )
                 continue
             # settled as prose: fall through and treat it as a normal line
 
