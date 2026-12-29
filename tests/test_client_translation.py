@@ -283,6 +283,33 @@ def test_tools_empty_returns_none():
     to providers that treat None and [] differently."""
     assert _tools_for_provider("ANTHROPIC", []) is None
     assert _tools_for_provider("OPENAI", []) is None
+
+
+def test_tools_google_flattens_type_arrays():
+    schemas = [
+        {
+            "name": "mcp__srv__search",
+            "description": "Search items",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": ["string", "null"], "description": "Optional filter"},
+                    "limit": {"type": ["string", "integer"], "description": "Flexible limit"},
+                },
+            },
+        }
+    ]
+    out = _tools_for_provider("GOOGLE", schemas)
+    props = out[0].function_declarations[0].parameters["properties"]
+    assert props["query"] == {
+        "type": "string",
+        "description": "Optional filter",
+        "nullable": True,
+    }
+    assert props["limit"] == {
+        "description": "Flexible limit",
+        "anyOf": [{"type": "string"}, {"type": "integer"}],
+    }
     assert _tools_for_provider("ANTHROPIC", None) is None
 
 

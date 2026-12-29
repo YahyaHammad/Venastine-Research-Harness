@@ -278,6 +278,30 @@ def test_the_google_reduction_keeps_the_shape_it_is_allowed_to_keep():
         assert genai_types.Schema(**params).nullable is True
 
 
+def test_google_schema_reduction_accepts_json_schema_type_arrays():
+    with real_package("google", "httpx"):
+        import core.client as client
+
+        schemas = [
+            {
+                "name": "mcp__srv__search",
+                "description": "Search items",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": ["string", "null"], "description": "Optional filter"},
+                        "limit": {"type": ["string", "integer", "null"]},
+                    },
+                },
+            }
+        ]
+        out = client._tools_for_provider("GOOGLE", schemas)
+        decl = out[0].function_declarations[0]
+        assert decl.parameters.properties["query"].nullable is True
+        assert decl.parameters.properties["limit"].nullable is True
+        assert len(decl.parameters.properties["limit"].any_of) == 2
+
+
 def test_the_FAKE_schema_carries_the_same_keys_as_the_REAL_one():
     """The fake `types.Schema` in the root `conftest.py` exists so that
     `_google_schema_keys` has a field set to read during the offline suite.
