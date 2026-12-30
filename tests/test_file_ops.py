@@ -204,19 +204,20 @@ class TestWriteTool:
 
     def test_write_creates_new_file(self, workspace):
         result = file_ops.write_run({"path": "new.txt", "content": "hello world"})
-        assert "Wrote" in result["result"]
+        assert result["result"] == "Created new.txt (11 characters)"
         with open(os.path.join(workspace, "new.txt"), encoding="utf-8") as f:
             assert f.read() == "hello world"
 
     def test_write_overwrites_existing(self, workspace):
         _write(workspace, "existing.txt", "old content")
-        file_ops.write_run({"path": "existing.txt", "content": "new content"})
+        result = file_ops.write_run({"path": "existing.txt", "content": "new content"})
+        assert result["result"] == "Replaced the existing existing.txt (11 characters)"
         with open(os.path.join(workspace, "existing.txt"), encoding="utf-8") as f:
             assert f.read() == "new content"
 
     def test_write_creates_parent_dirs(self, workspace):
         result = file_ops.write_run({"path": "a/b/c/deep.txt", "content": "deep"})
-        assert "Wrote" in result["result"]
+        assert result["result"] == "Created a/b/c/deep.txt (4 characters)"
         assert os.path.isfile(os.path.join(workspace, "a", "b", "c", "deep.txt"))
 
     def test_write_content_too_large(self, workspace, monkeypatch):

@@ -1289,6 +1289,36 @@ def _reduce_for_google(node, accepted: set):
             out["nullable"] = True
         return out
 
+    type_list = node.get("type")
+    if isinstance(type_list, list):
+        live_types = [t for t in type_list if isinstance(t, str) and t != "null"]
+        nullable = "null" in type_list
+        if len(live_types) > 1 and ("anyOf" in accepted or "any_of" in accepted):
+            type_keys = {
+                "array": ("items", "minItems", "maxItems"),
+                "object": ("properties", "required"),
+                "string": ("minLength", "maxLength", "pattern"),
+            }
+            routed = {k for ks in type_keys.values() for k in ks}
+            siblings = {k: v for k, v in node.items() if k != "type" and k not in routed}
+            out = _reduce_for_google(siblings, accepted)
+            branches = []
+            for t in live_types:
+                branch = {"type": t}
+                for k in type_keys.get(t, ()):
+                    if k in node:
+                        branch[k] = node[k]
+                branches.append(_reduce_for_google(branch, accepted))
+            out["anyOf"] = branches
+        else:
+            siblings = {k: v for k, v in node.items() if k != "type"}
+            out = _reduce_for_google(siblings, accepted)
+            if len(live_types) == 1 and "type" in accepted:
+                out["type"] = live_types[0]
+        if nullable and "nullable" in accepted:
+            out["nullable"] = True
+        return out
+
     out = {}
     for key, value in node.items():
         if key not in accepted:
