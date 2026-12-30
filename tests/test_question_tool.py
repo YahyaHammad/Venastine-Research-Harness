@@ -591,3 +591,55 @@ class TestTheCliRenderer:
         answer must not become the nearest option."""
         answer = self._answer("9", self._OPTIONS)
         assert answer["options"] == []
+
+
+@pytest.mark.asyncio
+async def test_multi_select_detail_shows_full_wrapped_option_on_screen():
+    from textual.widgets import Static
+
+    from tui.app import VenastineApp
+    from tui.screens import QuestionScreen
+
+    long_opt = (
+        "Keep the existing configuration in ~/.config/venastine/settings.json "
+        "and merge new keys alongside it"
+    )
+    second_opt = "Replace everything with defaults and back up the old file"
+
+    app = VenastineApp("ANTHROPIC", "test-model", {})
+    async with app.run_test(size=(80, 30)) as pilot:
+        app.push_screen(QuestionScreen(
+            "Choose options", [long_opt, second_opt], multi_select=True))
+        await pilot.pause()
+
+        detail = app.screen.query_one("#question-detail", Static)
+        rendered = "\n".join(
+            detail.render_line(y).text for y in range(detail.size.height)
+        )
+        assert "alongside it" in rendered
+
+        await pilot.press("down")
+        await pilot.pause()
+        rendered_second = "\n".join(
+            detail.render_line(y).text for y in range(detail.size.height)
+        )
+        assert "old file" in rendered_second
+
+
+@pytest.mark.asyncio
+async def test_multi_select_detail_does_not_double_count_cleaned_sequences():
+    from textual.widgets import Static
+
+    from tui.app import VenastineApp
+    from tui.screens import QuestionScreen
+
+    hostile = "\x1b[31mred\x1b[0m"
+    app = VenastineApp("ANTHROPIC", "test-model", {})
+    async with app.run_test(size=(80, 30)) as pilot:
+        app.push_screen(QuestionScreen(
+            hostile, [hostile, "plain"], multi_select=True))
+        await pilot.pause()
+
+        cleaned = app.screen.query_one("#modal-cleaned", Static)
+        text = str(cleaned.render())
+        assert "4" in text
