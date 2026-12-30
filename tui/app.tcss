@@ -924,11 +924,14 @@ Button:focus {
     max-height: 6;
 }
 
-/* The highlighted multi-select option, whole (#508). Two rows hold 100
-   characters at this dialog's width; the list above it has no line of
-   its own for the hint any more. */
+/* The highlighted multi-select option, whole (#508). An option is at most
+   100 characters (MAX_OPTION_CHARS) and this dialog's interior is 60
+   columns, so word wrap takes it to at most three rows. Two rows clipped
+   the third, so the height follows the text up to three. */
 #question-detail {
-    height: 2;
+    height: auto;
+    min-height: 2;
+    max-height: 3;
     width: 100%;
     margin-bottom: 1;
 }

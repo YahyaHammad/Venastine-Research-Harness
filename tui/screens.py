@@ -714,7 +714,10 @@ class QuestionScreen(ModalScreen[object]):
                 id="question-list")
             selection.border_title = "Space toggles; several may be chosen."
             widgets.append(selection)
-            widgets.append(Static(shown(self._options[0]),
+            # A one-off clean through its own Shown, as the highlight handler
+            # does: the screen's `shown` already counted this option in the
+            # list above, and counting it again doubled the warning.
+            widgets.append(Static(Shown()(self._options[0]),
                                   id="question-detail"))
         elif self._options:
             # Bounded and scrollable, like the multi-select branch's

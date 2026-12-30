@@ -4650,32 +4650,50 @@ class TestWhatFocusLooksLikeAndWhereItStarts:
                  "keep it for later runs")
         second = ("Create the virtual environment inside the workspace and "
                   "keep it for later tasks")
+        # The 100-character case: a path that word-wraps to THREE rows at the
+        # dialog's 60-column interior, which two rows clipped.
+        path = ("Keep the existing configuration in ~/.config/venastine/"
+                "settings.json and merge new keys alongside it")
+        options = [first, second, path]
         assert len(first) > 52 and len(second) <= 100
+        assert len(path) == 100
 
-        def detail_text(app) -> str:
+        def drawn_detail(app) -> str:
+            # What the compositor draws, row by row, with the whitespace the
+            # wrap put between words taken out, so a word split across rows
+            # still compares whole. A clamped detail draws fewer rows, and
+            # the words in the rows it does not draw are missing here.
             found = app.screen.query("#question-detail")
             if not found:
                 return ""
-            return " ".join(found.first().render().plain.split())
+            detail = found.first()
+            assert detail.region.height > 0, (
+                "#question-detail is clamped to no rows on screen")
+            rows = [detail.render_line(y).text
+                    for y in range(detail.size.height)]
+            return "".join("".join(rows).split())
 
         app = VenastineApp("ANTHROPIC", "test-model", {})
+        drawn = []
         async with app.run_test(size=(80, 24)) as pilot:
             app.push_screen(
-                QuestionScreen("Where should the venv go?", [first, second],
+                QuestionScreen("Where should the venv go?", options,
                                True, False),
                 lambda _a: None)
             await pilot.pause()
             await pilot.pause()
-            on_first = detail_text(app)
-            await pilot.press("down")
-            await pilot.pause()
-            on_second = detail_text(app)
+            drawn.append(drawn_detail(app))
+            for _ in options[1:]:
+                await pilot.press("down")
+                await pilot.pause()
+                drawn.append(drawn_detail(app))
             app.screen.dismiss(None)
             await pilot.pause()
 
-        assert first in on_first and second in on_second, (
-            f"the highlighted option is not shown whole on screen: "
-            f"{on_first!r} then {on_second!r}")
+        for option, on_screen in zip(options, drawn):
+            assert "".join(option.split()) in on_screen, (
+                f"the highlighted option is not shown whole on screen: "
+                f"{option!r} drew as {on_screen!r}")
 
 # ---------------------------------------------------------------------------
 # ---- §46 (EP1/EP3): the modal's subject must be ON SCREEN -----------------

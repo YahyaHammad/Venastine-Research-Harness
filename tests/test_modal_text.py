@@ -210,6 +210,17 @@ class TestADecisionSaysSo:
         assert "9 terminal control sequences removed" in warning
 
     @pytest.mark.asyncio
+    async def test_a_multi_select_question_counts_each_sequence_once(self):
+        """The question list cleans each option once and reuses that text for
+        the highlighted option's detail. Cleaning the first option again
+        counted its two sequences twice: HOSTILE in the question body (2),
+        and in the options (2), is 4, not the 6 it reported."""
+        async with shown(screens.QuestionScreen(
+                HOSTILE, [HOSTILE, "plain"], multi_select=True)) as app:
+            warning = _warning(app)
+        assert "4 terminal control sequences removed" in warning
+
+    @pytest.mark.asyncio
     async def test_it_is_above_the_answers(self):
         async with shown(DECIDING["confirm"]()) as app:
             warning = app.screen.query_one("#modal-cleaned")
