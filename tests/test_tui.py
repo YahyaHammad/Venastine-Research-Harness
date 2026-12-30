@@ -4634,6 +4634,49 @@ class TestWhatFocusLooksLikeAndWhereItStarts:
             f"region, not merely that they agree with each other, which they "
             f"also did when they were all as wide as their labels")
 
+    @pytest.mark.asyncio
+    async def test_a_long_multi_select_option_is_shown_whole_as_the_highlight_moves(self):
+        """Issue #508. A multi-select option is a SelectionList row, which
+        clips at the list's width: a 78-character option showed about 52
+        characters and ended in an ellipsis, and two options that differ
+        only in their last word looked the same. The highlighted option is
+        now shown in full beneath the list, so moving the highlight must
+        show each option whole, and the two words that differ must both be
+        on screen.
+        """
+        from tui.screens import QuestionScreen
+
+        first = ("Create the virtual environment inside the workspace and "
+                 "keep it for later runs")
+        second = ("Create the virtual environment inside the workspace and "
+                  "keep it for later tasks")
+        assert len(first) > 52 and len(second) <= 100
+
+        def detail_text(app) -> str:
+            found = app.screen.query("#question-detail")
+            if not found:
+                return ""
+            return " ".join(found.first().render().plain.split())
+
+        app = VenastineApp("ANTHROPIC", "test-model", {})
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.push_screen(
+                QuestionScreen("Where should the venv go?", [first, second],
+                               True, False),
+                lambda _a: None)
+            await pilot.pause()
+            await pilot.pause()
+            on_first = detail_text(app)
+            await pilot.press("down")
+            await pilot.pause()
+            on_second = detail_text(app)
+            app.screen.dismiss(None)
+            await pilot.pause()
+
+        assert first in on_first and second in on_second, (
+            f"the highlighted option is not shown whole on screen: "
+            f"{on_first!r} then {on_second!r}")
+
 # ---------------------------------------------------------------------------
 # ---- §46 (EP1/EP3): the modal's subject must be ON SCREEN -----------------
 # ---------------------------------------------------------------------------

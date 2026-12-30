@@ -919,15 +919,17 @@ Button:focus {
     width: 100%;
 }
 
-#question-help {
-    color: $text-muted;
-    padding-bottom: 1;
-    width: 100%;
-}
-
 #question-list {
     height: auto;
     max-height: 6;
+}
+
+/* The highlighted multi-select option, whole (#508). Two rows hold 100
+   characters at this dialog's width; the list above it has no line of
+   its own for the hint any more. */
+#question-detail {
+    height: 2;
+    width: 100%;
     margin-bottom: 1;
 }
 
