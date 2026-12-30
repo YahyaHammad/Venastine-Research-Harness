@@ -1630,7 +1630,7 @@ def explain(name: str, *,
         else:
             lines.append(
                 f"{variable} would override this if it were set.")
-    elif row.outranked_by:
+    if row.settings_key:
         lines.extend(_settings_tier_lines(row))
 
     # THE WORKSPACE PAIR (TECHNICAL_DEBT 28, batch 111). Two keys, one
@@ -1798,7 +1798,7 @@ def _settings_tier_lines(row) -> list[str]:
 
     tier = config_loader.settings_sources().get(row.settings_key)
     if tier is None:
-        return [f"A {row.outranked_by} key outranks this one, so a project "
+        return [f"A settings.json {row.settings_key} key outranks this one, so a project "
                 f"or user settings.json can win over whatever is written "
                 f"here."]
 

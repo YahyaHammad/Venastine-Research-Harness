@@ -755,6 +755,29 @@ class TestTheNpmLauncherBuildsItsVenvWithUv:
                                   VENASTINE_NO_UV="1")
         assert "  installed by  : pip (on the first run)\n" in result.stdout
 
+    def test_an_unknown_launcher_flag_is_refused_before_anything_is_built(self, tmp_path):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        result, stamps = _run_launcher(tmp_path, package, str(_fake_bin(tmp_path)), "--venastine-doctr",
+                                       FAKE_UV_CALLS=str(tmp_path / "uv-calls"))
+        output = result.stdout + result.stderr
+        assert "unknown option --venastine-doctr" in output, output
+        assert "--venastine-doctor" in output and "--venastine-yes" in output, output
+        assert result.returncode == 1, output
+        assert "HARNESS RAN" not in output and stamps == []
+
+    def test_an_unknown_launcher_flag_after_double_dash_passes_through(self, tmp_path):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        (package / "main.py").write_text(
+            "import sys\nprint('ARGS:', sys.argv[1:])\n", encoding="utf-8")
+        result, [stamp] = _run_launcher(
+            tmp_path, package, str(_fake_bin(tmp_path)),
+            "--venastine-yes", "--", "--venastine-doctr",
+            FAKE_UV_CALLS=str(tmp_path / "uv-calls"))
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+        assert "ARGS: ['--', '--venastine-doctr']" in result.stdout, output
+        assert stamp.exists()
+
 
 
 # ROADMAP_v3 §122 (FL1): one launch at a time builds or removes a runtime.

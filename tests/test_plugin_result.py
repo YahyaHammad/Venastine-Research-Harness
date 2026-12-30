@@ -16,6 +16,7 @@ from tests.test_plugin_tools import (
     call,
     home,
     install,
+    needs_process,
     project,
     tool_files,
     tools_env,
@@ -184,14 +185,17 @@ class TestThroughTheRunner:
     def long(self, tools_env, tmp_path):  # noqa: F811
         install(tmp_path, tool_files(workspace="none", code=self.CODE))
 
+    @needs_process
     def test_a_long_result(self, long):
         out = call({})
         assert out["next_page"] == 2 and "of 900 items" in out[NOTE]
         assert size(out) < BOUND + 1_500
 
+    @needs_process
     def test_a_bare_value(self, long):
         assert "result has its first" in call({"plain": True})[NOTE]
 
+    @needs_process
     def test_a_failed_call_is_held_to_it_too(self, long, monkeypatch):
         monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 50_000)
         out = call({"fail": True})

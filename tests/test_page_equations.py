@@ -389,3 +389,39 @@ def test_long_space_runs_in_prose_stay_linear():
     started = time.monotonic()
     assert _page_text._prose(raw) == raw
     assert time.monotonic() - started < 2
+
+
+def test_mathml_table_skips_alignment_markers_and_hidden_rows():
+    assert _eq(
+        "<mtable><mtr><maligngroup/><mtd><mi>x</mi></mtd>"
+        "<mtd><mo>=</mo><mn>1</mn></mtd></mtr></mtable>"
+    ) == "x, =1"
+    assert _eq(
+        "<mtable><mtr><mtd><mi>a</mi></mtd></mtr>"
+        '<mtr style="display:none"><mtd><mi>b</mi></mtd></mtr></mtable>'
+    ) == "a"
+    assert _eq(
+        "<mtable><mtr><mtd><mi>a</mi></mtd><mtd></mtd>"
+        "<mtd><mi>b</mi></mtd></mtr></mtable>"
+    ) == "a, , b"
+
+
+@pytest.mark.parametrize("row", ["mtr", "mlabeledtr"])
+@pytest.mark.parametrize("hidden", [
+    "<mphantom><mi>x</mi></mphantom>",
+    "<mphantom/>",
+    '<mtd style="display:none"><mi>x</mi></mtd>',
+    "<mtd hidden/>",
+])
+def test_mathml_table_omits_hidden_children(row, hidden):
+    assert _eq(
+        f"<mtable><{row}><mtd><mi>a</mi></mtd>{hidden}"
+        f"<mtd><mi>b</mi></mtd></{row}></mtable>"
+    ) == "a, b"
+
+
+def test_mathml_table_skips_empty_rows_but_keeps_blank_cells():
+    assert _eq(
+        "<mtable><mtr><mtd></mtd><mtd></mtd></mtr>"
+        "<mtr><mtd><mi>a</mi></mtd><mtd/><mtd><mi>b</mi></mtd></mtr></mtable>"
+    ) == "a, , b"

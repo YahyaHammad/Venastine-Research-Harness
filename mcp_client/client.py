@@ -51,6 +51,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import threading
 import time
 from typing import Optional
@@ -64,9 +65,14 @@ from mcp.client.streamable_http import (
 )
 from mcp.shared.exceptions import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
+from pydantic import ValidationError
 
 import config as _harness_config
-from safety.policy_enforcement import cut_text
+from safety.policy_enforcement import (
+    REDACTION_MARKER,
+    cut_text,
+    redact_diagnostic_text,
+)
 from security import program_lookup
 from tools.builtin import _net_common
 
@@ -149,6 +155,74 @@ _JOIN_RESERVE_S = 1.0      # at most; never more than a tenth of the budget
 _HANDSHAKE = "handshake"
 _LISTING = "listing"
 _EVERY_SERVER = "every server"
+
+# `h11._headers.validate` formats `Illegal header value {!r}` with the raw
+# header bytes, which would echo an Authorization token on a leading space
+# or trailing newline. Scrub the whole value regardless of length or quotes.
+_ILLEGAL_HEADER_VALUE = re.compile(r"(Illegal header value\s+).*$", re.DOTALL)
+_AUTH_PREFIX = re.compile(r"^(?:Bearer|Basic|Token)\s+(.+)$", re.IGNORECASE)
+
+
+def _exception_text(e: BaseException) -> str:
+    """Exception message safe for logs and terminal diagnostics.
+
+    Pydantic's default `str(ValidationError)` embeds `input_value=<raw>`,
+    which leaks credentials when a malformed `env` entry reaches
+    `StdioServerParameters`. `h11`'s `LocalProtocolError` similarly embeds
+    raw header bytes (`Illegal header value b'...'`). Strip both before
+    anything sees the string.
+    """
+    if isinstance(e, ValidationError):
+        parts = []
+        for err in e.errors(include_url=False, include_input=False):
+            loc = ".".join(str(part) for part in err.get("loc", ()))
+            msg = err.get("msg") or "invalid value"
+            parts.append(f"{loc}: {msg}" if loc else msg)
+        return "; ".join(parts)
+    return _ILLEGAL_HEADER_VALUE.sub(rf"\1{REDACTION_MARKER}", str(e))
+
+
+def _config_secret_literals(cfg) -> list[str]:
+    """Literal strings from `cfg.headers` and user/project `cfg.env` that
+    must never appear in a connect failure message, longest first."""
+    if cfg is None:
+        return []
+    needles: set[str] = set()
+    headers = getattr(cfg, "headers", None)
+    if isinstance(headers, dict):
+        for value in headers.values():
+            if not isinstance(value, str):
+                continue
+            stripped = value.strip()
+            for candidate in (value, stripped):
+                if len(candidate) >= 4:
+                    needles.add(candidate)
+                    needles.add(repr(candidate))
+                    needles.add(repr(candidate.encode("utf-8", "surrogateescape")))
+            match = _AUTH_PREFIX.match(stripped)
+            if match and len(match.group(1)) >= 6:
+                needles.add(match.group(1))
+    # Plugin servers pass scrubbed/process env in cfg.env; avoid scanning
+    # os.environ values like PATH or HOME that are not mcp.json secrets.
+    if getattr(cfg, "tier", None) != "plugin":
+        env = getattr(cfg, "env", None)
+        if isinstance(env, dict):
+            for value in env.values():
+                if isinstance(value, str) and len(value) >= 6:
+                    needles.add(value)
+                    needles.add(repr(value))
+    return sorted(needles, key=len, reverse=True)
+
+
+def _scrub_reason_text(text: str, cfg=None) -> str:
+    """Redact credentials from an MCP failure string before it reaches
+    `self.failures`, `app.log`, or stderr."""
+    if not text:
+        return text
+    for needle in _config_secret_literals(cfg):
+        if needle in text:
+            text = text.replace(needle, REDACTION_MARKER)
+    return redact_diagnostic_text(text)
 
 
 class _TrackClose:
@@ -601,7 +675,7 @@ class MCPClient:
 
     @staticmethod
     def _reason(e: BaseException, budget: Optional[float] = None,
-                step: str = _HANDSHAKE) -> str:
+                step: str = _HANDSHAKE, *, cfg=None) -> str:
         """Why a server is unusable, in one string for BOTH consumers.
 
         Batch 121, from the owner's log: `MCP server 'joplin' failed to
@@ -622,7 +696,7 @@ class MCPClient:
         (MC3). A server still connecting when the limit for every server
         ran out says that limit, not its own (MC2).
         """
-        text = str(e)
+        text = _scrub_reason_text(_exception_text(e), cfg)
         if step == _LISTING:
             if isinstance(e, TimeoutError) and not text and budget is not None:
                 return (f"{type(e).__name__} (connected, but no tool listing "
@@ -740,7 +814,8 @@ class MCPClient:
                     # One unreachable server must never take down the
                     # others, or a single stale entry makes the whole
                     # harness unusable. §17's sketch had no try/except here.
-                    why = self._reason(e, SERVER_CONNECT_TIMEOUT_S, step)
+                    why = self._reason(e, SERVER_CONNECT_TIMEOUT_S, step,
+                                       cfg=cfg)
                     self.failures[name] = why
                     logger.warning("MCP server %r failed to connect: %s",
                                    name, why)
@@ -758,7 +833,7 @@ class MCPClient:
                 await self._shutdown.wait()
         except Exception as e:
             logger.warning("MCP server %r did not close cleanly: %s",
-                           name, self._reason(e))
+                           name, self._reason(e, cfg=cfg))
         finally:
             settled.set()
 

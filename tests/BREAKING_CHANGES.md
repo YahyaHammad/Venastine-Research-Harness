@@ -15,6 +15,59 @@ other name.
 
 ---
 
+## Plugin tests on a Linux that cannot confine the runner, and an unusable package version (`docs/devlog/YahyaHammad/consolidate-493-496.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new test starts a plugin tool or MCP server in process mode without `needs_process`** | It fails on Linux ARM64, or without Landlock, with `refused to run` or a `KeyError` | Mark it `needs_process` from `tests/test_plugin_tools.py`. `needs_walls` is for a test of the Linux walls themselves: it also skips macOS and Windows, where the runner starts |
+| **`package_version()` turns whatever `version` holds into text, or takes the root for an object** | `test_package_version_ignores_unusable_metadata`, `test_version_falls_back_to_unknown_for_unusable_metadata` | Return `""` unless the root is an object and `version` is text that isn't blank. `--version` then prints `unknown` |
+| **17533 tests** | `test_the_documented_count_is_the_real_one` | +8: `test_cli.py` (+2) and `test_config_update.py` (+6) |
+
+## A fence after a streamed table, and hidden MathML cells (`docs/devlog/YahyaHammad/consolidate-490-491.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`commit_span` reads a fence opener with a pipe in it as a table row** | `test_a_pipe_in_the_fence_info_string_does_not_extend_the_table`, `test_the_table_releases_while_the_next_fence_is_incomplete` | Ask `_is_fence_line` before `_is_row` while in a table, as `split_blocks` does. Otherwise the closing fence is taken for an opener, and the rest of the answer is held |
+| **A hidden cell or `<mphantom>` in a MathML table row leaves a separator** | `test_mathml_table_omits_hidden_children` | Drop it in `_page_text.py`, where hidden and blank can still be told apart. Do not drop every empty string: a visible blank cell keeps its column |
+| **A MathML table row with no text leaves `, ;`** | `test_mathml_table_skips_empty_rows_but_keeps_blank_cells` | Return `""` for a row with no text in any cell |
+| **17525 tests** | `test_the_documented_count_is_the_real_one` | +12: `test_markdown_render.py` (+3) and `test_page_equations.py` (+9) |
+
+## Four contributor PRs: arXiv date filters, launcher flags, discrete NaN PDF, and streamed endings (`docs/devlog/YahyaHammad/consolidate-474-476-485-487.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`arxiv_search` ignores or misformats `submitted_from`/`submitted_to` date filters or shares cache entries with undated queries** | `test_submitted_dates_format_query_and_separate_cache_keys`, `test_invalid_submitted_date_or_order_is_rejected` | Validate `YYYY-MM-DD` dates and ordering in `ArxivSearchParams`, parenthesize the base query with `submittedDate:[YYYYMMDD0000 TO YYYYMMDD2359]` in `_build_search_query()`, include both dates in `run()`'s cache key, and record the `wording/arxiv_search` ME4 owner exception in `docs/changes/arxiv-submitted-date-range.jsonl` (#379, #474) |
+| **`bin/venastine.mjs` silently strips unknown `--venastine-*` flags or filters arguments after `--`** | `test_an_unknown_launcher_flag_is_refused_before_anything_is_built`, `test_an_unknown_launcher_flag_after_double_dash_passes_through` | Split `argv` at bare `--`, reject unknown `--venastine-*` options before `findPython()`/`ensureRuntime()` with exit 1 listing valid flags, and pass everything from `--` onward verbatim to `main.py` (#413, #476) |
+| **Discrete `distribution_pdf` (`binomial`/`poisson`) silently returns `"0"` for `x = NaN`** | `test_discrete_pdf_does_not_return_zero_for_nan`, `test_binomial_pdf_returns_zero_for_negative_or_non_integer_x`, `test_binomial_pdf_preserves_integer_and_integer_float_values` | Guard the non-integer float short-circuit in `tools/builtin/probability_stats.py` with `not math.isnan(x_arg)` so `NaN` falls through instead of returning `0` (#481, #485) |
+| **Streamed answers ending in a table, pipe line, or unclosed fence with `\n` or `\n\n` diverge from `write_answer()` or drop trailing newlines from stored text** | `test_the_two_paths_agree` | Keep `_close_answer` routing held trailing chunks through `_write_stream_chunk` (dropping one structural `\n` on screen while preserving intentional `\n\n` blank rows and keeping `flush_stream()` / `last_answer()` byte-identical) (#411, #487) |
+| **17513 tests** | `test_the_documented_count_is_the_real_one` | +14 across `test_paging.py` (+2), `test_installers.py` (+2), `test_math_tools.py` (+5), and `test_live_output.py` (+5) |
+
+## Validate MCP env/headers/cwd values and redact connect-failure diagnostics (`docs/devlog/YahyaHammad/mcp-config-secret-redaction.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Non-string `env`/`headers` values, control-char `headers`, or non-string `cwd` in `mcp.json` reach transport startup** | `test_non_string_env_values_fail_without_leaking_value`, `test_non_string_header_values_fail_without_leaking_value`, `test_header_control_characters_fail_without_leaking_value`, `test_non_string_cwd_becomes_a_named_failure` | Reject non-string `env`/`headers` entries, control-char headers, and non-string `cwd` in `mcp_client/config.py:_parse_entry()` without echoing values |
+| **MCP connect/close failure diagnostics echo raw Pydantic `input_value`, `h11` header bytes, or configured credentials** | `test_connect_failure_never_echoes_pydantic_input_value_for_env`, `test_reason_redacts_h11_header_value_config_secrets_and_url_userinfo`, `test_plugin_client_reason_keeps_process_env_paths_while_scrubbing_validation` | Format `ValidationError` with `include_input=False`, scrub `h11` `Illegal header value`, and redact configured credentials and URL userinfo in `MCPClient._reason()` |
+| **17499 tests** | `test_the_documented_count_is_the_real_one` | +19 across `test_mcp_config.py` (+16) and `test_mcp_client.py` (+3) |
+
+## Twelve fixes and `--version` by Anand0295 (`docs/devlog/YahyaHammad/consolidate-460-473.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Discrete `distribution_pdf` evaluates SymPy's `gamma(k + 1)` at negative or non-integer `x`** | `test_poisson_pdf_returns_zero_for_negative_or_non_integer_x`, `test_poisson_pdf_preserves_integer_and_integer_float_values` | Return `sympy.Integer(0)` for negative or non-integer `x` in `binomial`/`poisson` PDF (#406, #460) |
+| **`logic` `equivalent` falls back to `simplify_logic` structural equality above 8 variables** | `test_equivalent_handles_more_than_eight_variables` | Decide equivalence via `not satisfiable(sympy.Not(sympy.Equivalent(expr, expr_b)))` (#405, #461) |
+| **`config_edit.explain()` hides `settings.json` overrides when a key also has an env var** | `test_default_model_reports_settings_json_alongside_env_var`, `test_default_model_mentions_settings_json_even_when_unset`, `test_research_unattended_reports_settings_override` | Check `if row.settings_key:` independently of `if row.environment_variable:` and format `settings.json {row.settings_key}` in `_settings_tier_lines()` (#410, #462) |
+| **Non-dict `env` or `headers` in `mcp.json` crashes `ServerConfig.describe()`** | `test_non_object_env_becomes_a_named_failure_and_keeps_siblings`, `test_non_object_headers_becomes_a_named_failure_and_keeps_siblings` | Validate `env`/`headers` as `dict` in `_parse_entry()`, keeping `{}` and recording a named `transport="unknown"` failure (#408, #464) |
+| **`split_marker_end()` misses `[L<n>]` when the page boundary lands right after `[`** | `test_a_page_boundary_never_splits_a_marker` | Pass `min(len(text), end + 1)` as `text.rfind("[L", ...)`'s upper bound (#404, #465) |
+| **`diffs.wrap_source()` breaks inside leading indentation when the first token exceeds `width`** | `test_leading_indentation_survives` | Require `rest[:space].strip()` before breaking at `space`, falling back to hard-cutting at `fit` (#407, #467) |
+| **Slash-command whitespace/case parsing diverges across `matching()`, `dispatch()`, and CLI waiting refusal** | `test_matching_and_dispatch_agree_on_whitespace_and_case`, `test_cli_refused_while_waiting_handles_uppercase_and_whitespace` | Route all callers through `core.commands.parse_slash_command()` and resolve aliases in `_refused_while_waiting()` (#421, #468) |
+| **`resume.legacy_stage()` refuses runs that completed the 6a/6b loop and reached `Pass 6c`/`Merge`** | `test_a_trace_that_exits_the_revision_loop_resumes_at_the_later_stage` | Track `in_loop` across `LEGACY_STAGE_LINES` and refuse only when the last matching line is inside 6a/6b (#414, #469) |
+| **`study.status()` still prints `not applicable` after a case receives a new pipeline run** | `test_it_is_asked_again_when_the_case_has_another_pipeline_run` | Pass `is_na=not_applicable(state, case.id, arm)` to `_cell_status()` so stale `not_applicable` cells show as `not run` (#418, #470) |
+| **`_math_text` emits stray separators for MathML alignment markers and hidden table rows** | `test_mathml_table_skips_alignment_markers_and_hidden_rows` | Skip empty rows in `mtable` and `maligngroup`/`malignmark` tags in `mtr`/`mlabeledtr`, keeping empty `<mtd></mtd>` cells (#389, #471) |
+| **Table delimiter parsing disagrees between `split_blocks` and `commit_span`** | `test_table_delimiter_parity_for_single_column_and_indented_delimiters` | Reject `verbatim()` lines in `_delimiter_aligns()` and `_delimiter_possible()`, and skip the validated delimiter row via `in_table_delimiter` in `commit_span()` (#426, #472) |
+| **`--version` flag is missing or breaks `_alone()` / CLI flag census** | `test_version_prints_package_version_and_creates_no_files`, `test_version_falls_back_to_unknown_without_package_json`, `test_every_flag_has_exactly_one_answer` | Keep `action="version"` using `config_update.package_version()`, `"version"` ignored beside `"help"` in `_alone()`, and `"--version"` in `_USED_BEFORE` (#374, #473) |
+| **17480 tests** | `test_the_documented_count_is_the_real_one` | +24 across `test_math_tools.py` (+6), `test_config_edit.py` (+3), `test_mcp_config.py` (+8), `test_command_catalog.py` (+2), `test_research_resume.py` (+1), `test_page_equations.py` (+1), `test_markdown_render.py` (+1), and `test_cli.py` (+2) |
+
 ## A fold of pinned messages, and names wrongly called split (`docs/devlog/YahyaHammad/pinned-folds-and-split-names-456-457.md`)
 
 | Change | Test | Fix |
