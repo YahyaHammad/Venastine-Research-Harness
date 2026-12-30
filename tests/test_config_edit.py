@@ -919,6 +919,39 @@ class TestExplainSaysWhatTheValueIsSubjectTo:
         assert "can win over whatever is written here" in lines
         assert "is in force" not in lines
 
+    def test_default_model_reports_settings_json_alongside_env_var(
+            self, monkeypatch):
+        monkeypatch.delenv("AGENT_MODEL", raising=False)
+        self._speaking(monkeypatch,
+                       {"default_model": "gpt-5.1"},
+                       {"default_model": "project"})
+
+        lines = " ".join(config_edit.explain("default_model"))
+
+        assert "This project's settings.json sets default_model to gpt-5.1" in lines
+        assert "AGENT_MODEL" in lines
+
+    def test_default_model_mentions_settings_json_even_when_unset(
+            self, monkeypatch):
+        monkeypatch.delenv("AGENT_MODEL", raising=False)
+        self._speaking(monkeypatch, {}, {})
+
+        lines = " ".join(config_edit.explain("default_model"))
+
+        assert "settings.json default_model" in lines
+        assert "AGENT_MODEL" in lines
+
+    def test_research_unattended_reports_settings_override(self, monkeypatch):
+        row = config_edit.find("research_unattended")
+        assert row.settings_key == "research.unattended"
+        self._speaking(monkeypatch,
+                       {"research": {"unattended": True}},
+                       {"research.unattended": "project"})
+
+        lines = " ".join(config_edit.explain("research_unattended"))
+
+        assert "This project's settings.json sets research.unattended" in lines
+
     def test_the_sentence_is_not_only_for_compaction(self, monkeypatch):
         """`settings_overrides()` maps eleven rows and the lookup is one
         table, so restricting this to the seven compaction keys would

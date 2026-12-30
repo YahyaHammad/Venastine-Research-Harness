@@ -41,7 +41,14 @@ from typing import Optional
 from uuid import UUID
 
 from core import ansi, usage_view
-from core.commands import CATALOG, CLI, CommandRegistry, absent_reason, bind
+from core.commands import (
+    CATALOG,
+    CLI,
+    CommandRegistry,
+    absent_reason,
+    bind,
+    parse_slash_command,
+)
 from core.usage_view import UsageLedger, report_lines
 
 logger = logging.getLogger(__name__)
@@ -178,9 +185,11 @@ def _refused_while_waiting(session: ChatSession, line: str) -> bool:
     """
     from core import shell_sessions
 
-    name, _, args = line[1:].partition(" ")
-    action = REFUSED_WHILE_WAITING.get(name)
-    if action is None or (name == "submodel" and not args.strip()):
+    name, args = parse_slash_command(line)
+    command = registry.get(name) if name else None
+    canonical = command.name if command is not None else name
+    action = REFUSED_WHILE_WAITING.get(canonical)
+    if action is None or (canonical == "submodel" and not args):
         return False
     thread_id = session.thread_id
     sessions = shell_sessions.sessions
@@ -208,7 +217,7 @@ def run_command(session: ChatSession, line: str, *,
     prompt rather than leaving the harness, which is what it does during a
     turn.
     """
-    name = line[1:].split(" ")[0]
+    name, _ = parse_slash_command(line)
     if waiting and _refused_while_waiting(session, line):
         return
     try:

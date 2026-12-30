@@ -313,6 +313,12 @@ class TestTheLinks:
 
     def test_a_page_boundary_never_splits_a_marker(self):
         text = "abc[L12] tail"
+        assert _page_text.split_marker_end(text, 0) == 0
+        assert _page_text.split_marker_end(text, 3) == 3
+        assert _page_text.split_marker_end(text, 4) == 8
+        assert _page_text.split_marker_end(text, 5) == 8
+        assert _page_text.split_marker_end(text, len(text)) == len(text)
+        assert _page_text.split_marker_end("[L not a marker]", 1) == 1
         assert split_marker_end(text, 5) == 8
         assert split_marker_end(text, 3) == 3
         assert split_marker_end("ab [L not a marker]", 5) == 5

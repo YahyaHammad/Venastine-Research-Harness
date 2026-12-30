@@ -28,6 +28,7 @@ import yaml
 import config
 from core import plugin_mcp, plugin_tools
 from tests.test_plugin_mcp import SERVER
+from tests.test_plugin_tools import needs_process
 from tests.test_plugins import (
     TEMPLATE,
     contacts,
@@ -847,11 +848,13 @@ def checked_plugin(tmp_path, *, listed=("echo", "read", "missing"),
 
 
 class TestTheHarnessChecks:
+    @needs_process
     def test_the_worked_example_passes(self, ci_home):
         problems, notes = ci.check_plugin(str(TEMPLATE), out=lambda s: None)
         assert problems == []
         assert "1 tool module(s) import and define run" in notes
 
+    @needs_process
     def test_each_tool_module_imports_and_defines_run(self, ci_home, tmp_path):
         problems, _ = ci.check_plugin(str(checked_plugin(tmp_path)),
                                       out=lambda s: None)
@@ -861,6 +864,7 @@ class TestTheHarnessChecks:
                    for p in problems)
         assert not any(p.startswith("tool good") for p in problems)
 
+    @needs_process
     def test_each_server_serves_what_its_listing_says(self, ci_home, tmp_path):
         problems, notes = ci.check_plugin(str(checked_plugin(tmp_path)),
                                           out=lambda s: None)
@@ -868,6 +872,7 @@ class TestTheHarnessChecks:
                 "serve") in problems
         assert any("also serves" in n and "unlisted" in n for n in notes)
 
+    @needs_process
     def test_a_schema_the_listing_changed_fails(self, ci_home, tmp_path):
         folder = checked_plugin(tmp_path, listed=("echo",))
         listing = json.loads((folder / "mcp.json").read_text())
@@ -878,18 +883,21 @@ class TestTheHarnessChecks:
         assert ("server notes: echo takes a different inputSchema from the "
                 "one mcp.json lists") in problems
 
+    @needs_process
     def test_an_exact_listing_passes(self, ci_home, tmp_path):
         folder = checked_plugin(tmp_path, listed=("echo", "read"))
         problems, notes = ci.check_plugin(str(folder), out=lambda s: None)
         assert not any(p.startswith("server") for p in problems)
         assert "server notes serves exactly what its mcp.json lists" in notes
 
+    @needs_process
     def test_its_own_tests_wait_for_a_container(self, ci_home, tmp_path):
         folder = checked_plugin(tmp_path, tests={
             "tests/test_probe.py": b"def test_x():\n    assert True\n"})
         _, notes = ci.check_plugin(str(folder), out=lambda s: None)
         assert any("run only in a container" in n for n in notes)
 
+    @needs_process
     def test_none_are_required(self, ci_home, tmp_path):
         _, notes = ci.check_plugin(str(checked_plugin(tmp_path)),
                                    out=lambda s: None)
@@ -924,10 +932,12 @@ class TestTheHarnessChecks:
         problems, _ = ci.check_plugin(str(folder), out=lambda s: None)
         assert problems and all(p.startswith("format: ") for p in problems)
 
+    @needs_process
     def test_nothing_is_left_running(self, ci_home, tmp_path):
         ci.check_plugin(str(checked_plugin(tmp_path)), out=lambda s: None)
         assert plugin_tools._runners == {} and plugin_mcp._servers == {}
 
+    @needs_process
     def test_the_command_installs_into_a_home_of_its_own(self, ci_home,
                                                          monkeypatch, capsys):
         seen = []

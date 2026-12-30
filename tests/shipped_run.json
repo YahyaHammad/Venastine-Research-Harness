@@ -75,7 +75,7 @@
  "score/source_scoring.venue_weight": "before-the-rule",
  "score/source_scoring.window_chars": "before-the-rule",
  "score/sources": "before-the-rule",
- "wording/arxiv_search": "before-the-rule",
+ "wording/arxiv_search": "arxiv-submitted-date-range",
  "wording/ask_user": "before-the-rule",
  "wording/citations": "before-the-rule",
  "wording/discrete_math": "before-the-rule",

@@ -50,6 +50,10 @@ from tools.registry import registry
 CAN_CONFINE = confine.supported() is None and confine.landlock_abi() >= 1
 needs_walls = pytest.mark.skipif(
     not CAN_CONFINE, reason="needs Linux on x86_64 with Landlock")
+# Off Linux a process still runs, but only the tests of the walls need Linux.
+needs_process = pytest.mark.skipif(
+    plugin_tools.confined_here() and not CAN_CONFINE,
+    reason="on Linux the plugin runner needs x86_64 with Landlock")
 unconfined_os = pytest.mark.skipif(
     sys.platform.startswith("linux"),
     reason="off Linux the process runner is unconfined, and says so")
@@ -970,6 +974,7 @@ class TestRegistration:
                             sandbox.RuntimeProbe("docker"))
         assert plugin_tools.available()
 
+    @needs_process
     def test_a_plugin_turned_off_by_another_session_does_not_run(
             self, tools_env, project, tmp_path):
         """Batch 255. Another session's /plugin disable changes only the
@@ -1025,32 +1030,38 @@ class TestTheRunner:
         install(tmp_path, tool_files(workspace="none"))
         return tools_env
 
+    @needs_process
     def test_a_call_returns_the_tools_result(self, words):
         result = call({"action": "echo", "n": 3})
         assert result["params"] == {"action": "echo", "n": 3}
         assert result["settings"] == {"greeting": "hello"}
         assert result["access"] == "none" and result["workspace"] is None
 
+    @needs_process
     def test_settings_reach_the_next_call(self, words):
         call({"action": "echo"})
         run("config words greeting hi")
         assert call({"action": "echo"})["settings"] == {"greeting": "hi"}
 
+    @needs_process
     def test_the_runner_is_kept_alive_between_calls(self, words):
         first = call({"action": "echo"})["pid"]
         assert call({"action": "echo"})["pid"] == first
 
+    @needs_process
     def test_an_exception_is_the_result_with_its_trace(self, words):
         result = call({"action": "raise"})
         assert "ValueError: the tool says no" in result["error"]
         assert any("probe.py" in line for line in result["trace"])
         assert call({"action": "echo"})["params"]["action"] == "echo"
 
+    @needs_process
     def test_sys_exit_is_an_error_not_a_dead_runner(self, words):
         pid = call({"action": "echo"})["pid"]
         assert "SystemExit" in call({"action": "exit"})["error"]
         assert call({"action": "echo"})["pid"] == pid
 
+    @needs_process
     @pytest.mark.parametrize("action, why", [
         ("big", "at most 1,000,000 bytes"),
         ("unjson", "JSON cannot hold"),
@@ -1058,14 +1069,17 @@ class TestTheRunner:
     def test_a_result_that_cannot_travel_is_named(self, words, action, why):
         assert why in call({"action": action})["error"]
 
+    @needs_process
     def test_a_bare_value_is_wrapped(self, words):
         assert call({"action": "plain"}) == {"result": 42}
 
+    @needs_process
     def test_a_runner_that_dies_is_replaced_on_the_next_call(self, words):
         pid = call({"action": "echo"})["pid"]
         assert "exited" in call({"action": "die"})["error"]
         assert call({"action": "echo"})["pid"] != pid
 
+    @needs_process
     def test_a_silent_tool_is_stopped_at_the_timeout(self, words, monkeypatch):
         call({"action": "echo"})
         monkeypatch.setattr(config, "SANDBOX_TIMEOUT_SECONDS", 3)
@@ -1075,6 +1089,7 @@ class TestTheRunner:
         assert time.monotonic() - started < 30
         assert call({"action": "echo"})["params"]["action"] == "echo"
 
+    @needs_process
     def test_a_cancelled_call_stops_its_runner(self, words):
         call({"action": "echo"})
 
@@ -1088,6 +1103,7 @@ class TestTheRunner:
         assert "no tool" in call({}, tool="nothing")["error"]
         assert "not installed" in call({}, plugin="nobody")["error"]
 
+    @needs_process
     def test_teardown_ends_every_runner(self, words):
         call({"action": "echo"})
         runner = plugin_tools._runners["words", ()]
@@ -1096,6 +1112,7 @@ class TestTheRunner:
         assert proc.poll() is not None
         assert plugin_tools._runners == {}
 
+    @needs_process
     def test_a_module_without_run_is_named(self, tools_env, tmp_path):
         more = ("  - name: norun\n    description: d\n"
                 "    input_schema: {type: object}\n")
@@ -1104,10 +1121,12 @@ class TestTheRunner:
         result = call({}, tool="norun")
         assert "tools/norun.py defines no run(params, context)" in result["error"]
 
+    @needs_process
     def test_a_tool_may_start_a_process(self, words):
         result = call({"action": "spawn", "code": "print(6 * 7)"})
         assert result["out"].strip() == "42", result
 
+    @needs_process
     def test_reinstalling_replaces_the_runner(self, words, tmp_path):
         pid = call({"action": "echo"})["pid"]
         install(tmp_path, tool_files(workspace="none"))
@@ -1138,6 +1157,7 @@ class TestTheRunnerItself:
 
 class TestTheGrant:
 
+    @needs_process
     def test_the_first_call_asks_and_the_answer_is_kept(self, tools_env, tmp_path):
         install(tmp_path, tool_files(workspace="read"))
         asked = Asked(True)
@@ -1151,6 +1171,7 @@ class TestTheGrant:
         call({"action": "echo"}, channel=asked.channel)
         assert len(asked.requests) == 1
 
+    @needs_process
     def test_a_no_is_kept_too_and_runs_with_nothing(self, tools_env, tmp_path):
         install(tmp_path, tool_files(workspace="write", network=True))
         asked = Asked(False)
@@ -1162,12 +1183,14 @@ class TestTheGrant:
             "workspace": "none", "hosts": [], "credentials": [],
             "asked": [HOST], "private": []}
 
+    @needs_process
     def test_with_nobody_to_ask_it_runs_with_nothing_and_asks_later(
             self, tools_env, tmp_path):
         install(tmp_path, tool_files(workspace="read"))
         assert call({"action": "echo"})["access"] == "none"
         assert plugin_store.grant(str(tmp_path / "project"), "words") is None
 
+    @needs_process
     def test_a_plugin_that_asks_for_nothing_is_never_asked_about(
             self, tools_env, tmp_path):
         install(tmp_path, tool_files(workspace="none"))
@@ -1175,6 +1198,7 @@ class TestTheGrant:
         call({"action": "echo"}, channel=asked.channel)
         assert asked.requests == []
 
+    @needs_process
     def test_a_stored_grant_is_capped_by_a_narrower_reinstall(self, tools_env, tmp_path):
         install(tmp_path, tool_files(workspace="write", network=True))
         record = plugin_store.installed()["words"]
@@ -1185,6 +1209,7 @@ class TestTheGrant:
         result = call({"action": "echo"})
         assert (result["access"], result["network"]) == ("read", False)
 
+    @needs_process
     def test_access_changes_the_grant_and_restarts_the_runner(self, tools_env, tmp_path):
         install(tmp_path, tool_files(workspace="write", network=True))
         pid = call({"action": "echo"}, channel=Asked(True).channel)["pid"]
@@ -1312,6 +1337,7 @@ class TestDependencies:
         assert [e for e in os.listdir(store_path(Path(os.environ["HOME"])))
                 if e.startswith(".staging")] == []
 
+    @needs_process
     def test_the_built_dependencies_are_on_the_tools_path(self, tools_env, tmp_path,
                                                          monkeypatch):
         self._fake_build(monkeypatch, [])
@@ -1419,6 +1445,7 @@ class TestThePanelAndTheKey:
         assert "only Linux" in config_edit.AUTHORITY_EFFECT["plugin_tool_isolation"]
         assert config.PLUGIN_TOOL_ISOLATION == "container"
 
+    @needs_process
     def test_the_templates_tool_runs_with_its_settings(self, tools_env):
         """docs/PLUGINS.md's worked example, installed from its folder and
         called through the runner: the guide's contract, run."""

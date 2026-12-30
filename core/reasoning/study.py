@@ -576,8 +576,14 @@ def status(study: Study) -> str:
         + (f"; {apart} not applicable." if apart else "."),
     ]
     for case in study.cases:
-        parts = [_cell_status(cell(state, case.id, arm), arm)
-                 for arm in study.arms]
+        parts = [
+            _cell_status(
+                cell(state, case.id, arm),
+                arm,
+                is_na=not_applicable(state, case.id, arm),
+            )
+            for arm in study.arms
+        ]
         mark = " (held out)" if case.held_out else ""
         lines.append(f"  {case.id}{mark}: {'; '.join(parts)}")
     if study.judge is not None or state["judged"]:
@@ -647,11 +653,13 @@ def act(arguments, held_out: bool = False, load_run=None,
     return study_grading.results(st, held_out=held_out, load=load_run)
 
 
-def _cell_status(found: dict | None, arm: str) -> str:
+def _cell_status(found: dict | None, arm: str, *, is_na: bool = False) -> str:
     if found is None:
         return f"{arm} not run"
     state = found.get("status")
     if state == NOT_APPLICABLE:
+        if not is_na:
+            return f"{arm} not run"
         return f"{arm} not applicable ({found.get('reason')})"
     if arm in RUN_ARMS:
         run = str(found.get("run_id") or "")[:8]

@@ -32,13 +32,10 @@ from core.plugin_format import PluginFormatError
 from mcp_client import client as client_module
 from mcp_client.client import MCPClient
 from mcp_client.config import ServerConfig
-from security import confine, permissions, sandbox
+from security import permissions, sandbox
+from tests.test_plugin_tools import needs_process, needs_walls
 from tests.test_plugins import HOST, contacts, plugin_files, run, write_plugin
 from tools.registry import registry
-
-CAN_CONFINE = confine.supported() is None and confine.landlock_abi() >= 1
-needs_walls = pytest.mark.skipif(
-    not CAN_CONFINE, reason="needs Linux on x86_64 with Landlock")
 
 #: A two-character escape's first character, so no tool that writes this
 #: file can turn an escape typed here into the character it names.
@@ -794,6 +791,7 @@ class TestTheContainerArgv:
         assert host["tmp_dir"] == "/private/tmp"
         assert (host["confine"] is not None) == plugin_tools.confined_here()
 
+    @needs_process
     def test_scratch_dir_is_separate_from_serve_spec_and_stderr_log(
             self, mcp_env, tmp_path):
         """PN47: process-mode MCP servers get a writable scratch subfolder,
@@ -844,6 +842,7 @@ class TestRegistration:
         run("approval notes auto")
         assert not permissions._dynamic_approval_defaults["plugin__notes__echo"]
 
+    @needs_process
     def test_turning_the_plugin_off_unregisters_and_stops_its_servers(
             self, mcp_env, tmp_path, project):
         install(tmp_path, mcp_files())
@@ -861,6 +860,7 @@ class TestRegistration:
 
 class TestACall:
 
+    @needs_process
     def test_the_first_call_asks_and_starts_the_server(self, mcp_env, tmp_path,
                                                        project):
         install(tmp_path, mcp_files())
@@ -876,12 +876,14 @@ class TestACall:
         echo(channel=asked.channel)
         assert len(asked.requests) == 1
 
+    @needs_process
     def test_with_nobody_to_ask_it_runs_with_nothing(self, mcp_env, tmp_path,
                                                      project):
         install(tmp_path, mcp_files())
         assert echo()["workspace"] is None
         assert plugin_store.grant(str(project), "notes") is None
 
+    @needs_process
     def test_descriptor_1_and_a_child_are_not_the_wire(self, mcp_env, tmp_path,
                                                        project):
         """PN24's two lessons, kept for a server: a write to descriptor 1
@@ -895,6 +897,7 @@ class TestACall:
         assert call("spawn") == {"content": "child ok"}
         assert time.monotonic() - started < 20
 
+    @needs_process
     def test_a_listed_tool_the_server_lacks_fails_by_name(self, mcp_env,
                                                          tmp_path, project):
         install(tmp_path, mcp_files())
@@ -902,6 +905,7 @@ class TestACall:
             "notes: its server notes does not serve missing, though its "
             "mcp.json lists it")}
 
+    @needs_process
     def test_the_servers_own_errors_leave_it_running(self, mcp_env, tmp_path,
                                                      project):
         install(tmp_path, mcp_files())
@@ -910,6 +914,7 @@ class TestACall:
         assert "no tool rpcerror" in call("rpcerror")["error"]
         assert echo()["pid"] == pid
 
+    @needs_process
     def test_a_crashed_server_starts_again_on_the_next_call(
             self, mcp_env, tmp_path, project):
         install(tmp_path, mcp_files())
@@ -919,6 +924,7 @@ class TestACall:
         assert plugin_mcp.running("notes") == []
         assert echo()["pid"] != pid
 
+    @needs_process
     def test_a_call_past_the_timeout_stops_the_server(self, mcp_env, tmp_path,
                                                       project, monkeypatch):
         install(tmp_path, mcp_files())
@@ -930,12 +936,14 @@ class TestACall:
         assert "was stopped" in result["error"], result
         assert plugin_mcp.running("notes") == []
 
+    @needs_process
     def test_a_call_can_be_cancelled(self, mcp_env, tmp_path, project):
         install(tmp_path, mcp_files())
         echo()
         result = call("sleep", {"seconds": 5}, cancel=CancelAfter(0.3))
         assert result == {"error": "MCP tool 'sleep' was cancelled"}
 
+    @needs_process
     def test_a_result_is_bounded_as_your_servers_are(self, mcp_env, tmp_path,
                                                      project, monkeypatch):
         """A79's bound, through the same normaliser."""
@@ -944,6 +952,7 @@ class TestACall:
         text = call("big", {"count": 5000})["content"]
         assert "[MCP result cut" in text and len(text) < 1400
 
+    @needs_process
     def test_a_setting_starts_the_server_again_and_nothing_else_does(
             self, mcp_env, tmp_path, project):
         install(tmp_path, mcp_files())
@@ -954,6 +963,7 @@ class TestACall:
         assert after["settings"] == {"greeting": "hi"}
         assert after["pid"] != first["pid"]
 
+    @needs_process
     def test_an_access_change_starts_it_again_with_the_new_grant(
             self, mcp_env, tmp_path, project):
         install(tmp_path, mcp_files())
@@ -974,6 +984,7 @@ class TestACall:
         Path(record.root, "servers", "notes_server.py").write_text("x = 1\n")
         assert "files changed since it was installed" in call("echo")["error"]
 
+    @needs_process
     def test_a_server_that_will_not_start_says_why(self, mcp_env, tmp_path,
                                                    project):
         broken = ("import sys\nprint('cannot start: no key', file=sys.stderr)\n"
@@ -995,6 +1006,7 @@ class TestACall:
         assert plugin_tools.reinstall_command(record) + " builds them again" \
             in error and "--from" in error
 
+    @needs_process
     def test_a_server_tool_turned_off_by_another_session_does_not_run(
             self, mcp_env, tmp_path, project):
         """Batch 255, the tools' rule for a server's: the store decides,
@@ -1006,6 +1018,7 @@ class TestACall:
         assert "turned off in this project" in call("echo")["error"]
         assert plugin_mcp.running("notes") == []
 
+    @needs_process
     def test_uninstall_stops_the_server(self, mcp_env, tmp_path, project):
         install(tmp_path, mcp_files())
         echo()
@@ -1032,6 +1045,7 @@ class TestTheModal:
         assert "Its servers ask for read access to the workspace" in body
         assert f"and {len(LISTED)} tools, on in every project" in rec.text
 
+    @needs_process
     def test_info_names_each_server_and_whether_it_runs(self, mcp_env, tmp_path,
                                                         project):
         install(tmp_path, mcp_files())
@@ -1200,6 +1214,7 @@ class TestTheRelay:
         assert b"dropped 10 lines that are not JSON-RPC" in done.stderr
 
 
+@needs_process
 class TestAServerThatMisbehaves:
     """The section's findings, through a real plugin server under
     `process` isolation and the real MCP client."""

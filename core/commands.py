@@ -496,10 +496,26 @@ class CommandRegistry:
         NOT sent to the model: a mistyped slash command should say so, not
         silently become a chat turn that burns a request.
         """
-        stripped = raw[1:].strip()
-        name, _, args = stripped.partition(" ")
-        command = self.get(name.lower())
+        name, args = parse_slash_command(raw)
+        if not name:
+            return False
+        command = self.get(name)
         if command is None:
             return False
-        command.handler(app, args.strip())
+        command.handler(app, args)
         return True
+
+
+def parse_slash_command(raw: str) -> tuple[str, str]:
+    """Extract `(name, args)` from a slash command line.
+
+    Leading whitespace before `/` is allowed, matching `matching()`. A space
+    immediately after `/` is not a command name and returns `("", "")`.
+    """
+    token = raw.lstrip()
+    if not token.startswith("/"):
+        return "", ""
+    head, _, args = token[1:].partition(" ")
+    if not head or any(c.isspace() for c in head):
+        return "", ""
+    return head.lower(), args.strip()
