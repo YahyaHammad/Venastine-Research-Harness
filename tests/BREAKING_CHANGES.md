@@ -15,6 +15,16 @@ other name.
 
 ---
 
+## Four contributor PRs: Google schema type arrays, authority_key aliases, timer days, and write results (`docs/devlog/YahyaHammad/consolidate-463-466-509-511.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_reduce_for_google()` passes list-valued JSON Schema `"type"` through verbatim or leaves type-specific keys outside `anyOf` branches** | `test_tools_google_flattens_type_arrays`, `test_google_schema_reduction_accepts_json_schema_type_arrays` | Strip `"null"` into `nullable=True`, collapse single non-null types to scalar `"type"`, and route `array` (`items`/`minItems`/`maxItems`), `object` (`properties`/`required`), and `string` (`minLength`/`maxLength`/`pattern`) keys into their matching `anyOf` branches (#420, #463) |
+| **`config_edit.authority_key()` misses uppercase names, renamed aliases, or split authority aliases, or loads `catalogue()` per call** | `test_uppercase_key_names_work_in_authority_key_explain_and_propose`, `test_authority_key_handles_split_alias_allow_unisolated_host_commands` | Lowercase `name` and resolve via `config_moves.new_names()` directly without reading `config.yaml` (#409, #466) |
+| **Duration helpers stop at hours above 24h instead of writing days with two-digit hours** | `test_a_turn_reads_in_tenths_under_a_minute_and_whole_seconds_above`, `test_uptime_is_coarser_than_the_turn_clock`, `test_a_duration_is_whole_seconds_in_few_columns` | Format `>= 24h` as `<d>d<hh>h` / `up <d>d<hh>h` in `_duration`, `_uptime`, and `live_runs.duration`, keeping the three helpers separate (#504, #509) |
+| **`write` tool result says `Wrote N characters to <path>` for both new and overwritten files** | `test_write_creates_new_file`, `test_write_overwrites_existing`, `test_write_creates_parent_dirs` | Return `Created <path> (<n> characters)` when `created` is true and `Replaced the existing <path> (<n> characters)` when overwriting (#502, #511) |
+| **17546 tests** | `test_the_documented_count_is_the_real_one` | +13: `test_client_translation.py` (+1), `test_sdk_conformance.py` (+1), `test_config_edit.py` (+2), `test_meters.py` (+6), and `test_watching_a_pass.py` (+3) |
+
 ## Plugin tests on a Linux that cannot confine the runner, and an unusable package version (`docs/devlog/YahyaHammad/consolidate-493-496.md`)
 
 | Change | Test | Fix |

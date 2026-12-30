@@ -142,7 +142,10 @@ def _duration(seconds: float) -> str:
     if minutes < 60:
         return "%dm%02ds" % (minutes, secs)
     hours, minutes = divmod(minutes, 60)
-    return "%dh%02dm" % (hours, minutes)
+    if hours < 24:
+        return "%dh%02dm" % (hours, minutes)
+    days, hours = divmod(hours, 24)
+    return "%dd%02dh" % (days, hours)
 
 
 def _uptime(seconds: float) -> str:
@@ -160,7 +163,10 @@ def _uptime(seconds: float) -> str:
     if minutes < 60:
         return "up %dm" % minutes
     hours, minutes = divmod(minutes, 60)
-    return "up %dh%02dm" % (hours, minutes)
+    if hours < 24:
+        return "up %dh%02dm" % (hours, minutes)
+    days, hours = divmod(hours, 24)
+    return "up %dd%02dh" % (days, hours)
 
 
 class TurnMeter:

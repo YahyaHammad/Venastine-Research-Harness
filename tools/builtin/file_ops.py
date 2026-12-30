@@ -1025,7 +1025,9 @@ def write_run(params: dict, approved: bool = False) -> dict:
         from core.file_mentions import note_file_created
 
         note_file_created(resolved)
-    return {"result": f"Wrote {len(parsed.content)} characters to {parsed.path}"}
+    # Say which: a model that meant to create a file should learn it replaced one.
+    done = "Created" if created else "Replaced the existing"
+    return {"result": f"{done} {parsed.path} ({len(parsed.content)} characters)"}
 
 
 # ===========================================================================
