@@ -498,7 +498,7 @@ async def test_a_write_to_a_new_file_is_all_addition(tmp_path, monkeypatch):
         app._transcript.reset()
         await _drive(app, pilot, "write",
                      {"path": "fresh.md", "content": "one\ntwo"},
-                     {"result": "Wrote 7 characters to fresh.md"})
+                     {"result": "Created fresh.md (7 characters)"})
         blocks = [t for r, t in app._transcript._entries if r == "diff"]
 
     _path, rows = diffs.parse(blocks[0])
