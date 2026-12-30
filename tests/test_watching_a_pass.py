@@ -259,7 +259,8 @@ class TestTheLiveRecord:
 
     @pytest.mark.parametrize("seconds,text", [
         (0, "0s"), (59.9, "59s"), (60, "1m00s"), (400, "6m40s"),
-        (3599, "59m59s"), (3720, "1h02m"), (None, "0s"), (-3, "0s")])
+        (3599, "59m59s"), (3720, "1h02m"), (86340, "23h59m"),
+        (86400, "1d00h"), (223200, "2d14h"), (None, "0s"), (-3, "0s")])
     def test_a_duration_is_whole_seconds_in_few_columns(self, seconds, text):
         assert live_runs.duration(seconds) == text
 
