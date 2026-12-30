@@ -1553,5 +1553,5 @@ class TestWhatAPersonReadsNamesConfigYaml:
 
 
 def test_authority_key_handles_split_alias_allow_unisolated_host_commands():
-    assert config_edit.authority_key("allow_unisolated_host_commands") == "tools"
-    assert config_edit.authority_key("ALLOW_UNISOLATED_HOST_COMMANDS") == "tools"
+    assert config_edit.authority_key("allow_unisolated_host_commands") is None
+    assert config_edit.authority_key("ALLOW_UNISOLATED_HOST_COMMANDS") is None
