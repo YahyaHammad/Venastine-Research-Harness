@@ -1918,9 +1918,9 @@ def authority_key(name: str) -> Optional[str]:
     A leaf answers with its TABLE: `tools.shell` is gated because `tools` is,
     and the sentence the confirmation shows is the table's.
     """
-    row = find(name)
-    canonical = row.name if row is not None else name.lower()
-    root = canonical.split(".", 1)[0]
+    wanted = name.lower()
+    now = config_moves.new_names(wanted)
+    root = (now[0] if now else wanted).split(".", 1)[0]
     return root if root in config_schema.HARNESS_AUTHORITY_KEYS else None
 
 

@@ -1550,3 +1550,8 @@ class TestWhatAPersonReadsNamesConfigYaml:
         assert not self._attribute_spelling("PERSIST_SOURCE_TEXT")
         assert self._attribute_spelling("config.SHELL_APPROVAL_MODE")
         assert self._attribute_spelling("Raise MAX_INJECTED_REFS first")
+
+
+def test_authority_key_handles_split_alias_allow_unisolated_host_commands():
+    assert config_edit.authority_key("allow_unisolated_host_commands") == "tools"
+    assert config_edit.authority_key("ALLOW_UNISOLATED_HOST_COMMANDS") == "tools"
