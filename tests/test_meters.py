@@ -37,6 +37,9 @@ class TestTheFiguresAreReadableAtEveryScale:
         (3599.0, "59m59s"),
         (3600.0, "1h00m"),
         (7380.0, "2h03m"),
+        (86340.0, "23h59m"),
+        (86400.0, "1d00h"),
+        (223200.0, "2d14h"),
     ])
     def test_a_turn_reads_in_tenths_under_a_minute_and_whole_seconds_above(
             self, seconds, expected):
@@ -50,6 +53,9 @@ class TestTheFiguresAreReadableAtEveryScale:
         (3599.0, "up 59m"),
         (3600.0, "up 1h00m"),
         (7380.0, "up 2h03m"),
+        (86340.0, "up 23h59m"),
+        (86400.0, "up 1d00h"),
+        (223200.0, "up 2d14h"),
     ])
     def test_uptime_is_coarser_than_the_turn_clock(self, seconds, expected):
         """Deliberately no tenths.
