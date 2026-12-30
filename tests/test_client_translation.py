@@ -283,6 +283,7 @@ def test_tools_empty_returns_none():
     to providers that treat None and [] differently."""
     assert _tools_for_provider("ANTHROPIC", []) is None
     assert _tools_for_provider("OPENAI", []) is None
+    assert _tools_for_provider("ANTHROPIC", None) is None
 
 
 def test_tools_google_flattens_type_arrays():
@@ -295,6 +296,16 @@ def test_tools_google_flattens_type_arrays():
                 "properties": {
                     "query": {"type": ["string", "null"], "description": "Optional filter"},
                     "limit": {"type": ["string", "integer"], "description": "Flexible limit"},
+                    "tags": {
+                        "type": ["array", "string"],
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                    },
+                    "payload": {
+                        "type": ["object", "string"],
+                        "properties": {"id": {"type": "integer"}},
+                        "required": ["id"],
+                    },
                 },
             },
         }
@@ -310,7 +321,18 @@ def test_tools_google_flattens_type_arrays():
         "description": "Flexible limit",
         "anyOf": [{"type": "string"}, {"type": "integer"}],
     }
-    assert _tools_for_provider("ANTHROPIC", None) is None
+    assert props["tags"] == {
+        "anyOf": [
+            {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            {"type": "string"},
+        ],
+    }
+    assert props["payload"] == {
+        "anyOf": [
+            {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
+            {"type": "string"},
+        ],
+    }
 
 
 # ---------------------------------------------------------------------------
