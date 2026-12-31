@@ -204,12 +204,13 @@ class TestEachBranchSaysItWasStopped:
 
     def test_what_it_said_is_redacted_one_line_and_bounded(self):
         """It is stored and printed, so it takes §126's excerpt rule."""
-        said = "see https://u:s3cret-planted@host.invalid/x\n" + "y" * 900
+        said = ("see \x1b[2J\x07https://u:s3cret-planted@host.invalid/x\n"
+                + "y" * 900)
         reply = _final(_anthropic_stopped(TEXT, explanation=said),
                        "ANTHROPIC")
         kept = reply.refusal["said"]
         assert "s3cret-planted" not in kept
-        assert "\n" not in kept
+        assert not {"\n", "\x1b", "\x07"} & set(kept)
         assert len(kept) <= 300
 
 

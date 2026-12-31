@@ -15,6 +15,7 @@ import config_moves
 import config_schema
 import credentials
 from core import provider_errors
+from core.ansi import for_display
 from safety.policy_enforcement import redact_diagnostic_text
 
 # A name of this module's own, not a from-import of the function: the suite
@@ -1176,10 +1177,12 @@ def _stopped_for(reason, category=None, said=None) -> dict:
     ONE SHAPE for a reply withheld whole and one cut part way, because it is
     stored with the turn and read back by replay. Both free fields are the
     provider's text, so they go through `_body_excerpt`: redacted, one line,
-    bounded."""
+    bounded. And without terminal controls, because a log line prints them
+    where no shell's own filter reaches."""
     record = {"reason": _body_excerpt(str(getattr(reason, "value", reason)))}
     for key, value in (("category", category), ("said", said)):
-        excerpt = _body_excerpt(value)
+        excerpt = _body_excerpt(for_display(value) if isinstance(value, str)
+                                else value)
         if excerpt:
             record[key] = excerpt
     return record
