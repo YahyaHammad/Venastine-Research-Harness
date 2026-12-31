@@ -14,13 +14,13 @@ The harness reads its settings from a few files, each with one job, plus a handf
 | `plugins/` | Installed plugins, with each one's own settings | `~/.config/venastine/plugins/`. Change it with `/plugin`, never by hand: a plugin whose files changed stops loading. See [Plugins](Plugins) |
 | `AGENTS.md` | What the model is told about the project | The project's root, once trusted |
 
-Choices you make with `/model`, `/critic`, `/embedder`, `/submodel`, `/window` and `/theme`, the projects you trusted, your SSH targets, and the secrets `/ssh` and `/secrets` store, each live in a file of their own in `~/.config/venastine/`. [PRIVACY.md](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PRIVACY.md) lists every one.
+Choices you make with `/model`, `/critic`, `/embedder`, `/submodel`, `/fallback`, `/window` and `/theme`, the projects you trusted, your SSH targets, and the secrets `/ssh` and `/secrets` store, each live in a file of their own in `~/.config/venastine/`. [PRIVACY.md](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PRIVACY.md) lists every one.
 
 ## Why there are two settings files
 
 **`config.yaml` holds everything that decides what the model may do without asking you.** It has exactly one location and no project copy, so nothing a cloned repository carries can reach it. Tool permissions, approvals, the shell approval mode, the sandbox, commands on your own machine, the WSL and SSH backends, the critic, the embedder and the ensemble all live here.
 
-**`settings.json` holds preferences**, and it has a project tier, which a repository can bring with it. Inside `settings.json`, **the project's copy beats yours**, key by key, and nested objects merge. That is why six well-formed keys are refused there by name, with a reason: `shell_approval_mode`, `ensemble_models`, `critic_model`, `embedder_model`, `research.granted_tools` and `preset`. Set the first four in `config.yaml` (or use `/critic` and `/embedder`); grants exist only as per-run flags, and a preset is picked with `--preset` or `/config preset`.
+**`settings.json` holds preferences**, and it has a project tier, which a repository can bring with it. Inside `settings.json`, **the project's copy beats yours**, key by key, and nested objects merge. That is why seven well-formed keys are refused there by name, with a reason: `shell_approval_mode`, `ensemble_models`, `critic_model`, `embedder_model`, `fallback_model`, `research.granted_tools` and `preset`. Set the first four in `config.yaml` (or use `/critic` and `/embedder`); grants exist only as per-run flags, and a preset is picked with `--preset` or `/config preset`.
 
 **An unknown key in `settings.json` stops the harness at startup**, naming the file and the key, so a typo never reads as a setting. `/init --config` writes a project `settings.json` with every key that has a shipped default, at that default, so you can edit it rather than type it out.
 

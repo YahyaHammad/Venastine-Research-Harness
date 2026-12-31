@@ -121,10 +121,13 @@ def replay_entries(thread_id: UUID) -> list[ReplayEntry]:
     line rather than this function inventing one.
     """
     entries: list[ReplayEntry] = []
+    switch = None
     for message in archive_history(thread_id):
         role = message.get("role")
         if role == "user":
             text = _as_text(message.get("content"))
+            if not message.get("harness"):
+                switch = None
             if message.get("harness"):
                 # ROADMAP_v3 §49 (SS5). The HARNESS wrote this row -- a
                 # background session's result -- so it must not replay under
@@ -150,6 +153,14 @@ def replay_entries(thread_id: UUID) -> list[ReplayEntry]:
         elif role == "assistant":
             text = _as_text(message.get("text"))
             calls = message.get("tool_calls") or []
+            if message.get("second_model") not in (None, switch):
+                # ROADMAP_v4 §180 (FB6). Every reply the second model gave
+                # carries the record, and the live turn said it once.
+                from core.second_model import switched_line
+
+                entries.append(("system", "— " + switched_line(
+                    message["second_model"]) + " —", (), ()))
+            switch = message.get("second_model")
             if is_empty_reply(text, message.get("thinking"), calls):
                 # ROADMAP_v3 §126 (NR6). Derived from the row, with no
                 # marker stored (the owner's choice), so the empty replies

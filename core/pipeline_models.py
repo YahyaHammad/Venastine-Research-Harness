@@ -37,9 +37,9 @@ outranking `config.MODEL_NAME` exactly.
 WHY NOT `settings.json`. Choosing a provider is a grant (E2): a project's
 settings.json outranks the user's, so a cloned repo could otherwise point
 this harness's embedding calls — claim text and fetched page text — at a
-provider of its choosing. `embedder_model` and `critic_model` are
-therefore rejected there BY NAME, like `ensemble_models`, and this
-user-tier store is the route instead.
+provider of its choosing. `embedder_model`, `critic_model` and
+`fallback_model` are therefore rejected there BY NAME, like
+`ensemble_models`, and this user-tier store is the route instead.
 
 A THIRD ROLE SINCE ROADMAP_v3 §57: `subagent`, set by `/submodel` in
 either shell. It is the model a SPAWNED child runs on when its own file
@@ -51,6 +51,11 @@ It has NO `config.yaml` tier (SM5): `resolve` answers from this store or
 not at all, which is why its `_FALLBACK_ATTR` entry is None rather than a
 constant nobody sets. Nothing else reads it: the compactor, the pipeline
 reviewer and the initializer keep the session model (SM8).
+
+A FOURTH SINCE ROADMAP_v4 §180: `fallback`, set by `/fallback` in either
+shell or by `fallback_model` in config.yaml. It is the model a run goes on
+with when its own provider stops a reply for its content, whichever run that
+is, and `core/second_model.py` is its one reader.
 """
 
 import logging
@@ -72,12 +77,12 @@ STORE_VERSION = 1
 # stored: a typo'd `/embeder` writing a key nothing reads would look like
 # it worked and change nothing, which is the failure mode this whole
 # module exists to remove for CRITIC_MODEL.
-ROLES = ("critic", "embedder", "subagent")
+ROLES = ("critic", "embedder", "subagent", "fallback")
 
 # Which config.yaml value answers when the store is silent. None means
 # nothing does: `subagent` is remembered or unset (§57, SM5).
 _FALLBACK_ATTR = {"critic": "CRITIC_MODEL", "embedder": "EMBEDDER_MODEL",
-                  "subagent": None}
+                  "subagent": None, "fallback": "FALLBACK_MODEL"}
 
 
 def store_path() -> str:

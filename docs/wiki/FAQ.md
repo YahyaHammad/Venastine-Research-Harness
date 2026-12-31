@@ -20,7 +20,7 @@ Python 3.11 or newer, with its `venv` module, for every install. The npm, yarn, 
 
 An unknown key in `settings.json` stops the harness on purpose, naming the file and the key, so a typo never reads as a setting. Fix the spelling, or check the [list of every key](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/README.md#every-settingsjson-key).
 
-Six well-formed keys are refused by name, with a reason, because a project's `settings.json` outranks yours and a cloned repository must not be able to set them: `shell_approval_mode`, `ensemble_models`, `critic_model`, `embedder_model`, `research.granted_tools` and `preset`. Set the first four in `config.yaml` (or with `/critic` and `/embedder`). Grants exist only as per-run flags, and a preset is picked with `--preset` or `/config preset`.
+Seven well-formed keys are refused by name, with a reason, because a project's `settings.json` outranks yours and a cloned repository must not be able to set them: `shell_approval_mode`, `ensemble_models`, `critic_model`, `embedder_model`, `fallback_model`, `research.granted_tools` and `preset`. Set the first five in `config.yaml` (or with `/critic`, `/embedder` and `/fallback`). Grants exist only as per-run flags, and a preset is picked with `--preset` or `/config preset`.
 
 ### The launch says a `providers.json` in this folder was not imported
 

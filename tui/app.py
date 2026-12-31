@@ -1857,6 +1857,9 @@ class VenastineApp(App):
         if sub:
             self._transcript.write_system(
                 f"Subagents: {sub} (remembered; /submodel off clears it)")
+        second = model_connect.fallback_line()
+        if second:
+            self._transcript.write_system(second)
 
     # -- the turn meter (batch 61) ------------------------------------------
 
@@ -8263,6 +8266,21 @@ def _cmd_submodel(app: VenastineApp, args: str) -> None:
     app.refresh_status()
 
 
+def _cmd_fallback(app: VenastineApp, args: str) -> None:
+    """Choose the second model (ROADMAP_v4 §180, FB2): what a turn or a
+    research pass goes on with when its provider stops a reply for its
+    content. `core.connect.fallback_command` decides and says it, for both
+    shells; refused while something runs, for /critic's reason."""
+    if args.strip() and app.refuse_if_occupied("change the second model"):
+        return
+    for kind, text in model_connect.fallback_command(
+            args, app.provider_name, app.model):
+        if kind == "error":
+            app._transcript.write_error(text)
+        else:
+            app._transcript.write_system(text)
+
+
 # ---------------------------------------------------------------------------
 # ---- /config (batch 84) ---------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -8814,7 +8832,7 @@ def _config_pair(app: VenastineApp, row, value):
 def _config_set(app: VenastineApp, row, value_text: str) -> None:
     """Parse, validate against the whole document, then gate and write."""
     if row.kind == "pair":
-        role = "critic" if row.name == "critic_model" else "embedder"
+        role = config_edit.PAIR_COMMANDS[row.name]
         if value_text.lower() in config_edit.NULL_WORDS:
             value = None
         else:
@@ -10816,6 +10834,7 @@ def register_builtin_commands() -> None:
         bind("critic", _cmd_critic),
         bind("embedder", _cmd_embedder),
         bind("submodel", _cmd_submodel),
+        bind("fallback", _cmd_fallback),
         bind("research", _cmd_research),
         bind("compact", _cmd_compact),
         bind("window", _cmd_window),

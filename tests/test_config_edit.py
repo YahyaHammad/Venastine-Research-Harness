@@ -214,8 +214,8 @@ class TestTheDescriptionsComeFromTheSchema:
             assert not row.settable
         assert config_edit.find("compaction_target_ratios.3").settable
 
-    def test_the_two_model_pairs_take_the_critic_grammar(self):
-        for name in ("critic_model", "embedder_model"):
+    def test_the_model_pairs_take_the_critic_grammar(self):
+        for name in ("critic_model", "embedder_model", "fallback_model"):
             row = config_edit.find(name)
             assert row.kind == "pair"
             assert row.settable
