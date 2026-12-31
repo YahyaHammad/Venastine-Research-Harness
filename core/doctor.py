@@ -42,7 +42,13 @@ import credentials
 import env_secrets
 import provider_store
 from core import client as core_client
-from core import compaction, config_loader, pipeline_models, workspace_trust
+from core import (
+    compaction,
+    config_loader,
+    connect,
+    pipeline_models,
+    workspace_trust,
+)
 from core.reasoning import scholar
 from safety.policy_enforcement import redact_diagnostic_text
 from security import hosted, posture, sandbox, secrets
@@ -435,6 +441,15 @@ def _section_models(
         )
     else:
         lines.append("  Subagent model: inherits parent model (no /submodel set)")
+
+    # ROADMAP_v4 §180 (FB2).
+    second = connect.fallback_label()
+    if second is not None:
+        lines.append(f"  Second model, when a provider stops a reply: "
+                     f"{second[0].replace(' | ', '/', 1)} ({second[1]})")
+    else:
+        lines.append("  Second model, when a provider stops a reply: none "
+                     "(no /fallback or fallback_model set)")
 
     settings = config_loader.get_settings()
     if "ensemble_mode" in settings:

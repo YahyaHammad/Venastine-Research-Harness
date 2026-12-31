@@ -64,6 +64,7 @@ SETTINGS: dict[str, Setting] = {
         max_output_tokens: The longest single reply, thinking included
         critic_model: A second model that checks a research run's claims
         embedder_model: The model that compares claims with source text
+        fallback_model: A second model for a reply its provider stops
         ensemble_mode: Draft research with several models and compare them
         ensemble_models: The models that ensemble mode drafts with
     """),

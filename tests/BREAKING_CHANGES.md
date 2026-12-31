@@ -15,6 +15,19 @@ other name.
 
 ---
 
+## A second model for a reply its provider stopped (`docs/devlog/YahyaHammad/second-model.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`pipeline_models.ROLES` has a fourth role, `fallback`, with a `config.yaml` tier** | `test_every_model_role_is_mapped_to_its_command` | Map a new role to its command in `ROLE_COMMANDS`, and name the command in PRIVACY.md |
+| **The switch happens before the budget, the cancel or the client is checked** | `TestWhenItIsNotAsked`, `test_a_stop_pressed_as_the_reply_ends_wins` | `go_on_with_second` settles all of it before `retract` (ROADMAP_v4 §180, FB7) |
+| **The stopped half is stored, or not billed** | `test_the_stopped_half_is_never_a_row`, `test_both_calls_are_counted_each_under_its_model` | Only the reply that stands reaches `add_assistant_message`; `bill` counts both |
+| **A pass's corrective goes back to the model that stopped** | `test_a_passs_correction_stays_on_it`, `test_the_correction_goes_to_the_second_model` | `second_model.going_on` reads it off the thread, for every kind but chat (FB3) |
+| **`FakeStorage` and `storage._to_neutral` disagree about `second_model`** | `test_storage_reads_it_back`, `test_the_stopped_half_is_never_a_row` | Both keep it when it is an object (FB6) |
+| **A run with no second model writes a new key** | `test_a_reply_with_no_switch_is_written_as_before`, `test_a_run_with_no_switch_says_nothing` | The row's key, the settings' `second_model` and the report section appear only when there is something to say |
+| **A study's cell is answered by another model** | `TestAStudy` | `@second_model.never_used` on both generators (FB9) |
+| **17725 tests** | `test_the_documented_count_is_the_real_one` | +95: `test_second_model.py` (new, 95) |
+
 ## A reply the provider stopped for its content (`docs/devlog/YahyaHammad/stopped-replies.md`)
 
 | Change | Test | Fix |

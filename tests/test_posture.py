@@ -407,7 +407,7 @@ class TestNothingReachableChangesIt:
         two things that make the gate real: every authority key resolves
         through the gate, and every one of them has an effect sentence.
 
-        Over all twenty-one rather than over `Posture`'s own fields, because the
+        Over all of them rather than over `Posture`'s own fields, because the
         two do not share a spelling: the dataclass says
         `allow_insecure_fallback` where `config.yaml` says
         `host_fallback`, and `redact_off_env` is a fact
@@ -440,7 +440,8 @@ class TestNothingReachableChangesIt:
         # 41 still since ROADMAP_v4 §177: three words for five switches and the
         # tool tables in one (CV4, CV5), one switch split (CV6), and the two
         # command lists, which /config could not write before (CV21).
-        assert len(keys) == 41
+        # 42 with ROADMAP_v4 §180's `fallback_model` (FB2).
+        assert len(keys) == 42
         for key in keys:
             assert config_edit.authority_key(key) == key, (
                 f"{key} does not resolve through the gate, so /config "
@@ -564,7 +565,8 @@ class TestNothingReachableChangesIt:
                           "host_fallback",
                           "host_inherit_environment", "host_no_limits",
                           "redact_tool_outputs"}
-        by_name = {"ensemble_models", "critic_model", "embedder_model"}
+        by_name = {"ensemble_models", "critic_model", "embedder_model",
+                   "fallback_model"}
         assert posture_fields <= keys
         assert by_name <= keys
         assert {"tools", "read_only_commands",

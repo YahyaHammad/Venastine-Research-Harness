@@ -471,6 +471,12 @@ def run(params: dict, parent_context=None, parent_run=None,
         stopped = _stopped_early(response, common["max_steps"])
         if stopped:
             result["stopped_early"] = stopped
+        switch = getattr(response, "second_model", None)
+        if switch:
+            # ROADMAP_v4 §180 (FB6): the parent is told whose answer it is.
+            from core.second_model import switched_line
+
+            result["second_model"] = switched_line(switch, "run")
         return result
     # ROADMAP_v3 §100 (BG1, BG2). The same run, on a session's thread. The
     # owner is the PARENT'S thread, because that is the conversation its

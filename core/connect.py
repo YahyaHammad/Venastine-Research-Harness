@@ -343,7 +343,8 @@ def model_switch(args: str, current_provider: str,
     from core import chatgpt_auth
     from security import hosted
 
-    usage = MODEL_USAGE if command == "model" else SUBMODEL_USAGE
+    usage = {"model": MODEL_USAGE, "submodel": SUBMODEL_USAGE,
+             "fallback": FALLBACK_USAGE}[command]
     parts = args.split()
     if len(parts) == 1:
         provider, model = current_provider, parts[0]
@@ -505,6 +506,95 @@ def submodel_command(args: str, current_provider: str) -> list:
     if missing:
         lines.append(("error", missing))
     return lines + [("system", _submodel_reach())]
+
+
+# ---------------------------------------------------------------------------
+# ---- /fallback (ROADMAP_v4 §180) --------------------------------------------
+# ---------------------------------------------------------------------------
+# The second model, for either shell, on /submodel's terms: what the command
+# says is decided here and both shells print it. The pair is the `fallback`
+# role in core/pipeline_models.py, and core/second_model.py is what reads it.
+
+FALLBACK_USAGE = ("Usage: /fallback <name>, or /fallback <PROVIDER> <name>, "
+                  "or /fallback off.")
+
+#: Said by every report of a pair that is set, because setting one decides
+#: who else may read a conversation.
+FALLBACK_SENDS = ("When a provider stops a reply for its content, the same "
+                  "conversation is sent to it once, unchanged, and it "
+                  "answers for the rest of that turn or research pass.")
+
+
+def fallback_label() -> Optional[tuple]:
+    """`("PROVIDER | model", where it is set)`, or None with none set."""
+    from core import pipeline_models, second_model
+
+    pair = pipeline_models.resolve(second_model.ROLE)
+    if pair is None:
+        return None
+    return (second_model.label(pair["provider_name"], pair["model"]),
+            "remembered" if pipeline_models.remembered(second_model.ROLE)
+            else "config.yaml")
+
+
+def fallback_line() -> Optional[str]:
+    """The line either shell opens with while a second model is set, for
+    SM10's reason: no flag of this launch names it."""
+    found = fallback_label()
+    if found is None:
+        return None
+    clears = ("/fallback off clears it" if found[1] == "remembered"
+              else "/config fallback_model off clears it")
+    return f"Second model: {found[0]} ({found[1]}; {clears})"
+
+
+def fallback_command(args: str, current_provider: str,
+                     current_model: str) -> list:
+    """What `/fallback <args>` does and says, `submodel_command`'s shape."""
+    from core import pipeline_models, second_model
+
+    role, text = second_model.ROLE, args.strip()
+    if not text:
+        found = fallback_label()
+        if found is None:
+            return [("system", "No second model set: a reply its provider "
+                               "stops for its content ends the turn, and "
+                               "says why."),
+                    ("system", FALLBACK_USAGE)]
+        return [("system", f"Second model: {found[0]} ({found[1]})."),
+                ("system", FALLBACK_SENDS), ("system", FALLBACK_USAGE)]
+
+    if text.lower() in _OFF:
+        outcome = pipeline_models.forget(role)
+        if outcome == "failed":
+            return [("error", "The remembered second model could not be "
+                              "cleared, so it is still used.")]
+        lines = [("system", "No second model was remembered."
+                  if outcome == "absent" else "Second model cleared.")]
+        left = fallback_label()
+        if left:
+            lines.append(("system", f"config.yaml still sets one: {left[0]}. "
+                                    f"/config fallback_model off clears it."))
+        return lines
+
+    provider, model, providers, error = model_switch(
+        text, current_provider, command="fallback")
+    if error:
+        return [("error", error)]
+    if not pipeline_models.remember(role, provider, model):
+        return [("error", f"{provider} | {model} could not be saved, so the "
+                          f"second model is unchanged.")]
+    lines = [("system", f"Second model set to {provider} | {model}, in this "
+                        f"launch and later ones, until /fallback off."),
+             ("system", FALLBACK_SENDS)]
+    missing = credentials.missing_credential_message(
+        provider, providers[provider])
+    if missing:
+        lines.append(("error", missing))
+    if (provider, model) == (current_provider, current_model):
+        lines.append(("error", "That is the model this session already runs "
+                               "on, so there is no other to go on with."))
+    return lines
 
 
 # ---------------------------------------------------------------------------

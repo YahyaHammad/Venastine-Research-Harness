@@ -2494,6 +2494,9 @@ class FakeStorage:
                     payload["finish_reason"] = content["finish_reason"]
                 if isinstance(content.get("refusal"), dict):
                     payload["refusal"] = content["refusal"]
+                # And §180 (FB6).
+                if isinstance(content.get("second_model"), dict):
+                    payload["second_model"] = content["second_model"]
             elif role == "tool":
                 payload = {"role": "tool", "tool_call_id": row["tool_call_id"], "content": content}
                 # ROADMAP_v3 §81 (IM2), mirroring storage._decode_images

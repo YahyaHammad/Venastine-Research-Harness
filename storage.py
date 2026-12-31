@@ -742,6 +742,10 @@ def _to_neutral(msg: dict) -> dict:
             payload["finish_reason"] = decoded["finish_reason"]
         if isinstance(decoded.get("refusal"), dict):
             payload["refusal"] = decoded["refusal"]
+        # ROADMAP_v4 §180 (FB6): which model gave the reply, when it was not
+        # the run's own.
+        if isinstance(decoded.get("second_model"), dict):
+            payload["second_model"] = decoded["second_model"]
     elif role == "tool":
         # decoded is the plain result string add_tool_result persisted.
         payload = {"role": "tool", "tool_call_id": msg["tool_call_id"], "content": decoded}
