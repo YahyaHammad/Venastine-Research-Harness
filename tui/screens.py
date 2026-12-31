@@ -703,15 +703,14 @@ class QuestionScreen(ModalScreen[object]):
                              id="question-body-box")]
 
         if self._options and self._multi:
-            shown_options = [shown(o) for o in self._options]
-            self._shown_options = shown_options
             widgets.append(Static(
                 "Space toggles; several may be chosen.", id="question-help"))
             widgets.append(SelectionList(
-                *[Selection(label, raw, False)
-                  for raw, label in zip(self._options, shown_options)],
+                *[Selection(shown(o), o, False) for o in self._options],
                 id="question-list"))
-            widgets.append(Static(shown_options[0], id="question-detail"))
+            widgets.append(ScrollBox(
+                Static("", id="question-detail"),
+                id="question-detail-box"))
         elif self._options:
             # Bounded and scrollable, like the multi-select branch's
             # SelectionList beside it (batch 49). Unbounded, four options
@@ -788,9 +787,9 @@ class QuestionScreen(ModalScreen[object]):
         if getattr(target, "id", None) != "question-list":
             return
         idx = event.selection_index
-        if 0 <= idx < len(self._shown_options):
-            self.query_one("#question-detail", Static).update(
-                self._shown_options[idx])
+        if 0 <= idx < len(self._options):
+            sel = target.get_option_at_index(idx)
+            self.query_one("#question-detail", Static).update(sel.prompt)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id or ""
