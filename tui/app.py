@@ -290,6 +290,8 @@ class TranscriptLogHandler(logging.Handler):
         self._app = app
 
     def emit(self, record: logging.LogRecord) -> None:
+        if getattr(record, "already_shown", False):
+        return
         try:
             # getMessage(), not self.format(): the file handler owns
             # timestamps and logger names, and repeating them eats a
@@ -874,6 +876,9 @@ class VenastineApp(App):
 
     CSS_PATH = "app.tcss"
     TITLE = "Venastine Research Harness"
+    _WORKERS_THAT_PRINT_THEIR_OWN_FAILURE = frozenset(
+        {"research", "agent-turn", "one-shot"}
+    )
 
     BINDINGS = [
         # Batch 57. TWO bindings on one key, and `check_action` decides
@@ -6032,8 +6037,16 @@ class VenastineApp(App):
             # renders message.error into the transcript but never records
             # it, so logging here (the one handler every run_worker shares)
             # is the single site, not a second copy beside that render.
-            logger.error("Worker %r failed: %s", event.worker.name,
-                         event.worker.error, exc_info=event.worker.error)
+                    logger.error(
+            "Worker %r failed: %s",
+            event.worker.name,
+            event.worker.error,
+            exc_info=event.worker.error,
+            extra={
+                "already_shown": event.worker.name
+                in self._WORKERS_THAT_PRINT_THEIR_OWN_FAILURE
+            },
+        )
             self.notify(f"Turn failed: {event.worker.error}", severity="error")
 
     # -- actions -------------------------------------------------------------
