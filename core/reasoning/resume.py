@@ -308,6 +308,9 @@ def thread_tail(thread_id) -> tuple:
                          would send the parse corrective for an answer that
                          was unfinished rather than malformed, so the pass
                          asks for it once more instead.
+      ("refused", text)  that answer, recorded as one the provider stopped
+                         for its content (ROADMAP_v4 §179, SF4). Unfinished
+                         too, and asked for once more the same way.
       ("pending", None)  its last row is anything else: a request, a tool
                          result, a call left unanswered. The run stopped
                          before the model replied, so the loop resends.
@@ -318,9 +321,9 @@ def thread_tail(thread_id) -> tuple:
         return ("missing", None)
     last = rows[-1]
     if last.get("role") == "assistant" and not last.get("tool_calls"):
-        from core.client import OUTPUT_CEILING
-        kind = ("cut" if last.get("finish_reason") == OUTPUT_CEILING
-                else "answer")
+        from core.client import CONTENT_STOP, OUTPUT_CEILING
+        kind = {OUTPUT_CEILING: "cut", CONTENT_STOP: "refused"}.get(
+            last.get("finish_reason"), "answer")
         return (kind, last.get("text") or "")
     return ("pending", None)
 

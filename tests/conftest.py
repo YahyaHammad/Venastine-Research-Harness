@@ -2489,8 +2489,11 @@ class FakeStorage:
                 if isinstance(thinking, dict) and thinking.get("blocks"):
                     payload["thinking"] = thinking
                 # ROADMAP_v3 §104 (OC6), mirroring storage._to_neutral.
-                if content.get("finish_reason") == "length":
-                    payload["finish_reason"] = "length"
+                # And ROADMAP_v4 §179 (SF4).
+                if content.get("finish_reason") in ("length", "refused"):
+                    payload["finish_reason"] = content["finish_reason"]
+                if isinstance(content.get("refusal"), dict):
+                    payload["refusal"] = content["refusal"]
             elif role == "tool":
                 payload = {"role": "tool", "tool_call_id": row["tool_call_id"], "content": content}
                 # ROADMAP_v3 §81 (IM2), mirroring storage._decode_images

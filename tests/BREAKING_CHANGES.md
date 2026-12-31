@@ -15,6 +15,18 @@ other name.
 
 ---
 
+## A reply the provider stopped for its content (`docs/devlog/YahyaHammad/stopped-replies.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A branch of `call_model_stream` reads a provider's refusal only when nothing arrived** | `TestEachBranchSaysItWasStopped`, `test_a_reply_the_output_limit_ended_says_so` | `finish_reason` is `CONTENT_STOP` and `refusal` holds `_stopped_for(...)` on a reply with text or a call (ROADMAP_v4 §179, SF1). A test that expected None for `SAFETY` or `content_filter` reads the new value |
+| **The loop runs a stopped reply's calls, or leaves one with no result** | `test_no_call_in_it_runs_and_each_is_answered`, `test_the_rows_are_written_before_a_reader_can_leave` | `_finish_refused`, above the spend cap: every row first, then the events (SF3) |
+| **An error object with a policy code is retried, or loses the text before it** | `TestAPolicyCode` | `provider_errors.content_refusal` reads the code in both OpenAI-shaped branches, before `refuses_effort` is asked (SF5). It never reads the sentence |
+| **`FakeStorage` and `storage._to_neutral` disagree about a stopped row** | `TestTheStoredTurn` | Both keep `finish_reason` for `length` and `refused`, and `refusal` when it is an object (SF4) |
+| **A stopped JSON answer is sent a corrective, or its batch is halved** | `TestAJsonAnswerThatWasStopped`, `test_a_stopped_batch_is_not_asked_in_halves` | `_unfinished` covers both stops, and `RefusedAnswer` is not a `CutOffAnswer` (SF6) |
+| **A stopped summary is stored** | `TestAStoppedSummary` | `_summarize` returns the last whole one, or None (SF7) |
+| **17630 tests** | `test_the_documented_count_is_the_real_one` | +84: `test_stopped_replies.py` (new, 82), `test_sdk_conformance.py` (+1) and `test_study_judge.py` (+1) |
+
 ## Four contributor PRs: Google schema type arrays, authority_key aliases, timer days, and write results (`docs/devlog/YahyaHammad/consolidate-463-466-509-511.md`)
 
 | Change | Test | Fix |

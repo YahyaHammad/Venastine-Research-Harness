@@ -380,6 +380,10 @@ class ToolCallRequest:
 #: reply" on a ModelResponse: the OpenAI-compatible wire's own, which
 #: `_tool_arguments` was already reading (§33 W4).
 OUTPUT_CEILING = "length"
+#: ROADMAP_v4 §179 (SF1). The one spelling of "the provider stopped this
+#: reply for its content", whichever of the providers' words it said so in.
+#: `ModelResponse.finish_reason`'s other value.
+CONTENT_STOP = "refused"
 
 
 def output_ceiling(sent: Optional[int] = None) -> str:
@@ -663,7 +667,16 @@ class ModelResponse:
     # `max_output_tokens`. One value rather than four, so no reader has to
     # know which provider it is reading. The loop turns it into the
     # `max_tokens` stop on a reply that asked for no tool.
+    #
+    # ROADMAP_v4 §179 (SF1). CONTENT_STOP when the provider said it stopped
+    # the reply for its content after some of it had arrived, on the same
+    # terms: every branch sets it. The loop ends the turn on it, and runs no
+    # tool call the reply holds.
     finish_reason: Optional[str] = None
+    # ROADMAP_v4 §179 (SF2). What the provider said about that stop, by
+    # `_stopped_for`: its word for it, and its category and sentence where it
+    # sent them. None on every reply that was not stopped for its content.
+    refusal: Optional[dict] = None
     # ROADMAP_v3 §127 (OC8). The output ceiling this call was SENT, which is
     # `max_tokens` unless the model refused that and took a lower one, so
     # the message about a cut reply names the figure it reached. None from
@@ -1007,12 +1020,16 @@ class NoReply(RuntimeError):
     def __init__(self, message: str, *, kind: str,
                  http_status: Optional[int] = None,
                  content_type: Optional[str] = None,
-                 reason: Optional[str] = None):
+                 reason: Optional[str] = None,
+                 refusal: Optional[dict] = None):
         super().__init__(message)
         self.kind = kind
         self.http_status = http_status
         self.content_type = content_type
         self.reason = reason
+        # ROADMAP_v4 §179 (SF2): `ModelResponse.refusal`'s shape, for a
+        # reply that was withheld whole.
+        self.refusal = refusal
 
 
 def _media_type(headers) -> Optional[str]:
@@ -1151,18 +1168,44 @@ def _nothing_streamed(provider_name: str, response, unit: str) -> NoReply:
         kind=NO_REPLY_EMPTY_STREAM, http_status=status, content_type=media)
 
 
-def _withheld(provider_name: str, field_name: str, reason,
-              said=None) -> NoReply:
+def _stopped_for(reason, category=None, said=None) -> dict:
+    """ROADMAP_v4 §179 (SF2). What a provider said about a reply it stopped
+    for its content: its own word for it, the category it names and its
+    sentence, each present only when it was sent.
+
+    ONE SHAPE for a reply withheld whole and one cut part way, because it is
+    stored with the turn and read back by replay. Both free fields are the
+    provider's text, so they go through `_body_excerpt`: redacted, one line,
+    bounded."""
+    record = {"reason": _body_excerpt(str(getattr(reason, "value", reason)))}
+    for key, value in (("category", category), ("said", said)):
+        excerpt = _body_excerpt(value)
+        if excerpt:
+            record[key] = excerpt
+    return record
+
+
+def _withheld(provider_name: str, field_name: str, refusal: dict) -> NoReply:
     """NR3. A reply the provider withheld and said so, with no text and no
-    tool call. `said` is the provider's own sentence where it sends one."""
-    reason = str(getattr(reason, "value", reason))
-    excerpt = _body_excerpt(said)
-    told = f" It said: {excerpt}" if excerpt else ""
+    tool call. `refusal` is `_stopped_for`'s: ROADMAP_v4 §179 (SF2) added
+    the category to the message."""
+    category = refusal.get("category")
+    named = f", category {category}" if category else ""
+    told = f" It said: {refusal['said']}" if refusal.get("said") else ""
     return NoReply(
-        f"{provider_name} withheld the reply ({field_name} {reason}): no "
+        f"{provider_name} withheld the reply ({field_name} "
+        f"{refusal['reason']}{named}): no "
         f"text and no tool call came back, so it was not retried.{told} "
         f"{_THREAD_AGAIN}",
-        kind=NO_REPLY_REFUSED, reason=reason)
+        kind=NO_REPLY_REFUSED, reason=refusal["reason"], refusal=refusal)
+
+
+def _content_refusal(exc: BaseException) -> Optional[dict]:
+    """ROADMAP_v4 §179 (SF5). `_stopped_for` an exception whose error object
+    says the provider declined the content, or None. Which codes say so is
+    `core/provider_errors.py`'s to know."""
+    declined = provider_errors.content_refusal(getattr(exc, "body", None))
+    return _stopped_for(*declined) if declined else None
 
 
 def _google_refused(reason) -> bool:
@@ -2864,6 +2907,10 @@ def _chatgpt_open(client, request: dict):
             refusal = _chatgpt_refusal(getattr(exc, "body", None))
             if refusal is not None:
                 raise refusal from exc
+            # ROADMAP_v4 §179 (SF5).
+            declined = _content_refusal(exc)
+            if declined is not None:
+                raise _withheld("CHATGPT", "error code", declined) from exc
             if getattr(exc, "status_code", None) != 401:
                 raise
             if attempt == 2:
@@ -2962,6 +3009,7 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
     # own word for a reply withheld for its content.
     events = 0
     withheld = None
+    withheld_field = "incomplete_details reason"
     # §126 (NR1). A copy of a body whose type says it is not a stream.
     kept = _keep_what_is_read(getattr(stream, "response", None))
     try:
@@ -3004,31 +3052,46 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
                 if getattr(details, "reason", None) == "max_output_tokens":
                     finish_reason = OUTPUT_CEILING
                 elif getattr(details, "reason", None) == _OPENAI_REFUSAL:
-                    withheld = _OPENAI_REFUSAL
-            elif kind == "response.failed":
-                raise _chatgpt_stream_failure(
-                    getattr(getattr(event, "response", None), "error", None))
-            elif kind == "error":
-                raise _chatgpt_stream_failure(event)
+                    withheld = _stopped_for(_OPENAI_REFUSAL)
+            elif kind in ("response.failed", "error"):
+                source = (event if kind == "error" else getattr(
+                    getattr(event, "response", None), "error", None))
+                # ROADMAP_v4 §179 (SF5). A policy code is how OpenAI stops a
+                # reply for its content part way, so it ends the reply as
+                # `content_filter` does and is not a failed stream.
+                declined = provider_errors.content_refusal(_wire_dict(source))
+                if declined is None:
+                    raise _chatgpt_stream_failure(source)
+                withheld = _stopped_for(*declined)
+                withheld_field = "error code"
+                break
     except Exception as exc:
         # An error the SDK raised mid-stream may still carry a code CG10
-        # names; anything else, ours included, goes up as it is.
+        # names, or one that says the content was declined (§179, SF5);
+        # anything else, ours included, goes up as it is.
         refusal = _chatgpt_refusal(getattr(exc, "body", None))
-        if refusal is None:
+        if refusal is not None:
+            raise refusal from exc
+        withheld = _content_refusal(exc)
+        if withheld is None:
             raise
-        raise refusal from exc
+        withheld_field = "error code"
     finally:
         _close_quietly(stream)
 
     # §126, above D21 for the OpenAI-compatible branch's reason.
-    if not events:
+    if not events and withheld is None:
         raise _no_reply("CHATGPT", getattr(stream, "response", None), kept,
                         "event")
     if (withheld is not None and not pending_calls
             and not "".join(text_parts).strip()):
-        raise _withheld("CHATGPT", "incomplete_details reason", withheld)
+        raise _withheld("CHATGPT", withheld_field, withheld)
 
-    usage, unreported = _stream_usage("CHATGPT", usage, supports_stream_usage)
+    # §179 (SF5): a stream an error ended sends no usage, and that is not
+    # D21's missing count.
+    usage, unreported = _stream_usage(
+        "CHATGPT", usage,
+        supports_stream_usage and withheld_field != "error code")
     calls = []
     for item in pending_calls:
         name = getattr(item, "name", None) or ""
@@ -3047,7 +3110,8 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
         thinking=_thinking_record("CHATGPT", model, reasoning_items),
         # ROADMAP_v3 §104 (OC1). Already mapped from `incomplete_details`
         # above, where it was read for the tool arguments alone.
-        finish_reason=finish_reason,
+        finish_reason=(finish_reason if withheld is None else CONTENT_STOP),
+        refusal=withheld,
         ceiling=ceiling,
     ))
 
@@ -3363,20 +3427,30 @@ def call_model_stream(
                 else:
                     calls.append(ToolCallRequest(
                         id=b.id, name=b.name, input=b.input))
-            # §126 (NR3). The model's own refusal, with nothing kept.
-            if (getattr(final_msg, "stop_reason", None) == _ANTHROPIC_REFUSAL
-                    and not calls and not text.strip()):
-                raise _withheld(provider_name, "stop_reason",
-                                _ANTHROPIC_REFUSAL)
+            # §126 (NR3), and ROADMAP_v4 §179 (SF1, SF2) for a reply that
+            # was stopped part way. `stop_details` is documented as null for
+            # a refusal that maps to no category, and its two fields too.
+            withheld = None
+            if getattr(final_msg, "stop_reason", None) == _ANTHROPIC_REFUSAL:
+                details = getattr(final_msg, "stop_details", None)
+                withheld = _stopped_for(
+                    _ANTHROPIC_REFUSAL, getattr(details, "category", None),
+                    getattr(details, "explanation", None))
+                if not calls and not text.strip():
+                    raise _withheld(provider_name, "stop_reason", withheld)
             # model_dump() rather than a hand-built dict: what goes back on
             # the wire has to be what came off it, field for field, or the
             # signature does not verify. redacted_thinking is included for
             # the same reason -- it is opaque to us and meaningful to the
             # model, so dropping it would silently break a turn that had
             # one.
+            #
+            # §179 (SF1): not a block the refusal ended in. It may have been
+            # cut before its signature, and one sent back unsigned is refused.
             thinking_blocks = [
                 b.model_dump() for b in final_msg.content
                 if b.type in ("thinking", "redacted_thinking")
+                and not (withheld is not None and b is last)
             ]
             usage_obj = getattr(final_msg, "usage", None)
             # §97 (UF4, UF5). This SDK reports the cached part of the
@@ -3421,7 +3495,9 @@ def call_model_stream(
             text=text, tool_calls=calls, usage=usage,
             usage_unreported=unreported,
             thinking=_thinking_record(provider_name, model, thinking_blocks),
-            finish_reason=OUTPUT_CEILING if cut else None,
+            finish_reason=(CONTENT_STOP if withheld is not None
+                           else OUTPUT_CEILING if cut else None),
+            refusal=withheld,
             ceiling=ceiling,
         ))
         return
@@ -3456,6 +3532,7 @@ def call_model_stream(
         # `billed` read short by them on a thinking model until this batch.
         google_counts = dict.fromkeys(_GOOGLE_COUNTS)
         google_finish = None
+        google_said = None
         # ROADMAP_v3 §126 (NR2, NR3). Whether any chunk carried a candidate,
         # the first chunk's HTTP record for the error, and a prompt block.
         # The rule reads candidates and not the content type: google-genai
@@ -3499,6 +3576,7 @@ def call_model_stream(
                 ended = getattr(candidate, "finish_reason", None)
                 if ended is not None:
                     google_finish = ended
+                    google_said = getattr(candidate, "finish_message", None)
                 content = candidate.content if candidate else None
                 # `or []`: Content.parts is Optional on the pinned type, and a
                 # chunk can carry a content with no parts at all.
@@ -3542,18 +3620,24 @@ def call_model_stream(
         # blocked prompt comes back with no candidate, so it is read first:
         # its reason says more than "nothing came back".
         empty = not calls and not "".join(text_parts).strip()
+        # ROADMAP_v4 §179 (SF1): kept for a reply that was not empty too.
+        withheld = None
+        if blocked is not None:
+            withheld = _stopped_for(
+                _google_block(blocked),
+                said=getattr(blocked, "block_reason_message", None))
+        elif _google_refused(google_finish):
+            withheld = _stopped_for(google_finish, said=google_said)
         if blocked is not None and empty:
-            raise _withheld(provider_name, "prompt block_reason",
-                            _google_block(blocked),
-                            getattr(blocked, "block_reason_message", None))
+            raise _withheld(provider_name, "prompt block_reason", withheld)
         if not candidates_seen:
             media = _media_type(getattr(first_http, "headers", None))
             if media is not None and media != EVENT_STREAM:
                 raise _not_a_stream(provider_name, None, media,
                                     getattr(first_http, "body", None))
             raise _nothing_streamed(provider_name, None, "candidate")
-        if _google_refused(google_finish) and empty:
-            raise _withheld(provider_name, "finish_reason", google_finish)
+        if withheld is not None and empty:
+            raise _withheld(provider_name, "finish_reason", withheld)
 
         # §97 (UF2, UF4). Each field kept per its own last report above,
         # then combined once: thoughts join the candidates in output
@@ -3578,8 +3662,10 @@ def call_model_stream(
             text="".join(text_parts), tool_calls=calls, usage=usage,
             usage_unreported=unreported,
             thinking=_thinking_record(provider_name, model, signatures),
-            finish_reason=(OUTPUT_CEILING if _google_cut(google_finish)
+            finish_reason=(CONTENT_STOP if withheld is not None
+                           else OUTPUT_CEILING if _google_cut(google_finish)
                            else None),
+            refusal=withheld,
             ceiling=ceiling,
         ))
         return
@@ -3621,6 +3707,12 @@ def call_model_stream(
                 **{**openai_kwargs, "max_completion_tokens": value}),
             provider_name, model, ceiling)
     except Exception as refusal:
+        # ROADMAP_v4 §179 (SF5). Before the effort is asked about: a policy
+        # sentence may well say "reasoning", and the same content sent again
+        # without an effort is declined again.
+        declined = _content_refusal(refusal)
+        if declined is not None:
+            raise _withheld(provider_name, "error code", declined) from refusal
         if not (thinking and provider_errors.refuses_effort(refusal)):
             # Batch 258: a page-not-found names the address, not a model.
             provider_errors.explain_route_miss(refusal)
@@ -3638,6 +3730,9 @@ def call_model_stream(
     # one too. `getattr` for the ChatGPT branch's reason: a stand-in
     # stream need not have `close`.
     chunks = 0
+    # ROADMAP_v4 §179 (SF5). What an error inside the open stream said, when
+    # it was the provider declining the content.
+    withheld = None
     # ROADMAP_v3 §126 (NR1). The SDK reads the body as events whatever its
     # content type says, so a body that says it is not a stream is copied as
     # it is read, for the error should nothing come of it.
@@ -3715,25 +3810,37 @@ def call_model_stream(
                 # counts some other way reports none, and /usage says so.
                 _record_cache_usage(
                     usage, getattr(usage_obj, "prompt_tokens_details", None))
+    except Exception as exc:
+        withheld = _content_refusal(exc)
+        if withheld is None:
+            raise
     finally:
         _close_quietly(stream)
 
     # ROADMAP_v3 §126. ABOVE D21, so a stream that brought back nothing is
     # named as that rather than as missing usage, which is the error D21
     # gave it under `supports_stream_usage` and the only one it ever got.
-    if not chunks:
+    if not chunks and withheld is None:
         raise _no_reply(provider_name, getattr(stream, "response", None),
                         kept, "chunk")
-    if (finish_reason == _OPENAI_REFUSAL and not tool_fragments
+    declined_by_error = withheld is not None
+    if finish_reason == _OPENAI_REFUSAL and withheld is None:
+        withheld = _stopped_for(_OPENAI_REFUSAL)
+    if (withheld is not None and not tool_fragments
             and not "".join(text_parts).strip()):
-        raise _withheld(provider_name, "finish_reason", finish_reason)
+        raise _withheld(
+            provider_name,
+            "error code" if declined_by_error else "finish_reason", withheld)
 
     # D21: if the provider is marked as supporting stream usage but we
     # got no usable usage, the stream was likely interrupted before the
     # final usage chunk arrived. Raise rather than silently reporting zero.
     # One copy for three branches since batch 147.
-    usage, unreported = _stream_usage(provider_name, usage,
-                                      supports_stream_usage)
+    # §179 (SF5): a stream an error ended sends no usage chunk, and that is
+    # not the missing count D21 is about.
+    usage, unreported = _stream_usage(
+        provider_name, usage,
+        supports_stream_usage and not declined_by_error)
 
     calls = []
     for idx in sorted(tool_fragments):
@@ -3776,8 +3883,10 @@ def call_model_stream(
         text="".join(text_parts), tool_calls=calls, usage=usage,
         usage_unreported=unreported,
         thinking=_thinking_record(provider_name, model, reasoning_blocks),
-        finish_reason=(OUTPUT_CEILING if finish_reason == OUTPUT_CEILING
+        finish_reason=(CONTENT_STOP if withheld is not None
+                       else OUTPUT_CEILING if finish_reason == OUTPUT_CEILING
                        else None),
+        refusal=withheld,
         ceiling=ceiling,
     ))
 
