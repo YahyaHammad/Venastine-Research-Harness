@@ -167,9 +167,10 @@ class TestTheSwitch:
         mocker.patch("core.provider_errors.is_transient",
                      side_effect=lambda e: e is drop)
         mocker.patch.object(config, "MODEL_CALL_MAX_RETRIES", 1)
-        ran = model(drop, _withheld(), drop, _whole())
-        assert ran.pairs == [FIRST, FIRST, SECOND, SECOND]
-        assert ran.last.text == "whole"
+        for stop in (_withheld(), _stopped()):
+            ran = model(drop, stop, drop, _whole())
+            assert ran.pairs[-4:] == [FIRST, FIRST, SECOND, SECOND]
+            assert ran.last.text == "whole"
 
     def test_a_stop_pressed_first_wins(self, model):
         from core.cancel import CancelToken
@@ -325,8 +326,13 @@ BOTH = (f" (content_filter). It was the second model: ANTHROPIC | m had "
 class TestBothStop:
 
     def test_part_way(self, model):
-        ran = model(_stopped(), _stopped("its half", record=OTHER), _whole())
+        """One try, even with a third model named meanwhile."""
+        ran_on = []
+        ran = model(_stopped(), _stopped("its half", record=OTHER), _whole(),
+                    after=lambda: ran_on.append(1) or len(ran_on) > 1
+                    and pipeline_models.remember("fallback", "GOOGLE", "g"))
         assert ran.pairs == [FIRST, SECOND]
+        assert ran.notices == [LINE]
         assert (ran.last.text, ran.last.stop_reason) == ("its half", "refused")
         assert refusal_note(ran.last.refusal) == BOTH
 
