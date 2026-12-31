@@ -1831,6 +1831,126 @@ class TestWhatTheLogKeepsWhenSomethingFails:
 
 
     @pytest.mark.asyncio
+    async def test_a_research_workers_failure_is_not_printed_twice(self, caplog):
+        """Issue 499. The research worker prints its own failure, and then
+        the re-raise reached on_worker_state_changed, which logged it again
+        into the transcript. Records for workers that print their own
+        failure are marked already_shown, so the transcript keeps only
+        the first copy while the log record -- with its traceback -- is
+        kept."""
+
+        import logging
+
+        from textual.worker import WorkerState
+
+        app = VenastineApp("ANTHROPIC", "test-model", {})
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            with caplog.at_level(logging.ERROR, logger="tui.app"):
+                app.on_worker_state_changed(SimpleNamespace(worker=SimpleNamespace(
+                    state=WorkerState.ERROR, error=ValueError("boom"),
+                    name="research")))
+            await pump(pilot, 5)
+            matching = [r for r in caplog.records
+                        if "research" in r.getMessage()
+                        and "boom" in r.getMessage()]
+            assert matching, "a dead worker left no record in the log"
+            assert matching[0].exc_info is not None, \
+                "the record names the failure but carries no traceback"
+            assert "[error] Worker 'research' failed: boom" not in \
+                [e.plain for e in app._transcript._entries]
+
+
+    @pytest.mark.asyncio
+    async def test_an_agent_turn_workers_failure_is_not_printed_twice(self, caplog):
+        """Issue 499. The agent-turn worker prints its own failure, so a
+        record for it is marked already_shown in on_worker_state_changed
+        and skipped by TranscriptLogHandler.emit: the transcript keeps
+        only the first copy while the log record -- with its traceback --
+        is kept."""
+
+        import logging
+
+        from textual.worker import WorkerState
+
+        app = VenastineApp("ANTHROPIC", "test-model", {})
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            with caplog.at_level(logging.ERROR, logger="tui.app"):
+                app.on_worker_state_changed(SimpleNamespace(worker=SimpleNamespace(
+                    state=WorkerState.ERROR, error=ValueError("boom"),
+                    name="agent-turn")))
+            await pump(pilot, 5)
+            matching = [r for r in caplog.records
+                        if "agent-turn" in r.getMessage()
+                        and "boom" in r.getMessage()]
+            assert matching, "a dead worker left no record in the log"
+            assert matching[0].exc_info is not None, \
+                "the record names the failure but carries no traceback"
+            assert "[error] Worker 'agent-turn' failed: boom" not in \
+                [e.plain for e in app._transcript._entries]
+
+
+    @pytest.mark.asyncio
+    async def test_a_one_shot_workers_failure_is_not_printed_twice(self, caplog):
+        """Issue 499. The one-shot worker prints its own failure, so a
+        record for it is marked already_shown in on_worker_state_changed
+        and skipped by TranscriptLogHandler.emit: the transcript keeps
+        only the first copy while the log record -- with its traceback --
+        is kept."""
+
+        import logging
+
+        from textual.worker import WorkerState
+
+        app = VenastineApp("ANTHROPIC", "test-model", {})
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            with caplog.at_level(logging.ERROR, logger="tui.app"):
+                app.on_worker_state_changed(SimpleNamespace(worker=SimpleNamespace(
+                    state=WorkerState.ERROR, error=ValueError("boom"),
+                    name="one-shot")))
+            await pump(pilot, 5)
+            matching = [r for r in caplog.records
+                        if "one-shot" in r.getMessage()
+                        and "boom" in r.getMessage()]
+            assert matching, "a dead worker left no record in the log"
+            assert matching[0].exc_info is not None, \
+                "the record names the failure but carries no traceback"
+            assert "[error] Worker 'one-shot' failed: boom" not in \
+                [e.plain for e in app._transcript._entries]
+
+
+    @pytest.mark.asyncio
+    async def test_a_doctor_workers_failure_still_reaches_the_transcript(self, caplog):
+        """Issue 499. The doctor worker prints nothing of its own, so its
+        record is not marked already_shown and the failure still reaches
+        the transcript -- the control case for the workers that do print
+        their own failure."""
+
+        import logging
+
+        from textual.worker import WorkerState
+
+        app = VenastineApp("ANTHROPIC", "test-model", {})
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            with caplog.at_level(logging.ERROR, logger="tui.app"):
+                app.on_worker_state_changed(SimpleNamespace(worker=SimpleNamespace(
+                    state=WorkerState.ERROR, error=ValueError("boom"),
+                    name="doctor")))
+            await pump(pilot, 5)
+            matching = [r for r in caplog.records
+                        if "doctor" in r.getMessage()
+                        and "boom" in r.getMessage()]
+            assert matching, "a dead worker left no record in the log"
+            assert matching[0].exc_info is not None, \
+                "the record names the failure but carries no traceback"
+            assert "[error] Worker 'doctor' failed: boom" in \
+                [e.plain for e in app._transcript._entries]
+
+
+    @pytest.mark.asyncio
     async def test_a_handler_failure_cannot_take_the_app_down(self):
         """emit() runs wherever the logging happened -- a research worker
         thread, the MCP bridge thread. A logging handler that raises inside a
