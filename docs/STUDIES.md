@@ -27,6 +27,8 @@ grading, and a model that grades beside a person (ME18-ME21).
 
 ## The case file
 
+Save the case file and completed grade sheets as UTF-8. In Excel, choose CSV UTF-8 when saving a grade sheet.
+
 A YAML file you keep, anywhere outside the harness's folder.
 [study-example.yaml](study-example.yaml) is an invented example to copy.
 

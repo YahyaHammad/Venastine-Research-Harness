@@ -182,6 +182,9 @@ def load(path) -> Study:
         text = path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise StudyError(f"No case file at {path}.") from None
+    except UnicodeDecodeError:
+        raise StudyError(
+            f"The case file {path} is not valid UTF-8. Save it as UTF-8.") from None
     except OSError as e:
         raise StudyError(
             f"Cannot read the case file {path}: {e.strerror or e}.") from None
