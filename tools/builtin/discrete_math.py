@@ -75,6 +75,8 @@ def run(params: dict) -> dict:
         elif op == "factorial":
             if parsed.n is None:
                 return {"error": "factorial requires 'n' (integer)."}
+            if parsed.n < 0:
+                return {"error": "factorial requires 'n' to be 0 or more."}
             result = sympy.factorial(parsed.n)
         elif op == "permutations":
             # nPr AS THE FALLING FACTORIAL, which is O(r). It used to be
@@ -107,10 +109,14 @@ def run(params: dict) -> dict:
             # right complexity class.
             if parsed.n is None or parsed.r is None:
                 return {"error": "permutations requires 'n' and 'r' (integers)."}
+            if parsed.n < 0 or parsed.r < 0:
+                return {"error": "permutations requires 'n' and 'r' to be 0 or more."}
             result = sympy.ff(parsed.n, parsed.r)
         elif op == "combinations":
             if parsed.n is None or parsed.r is None:
                 return {"error": "combinations requires 'n' and 'r' (integers)."}
+            if parsed.n < 0 or parsed.r < 0:
+                return {"error": "combinations requires 'n' and 'r' to be 0 or more."}
             result = sympy.binomial(parsed.n, parsed.r)
         elif op == "modular_exponent":
             # H5. `pow(b, e, None)` is PLAIN exponentiation, and modulus

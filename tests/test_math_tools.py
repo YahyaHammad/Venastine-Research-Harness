@@ -511,6 +511,28 @@ def test_discrete_math_combinations_5_choose_2():
     assert int(result["result"]) == 10
 
 
+@pytest.mark.parametrize("params, field", [
+    ({"operation": "permutations", "n": 5, "r": -1}, "r"),
+    ({"operation": "permutations", "n": -3, "r": 2}, "n"),
+    ({"operation": "combinations", "n": -3, "r": 2}, "n"),
+    ({"operation": "combinations", "n": 3, "r": -2}, "r"),
+    ({"operation": "factorial", "n": -1}, "n"),
+])
+def test_discrete_math_refuses_a_negative_count_argument(params, field):
+    """A negative n or r is the generalised falling factorial, not a count of
+    arrangements: `1/6` and `zoo` are not answers to these (#521)."""
+    result = discrete_math.run(params)
+    assert "result" not in result
+    assert "0 or more" in result["error"] and "'%s'" % field in result["error"]
+
+
+def test_discrete_math_r_above_n_is_still_zero():
+    """The refusal is for a negative argument only; r > n stays 0 (#521)."""
+    for op in ("permutations", "combinations"):
+        result = discrete_math.run({"operation": op, "n": 3, "r": 5})
+        assert int(result["result"]) == 0
+
+
 # ===========================================================================
 # ---- logic --------------------------------------------------------------
 # ===========================================================================
@@ -1620,12 +1642,12 @@ class TestPermutationsCostsWhatTheOperationCosts:
         assert discrete_math.run({"operation": "permutations",
                                   "n": n, "r": r})["result"] == expected
 
-    @pytest.mark.parametrize("n,r", [(5, 7), (10, -1), (0, 0)])
+    @pytest.mark.parametrize("n,r", [(5, 7), (0, 0)])
     def test_the_edges_agree_with_the_form_it_replaced(self, n, r):
         """`ff` is not merely faster, it has to be the same function. These
-        are the three inputs where the two definitions could diverge:
-        r > n divided by `factorial(-2)`, which is `zoo`, so the old form
-        answered 0; and a negative r gave a Rational."""
+        are the inputs where the two definitions could diverge: r > n
+        divided by `factorial(-2)`, which is `zoo`, so the old form
+        answered 0. A negative r, which gave a Rational, is refused (#521)."""
         old = sympy.factorial(n) / sympy.factorial(n - r)
         out = discrete_math.run({"operation": "permutations",
                                  "n": n, "r": r})
