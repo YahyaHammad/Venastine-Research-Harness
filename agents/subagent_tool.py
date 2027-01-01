@@ -325,6 +325,7 @@ def _stopped_early(response, max_steps: int) -> str:
     is opened by a person, not by the model.
     """
     from core.client import output_ceiling
+    from core.loop import refusal_note
 
     reason = getattr(response, "stop_reason", None) or "complete"
     if reason == "complete":
@@ -335,6 +336,8 @@ def _stopped_early(response, max_steps: int) -> str:
                       f"{output_ceiling(getattr(response, 'ceiling', None))}",
         "token_budget_exceeded": "it reached the token budget for one turn",
         "cancelled": "it was stopped",
+        "refused": "its provider stopped its last reply for its content"
+                   + refusal_note(getattr(response, "refusal", None)),
     }.get(reason, f"its run ended with {reason!r}")
     return (f"The subagent did not finish: {cause}. What it returned is its "
             f"last message, not a finished answer.")
@@ -468,6 +471,12 @@ def run(params: dict, parent_context=None, parent_run=None,
         stopped = _stopped_early(response, common["max_steps"])
         if stopped:
             result["stopped_early"] = stopped
+        switch = getattr(response, "second_model", None)
+        if switch:
+            # ROADMAP_v4 §180 (FB6): the parent is told whose answer it is.
+            from core.second_model import switched_line
+
+            result["second_model"] = switched_line(switch, "run")
         return result
     # ROADMAP_v3 §100 (BG1, BG2). The same run, on a session's thread. The
     # owner is the PARENT'S thread, because that is the conversation its

@@ -27,7 +27,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from core import usage_view
-from core.reasoning import pipeline_storage, trial_arms
+from core.reasoning import pipeline_storage, second_passes, trial_arms
 from core.reasoning.json_retry import CORRECTIVE_TAIL
 
 #: How an effort of `auto`, which sends no level, is shown: the level that
@@ -194,6 +194,10 @@ def table(runs=None) -> str:
         if len(setups) != 1:
             left["changed"] += 1
             continue
+        if any(map(second_passes.switched, history)):
+            # ROADMAP_v4 §180 (FB8): two models' figures in one run.
+            left["switched"] += 1
+            continue
         row = rows.setdefault(setups.pop(), _Row())
         row.runs += 1
         if status == "complete":
@@ -221,6 +225,7 @@ def table(runs=None) -> str:
         (left["unrecorded"], "saved before runs recorded their settings"),
         (left["changed"], "resumed on a different setup, whose totals cannot "
                           "be split"),
+        (left["switched"], "answered in part by the second model"),
         (left["unfinished"], "still marked running: in progress, or ended "
                              "without recording how"),
         (left["scout"], "scouted and waiting to be resumed"),

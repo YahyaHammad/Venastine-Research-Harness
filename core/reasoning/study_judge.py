@@ -37,7 +37,7 @@ import time
 from collections import Counter
 
 import credentials
-from core import usage_view
+from core import second_model, usage_view
 from core.loop import RunAgentLoop
 from core.reasoning import json_retry, model_table, study, study_grading
 from core.reasoning.events import PipelineEvent
@@ -212,6 +212,7 @@ def _refuse_a_judge_it_cannot_ask(st: study.Study) -> None:
             + " Nothing was sent.")
 
 
+@second_model.never_used
 def run(st: study.Study, *, held_out: bool = False, activity=None, load=None,
         max_retries: int = json_retry.MAX_JSON_RETRIES):
     """Grade every complete answer the judge has not graded as it now stands,
@@ -367,7 +368,8 @@ def _asked(st, case, text, *, activity, max_retries):
         validate=lambda payload: grades_in(payload, st.rubric), announce=announce)
     try:
         raw = yield from replies
-    except (PayloadShapeError, json_retry.CutOffAnswer) as e:
+    except (PayloadShapeError, json_retry.CutOffAnswer,
+            json_retry.RefusedAnswer) as e:
         raise _NotGrades(str(e)) from e
     except ValueError as e:
         if isinstance(e.__cause__, json.JSONDecodeError):

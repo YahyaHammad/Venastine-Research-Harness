@@ -70,10 +70,11 @@ Then `/model OLLAMA <model>`, using the model's name as the server lists it.
 |---|---|---|
 | Spawned subagents | `/submodel [[PROVIDER] name\|off]`, in both shells. An agent that pins its own model keeps it, and the compactor, the research reviewer and `/init` keep the session's model | yes |
 | Checking a research run's claims (passes 3a, 3b and 6b) | `/critic [[PROVIDER] name\|off]` in the TUI, or `critic_model` in `config.yaml` | yes |
+| Going on when a provider stops a reply for its content | `/fallback [[PROVIDER] name\|off]`, in both shells, or `fallback_model` in `config.yaml`. [What it does](#when-a-provider-stops-a-reply) | yes |
 | Scoring how closely a source matches a claim | `/embedder [[PROVIDER] name\|off]` in the TUI, or `embedder_model` in `config.yaml`. The choice is tested with one embedding call before it is kept | yes |
 | Writing a research answer several times over | `ensemble_models` and `ensemble_mode` in `config.yaml`, at least two different pairs | in the file |
 
-No `settings.json` can name the critic, the embedder or the ensemble's models, because each sends your research to a provider, and a project's settings, which a cloned repository can carry, outrank your own. [Research Runs](Research-Runs#different-models-checking-each-other) says what each does to a run.
+No `settings.json` can name the critic, the second model, the embedder or the ensemble's models, because each sends your work to a provider, and a project's settings, which a cloned repository can carry, outrank your own. [Research Runs](Research-Runs#different-models-checking-each-other) says what each does to a run.
 
 ## Reasoning effort
 
@@ -97,11 +98,25 @@ The level is checked against the model that will receive it:
 
 A reply that was all reasoning, with no text and no tool call, is asked again once; a second one ends the turn with a notice. So is a reply with nothing in it at all, no text, no reasoning and no tool call, which both shells show as `[empty reply: no text, no reasoning and no tool call]`. A tool call written inside the reasoning is never run.
 
+## When a provider stops a reply
+
+A provider's safety filter can decline a request, or stop a reply partway, on ordinary security or biology work too. **You can name a second model to go on with**: `/fallback OPENAI gpt-5.1`, from any provider you have connected. `/fallback` alone says what is set, and `/fallback off` clears it. Nothing is tried until you set one.
+
+- **It is sent the same conversation, once and unchanged.** That is everything the first model was sent, so choose a provider you would show it to.
+- **It answers for the rest of that turn, or of that research pass.** Your next message goes to your own model again.
+- **Half an answer is taken back** and the second model's takes its place. You pay for both.
+- **The screen says so each time**, with the first provider's reason. A research report has a section naming each pass the second model answered, and says so if that left one model checking its own work.
+- **If the second model stops too, the turn ends** with both reasons.
+
+Some stops are not tried again: Claude's `reasoning_extraction`, which asks for a different prompt rather than another model, Claude's `general_harms`, and OpenAI's `misalignment_policy_violation`. The turn says when that is why. A [study](Research-Runs) never uses the second model, because it measures the models it names.
+
 ## When a provider is slow or fails
 
 **A call that fails in a way that can pass is retried.** That covers a dropped connection, a timeout, a 408, 409, 429 or 5xx status, and an error sent inside a stream that had already started. `model_call_max_retries` (2) sets how many more tries a call gets, so three in all, and each retry is a warning on screen. The first waits `model_call_retry_base_delay_s` (3 seconds) and each later one twice as long. A server's `retry-after` can make a wait longer, up to 60 seconds. Nothing else retries: the provider SDKs are told not to. A ChatGPT plan's usage limit stops the turn and points you at the plan's page instead.
 
 **A request that brings back no reply is an error that says what came back**, never an empty turn: an answer that is not a stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content. Something in front of the model can answer that way to what a thread holds, so the error says so, and it is not retried.
+
+**A reply the provider stops partway keeps its text and says so.** The turn ends with `[stopped early: refused ...]` and the provider's own reason, when it gives one. No tool call in that reply is run. The same request to the same model usually gets the same answer, so [set a second model](#when-a-provider-stops-a-reply), try another one yourself, or start a new conversation without what was declined.
 
 **A model that refuses the output ceiling is sent what fits, once.** Every call asks for up to `max_output_tokens` (32,000) of output. A model capped lower, or a server whose window must hold the prompt and the ceiling together, may refuse that; when its error names the ceiling, the call is sent again with what fits, and a cap the model states is kept for the session. A reply the ceiling cut names the figure it was sent.
 

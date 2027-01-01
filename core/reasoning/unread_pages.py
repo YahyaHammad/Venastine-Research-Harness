@@ -166,7 +166,7 @@ def standing(rows) -> Standing:
     is long enough to be the answer again and not a word about it. Otherwise
     the first draft stands, because it was complete before anything was
     asked."""
-    from core.client import OUTPUT_CEILING
+    from core.client import CONTENT_STOP, OUTPUT_CEILING
 
     at = next((i for i, row in enumerate(rows) if _is_ask(row)), None)
     if at is None:
@@ -179,6 +179,8 @@ def standing(rows) -> Standing:
         why = "it did not write the answer again"
     elif last.get("finish_reason") == OUTPUT_CEILING:
         why = "the second draft was cut off at the output ceiling"
+    elif last.get("finish_reason") == CONTENT_STOP:
+        why = "the provider stopped the second draft for its content"
     elif not pages:
         why = "it read nothing more"
     elif len(second.strip()) < WHOLE_DRAFT * len(first.strip()):

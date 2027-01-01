@@ -108,6 +108,9 @@ _SPECS = (
     CommandSpec("effort", "switch reasoning effort", "[level|auto]"),
     CommandSpec("embedder", "choose the model that scores source similarity",
                 "[[PROVIDER] name|off]", absent={CLI: _IN_THE_TUI}),
+    # ROADMAP_v4 §180: both shells, since a turn in either can be stopped.
+    CommandSpec("fallback", "second model for a stopped reply",
+                "[[PROVIDER] name|off]"),
     # ROADMAP_v3 §59: the id is optional in the TUI, where /forget alone
     # opens a picker. The CLI's handler still asks for it, and says so.
     # 49 characters with its name and usage, inside the slash panel's 50 at

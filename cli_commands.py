@@ -164,9 +164,11 @@ def _out(text: str = "") -> None:
 #: because each changes what the wait is waiting FOR -- the thread, the
 #: model, the history -- underneath it. `/grill-me` is one of them because
 #: the TUI's refuses for its running turn, and its wait is one.
-#: `/submodel` only when it would change something, as in the TUI.
+#: `/submodel` and `/fallback` only when they would change something, as in
+#: the TUI.
 REFUSED_WHILE_WAITING = {
     "compact": "compact this thread",
+    "fallback": "change the second model",
     "grill-me": "run /grill-me",
     "model": "change the model",
     "new": "start a new thread",
@@ -189,7 +191,8 @@ def _refused_while_waiting(session: ChatSession, line: str) -> bool:
     command = registry.get(name) if name else None
     canonical = command.name if command is not None else name
     action = REFUSED_WHILE_WAITING.get(canonical)
-    if action is None or (canonical == "submodel" and not args):
+    if action is None or (canonical in ("submodel", "fallback")
+                          and not args):
         return False
     thread_id = session.thread_id
     sessions = shell_sessions.sessions
@@ -512,6 +515,17 @@ def _cmd_submodel(session: ChatSession, args: str) -> None:
     from core import connect
 
     for _kind, text in connect.submodel_command(args, session.provider_name):
+        _out(text)
+
+
+def _cmd_fallback(session: ChatSession, args: str) -> None:
+    """Choose the second model (ROADMAP_v4 §180, FB2): what a turn goes on
+    with when its provider stops a reply for its content.
+    `core.connect.fallback_command` decides and says it, for both shells."""
+    from core import connect
+
+    for _kind, text in connect.fallback_command(
+            args, session.provider_name, session.model):
         _out(text)
 
 
@@ -1047,6 +1061,7 @@ def register_cli_commands() -> None:
         bind("resume", _cmd_resume),
         bind("skill", _cmd_skill),
         bind("submodel", _cmd_submodel),
+        bind("fallback", _cmd_fallback),
         bind("summary", _cmd_summary),
         bind("threads", _cmd_threads),
     ):

@@ -1584,6 +1584,33 @@ def test_openai_still_spells_a_withheld_reply_content_filter():
         assert client._OPENAI_REFUSAL in incomplete
 
 
+def test_what_a_provider_says_about_a_stopped_reply_is_where_it_is_read():
+    """ROADMAP_v4 §179 (SF2, SF5). A field an SDK moved would leave a stop
+    with no reason, and a code it renamed would be retried again.
+    `cyber_policy` is documented and not in this pin's list."""
+    import typing
+
+    from core import provider_errors
+
+    with real_package("anthropic", "httpx"):
+        from anthropic.types import Message, RefusalStopDetails
+
+        assert "stop_details" in Message.model_fields
+        assert {"category", "explanation"} <= set(
+            RefusalStopDetails.model_fields)
+    with real_package("google", "httpx"):
+        from google.genai import types as genai_types
+
+        assert "finish_message" in genai_types.Candidate.model_fields
+    with real_package("openai", "httpx"):
+        from openai.types.responses import ResponseError
+
+        codes = typing.get_args(ResponseError.model_fields["code"].annotation)
+        assert {"bio_policy", "misalignment_policy_violation"} <= set(codes)
+        assert all(provider_errors.content_refusal({"code": code})
+                   for code in ("bio_policy", "misalignment_policy_violation"))
+
+
 def test_anthropic_still_spells_a_withheld_reply_refusal():
     import typing
 

@@ -15,7 +15,7 @@ from uuid import uuid4
 from sqlalchemy.exc import SQLAlchemyError
 
 import config
-from core import config_loader, model_windows, pipeline_models
+from core import config_loader, model_windows, pipeline_models, second_model
 from core.reasoning.source_scoring import prefixes_for
 from safety.policy_enforcement import redact_diagnostic_text
 from security.posture import current as current_posture
@@ -163,6 +163,11 @@ def capture(*, model: str, provider: str, critic: tuple[str, str], effort: str |
         # where they are equal is recorded as one from before is.
         settings["limits"]["max_tool_output_chars"] = \
             config.MAX_TOOL_OUTPUT_CHARS
+    second = second_model.chosen()
+    if second is not None:
+        # ROADMAP_v4 §180 (FB8). Only when one is set, by the rule below.
+        settings["models"]["second_model"] = {
+            "provider": second[0], "model": second[1]}
     if knock_out is not None:
         # ROADMAP_v3 §115 (ME8). Only on a knock-out run, so a full run's
         # settings are what they were, and a comparison of the two names
@@ -208,13 +213,23 @@ def leave_attempt(previous) -> None:
     _ATTEMPT.set(previous)
 
 
-def record_adjustment(provider, model, setting, requested, applied, reason) -> None:
+def current_attempt() -> dict | None:
+    """The attempt this code is running in, or None outside a run."""
+    current = _ATTEMPT.get()
+    return current[1] if current is not None else None
+
+
+def record_adjustment(provider, model, setting, requested, applied, reason,
+                      pass_id: str | None = None) -> None:
+    """`pass_id` names the pass, for a change that is one pass's own rather
+    than the model's (ROADMAP_v4 §180, FB8)."""
     current = _ATTEMPT.get()
     if current is None:
         return
     run_id, attempt, lock = current
     adjustment = _public({"provider": provider, "model": model, "setting": setting,
-                          "requested": requested, "applied": applied, "reason": reason})
+                          "requested": requested, "applied": applied, "reason": reason,
+                          **({"pass": pass_id} if pass_id else {})})
     from core.reasoning.pipeline_storage import save_settings_adjustment
 
     with lock:

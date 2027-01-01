@@ -15,6 +15,39 @@ other name.
 
 ---
 
+## Multi-select full-option detail and consolidation with stopped-reply handling (#510, #558, #559) (`docs/devlog/YahyaHammad/consolidate-510-558-559.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Multi-select `QuestionScreen` clips highlighted options past ~52 characters or pushes decision buttons off screen at 80×24** | `test_a_long_multi_select_option_is_shown_whole_as_the_highlight_moves`, `test_every_modal_keeps_its_decision_on_screen` | Move the hint into `#question-list`'s `border_title`, show the highlighted option whole in `#question-detail` (`min-height: 2; max-height: 3; margin-bottom: 0`), and bound `#question-list` to `max-height: 4` so list + detail fit the same 7-row budget as `#question-options` (#508, #510) |
+| **Multi-select `QuestionScreen` double-counts terminal control sequences in `#modal-cleaned`** | `test_a_multi_select_question_counts_each_sequence_once` | Clean `#question-detail` through its own `Shown()` rather than passing `self._options[0]` through the screen's `shown` counter a second time (#508, #510) |
+| **17727 tests** | `test_the_documented_count_is_the_real_one` | +181 over 0.4.12 (17,546 -> 17,727): #558 (+84: `test_stopped_replies.py` 82, `test_sdk_conformance.py` +1, `test_study_judge.py` +1), #559 (+95: `test_second_model.py` 95), and #510 (+2: `test_tui.py` +1, `test_modal_text.py` +1) |
+
+## A second model for a reply its provider stopped (`docs/devlog/YahyaHammad/second-model.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`pipeline_models.ROLES` has a fourth role, `fallback`, with a `config.yaml` tier** | `test_every_model_role_is_mapped_to_its_command` | Map a new role to its command in `ROLE_COMMANDS`, and name the command in PRIVACY.md |
+| **The switch happens before the budget, the cancel or the client is checked** | `TestWhenItIsNotAsked`, `test_a_stop_pressed_as_the_reply_ends_wins` | `go_on_with_second` settles all of it before `retract` (ROADMAP_v4 §180, FB7) |
+| **The stopped half is stored, or not billed** | `test_the_stopped_half_is_never_a_row`, `test_both_calls_are_counted_each_under_its_model` | Only the reply that stands reaches `add_assistant_message`; `bill` counts both |
+| **A pass's corrective goes back to the model that stopped** | `test_a_passs_correction_stays_on_it`, `test_the_correction_goes_to_the_second_model` | `second_model.going_on` reads it off the thread, for every kind but chat (FB3) |
+| **`FakeStorage` and `storage._to_neutral` disagree about `second_model`** | `test_storage_reads_it_back`, `test_the_stopped_half_is_never_a_row` | Both keep it when it is an object (FB6) |
+| **A run with no second model writes a new key** | `test_a_reply_with_no_switch_is_written_as_before`, `test_a_run_with_no_switch_says_nothing` | The row's key, the settings' `second_model` and the report section appear only when there is something to say |
+| **A study's cell is answered by another model** | `TestAStudy` | `@second_model.never_used` on both generators (FB9) |
+| **17725 tests** | `test_the_documented_count_is_the_real_one` | +95: `test_second_model.py` (new, 95) |
+
+## A reply the provider stopped for its content (`docs/devlog/YahyaHammad/stopped-replies.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A branch of `call_model_stream` reads a provider's refusal only when nothing arrived** | `TestEachBranchSaysItWasStopped`, `test_a_reply_the_output_limit_ended_says_so` | `finish_reason` is `CONTENT_STOP` and `refusal` holds `_stopped_for(...)` on a reply with text or a call (ROADMAP_v4 §179, SF1). A test that expected None for `SAFETY` or `content_filter` reads the new value |
+| **The loop runs a stopped reply's calls, or leaves one with no result** | `test_no_call_in_it_runs_and_each_is_answered`, `test_the_rows_are_written_before_a_reader_can_leave` | `_finish_refused`, above the spend cap: every row first, then the events (SF3) |
+| **An error object with a policy code is retried, or loses the text before it** | `TestAPolicyCode` | `provider_errors.content_refusal` reads the code in both OpenAI-shaped branches, before `refuses_effort` is asked (SF5). It never reads the sentence |
+| **`FakeStorage` and `storage._to_neutral` disagree about a stopped row** | `TestTheStoredTurn` | Both keep `finish_reason` for `length` and `refused`, and `refusal` when it is an object (SF4) |
+| **A stopped JSON answer is sent a corrective, or its batch is halved** | `TestAJsonAnswerThatWasStopped`, `test_a_stopped_batch_is_not_asked_in_halves` | `_unfinished` covers both stops, and `RefusedAnswer` is not a `CutOffAnswer` (SF6) |
+| **A stopped summary is stored** | `TestAStoppedSummary` | `_summarize` returns the last whole one, or None (SF7) |
+| **17630 tests** | `test_the_documented_count_is_the_real_one` | +84: `test_stopped_replies.py` (new, 82), `test_sdk_conformance.py` (+1) and `test_study_judge.py` (+1) |
+
 ## Four contributor PRs: Google schema type arrays, authority_key aliases, timer days, and write results (`docs/devlog/YahyaHammad/consolidate-463-466-509-511.md`)
 
 | Change | Test | Fix |

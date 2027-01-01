@@ -264,6 +264,7 @@ class Model:
         self.calls = []
         self.broken = {}
         self.cut = {}
+        self.cut_as = "length"
         self.cut_style = "text"
         self.extra = {}
 
@@ -282,7 +283,7 @@ class Model:
             partial = "" if self.cut_style == "thinking" else reply[:len(reply) // 2]
             response = ModelResponse(
                 text=partial, usage={"input_tokens": 1, "output_tokens": 1},
-                finish_reason="length")
+                finish_reason=self.cut_as)
             if partial:
                 yield StreamToken(text_delta=partial)
             yield StreamToken(final_response=response)

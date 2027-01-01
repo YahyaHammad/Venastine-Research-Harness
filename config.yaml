@@ -80,6 +80,12 @@ critic_model: null
 # routing.
 embedder_model: null
 
+# AUTHORITY -- names a provider that receives a whole conversation. When a
+# provider stops a reply for its content, the same request goes to this model
+# once, unchanged, and it answers for the rest of that turn or research pass.
+# `/fallback` outranks this. null means the turn ends there and says why.
+fallback_model: null
+
 # Run Pass 1 once per `ensemble_models` entry. A settings.json
 # `ensemble_mode` outranks this; the roster below has no settings key.
 ensemble_mode: false

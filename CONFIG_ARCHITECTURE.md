@@ -50,8 +50,9 @@ is no user-tier copy, no project-tier copy, and **no environment variable that
 redirects it**. That absence is a security property rather than an oversight.
 
 `settings.json` refuses `shell_approval_mode`, `ensemble_models`,
-`critic_model`, `embedder_model` and `research.granted_tools` **by name** --
-R12, E2, G7 and SQ7, each argued in `ROADMAP_v2.md` -- and the argument is
+`critic_model`, `embedder_model`, `fallback_model` and
+`research.granted_tools` **by name** -- R12, E2, G7 and SQ7, each argued in
+`ROADMAP_v2.md`, and FB2 in `ROADMAP_v4.md` -- and the argument is
 always the same shape: a project's `settings.json` beats the user's and arrives
 with a clone, so a key there would let a cloned repository set this harness's
 approval posture or point its research passes at a provider you never chose. A
@@ -92,8 +93,8 @@ The keys marked AUTHORITY decide what the harness may do to its host, or name a
 provider it sends your content to. Nothing *unattended* can change them -- not a tool
 call, not a settings file, not an environment variable.
 `config_schema.HARNESS_AUTHORITY_KEYS` is the machine-readable list, and a
-test holds it against `security/posture.Posture`'s fields and the five
-by-name `settings.json` rejections. (Four ROADMAP markers, five keys:
+test holds it against `security/posture.Posture`'s fields and the six
+by-name `settings.json` rejections. (Five ROADMAP markers, six keys:
 `critic_model` and `embedder_model` share SQ7.)
 
 **Batch 84 gave `/config` a route to them, behind a confirmation.** Until
@@ -662,6 +663,20 @@ Route the critic/grounding passes (3a, 3b, 6b) to a different model than
 the generator, so a model isn't checking its own output for errors.
 None means every pass uses the same provider/model — no special routing.
 Example to enable: {"provider_name": "OPENAI", "model": "gpt-5.1"}
+
+## The second model (ROADMAP_v4 §180)
+
+### `fallback_model`
+
+The model a turn or a research pass goes on with when its own provider stops
+a reply for its content. It is sent the same request once, unchanged, and
+answers until that turn or pass ends. None -- the default -- means the turn
+ends there and says why.
+
+`config.yaml` ONLY, with no settings.json key (FB2): it is sent the whole
+conversation, so choosing it is a grant. `/fallback` writes to the user-tier
+store in core/pipeline_models.py, which OUTRANKS this.
+Example: {"provider_name": "OPENAI", "model": "gpt-5.1"}
 
 ## Embedder routing (ROADMAP_v2 §45, SQ2/SQ7)
 

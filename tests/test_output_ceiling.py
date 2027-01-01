@@ -209,8 +209,9 @@ class TestEachBranchSaysItWasCut:
 
     @pytest.mark.parametrize("reason", ["STOP", "SAFETY", None])
     def test_google_any_other_ending_is_not(self, reason):
+        """`SAFETY` has a value of its own since ROADMAP_v4 §179."""
         reply = _final(_google(reason), "GOOGLE")
-        assert getattr(reply, "finish_reason", None) is None
+        assert getattr(reply, "finish_reason", None) != "length"
 
     def test_openai_compatible_length_is_the_ceiling(self):
         reply = _final(_openai(_openai_chunks("length")), "OPENAI")
@@ -219,8 +220,9 @@ class TestEachBranchSaysItWasCut:
 
     @pytest.mark.parametrize("reason", ["stop", "content_filter", None])
     def test_openai_compatible_any_other_ending_is_not(self, reason):
+        """`content_filter` has a value of its own since ROADMAP_v4 §179."""
         reply = _final(_openai(_openai_chunks(reason)), "OPENAI")
-        assert getattr(reply, "finish_reason", None) is None
+        assert getattr(reply, "finish_reason", None) != "length"
 
 
 # ===========================================================================

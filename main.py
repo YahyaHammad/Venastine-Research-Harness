@@ -938,6 +938,9 @@ def run_chat(
     submodel = connect.submodel_label()
     if submodel:
         print(f"Subagents: {submodel} (remembered; /submodel off clears it)")
+    second = connect.fallback_line()
+    if second:
+        print(second)
     if session.thread_id:
         print(f"Resuming thread: {session.thread_id}")
         # §27 AC4/T5. --thread had the same gap as the TUI picker: the
@@ -1177,7 +1180,7 @@ def _chat_turn_steps(session: ChatSession, user_input: str, agent,
         # ROADMAP_v3 §104 (OC7): a cut reply names the ceiling it reached
         # before the turn's figures, which are a different ceiling's.
         print(f"[stopped early: {ansi.for_display(response.stop_reason)}"
-              f"{stop_note(response.stop_reason, getattr(response, 'ceiling', None))}"
+              f"{ansi.for_display(stop_note(response.stop_reason, getattr(response, 'ceiling', None), getattr(response, 'refusal', None)))}"
               f"{figures}]")
         trailer = True
     # After the answer rather than above it, since §86: above, it

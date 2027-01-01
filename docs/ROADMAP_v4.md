@@ -66,6 +66,8 @@ is recorded as an owner decision in `DEVLOG.md`.
 - **§176. A tool call that failed twice, unchanged, is not run a third time** - **(DRAFT, short entry: #330)**
 - **§177. Settings that say what they do, all of them in `/config`** - **(BUILT)** (the owner asked for the `config.yaml` keys to be revised, since some overlap, some control too much at once and some confuse; one word replaces each pair of switches, about twenty misleading names change, shipped facts about models and websites leave the file, every setting has a place in `config.yaml`, and every one can be found and changed in `/config` without knowing its name; old names carry over on update; CV1-CV24)
 - **§178. A guided installer: Quick setup, Full setup, and what's new after an update** - **(BUILT)** (planned for Vigil, brought forward by the owner because it helps people now; a wizard in the terminal that opens by itself on the first launch, takes a provider and a model in Quick setup or walks every group in Full setup, opens after an update only for everyday or security settings, and never stops a launch; `--set` for scripts; GI1-GI20)
+- **§179. A reply the provider stopped for its content says so, and runs no tool call** - **(BUILT)** (#514: a reply a provider's filter ended after some text counted as a whole answer, on every provider, and its tool calls went ahead; it now ends the turn as `refused`, keeps its text, runs nothing, says why in both shells, on replay, in a research trace and to a subagent's parent, and OpenAI's policy codes are read as the same stop and not retried; amends ROADMAP_v3 §126's NR3; SF1-SF7)
+- **§180. A second model a person sets answers when a provider stops a reply for its content** - **(BUILT)** (off until `/fallback` or `fallback_model` names one; the same request goes to it once, unchanged, and it answers for the rest of that turn or research pass; the stopped half is taken back, the screen says so each time, a research report names the pass and says when one model ended up on both sides of the critic, and a study never uses it; FB1-FB9)
 
 ---
 
@@ -1286,3 +1288,92 @@ Vigil adds its own steps: the background service, modes, notifications, and the 
 - **A person who uses only the CLI** gets `--setup`, which opens the TUI once.
 - **A provider whose list of models needs no key** would pass a wrong one. The wizard says that it couldn't check for the four that are known (OpenRouter, Hugging Face and ModelScope's two sites), and which providers belong there was not measured against each one.
 - **How long the steps take people** hasn't been measured.
+
+---
+
+## §179. A reply the provider stopped for its content says so, and runs no tool call
+
+**Asked by the owner on 2026-12-31 and built the same day (#514).** The owner asked how the harness handles a provider's refusal, and chose two parts: this one, which is honest about a reply that was stopped part way, and a second model to try, which is a section of its own.
+
+### What the code did (main `f8dd33f`, 0.4.12)
+
+ROADMAP_v3 §126's NR3 made a reply the provider withheld WHOLE a clear error, and kept one with text or a call in it, because what a filter cut short is the person's to read. Its gap register says that such a reply is not flagged. Driven through the real SDKs, branches, loop and storage, with a local server in the providers' place:
+
+| How the stream ended, after half an answer | `stop_reason` | Stored with the turn |
+|---|---|---|
+| Anthropic, `stop_reason: "refusal"` | `complete` | nothing |
+| OpenAI-compatible, `finish_reason: "content_filter"` | `complete` | nothing |
+| Google, `finishReason: "SAFETY"` | `complete` | nothing |
+| The ChatGPT plan, incomplete for `content_filter` | `complete` | nothing |
+
+- **A tool call in such a reply was run**, with its usual approval. Anthropic's page on streaming refusals says to wait for the stop reason before running a tool, because a refusal can come after a whole call and then stands in the place of `tool_use`.
+- **Anthropic's `stop_details` was never read**: the category and the sentence that say why.
+- **A policy code in an open stream was retried.** OpenAI documents `cyber_policy` and no error type for it, and an error with no known type inside an open stream is read as weather (§126 did not change that). So the declined request was sent twice more.
+
+### Decisions (SF1-SF7)
+
+| # | Decision |
+|---|---|
+| **SF1** | **A reply the provider stopped for its content after some of it had arrived ends the turn as `refused`** (owner). `ModelResponse.finish_reason` is `CONTENT_STOP` in all four branches, the second value of the field §104 added, and `stop_reason` gets its sixth. Read above the spend cap: raising a cap does not bring back the rest. **NR3 amended:** the text is still kept, and now says what it is |
+| **SF2** | **What the provider said is kept in one shape**, `{reason, category, said}`, each part only where it was sent: Anthropic's `stop_details`, Google's `finish_message`, an error's code and message. It goes through §126's excerpt rule, so it is redacted, on one line and at most 300 characters. Both shells print it on the stopped-early line, and NR3's error names the category |
+| **SF3** | **No tool call in such a reply runs** (owner), whole ones included. Each is answered with an error, written before anything is announced, because a call with no result leaves a thread that can't be continued (#42) |
+| **SF4** | **The stored turn says it was stopped, and why**, only when it was, so every other row is written as before. Replay draws the live turn's own line under it, and `resume.thread_tail` reads it as `refused`. Nothing sends it to a provider |
+| **SF5** | **An error code that declines content is the same stop, and is not retried.** `cyber_policy` (owner), and by the same reasoning `bio_policy` and `misalignment_policy_violation`, which are in the pinned SDK's list of codes, `content_filter` (Azure), `content_policy_violation`, and OpenRouter's `error_type` of `refusal` or `content_policy_violation`. By code, never by the sentence. In an open stream with text it ends the reply as SF1 does; with none, or on the request itself, it is NR3's error. `invalid_prompt` is left out, because it names a malformed request too |
+| **SF6** | **Everything that asked "did it finish?" is told.** A prose pass with text is traced as `STOPPED (refused)` and used, the locked rule for a pass that ended early; one with none fails. A JSON answer is used if it parses and passes its check, and otherwise fails with `RefusedAnswer`, never sent a corrective. It is not a `CutOffAnswer`, so a batch is not asked again in halves: smaller questions are no answer to a provider that declined the content. A resumed pass asks once for the whole answer. A subagent's parent, a study's cell and its judge say the provider stopped it |
+| **SF7** | **A stopped summary never replaces a conversation.** The compactor's reply is not asked for again; a whole one from an earlier try is used, and with none the fold is skipped |
+
+SF1 and SF3 are the owner's, from the plan's part 1. SF5's `cyber_policy` is too. The rest follows from them, and the devlog entry has what was turned down.
+
+### What §179 deliberately does not change
+
+- **A reply withheld whole** is NR3's error, with the category added.
+- **What the thread holds.** The question that was declined and the half answer stay in it, so later turns can be declined too, and NR3's error already says so. Anthropic's page advises taking the turn out of the history; NR3 chose to keep it.
+- **A model that declines in its own words.** No provider marks that reply, so nothing here can tell it from an answer.
+- **The spend cap and the output ceiling**, for every reply a provider did not stop.
+
+### Gap register (§179)
+
+- **No live refusal has been through this code.** The spellings are the pinned SDKs' own and the providers' documentation, driven offline.
+- **`cyber_policy` is documented without its error type or its HTTP status**, and is missing from the pinned SDK's list, which has `bio_policy`. The code alone is read, wherever it stands.
+- **The SDKs' `refusal` text field is not read.** An OpenAI model can put its own refusal there instead of in the answer. Such a reply holds no text and is asked about as an empty one (NR5).
+- **The usage of a stream that an error ended is not known**, so `/usage` shows it as not reported.
+- **A stopped reply's tool calls are drawn on replay** as every call is, with the stopped-early line under them.
+
+## §180. A second model a person sets answers when a provider stops a reply for its content
+
+**Asked by the owner on 2026-12-31 and built the same day.** It is the second part of the plan §179 came from. The owner's question was whether the harness handles a refusal by going on with another model; it did not, for any provider. The four choices in FB1 to FB3 and FB7 are the owner's picks from that plan.
+
+### What there was to work with
+
+- **Anthropic can switch models itself**, on its own servers, for a request that names the models to try. It covers Claude only, is a beta, and does not list every Claude model. Its page says which stops it retries: `cyber`, `bio`, `cryptanalysis`, `frontier_llm` and a stop with no category. It says that `reasoning_extraction` needs a different prompt rather than another model, and that `general_harms` is never retried there.
+- **OpenRouter can too**, with a `models` list it tries in order, also after a moderation refusal. It covers what OpenRouter routes and nothing else. No other provider in the roster documents one.
+- **A run could already change models between turns** (`/model`), so a conversation one provider wrote is readable by another: every branch translates the neutral history, and a reasoning block goes back only to the model that wrote it (§44).
+
+### Decisions (FB1-FB9)
+
+| # | Decision |
+|---|---|
+| **FB1** | **The harness switches, for every provider, once, with the same request** (owner). In `RunAgentLoop._run_steps`, so chat, a wake, a subagent, a research pass, the reviewer and the compactor all get it from one place. On both kinds of stop: withheld whole (`NoReply`, NR3) and stopped part way (§179). Nothing in the request is reworded, shortened or explained to the second model. Two things are its own: its name in the sentence `with_persona` ends on, and an effort level checked against it from what was asked for. The switch is not a retry, so the second model has the ordinary retries for a dropped connection |
+| **FB2** | **Off until a person names a model, and then by itself** (owner). A fourth role in `core/pipeline_models.py`, `fallback`, set by `/fallback` in both shells and remembered, over `fallback_model` in `config.yaml`, which `/config` reaches behind its authority question. `settings.json` refuses the key by name: it is sent the whole conversation, and a cloned repository's file outranks the user's. Each shell names a set pair as it opens |
+| **FB3** | **It answers until the turn, or the research pass, ends** (owner). A pass's corrective runs and its resume are further runs on its thread, so they read the switch off the thread and start on the second model. Only while the run is asked for the model that stopped, and the second model is still the one set: a person who resumes on another model gets that one |
+| **FB4** | **Three stops are not tried again, and the turn says so:** `reasoning_extraction` (owner), and by the providers' own accounts `general_harms` and OpenAI's `misalignment_policy_violation`, which is about what the model was doing. Nor when the second model is the one that stopped, when the turn has reached its spend cap, or when a person has pressed stop |
+| **FB5** | **If it stops too, the turn ends with both reasons** (owner). The second refusal carries the first under `before`, so every line that reports a stop reports both |
+| **FB6** | **Each reply it gives says who gave it, and in place of whom**, stored with the row on §104's terms and sent to no provider. Replay draws the live line from it, once a turn. A subagent's result tells its parent, and its line goes to the log, because a drained run's events reach no screen |
+| **FB7** | **The stopped half is taken back, counted, and never stored** (owner, the first part). `retract` from batch 113, then the line. It was paid for, so it is billed under the model that wrote it. Whether the second model can be used is settled first: if it cannot, the turn ends as §179 ends it, with the text still there |
+| **FB8** | **A research run names the pass and the model** (owner), in a report section, in the trace and in the settings record, written as the switch happens so a run that fails later keeps it. **And it says when one model ended up both writing and checking**, which a second model can cause from either side of the critic. A run with no critic of its own had that from the start and is told nothing new. `--model-table` leaves such a run out and counts it, because its figures are two models' |
+| **FB9** | **A study never uses it.** Its cells and its judge measure the models they name |
+
+### What §180 deliberately does not do
+
+- **Use Anthropic's or OpenRouter's own fallback.** Each would be a second way, for one provider only. Either can be added under this one.
+- **Tell a model's own polite no from an answer.** No provider marks one, and guessing from the words would switch on answers that are fine.
+- **Pick a second model for anyone**, or suggest one when a reply is stopped.
+- **Ask before each switch.** Naming the model is the answer, and a question would hold up a run nobody is watching.
+
+### Gap register (§180)
+
+- **No live refusal has been through this code.** Driven through the real SDKs, branches, loop and storage for each pair of providers, with a local server answering.
+- **A stopped pass that was already past its critic keeps its earlier checks.** The run says one model was on both sides; it does not run the checks again.
+- **A helper run is recorded without its name.** The loop knows a run is a subagent, the reviewer or the compactor, and not which.
+- **A background subagent's result does not carry the line.** The log has it.
+- **A thread longer than the second model's window** is folded first, by the ordinary trigger, on the second model.

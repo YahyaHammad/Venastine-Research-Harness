@@ -81,10 +81,10 @@ from contextvars import copy_context
 from functools import partial
 
 import config
-from core import interaction, pipeline_models, usage_view
+from core import interaction, pipeline_models, second_model, usage_view
 from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
-from core.loop import MAX_TOKENS_STOP, RunAgentLoop
+from core.loop import MAX_TOKENS_STOP, REFUSED_STOP, RunAgentLoop, refusal_note
 from core.reasoning import (
     annotated_draft,
     claim_batches,
@@ -92,12 +92,13 @@ from core.reasoning import (
     knockout,
     lineage,
     run_settings,
+    second_passes,
     thin_evidence,
     trial_arms,
     unread_pages,
     wanted_sources,
 )
-from core.reasoning.base import Claim, PipelineRun, resolve_by_id
+from core.reasoning.base import Claim, PipelineRun, append_section, resolve_by_id
 from core.reasoning.confidence_scoring import (
     FLAGGED_TIERS,
     is_contested,
@@ -107,6 +108,7 @@ from core.reasoning.events import PipelineEvent
 from core.reasoning.json_retry import (
     MAX_JSON_RETRIES,
     CutOffAnswer,
+    refused,
     stream_until_json,
     stream_until_text,
 )
@@ -484,6 +486,12 @@ def _translate(pass_id: str, stream, corpus=None, streamed=None):
             yield PipelineEvent(
                 kind="trace_line",
                 text=f"{what} during {pass_id}: {event.notice['text']}")
+            if event.notice.get("kind") == second_model.SWITCHED:
+                # ROADMAP_v4 §180 (FB8). On the run's record now, so a run
+                # that fails later in this pass keeps it.
+                check = second_passes.note(pass_id, event.notice["switch"])
+                if check:
+                    yield PipelineEvent(kind="trace_line", text=check)
         if event.tool_call_start:
             name = event.tool_call_start.get("name")
             names[event.tool_call_start.get("id")] = name
@@ -568,11 +576,28 @@ def _check_not_truncated(pass_id: str, response, trace: list[str] | None,
     `stream_until_json`, the loop it shares with §20's reviewer: used if
     it still parses and passes its check, failed naming the ceiling if
     not, and never sent the parse corrective.
+
+    ROADMAP_v4 §179 (SF6) added another, `refused`: the provider stopped the
+    reply for its content. The same three outcomes, worded for it.
     """
     stop = getattr(response, "stop_reason", None)
     if stop in (None, "complete"):
         return
     text = (getattr(response, "text", "") or "").strip()
+    if stop == REFUSED_STOP:
+        if not text:
+            raise refused(pass_id, response, "it had written no text, so "
+                          "every later pass would be working from nothing")
+        if json_answer:
+            return
+        message = (f"{pass_id}: STOPPED (refused) -- its provider stopped the "
+                   f"reply for its content before it finished"
+                   f"{refusal_note(getattr(response, 'refusal', None))} -- "
+                   f"continuing with what it returned.")
+        logger.warning("%s", message)
+        if trace is not None:
+            trace.append(message)
+        return
     if stop == MAX_TOKENS_STOP:
         if not text:
             # CutOffAnswer, a ValueError: every caller that fails the pass
@@ -711,6 +736,15 @@ CUT_ANSWER_ASK = (
     "from the beginning, in the form the task asks for.")
 
 
+#: ROADMAP_v4 §179 (SF6). The same, for a stored answer the provider stopped
+#: for its content. A resume is a person's decision, and may be on another
+#: model, so the pass is asked for its answer once more.
+REFUSED_ANSWER_ASK = (
+    "Your last answer was stopped by the provider before it finished, so "
+    "none of it can be used. Give your complete answer again, from the "
+    "beginning, in the form the task asks for.")
+
+
 def _resumed_attempt(pass_id: str, thread_id, model: str, provider_name: str,
                      temperature, authorization, effort, activity, corpus,
                      trace, on_thread, streamed=None):
@@ -733,6 +767,8 @@ def _resumed_attempt(pass_id: str, thread_id, model: str, provider_name: str,
                   thread, which keeps every tool result it gathered, for
                   the whole answer at the ceiling now configured. A reply
                   cut again fails as the first one did.
+      a stopped   an answer the provider stopped for its content (ROADMAP_v4
+      one         §179, SF6). The same single ask, in its own words.
       a request   the run stopped before the model replied. The loop
                   resends it in the same thread, which keeps every tool
                   result the pass had gathered.
@@ -749,8 +785,12 @@ def _resumed_attempt(pass_id: str, thread_id, model: str, provider_name: str,
         response = ModelResponse(text=text, usage={})
         response.thread_id = thread_id
         return response
-    if kind == "cut":
-        if trace is not None:
+    if kind in ("cut", "refused"):
+        if trace is not None and kind == "refused":
+            trace.append(f"{pass_id}: resumed in its own thread; the answer "
+                         f"stored there was stopped by its provider, so the "
+                         f"pass is asked once for the whole answer.")
+        elif trace is not None:
             trace.append(f"{pass_id}: resumed in its own thread; the answer "
                          f"stored there was cut off at the output ceiling, "
                          f"so the pass is asked once for the whole answer, "
@@ -759,7 +799,9 @@ def _resumed_attempt(pass_id: str, thread_id, model: str, provider_name: str,
             pass_input=None, model=model, pass_id=pass_id,
             provider_name=provider_name, temperature=temperature,
             authorization=authorization, effort=effort, activity=activity,
-            follow_up=CUT_ANSWER_ASK, **_pass_kwargs(on_thread, thread_id),
+            follow_up=(CUT_ANSWER_ASK if kind == "cut"
+                       else REFUSED_ANSWER_ASK),
+            **_pass_kwargs(on_thread, thread_id),
         ), corpus=corpus, streamed=streamed))
     if kind == "pending":
         if trace is not None:
@@ -3333,6 +3375,12 @@ def stream_deep_research_pipeline(
         # cites beyond them. Last, after the sources it could not read,
         # written from the record the Lineage stage kept.
         run.final_report = lineage.with_section(run.final_report, run.lineage)
+
+        # --- ROADMAP_v4 §180 (FB8): the passes the second model answered ---
+        run.final_report = append_section(
+            run.final_report, second_passes.section(run.settings_history))
+        for line in second_passes.lines(run.settings_history):
+            run.log(line)
 
         # §108 (PW5): the run's total, last in its trace, shown like any
         # other line before the run is announced.

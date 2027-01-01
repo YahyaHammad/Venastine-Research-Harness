@@ -52,7 +52,7 @@ import time
 from uuid import UUID
 
 import config
-from core import usage_view
+from core import second_model, usage_view
 from core.loop import RunAgentLoop
 from core.reasoning import claim_graph, knockout, model_table, study, trial_arms
 from core.reasoning.events import PipelineEvent
@@ -72,6 +72,7 @@ _STOPS = {
     "max_steps_reached": "stopped at the step limit",
     "max_tokens": "cut off at the output ceiling",
     "cancelled": "cancelled",
+    "refused": "stopped by the provider for its content",
 }
 ANSWERED = _STOPS["complete"]
 
@@ -84,6 +85,7 @@ def _line(text: str) -> PipelineEvent:
     return PipelineEvent(kind="trace_line", text=text)
 
 
+@second_model.never_used
 def run(st: study.Study, *, provider_name: str, model: str, effort=None,
         ensemble_mode=None, ensemble_n=None, activity=None, pipeline=None,
         write_artifacts=None):

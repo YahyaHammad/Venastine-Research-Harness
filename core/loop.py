@@ -50,12 +50,16 @@ from core import (
     interaction,
     live_runs,
     provider_errors,
+    second_model,
     usage_view,
 )
 from core.cancel import is_cancelled
 from core.client import (
+    CONTENT_STOP,
+    NO_REPLY_REFUSED,
     OUTPUT_CEILING,
     ModelResponse,
+    NoReply,
     accepts_images,
     api_initialization,
     call_model_stream,
@@ -151,7 +155,14 @@ def with_persona(system_prompt: str, model: str, provider_name: str) -> str:
     return (
         f"{system_prompt}\n\nYou are running in Venastine Research Harness, "
         "a tool-using assistant with a separate multi-pass research mode. "
-        f"Your current model is {model} from {provider_name}.")
+        f"{_identity(model, provider_name)}")
+
+
+def _identity(model: str, provider_name: str) -> str:
+    """The sentence `with_persona` ends on. Its own function because a
+    second model (ROADMAP_v4 §180, FB1) is told its own name, not the first
+    one's: the one word of the request that changes with the model."""
+    return f"Your current model is {model} from {provider_name}."
 
 
 def with_todos(system_prompt: str, memory: ConversationMemory) -> str:
@@ -716,16 +727,45 @@ def _already_said(notices, kind: str) -> bool:
 #: is what a person raises, and the fifth value core/events.py lists.
 MAX_TOKENS_STOP = "max_tokens"
 
+#: ROADMAP_v4 §179 (SF1). The stop reason of a reply the provider stopped for
+#: its content after some of it had arrived: the sixth value.
+REFUSED_STOP = CONTENT_STOP
 
-def stop_note(stop_reason, ceiling=None) -> str:
+
+def refusal_note(refusal) -> str:
+    """What a provider said about a reply it stopped, for the end of a
+    sentence that says it did (ROADMAP_v4 §179, SF2): its category or its own
+    word in brackets, then its sentence. One copy, for both shells, replay,
+    a research trace and a subagent's report.
+
+    A second model's refusal carries the first one's under `before`
+    (ROADMAP_v4 §180, FB5), and the sentence gives both."""
+    refusal = refusal or {}
+    word = refusal.get("category") or refusal.get("reason")
+    said = refusal.get("said")
+    note = ((f" ({word})" if word else "")
+            + (f". It said: {said}" if said else ""))
+    before = refusal.get("before")
+    if isinstance(before, dict):
+        note = (f"{second_model.sentence(note)} It was the second model: "
+                f"{before.get('model')} had stopped first"
+                + refusal_note({**before, "before": None}))
+    return note
+
+
+def stop_note(stop_reason, ceiling=None, refusal=None) -> str:
     """What both shells' `[stopped early: ...]` line adds to a stop reason
     (ROADMAP_v3 §104, OC7). For `max_tokens`, the ceiling the reply reached
     and the key that sets it: the bare reason reads like the turn's spend
     cap, which is `token_budget_exceeded`, and the remedy is a different
     setting. Nothing for any other reason. *ceiling* is the response's
-    (§127, OC8): the figure the call was sent."""
+    (§127, OC8): the figure the call was sent. *refusal* is the response's
+    too (ROADMAP_v4 §179, SF2), for a reply the provider stopped."""
     if stop_reason == MAX_TOKENS_STOP:
         return f" — the reply reached {output_ceiling(ceiling)}"
+    if stop_reason == REFUSED_STOP:
+        return (" — the provider stopped this reply for its content"
+                + refusal_note(refusal))
     return ""
 
 # ROADMAP_v3 §95. A REASONING-ONLY reply: the step returned readable
@@ -1877,6 +1917,50 @@ def _finish_cancelled(memory, response, *, partial_text, unrun, reason,
     yield LoopEvent(final_response=response, stop_reason="cancelled")
 
 
+#: What the model is told about a tool call of a reply its provider stopped
+#: (ROADMAP_v4 §179, SF3).
+REFUSED_CALL = ("Not run: the provider stopped this reply for its content "
+                "before it was finished, so none of its tool calls was made.")
+
+
+def _both_declined(error: NoReply, switch: dict) -> NoReply:
+    """The second model withheld its reply too, so the turn fails with both
+    reasons (ROADMAP_v4 §180, FB5). Still a `NoReply`, so nothing retries
+    it."""
+    first, _second = second_model.pairs(switch)
+    refusal = switch["instead_of"].get("refusal")
+    return NoReply(
+        second_model.sentence(f"{second_model.label(*first)} stopped for the "
+                              f"content{refusal_note(refusal)}")
+        + f" The second model was asked, and: {error}",
+        kind=error.kind, http_status=error.http_status,
+        content_type=error.content_type, reason=error.reason,
+        refusal=second_model.with_first(error.refusal, switch))
+
+
+def _finish_refused(memory, response):
+    """End the turn on a reply the provider stopped for its content part way
+    (ROADMAP_v4 §179, SF1 and SF3).
+
+    NO TOOL CALL IN IT RUNS. A provider can stop a reply after a call was
+    already whole, and the stop then stands where "the model is waiting for
+    its tools" would have: the calls are part of a reply that was withdrawn,
+    and the last of them may have been cut anywhere. Each is answered with
+    an error, `_finish_cancelled`'s rule, because a call with no result
+    leaves a thread the provider refuses to continue (#42).
+
+    The text is kept, as §126's NR3 decided: D20 wrote the row before this
+    ran, and the row says it was stopped (SF4).
+    """
+    for call in response.tool_calls:
+        memory.add_tool_result(call.id, {"error": REFUSED_CALL})
+    for call in response.tool_calls:
+        yield LoopEvent(tool_result={"id": call.id,
+                                     "result": {"error": REFUSED_CALL}})
+    response.stop_reason = REFUSED_STOP
+    yield LoopEvent(final_response=response, stop_reason=response.stop_reason)
+
+
 #: What a resumed pass tells the model about a call its run never answered
 #: (ROADMAP_v3 §98, RS4). Worded for the model, which is who reads it.
 UNANSWERED_ON_RESUME = (
@@ -2052,6 +2136,20 @@ class RunAgentLoop:
                 f"repaired by the loader to {config.MAX_ITERATIONS} "
                 f"(max_steps in config.yaml); direct callers must pass a valid "
                 f"value themselves.")
+        # ROADMAP_v4 §180 (FB3). A pass's own thread that already went on
+        # with the second model stays there: a corrective run on it would
+        # otherwise send the first model what it has just declined. A chat
+        # goes back to its own model with the next turn.
+        switch = None
+        if getattr(memory, "kind", THREAD_KIND_CHAT) != THREAD_KIND_CHAT:
+            switch = second_model.going_on(memory.messages, provider_name,
+                                           model)
+        if switch is not None:
+            system_prompt = system_prompt.replace(
+                _identity(model, provider_name),
+                _identity(switch["model"], switch["provider"]))
+            provider_name, model = switch["provider"], switch["model"]
+        asked_effort = effort
         client = api_initialization(provider_name)
         # Validate the level against the model that will RECEIVE it, here
         # rather than at each caller. Every path -- CLI chat, each research
@@ -2169,6 +2267,110 @@ class RunAgentLoop:
         # §21, same pattern and the same reason.
         notices: list = []
 
+        def bill(reply) -> None:
+            """Count one call that came back, kept or not."""
+            nonlocal total_tokens_used, turn_output_tokens
+            spent_in = reply.usage.get("input_tokens", 0)
+            spent_out = reply.usage.get("output_tokens", 0)
+            total_tokens_used += spent_in + spent_out
+            turn_output_tokens += spent_out
+            memory.record_billed(spent_in + spent_out)
+            # ROADMAP_v3 §97 (UF4, UF9). The ONE place a call is counted for
+            # `/usage`: into the ledger the shell is counting, under the
+            # source the run was started as (UF8), with the provider's own
+            # counts and the coerced ones left out. This run's own thread
+            # is `billed`'s span, so the ledger's "this thread" section and
+            # the usage line still cover the same calls.
+            usage_view.record(
+                provider_name, model, reply.usage,
+                getattr(reply, "usage_unreported", ()),
+                research=getattr(memory, "kind", THREAD_KIND_CHAT)
+                == THREAD_KIND_RESEARCH_PASS)
+
+        def say(kind: str, text: str, **more):
+            notices.append({"kind": kind, "text": text, **more})
+            yield LoopEvent(notice=notices[-1])
+
+        def go_on_with_second(refusal, drawn: bool, reply=None):
+            """ROADMAP_v4 §180. Move this run to the second model after a
+            reply its provider stopped for its content; returns whether it
+            did. *reply* is the part that arrived, None when none did.
+
+            Everything is settled before anything is taken back: a second
+            model that is not set, not to be asked or not reachable leaves
+            the turn to end as §179 ends it, with the text still there."""
+            nonlocal client, provider_name, model, effort, switch
+            nonlocal system_prompt, tool_schemas
+            if switch is not None or is_cancelled(cancel):
+                return False
+            pair, why_not = second_model.choose(provider_name, model, refusal)
+            if pair is None:
+                if why_not:
+                    yield from say(second_model.NOT_SWITCHED, why_not)
+                return False
+            spent = sum(reply.usage.get(name, 0) for name in
+                        ("input_tokens", "output_tokens")) if reply else 0
+            if (max_total_tokens is not None
+                    and total_tokens_used + spent >= max_total_tokens):
+                yield from say(
+                    second_model.NOT_SWITCHED,
+                    "The second model was not asked: this turn has reached "
+                    "its token budget.")
+                return False
+            try:
+                second_client = api_initialization(pair[0])
+            except Exception as error:  # noqa: BLE001 -- the stop is the news
+                yield from say(
+                    second_model.NOT_SWITCHED,
+                    f"The second model, {second_model.label(*pair)}, could "
+                    f"not be asked: "
+                    f"{redact_diagnostic_text(provider_errors.describe(error))}")
+                return False
+            if reply is not None:
+                # Paid for, and counted under the model that was paid (FB7).
+                bill(reply)
+            first = (provider_name, model)
+            switch = second_model.record(first, pair, refusal)
+            system_prompt = system_prompt.replace(
+                _identity(model, provider_name), _identity(pair[1], pair[0]))
+            client, (provider_name, model) = second_client, pair
+            effort = effort_for(client, provider_name, model, asked_effort)
+            context_window_for(client, provider_name, model)
+            # In place, because the answers given so far in this run are on
+            # it. A subagent spawned from here inherits the second model.
+            run_info.provider_name, run_info.model = provider_name, model
+            run_info.effort = effort
+            run_info.images = _images_deliverable(provider_name, memory)
+            tool_schemas = registry.schemas(
+                context, callable_only=headless,
+                granted=run_info.granted_tools, images=run_info.images,
+                supplied=bool(run_info.supplied))
+            if drawn:
+                watch.retract()
+                yield LoopEvent(retract={
+                    "text": f"{second_model.label(*first)} stopped this "
+                            f"reply for its content, so it is taken back"})
+            kind = getattr(memory, "kind", THREAD_KIND_CHAT)
+            line = second_model.switched_line(
+                switch, "turn" if kind == THREAD_KIND_CHAT else "pass"
+                if kind == THREAD_KIND_RESEARCH_PASS else "run")
+            if kind == THREAD_KIND_SUBAGENT:
+                # Drained, so its events reach no screen. The log does,
+                # and a research run's record says it (FB8).
+                from core.reasoning import second_passes
+
+                logger.warning("%s", line)
+                second_passes.note(None, switch)
+            yield from say(second_model.SWITCHED, line, switch=switch)
+            # The thread may be more than the second model's window holds.
+            yield from _maybe_compact(
+                memory, model, provider_name, notices,
+                compaction_mode
+                if compaction_mode is not None
+                else _derived_compaction_mode(memory),
+                activity=activity, depth=_compactor_depth(context))
+            return True
+
         # Turn boundary (M3). The primary trigger: the thread is settled,
         # nothing is mid-flight, and last_input_tokens is the provider's
         # own measurement of what the previous call was sent.
@@ -2281,8 +2483,16 @@ class RunAgentLoop:
                             shown = True
                             watch.delta(thinking=token.thinking_delta)
                             yield LoopEvent(thinking_delta=token.thinking_delta)
-                    break
                 except Exception as e:  # noqa: BLE001 -- re-raised unless it qualifies
+                    if isinstance(e, NoReply) and e.kind == NO_REPLY_REFUSED:
+                        # ROADMAP_v4 §180 (FB1): withheld whole.
+                        if (yield from go_on_with_second(
+                                e.refusal or {}, drawn=shown)):
+                            retry = 0
+                            continue
+                        if switch is not None:
+                            raise _both_declined(e, switch) from e
+                        raise
                     retry += 1
                     transient = provider_errors.is_transient(e)
                     if transient and is_cancelled(cancel):
@@ -2346,6 +2556,21 @@ class RunAgentLoop:
                         partial = []
                         cut_short = True
                         break
+                else:
+                    if (cut_short or getattr(response, "finish_reason", None)
+                            != CONTENT_STOP):
+                        break
+                    # ROADMAP_v4 §180 (FB1): stopped part way. Asked here
+                    # rather than after the call is stored, so a reply that
+                    # is taken back never becomes a row of the thread.
+                    declined = getattr(response, "refusal", None) or {}
+                    if not (yield from go_on_with_second(
+                            declined, drawn=shown, reply=response)):
+                        response.refusal = second_model.with_first(
+                            getattr(response, "refusal", None), switch)
+                        break
+                    response = None
+                    retry = 0
 
             # §61 CN2/CN4. Leaving the `for` above closed the
             # provider stream: dropping `call_model_stream`'s generator
@@ -2373,27 +2598,15 @@ class RunAgentLoop:
 
             usage_in = response.usage.get("input_tokens", 0)
             usage_out = response.usage.get("output_tokens", 0)
-            total_tokens_used += usage_in + usage_out
+            bill(response)
             if turn_prev_input is not None:
                 turn_new_tokens += max(0, usage_in - turn_prev_input)
             turn_new_tokens += usage_out
-            turn_output_tokens += usage_out
             turn_prev_input = usage_in
-            memory.record_billed(usage_in + usage_out)
-            # ROADMAP_v3 §97 (UF4, UF9). The ONE place a call is counted for
-            # `/usage`: into the ledger the shell is counting, under the
-            # source the run was started as (UF8), with the provider's own
-            # counts and the coerced ones left out. This run's own thread
-            # is `billed`'s span, so the ledger's "this thread" section and
-            # the usage line still cover the same calls.
-            usage_view.record(
-                provider_name, model, response.usage,
-                getattr(response, "usage_unreported", ()),
-                research=getattr(memory, "kind", THREAD_KIND_CHAT)
-                == THREAD_KIND_RESEARCH_PASS)
             response.turn_billed_tokens = total_tokens_used
             response.turn_new_tokens = turn_new_tokens
             response.turn_output_tokens = turn_output_tokens
+            response.second_model = switch
 
             # D20: persist EVERY assistant turn BEFORE any branching.
             memory.add_assistant_message(response)
@@ -2420,6 +2633,13 @@ class RunAgentLoop:
             else:
                 memory.record_input_tokens(
                     response.usage.get("input_tokens", 0))
+
+            # ROADMAP_v4 §179 (SF1). ABOVE the budget stop and the tools: a
+            # reply that was also the one to cross the cap is told as what
+            # it is, because raising a cap does not bring back the rest.
+            if getattr(response, "finish_reason", None) == CONTENT_STOP:
+                yield from _finish_refused(memory, response)
+                return
 
             if max_total_tokens is not None and total_tokens_used >= max_total_tokens:
                 response.stop_reason = "token_budget_exceeded"

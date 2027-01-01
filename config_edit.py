@@ -269,6 +269,10 @@ AUTHORITY_EFFECT = {
     "critic_model": (
         "which provider the grounding and critic passes are sent to. It "
         "receives the claims and the sources."),
+    "fallback_model": (
+        "which provider a conversation is sent to when its own provider "
+        "stops a reply for its content. It receives everything the first "
+        "one was sent."),
     "embedder_model": (
         "which provider claim and source text is sent to for similarity "
         "scoring."),
@@ -1652,7 +1656,7 @@ def explain(name: str, *,
                       if key in WARNED_KEYS else
                       "Changing it here asks first."))
     if row.kind == "pair":
-        role = "critic" if name == "critic_model" else "embedder"
+        role = PAIR_COMMANDS[name]
         lines.append(
             f"/{role} sets this for the next run without a restart, and is "
             f"remembered per user; this sets the harness default.")
@@ -1937,6 +1941,11 @@ def authority_key(name: str) -> Optional[str]:
 #: which branch a key happened to take. The value grammar lives here by this
 #: module's own rule; the terminal reads it.
 NULL_WORDS = ("null", "none", "off", "clear", "auto")
+
+#: The command that sets each pair key for this user, over config.yaml: the
+#: role in core/pipeline_models.py, whose store outranks the key.
+PAIR_COMMANDS = {"critic_model": "critic", "embedder_model": "embedder",
+                 "fallback_model": "fallback"}
 
 
 def _unquoted(text: str) -> str:
