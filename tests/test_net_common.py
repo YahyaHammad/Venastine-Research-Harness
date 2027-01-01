@@ -408,3 +408,31 @@ class TestTwoThreadsCanWriteAtOnce:
         cache.set("new", 2)          # hangs forever if _sweep re-locks
         assert cache.get("old") is None
         assert cache.get("new") == 2
+
+
+class TestByteSizesAtAUnitBoundary:
+    """The unit is chosen from the ROUNDED value (issue #547): a size just
+    under a boundary must not read `1000.0 kB` or `1000M`."""
+
+    @pytest.mark.parametrize("n, expected", [
+        (999, "999 B"),
+        (999_949, "999.9 kB"),
+        (999_950, "1.0 MB"),
+        (999_999_999, "1.00 GB"),
+        (12_300_000, "12.3 MB"),
+    ])
+    def test_format_bytes(self, n, expected):
+        from tools.builtin._net_common import format_bytes
+        assert format_bytes(n) == expected
+
+    @pytest.mark.parametrize("n, expected", [
+        (999, "999"),
+        (999_499, "999k"),
+        (999_949, "1.0M"),
+        (9_990_000, "10M"),
+        (999_999_999, "1.0G"),
+        (12_000_000, "12M"),
+    ])
+    def test_format_bytes_short(self, n, expected):
+        from tools.builtin._net_common import format_bytes_short
+        assert format_bytes_short(n) == expected
