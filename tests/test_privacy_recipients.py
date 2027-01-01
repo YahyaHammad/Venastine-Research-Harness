@@ -27,7 +27,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 # Which command chooses each model role.
 ROLE_COMMANDS = {"critic": "critic", "embedder": "embedder",
-                 "subagent": "submodel"}
+                 "subagent": "submodel", "fallback": "fallback"}
 
 
 def _section(path: pathlib.Path, heading: str) -> str:

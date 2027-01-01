@@ -81,7 +81,7 @@ from contextvars import copy_context
 from functools import partial
 
 import config
-from core import interaction, pipeline_models, usage_view
+from core import interaction, pipeline_models, second_model, usage_view
 from core.client import output_ceiling
 from core.config_loader import effective_confidence, effective_source_scoring
 from core.loop import MAX_TOKENS_STOP, REFUSED_STOP, RunAgentLoop, refusal_note
@@ -92,12 +92,13 @@ from core.reasoning import (
     knockout,
     lineage,
     run_settings,
+    second_passes,
     thin_evidence,
     trial_arms,
     unread_pages,
     wanted_sources,
 )
-from core.reasoning.base import Claim, PipelineRun, resolve_by_id
+from core.reasoning.base import Claim, PipelineRun, append_section, resolve_by_id
 from core.reasoning.confidence_scoring import (
     FLAGGED_TIERS,
     is_contested,
@@ -485,6 +486,12 @@ def _translate(pass_id: str, stream, corpus=None, streamed=None):
             yield PipelineEvent(
                 kind="trace_line",
                 text=f"{what} during {pass_id}: {event.notice['text']}")
+            if event.notice.get("kind") == second_model.SWITCHED:
+                # ROADMAP_v4 §180 (FB8). On the run's record now, so a run
+                # that fails later in this pass keeps it.
+                check = second_passes.note(pass_id, event.notice["switch"])
+                if check:
+                    yield PipelineEvent(kind="trace_line", text=check)
         if event.tool_call_start:
             name = event.tool_call_start.get("name")
             names[event.tool_call_start.get("id")] = name
@@ -3368,6 +3375,12 @@ def stream_deep_research_pipeline(
         # cites beyond them. Last, after the sources it could not read,
         # written from the record the Lineage stage kept.
         run.final_report = lineage.with_section(run.final_report, run.lineage)
+
+        # --- ROADMAP_v4 §180 (FB8): the passes the second model answered ---
+        run.final_report = append_section(
+            run.final_report, second_passes.section(run.settings_history))
+        for line in second_passes.lines(run.settings_history):
+            run.log(line)
 
         # §108 (PW5): the run's total, last in its trace, shown like any
         # other line before the run is announced.

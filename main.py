@@ -938,6 +938,9 @@ def run_chat(
     submodel = connect.submodel_label()
     if submodel:
         print(f"Subagents: {submodel} (remembered; /submodel off clears it)")
+    second = connect.fallback_line()
+    if second:
+        print(second)
     if session.thread_id:
         print(f"Resuming thread: {session.thread_id}")
         # §27 AC4/T5. --thread had the same gap as the TUI picker: the

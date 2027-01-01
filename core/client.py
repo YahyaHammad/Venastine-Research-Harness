@@ -678,6 +678,11 @@ class ModelResponse:
     # `_stopped_for`: its word for it, and its category and sentence where it
     # sent them. None on every reply that was not stopped for its content.
     refusal: Optional[dict] = None
+    # ROADMAP_v4 §180 (FB6). Which model gave this reply, and in place of
+    # which, when the run went on with the second model: `second_model.
+    # record`'s shape. Set by the loop. None on every reply the run's own
+    # model gave.
+    second_model: Optional[dict] = None
     # ROADMAP_v3 §127 (OC8). The output ceiling this call was SENT, which is
     # `max_tokens` unless the model refused that and took a lower one, so
     # the message about a cut reply names the figure it reached. None from

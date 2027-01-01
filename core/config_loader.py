@@ -84,8 +84,8 @@ _KNOWN_SETTINGS = {
     # need the merge deepened -- the code path review finding F2 broke
     # once. These are cost/quality knobs, not authority, so effort's merge
     # rule applies: normal tiers, deliberately NOT an R12 by-name
-    # rejection. The two keys that ARE authority -- critic_model and
-    # embedder_model -- are rejected above.
+    # rejection. The keys that ARE authority -- critic_model,
+    # embedder_model and fallback_model -- are rejected above.
     "confidence": dict,
     "source_scoring": dict,
 }
@@ -880,6 +880,17 @@ def _validate_settings(data, source: str) -> None:
                 f"once, and a project's settings.json beats the user's. "
                 f"Launch with --preset, or use /config preset (same "
                 f"posture as shell_approval_mode).")
+        if key == "fallback_model":
+            # ROADMAP_v4 §180 (FB2). The rule below, for a key that is sent
+            # more than either of its two: the whole conversation, in chat
+            # as well as in research. Its own message, because its route is
+            # its own command.
+            raise ValueError(
+                f"settings.json at {source}: fallback_model is deliberately "
+                f"not supported -- it names a provider this harness sends "
+                f"your conversation to, and a project's settings.json beats "
+                f"the user's. Use /fallback, or set fallback_model in "
+                f"config.yaml (same posture as ensemble_models).")
         if key in ("critic_model", "embedder_model"):
             # ROADMAP_v2 §45 (SQ7), and the fourth application of R12's
             # rule. Both name a PROVIDER the pipeline will call: the critic

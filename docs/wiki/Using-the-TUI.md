@@ -35,7 +35,7 @@ The prompt's border shows the turn's time and an estimated `~tok/s`, and while t
 
 - **Escape stops the turn.** A tool call already running finishes first, and a model call already waiting has to come back before the turn ends, so the transcript says `stopping` at once.
 - **The box stays editable,** but a message sent before the turn ends is refused (`Still working`) and left in the box.
-- **The commands that spend money, switch models or change providers** (`/compact`, `/summary`, `/research`, `/init`, `/model`, `/submodel`, `/critic`, `/embedder`, `/connect`, `/disconnect`, `/providers`, `/grill-me`) refuse until the turn ends.
+- **The commands that spend money, switch models or change providers** (`/compact`, `/summary`, `/research`, `/init`, `/model`, `/submodel`, `/fallback`, `/critic`, `/embedder`, `/connect`, `/disconnect`, `/providers`, `/grill-me`) refuse until the turn ends.
 - **While the model waits on a background session,** you can send a message and it gets a turn of its own; see [Shell and Sandbox](Shell-and-Sandbox#background-sessions).
 
 ## Reading and copying
@@ -104,7 +104,7 @@ From the top, each part appearing once it has something to show:
 
 | Remembered for the next launch | This session only |
 |---|---|
-| `/model`, `/critic`, `/embedder`, `/submodel`, `/window`, `/theme` | `/effort`, `/thinking`, `/trigger`, `/mentions ignored on` |
+| `/model`, `/critic`, `/embedder`, `/submodel`, `/fallback`, `/window`, `/theme` | `/effort`, `/thinking`, `/trigger`, `/mentions ignored on` |
 
 The remembered choices live in files of their own in `~/.config/venastine/`, never in `settings.json`. For `/model` and `/theme`, editing `default_provider`, `default_model` or `tui.theme` in `settings.json` later makes the file win again. To make a session-only choice stick, set it in `settings.json`: `tui.effort`, `tui.show_thinking`, `tui.theme` (one of fourteen themes), and `tui.animations` to turn off the raven and transitions.
 

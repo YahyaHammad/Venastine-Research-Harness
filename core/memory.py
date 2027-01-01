@@ -474,6 +474,11 @@ class ConversationMemory:
         refusal = getattr(response, "refusal", None)
         if finish_reason == CONTENT_STOP and refusal:
             ended["refusal"] = refusal
+        # ROADMAP_v4 §180 (FB6): the second model gave this one, on the same
+        # terms.
+        switch = getattr(response, "second_model", None)
+        if isinstance(switch, dict):
+            ended["second_model"] = switch
         entry.update(ended)
         self._messages.append(entry)
         # Persist only the assistant-specific payload, not the whole

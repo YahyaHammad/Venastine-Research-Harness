@@ -25,9 +25,9 @@ are argued at length in CONFIG_ARCHITECTURE.md; this is the summary.
    `config.yaml` ships inside the harness. There is no user tier, no project
    tier and no `AGENT_CONFIG_FILE`. That absence is the whole security
    argument: `settings.json` rejects `shell_approval_mode`,
-   `ensemble_models`, `critic_model` and `embedder_model` BY NAME (R12, E2,
-   G7, SQ7) because a project's `settings.json` beats the user's and arrives
-   with a directory you cloned. A file with exactly one location, inside the
+   `ensemble_models`, `critic_model`, `embedder_model` and `fallback_model`
+   BY NAME (R12, E2, G7, SQ7, FB2) because a project's `settings.json` beats
+   the user's and arrives with a directory you cloned. A file with exactly one location, inside the
    harness, carries none of that risk -- and an override variable would hand
    it back. `AGENT_ENV_FILE` and `APP_DB_PATH` make such a variable look like
    the obvious next step here. It is not; those redirect STATE, and this is a
@@ -353,7 +353,7 @@ APPROVABLE_TOOLS = tuple(name for name in TOOL_NAMES
 #     `orchestrator._ensemble_roster` validates the entries itself and reports
 #     the malformed one -- a schema that rejected them first would move that
 #     error message and say less.
-#   * `critic_model` / `embedder_model` stay plain dicts, because
+#   * `critic_model` / `embedder_model` / `fallback_model` stay plain dicts, because
 #     `core/pipeline_models.resolve` treats them as dicts and the user-tier
 #     store outranks them (SQ7).
 
@@ -470,6 +470,7 @@ class HarnessConfig(_Model):
     max_output_tokens: PositiveInt
     critic_model: Optional[dict[str, Any]]
     embedder_model: Optional[dict[str, Any]]
+    fallback_model: Optional[dict[str, Any]]
     ensemble_mode: StrictBool
     ensemble_models: Optional[list[Any]]
     # Batch 91. Zero is a real answer for both: no retry, and no wait.
@@ -1064,6 +1065,8 @@ HARNESS_AUTHORITY_KEYS = frozenset({
     "ensemble_models",
     "critic_model",
     "embedder_model",
+    # ROADMAP_v4 §180 (FB2): who else may be sent a conversation.
+    "fallback_model",
     "tools",
     # ROADMAP_v4 §177 (CV21): the first lets a command run unasked, the
     # second gives one the network, and /config can write both.
@@ -1625,6 +1628,7 @@ OUTSIDE_PRESETS = {
                        "a choice of provider, not of protection",
     "critic_model": "as ensemble_models",
     "embedder_model": "as ensemble_models",
+    "fallback_model": "as ensemble_models",
     "tools": "a table; its entries that ship disabled are "
              "PRESET_TOOL_LEAVES, and the rest ship on and stay",
     "read_only_commands": "which commands count as only looking: a list you "
