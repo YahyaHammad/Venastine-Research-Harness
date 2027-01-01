@@ -511,6 +511,28 @@ def test_discrete_math_combinations_5_choose_2():
     assert int(result["result"]) == 10
 
 
+@pytest.mark.parametrize("params, field", [
+    ({"operation": "permutations", "n": 5, "r": -1}, "r"),
+    ({"operation": "permutations", "n": -3, "r": 2}, "n"),
+    ({"operation": "combinations", "n": -3, "r": 2}, "n"),
+    ({"operation": "combinations", "n": 3, "r": -2}, "r"),
+    ({"operation": "factorial", "n": -1}, "n"),
+])
+def test_discrete_math_refuses_a_negative_count_argument(params, field):
+    """A negative n or r is the generalised falling factorial, not a count of
+    arrangements: `1/6` and `zoo` are not answers to these (#521)."""
+    result = discrete_math.run(params)
+    assert "result" not in result
+    assert "0 or more" in result["error"] and "'%s'" % field in result["error"]
+
+
+def test_discrete_math_r_above_n_is_still_zero():
+    """The refusal is for a negative argument only; r > n stays 0 (#521)."""
+    for op in ("permutations", "combinations"):
+        result = discrete_math.run({"operation": op, "n": 3, "r": 5})
+        assert int(result["result"]) == 0
+
+
 # ===========================================================================
 # ---- logic --------------------------------------------------------------
 # ===========================================================================
@@ -544,6 +566,27 @@ def test_geometry_distance_3_4_to_hypotenuse_5():
     actual = sympify(result["result"])
     expected = sympify(5)
     assert simplify(actual - expected) == 0
+
+
+@pytest.mark.parametrize("evaluate", [True, False])
+def test_geometry_polygon_area_does_not_depend_on_point_order(evaluate):
+    """SymPy's area is signed by orientation; the tool's is not (#519)."""
+    square = [["0", "0"], ["0", "1"], ["1", "1"], ["1", "0"]]
+    for points in (square, square[::-1]):
+        result = geometry.run({"operation": "polygon_area", "points": points,
+                               "evaluate": evaluate})
+        assert float(result["result"]) == 1.0
+
+
+@pytest.mark.parametrize("evaluate", [True, False])
+def test_geometry_triangle_area_does_not_depend_on_point_order(evaluate):
+    """The 3-4-5 triangle has area 6 whichever way round it is listed (#519)."""
+    triangle = [["0", "0"], ["0", "3"], ["4", "0"]]
+    for points in (triangle, triangle[::-1]):
+        result = geometry.run({"operation": "triangle_properties",
+                               "points": points, "evaluate": evaluate})
+        assert float(result["result"]["area"]) == 6.0
+        assert float(result["result"]["perimeter"]) == 12.0
 
 
 def test_geometry_circle_area_radius_5_pi_r_squared():
@@ -1620,12 +1663,12 @@ class TestPermutationsCostsWhatTheOperationCosts:
         assert discrete_math.run({"operation": "permutations",
                                   "n": n, "r": r})["result"] == expected
 
-    @pytest.mark.parametrize("n,r", [(5, 7), (10, -1), (0, 0)])
+    @pytest.mark.parametrize("n,r", [(5, 7), (0, 0)])
     def test_the_edges_agree_with_the_form_it_replaced(self, n, r):
         """`ff` is not merely faster, it has to be the same function. These
-        are the three inputs where the two definitions could diverge:
-        r > n divided by `factorial(-2)`, which is `zoo`, so the old form
-        answered 0; and a negative r gave a Rational."""
+        are the inputs where the two definitions could diverge: r > n
+        divided by `factorial(-2)`, which is `zoo`, so the old form
+        answered 0. A negative r, which gave a Rational, is refused (#521)."""
         old = sympy.factorial(n) / sympy.factorial(n - r)
         out = discrete_math.run({"operation": "permutations",
                                  "n": n, "r": r})
@@ -2140,6 +2183,29 @@ class TestTheBackstopFailsClosedPastItsDepthCap:
         out = linear_algebra.run({"operation": "eigenvectors",
                                   "matrix_a": [["1", "2"], ["3", "4"]]})
         assert "error" not in out
+
+
+class TestExponentialPdfSupport:
+    """The exponential density is 0 below 0, as its CDF is (#520)."""
+
+    @pytest.mark.parametrize("x", [-1, -0.5, -100])
+    def test_pdf_is_zero_below_the_support(self, x):
+        from tools.builtin import probability_stats
+
+        params = {"distribution": "exponential",
+                  "distribution_params": {"rate": 2}, "x": x}
+        pdf = probability_stats.run({"operation": "distribution_pdf", **params})
+        cdf = probability_stats.run({"operation": "distribution_cdf", **params})
+        assert pdf["result"] == "0"
+        assert cdf["result"] == "0"
+
+    def test_pdf_on_the_support_is_unchanged(self):
+        from tools.builtin import probability_stats
+
+        out = probability_stats.run({
+            "operation": "distribution_pdf", "distribution": "exponential",
+            "distribution_params": {"rate": 2}, "x": 0})
+        assert float(out["result"]) == pytest.approx(2.0)
 
 
 class TestPoissonPdfDiscreteSupport:

@@ -769,6 +769,7 @@ network_allowed_commands:
 # providers.json (§81, IM6). read_source is offered only in a research run
 # that you gave files (§113, WT3). citations asks OpenAlex what a paper
 # cites or what cites it, whether or not scholar_lookup is on (§112, LG1).
+# forget is offered only when forget_memories is on (ROADMAP_v4 §165, FM4).
 # A tool set to `ask` is not offered at all where nothing can ask, which is
 # why ask_user, pin and todo_write do not. Every registered tool must be
 # here or the harness refuses to start (D24).
@@ -801,6 +802,7 @@ tools:
   pin: allowed
   unpin: allowed
   remember: ask
+  forget: ask
   read_project_doc: allowed
   write_project_doc: ask
   ask_user: allowed
@@ -1134,6 +1136,13 @@ compaction_strength: 3
 # Memories injected into a prompt at once. 0 disables the `remember` tool
 # rather than injecting nothing.
 max_injected_memories: 50
+
+# Whether the model may ask to forget one of its own memories. On, each memory
+# a chat starts with carries a label made from its id, the `forget` tool
+# deletes the one a label names after you say yes, and `remember` can note when
+# a fact will stop applying. Off, the model is shown what it always was.
+# ROADMAP_v4 §165.
+forget_memories: false
 
 # How much of the model's context window a thread may fill before
 # compaction folds it. What the fraction really names is the HEADROOM --

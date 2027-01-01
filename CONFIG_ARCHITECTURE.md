@@ -2527,6 +2527,20 @@ Recency is the ordering because it is the only staleness signal available
 without asking a model, and /forget is how a still-relevant old memory
 gets kept ahead of the cap.
 
+### `forget_memories`
+
+ROADMAP_v4 §165 (FM1-FM5). Whether a conversation is offered `forget`, to
+delete one of its own memories when it stops being true, and `remember`
+takes a `forget_when` note saying when that will be.
+
+- **The harness labels each memory** (FM2), from its id, so no two match.
+  A label the list does not show is refused before anyone is asked.
+- **Approval every time** (FM1), never granted ahead (FM5). A run that is
+  not offered the tool is shown no labels and is not told about it.
+- **A note of at most 200 characters**, shown in the list (FM3).
+
+`false` by default (FM4): it changes what the model is told.
+
 ## Catalog text (ROADMAP_v2 §32, A5)
 
 ### `max_catalog_text_chars`
@@ -2822,6 +2836,11 @@ same gating posture, same reasons.
 §21b. Allowed everywhere; whether it can actually RUN is decided
 by the approval gate below plus §13's headless rule.
 
+#### `tools.forget`, whether it runs  -- ships `true`
+
+ROADMAP_v4 §165. Allowed, like `remember`; offered only when
+`forget_memories` is on.
+
 #### `tools.read_project_doc`, whether it runs  -- ships `true`
 
 §24 (I2). Allowed, unlike `read`, because it is confined to the
@@ -2953,6 +2972,11 @@ Consequence: unreachable on any headless path, which includes every
 research pass. That is deliberate (§21's consequence 1) and is
 reinforced by the tool's GRANT_NEVER policy (M17, carried by R13),
 because a grant would otherwise route around it.
+
+#### `tools.forget`, whether it asks  -- ships `true`
+
+ROADMAP_v4 §165 (FM1): `remember`'s argument, for a deletion that cannot
+be undone. The prompt shows the memory and the reason.
 
 #### `tools.read_project_doc`, whether it asks  -- ships `false`
 

@@ -59,6 +59,7 @@ When a call needs approval, the harness shows you the tool and its arguments and
 | `read_project_doc` | Reads one of the project's docs | yes | no |
 | `write_project_doc` | Writes one of the project's standard docs | yes | **always** |
 | `remember` | Saves a fact for future conversations | yes | **always** |
+| `forget` | Deletes one of its own memories | yes, once `forget_memories` is on | **always** |
 | `spawn_subagent` | Hands a task to another agent | yes | **always** |
 | MCP tools (`mcp__<server>__<tool>`) | Whatever the server provides | yes | **always**, unless the server is set to auto-approve |
 | A plugin's tools (`plugin__<plugin>__<tool>`) | Whatever the plugin provides | yes, once you install it | **always**, unless you set the plugin to `auto`; a call the plugin marks hazardous asks even then |
@@ -136,6 +137,7 @@ On, and never ask. They act only on the current conversation.
 ## Memory
 
 - **`remember`** **always asks.** It saves a fact that outlives the conversation, for this project or for everything, and memories shape conversations you have not started yet. That is why it is never available to an unattended research run. List them with `/memories` (or `--memories`) and delete one with `/forget` (or `--forget <id>`).
+- **`forget`** **always asks**, and is offered only when `forget_memories` is on. It deletes one memory that no longer applies. The prompt shows the memory and the model's reason, and a deleted memory can't be restored.
 
 ## Delegation
 
@@ -162,7 +164,7 @@ venastine --mode research --attended "query"                    # be asked about
 ```
 
 - **Only a tool with no per-call check can be pre-granted.** In practice that means MCP tools and plugins' tools, except a plugin's hazardous ones, so on an install with no MCP server and no plugin the list is empty. The file tools and `shell` decide from each call's arguments, so ticking "shell" would approve commands you never saw; those still ask, or stay hidden.
-- **`spawn_subagent` and `remember` can never be pre-granted.** Approving a spawn signs off the child's whole tool set, and a memory outlives the run.
+- **`spawn_subagent`, `remember` and `forget` can never be pre-granted.** Approving a spawn signs off the child's whole tool set, and saving or deleting a memory outlives the run.
 - **`write_project_doc` can be signed off for one subagent turn, but never pre-granted** to an unattended run.
 - **A grant lasts one run** and is never saved, and a project's settings cannot add one.
 - **Granting a plugin's tool does not give it access.** With nobody to ask, it runs with the workspace and network you allowed it in that project before, which is neither until you do.

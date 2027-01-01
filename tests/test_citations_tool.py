@@ -39,6 +39,11 @@ class TestNamingAWork:
         ("1706.03762", "10.48550/arxiv.1706.03762"),
         ("arXiv:1706.03762v5", "10.48550/arxiv.1706.03762"),
         ("https://arxiv.org/abs/1706.03762", "10.48550/arxiv.1706.03762"),
+        ("hep-th/9901001", "10.48550/arxiv.hep-th/9901001"),
+        ("arXiv:hep-th/9901001", "10.48550/arxiv.hep-th/9901001"),
+        ("arXiv:math.GT/0309136v2", "10.48550/arxiv.math.gt/0309136"),
+        ("https://arxiv.org/abs/hep-th/9901001", "10.48550/arxiv.hep-th/9901001"),
+        ("https://openalex.org/works/W123?x=1", "W123"),
         ("W2919115771", "W2919115771"),
         ("https://openalex.org/W2919115771", "W2919115771"),
         ("attention is all you need", None), ("", None)])

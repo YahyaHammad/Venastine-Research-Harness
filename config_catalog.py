@@ -240,6 +240,7 @@ SETTINGS: dict[str, Setting] = {
         max_injected_memories: How many memories a chat starts with
     """),
     **_rows("Conversations and memory", ADVANCED, """
+        forget_memories: Whether the model may ask to forget a memory that no longer applies
         compaction_trigger_fraction: The share of the model's window a chat may fill before that
         compaction_min_headroom_tokens: The least room kept free in the window
         compaction_max_headroom_fraction: The most room kept free, as a share of the window

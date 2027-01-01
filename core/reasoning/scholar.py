@@ -723,7 +723,10 @@ def openalex_id(value) -> str | None:
     None for anything else."""
     if not isinstance(value, str):
         return None
-    match = _OPENALEX_ID_RE.search(value.strip())
+    value = value.strip()
+    if value.lower().startswith(("http://", "https://")):
+        value = re.split(r"[?#]", value, maxsplit=1)[0].rstrip("/")
+    match = _OPENALEX_ID_RE.search(value)
     return match.group(1).upper() if match else None
 
 

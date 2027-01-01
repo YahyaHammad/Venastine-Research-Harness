@@ -52,7 +52,7 @@ is recorded as an owner decision in `DEVLOG.md`.
 - **§162. The general agent can run with goal-based instructions, picked in config** - **(DRAFT, short entry: #344)**
 - **§163. Three comparisons are planned before anything changes, and each minor release is audited first** - **(DRAFT, short entry: #345)**
 - **§164. A research pass can report a problem with what it was given, and the report links them** - **(DRAFT, short entry: #346)**
-- **§165. A conversation can forget one of its own memories, and a memory can say when it stops applying** - **(DRAFT, short entry: #347)**
+- **§165. A conversation can forget one of its own memories, and a memory can say when it stops applying** - **(BUILT)** (off by default; the model could add a memory with `remember` and never remove one, and the list it is shown gave no way to name a single memory, so a stale fact stayed until the user ran `/forget`; FM1-FM5)
 - **§166. Plugins: skills, agents and settings from a reviewed marketplace** - **(NOT BUILT beyond slice 5: the format, the store, `/plugin` and its trust modal BUILT in batch 249, tools in a container per plugin, with locked dependencies, BUILT in batch 250, MCP servers written in Python BUILT in batch 251, and the marketplace's CI and the scanner BUILT in batch 252, and Git URLs BUILT in batch 253, and two reviews' findings fixed in batch 255, and the security round's scanner findings in batch 272 and its format, folder and modal findings in batch 273, and its MCP findings in batch 274, and its CI findings in batch 275, and the five post-rebase security fixes BUILT on branch `codex/plugin-integration`, and what a plugin contacts declared before the first plugin exists (2026-12-25), and a limit on a tool's result (2026-12-27), and each plugin held to the hosts it declares (2026-12-28); a first plugin to come)** (the owner asked for plugins that add tools, skills, agents, MCP servers and settings without touching a core file, pulled from this repository's nested `plugins/` folder behind a trust modal, tested only when they change, and kept out of any pull request that touches anything else. A `.plugin` folder is a plugin; its manifest is read by the strictest parser in the tree; everything it adds is prefixed with its name; installs come from one resolved commit with every file checked against git's hash, live outside the install, and stop loading if a file changes; a plugin names each host it contacts, why, and what a call can do there, and reaches nothing else; PN1-PN66)
 - **§167. The benchmark runner** - **(DRAFT, short entry: #333)**
 - **§168. A claim is tested by looking for what would show it false** - **(DRAFT, short entry: #348)**
@@ -196,11 +196,50 @@ first line of the report.
 
 ## §165. A conversation can forget one of its own memories, and a memory can say when it stops applying
 
-**SHORT ENTRY. The full section is on `claude/forget-memory` (#347).** Decisions FM1-FM5. Built, off
-as shipped (`forget_memories`).
+**Asked for by the owner, built on branch `claude/forget-memory`** (2026-12-15, #347), **and brought up
+to 0.4.13 on its own, without the drafts it was stacked on** (the owner's choice, 2027-01-01). The model can
+save a memory with `remember` (ROADMAP_v2 §21b), always with the user's approval, and only the user
+can remove one, with `/forget` or `--forget <id>`. The `## Remembered` list a conversation is shown
+names no memory by anything it could quote back, and nothing records when a fact stops being true,
+so a memory about a deadline or a branch stays until someone notices it.
 
-The model can ask to forget one memory, named by a label the harness gives it, and a person approves
-each one. A memory can also carry a note on when it stops applying.
+### Decisions (FM1-FM5)
+
+| # | Decision |
+|---|---|
+| **FM1** | **`forget` deletes one memory, after the user approves it each time** (the owner's choice, A). The prompt shows the memory, where it applies (every conversation, or one project) and the model's reason. Approval is `remember`'s D26 argument: a deletion outlives the thread and cannot be undone |
+| **FM2** | **The harness labels each listed memory, never the model** (the owner's condition). A label is `m` and the shortest hex prefix of the memory's id, at least four digits, that keeps every label in the list distinct, so two memories can never share one. `forget` takes a label and matches it only against the memories the list shows. A label that matches none, or that matches more than one because the list changed, is refused before the user is asked |
+| **FM3** | **`remember` takes an optional `forget_when` note** (the owner's choice, B), stored in a new nullable `UserMemory.forget_when` column and shown after the memory in the list, in `/memories` and in `--memories`. The schema says to use it only for a fact that will stop applying, not a preference. At most 200 characters, whitespace collapsed. `ToolSpec.current_schema` lets a tool's schema follow a setting, so with the key off `remember` offers the schema it always had |
+| **FM4** | **Off by default, through one key, `forget_memories: false`**. Off is the rule for a change to what the model sees. With it off the list has no labels, `forget` is hidden, `remember` has no note field and stores none. `forget` ships as `ask` in `tools`, as `remember` does |
+| **FM5** | **Chat only, never granted ahead** (`GRANT_NEVER`), like `remember`. A research pass cannot ask the user, so it cannot reach it; nothing deletes a memory without the person watching. **A run that is not offered `forget` is not told about it** (2027-01-01): a subagent or a piped chat was shown the labels and the sentence that says to call it |
+
+### Built (branch `claude/forget-memory`)
+
+- **`tools/builtin/forget.py`** (new): the tool, its refusal before asking, its approval prompt and
+  its `available_check` (FM1, FM2, FM4, FM5).
+- **`memories/manager.py`**: `labels()`, `find()`, and labels and notes in `prompt_fragment()` (FM2,
+  FM3).
+- **`agents/manager.py`, `core/loop.py`**: what the run is offered, passed on to the list (FM5).
+- **`tools/builtin/remember.py`, `storage.py`**: the `forget_when` note and column (FM3).
+- **`tools/base.py`, `tools/registry.py`**: `ToolSpec.current_schema` and `schema_now()` (FM3).
+- **`memories/tui_commands.py`, `cli_commands.py`**: the note in both memory lists.
+- **`config.yaml`, `config_schema.py`, `config_catalog.py`, `CONFIG_ARCHITECTURE.md`**:
+  `forget_memories` (FM4), found under Conversations and memory in `/config`, and `tools.forget`.
+- **`docs/changes/forget-memory.jsonl`**: the change ledger's prediction (ROADMAP_v3 §115).
+- **Tests**: `tests/test_forget_memory.py` (38).
+
+### Gap register (§165)
+
+- **Not compared on real models.** Whether models forget the right memories, and write useful
+  notes, needs conversations with the key on.
+- **A deletion is final.** Keeping a forgotten memory for a while so it can be restored (the
+  owner's option B for FM1) is deferred, not dropped.
+- **The note is not enforced.** A note that names a date does not delete the memory on that date;
+  the model reads the note and asks. Enforcing dates (option C for FM3) is deferred.
+- **An attended research run is offered `forget` too, as it is `remember`.** Its passes are shown no memories, so they
+  have no label to name, and a label that matches nothing is refused before anyone is asked.
+- **A label lasts as long as the list.** A memory added or removed can lengthen the labels; `find()`
+  refuses a label that no longer names one memory, and the model reads the list again.
 
 ---
 

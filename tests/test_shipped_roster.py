@@ -513,7 +513,7 @@ class TestTheProjectContextTheyOptedInTo:
         import agents.manager as agents_manager
 
         monkeypatch.setattr(agents_manager.memory_manager, "prompt_fragment",
-                            lambda agent: "")
+                            lambda *args: "")
 
     def _project(self, root):
         from core import workspace_trust

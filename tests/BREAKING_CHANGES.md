@@ -15,6 +15,22 @@ other name.
 
 ---
 
+## The forget tool, and eight fixes from contributors (`docs/devlog/YahyaHammad/consolidate-347-561-568.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`storage.save_memory()` takes `forget_when`, and `list_memories()` rows carry it** | `test_off_remember_stores_no_note_even_if_one_is_sent`, `test_on_the_note_is_stored_beside_the_fact` | FM3. A fake or spy standing in for `save_memory` takes the keyword (`FakeStorage` in `conftest.py` does). A test comparing a memory dict exactly expects the `forget_when` key, `None` when no note was given |
+| **`registry.schemas()` reads a tool's `current_schema()` where it declares one** | `test_off_remember_is_offered_exactly_what_it_was`, `test_on_remember_offers_it` | FM3. Read `schema_now(spec)` for what is offered; `spec.schema` for `remember` is the schema without the note |
+| **A prompt that lists memories names `forget` where the run is not offered it** | `test_an_agent_without_the_tool`, `test_a_chat_with_nobody_to_ask`, `test_an_agents_prompt_passes_on_what_its_run_is_offered` | FM5. Pass the run's `context`, `callable_only` and `granted` to `prompt_fragment()`. Do not read `config.FORGET_MEMORIES` there alone |
+| **`tools` holds 34 tools and there are 214 settable scalars** | `test_the_tools_are_expanded_AND_listed`, `test_the_authority_rows_are_the_authority_keys`, `test_a_table_is_found_and_explained`, `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks`, `test_each_tool_is_one_row`, `test_it_becomes_the_file_this_release_ships` | FM4 added `forget_memories` and `tools.forget`. A later tool moves these figures and ARCHITECTURE.md's, and joins `NEW_TOOLS` in `test_settings_moves.py` |
+| **The redirect loop counts requests, not redirects** | `test_a_redirect_chain_is_bounded`, `test_a_chain_of_exactly_the_limit_reaches_the_page`, `test_a_redirect_without_a_location_is_not_called_a_long_chain` | `MAX_REDIRECTS + 1` requests; the policy check stays inside the loop, before each one (#552) |
+| **A math tool answers outside the question's domain** | `test_geometry_polygon_area_does_not_depend_on_point_order`, `test_geometry_triangle_area_does_not_depend_on_point_order`, `test_discrete_math_refuses_a_negative_count_argument`, `test_pdf_is_zero_below_the_support` | SymPy's area is signed, its `ff` and `binomial` are generalised, and its density formula ignores the support. Take `abs()`, refuse a negative `n` or `r`, return 0 (#519, #521, #520) |
+| **A size just under a unit boundary shows 1000 of the smaller unit** | `test_format_bytes`, `test_format_bytes_short` | Choose the unit from the rounded value (#547) |
+| **An arXiv id from before April 2007 is not recognised** | `test_what_it_reads`, `test_an_old_style_arxiv_id_in_text_is_a_seed` | Keep `archive(.SC)?/NNNNNNN` in the patterns of both `citations.py` and `lineage.py` (#545) |
+| **A study file that is not UTF-8 ends in a traceback** | `test_study_load_rejects_non_utf8_with_study_error`, `test_read_grades_rejects_non_utf8_with_study_error` | `UnicodeDecodeError` is a `ValueError`, so an `OSError` handler does not catch it. Raise `StudyError` with the path (#534) |
+| **`todo_write` stores an item of only spaces** | `test_a_missing_content_is_an_error` | Judge the stripped text (#557) |
+| **17800 tests** | `test_the_documented_count_is_the_real_one` | +73 over 0.4.13: `test_forget_memory.py` (+38, new), `test_math_tools.py` (+13), `test_net_common.py` (+11), `test_citations_tool.py` (+5), `test_fetch_url.py` (+2), `test_study_encoding.py` (+2, new), `test_lineage.py` (+1) and `test_todo.py` (+1) |
+
 ## Multi-select full-option detail and consolidation with stopped-reply handling (#510, #558, #559) (`docs/devlog/YahyaHammad/consolidate-510-558-559.md`)
 
 | Change | Test | Fix |

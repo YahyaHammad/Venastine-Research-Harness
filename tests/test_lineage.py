@@ -171,6 +171,11 @@ class TestTheSeeds:
             ("10.1111/q", lineage.FROM_QUESTION)]
         assert found[0]["url"] == "https://doi.org/10.1111/a"
 
+    def test_an_old_style_arxiv_id_in_text_is_a_seed(self):
+        found = lineage.seed_candidates(
+            self._corpus(), "", ["See arXiv:hep-th/9901001v2 for the proof."])
+        assert "10.48550/arxiv.hep-th/9901001" in [c["doi"] for c in found]
+
     def test_an_abstract_nobody_cited_is_not_a_seed(self):
         dois = [c["doi"] for c in lineage.seed_candidates(self._corpus())]
         assert dois == ["10.1111/a"]

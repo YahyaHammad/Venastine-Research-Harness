@@ -249,7 +249,34 @@ def test_a_redirect_chain_is_bounded(http):
 
     assert "error" in result
     assert "redirect" in result["error"].lower()
-    assert len(http.requests) == fetch_url.MAX_REDIRECTS
+    assert len(http.requests) == fetch_url.MAX_REDIRECTS + 1
+
+
+def test_a_chain_of_exactly_the_limit_reaches_the_page(http):
+    """`MAX_REDIRECTS` redirects are allowed: the request after the last one
+    is the page itself (#552)."""
+    for _ in range(fetch_url.MAX_REDIRECTS):
+        http.redirect(to="https://chain.example/next")
+    http.respond(text="the page")
+    result = fetch_url.run({"url": "https://chain.example/start"})
+
+    assert result.get("content") == "the page"
+    assert len(http.requests) == fetch_url.MAX_REDIRECTS + 1
+
+
+def test_a_redirect_without_a_location_is_not_called_a_long_chain(http,
+                                                                  monkeypatch):
+    """Its own message, after one request (#552). The stand-in's 3xx without
+    a Location is not a redirect at all, so `next_request` is forced to None
+    to reach the branch a redirect httpx cannot follow takes."""
+    import httpx
+    http.redirect(to="https://nolocation.example/elsewhere")
+    monkeypatch.setattr(httpx.Response, "next_request", None, raising=False)
+    result = fetch_url.run({"url": "https://nolocation.example/"})
+
+    assert "Location" in result["error"]
+    assert "Too many" not in result["error"]
+    assert len(http.requests) == 1
 
 
 def test_a_direct_private_address_is_refused_and_never_requested(http):
