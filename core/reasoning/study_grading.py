@@ -270,6 +270,10 @@ def read_grades(st: study.Study, path) -> str:
     try:
         with open(path, encoding="utf-8-sig", newline="") as handle:
             rows = list(csv.reader(handle))
+    except UnicodeDecodeError:
+        raise study.StudyError(
+            f"The grades file {path} is not valid UTF-8. Save it as UTF-8 "
+            "(CSV UTF-8 in Excel).") from None
     except OSError as e:
         raise study.StudyError(f"Cannot read {path}: {e.strerror or e}.") from None
     if not rows:
