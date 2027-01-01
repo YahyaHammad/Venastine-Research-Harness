@@ -98,7 +98,7 @@ class TestTheCatalogueCoversTheFile:
         from security.permissions import APPROVAL_BY_SHELL_MODE
 
         tools = list(config_schema.ToolsModel.model_fields)
-        assert len(tools) == 33
+        assert len(tools) == 34
         for tool in tools:
             choices = rows[f"tools.{tool}"].choices
             assert ("ask" in choices) is (tool not in APPROVAL_BY_SHELL_MODE)
@@ -126,7 +126,7 @@ class TestTheCatalogueCoversTheFile:
         marked = {row.name for row in config_edit.catalogue() if row.authority}
         expected = set(config_schema.HARNESS_AUTHORITY_KEYS)
         leaves = {name for name in marked if "." in name}
-        assert len(leaves) == 33, "one word for each tool"
+        assert len(leaves) == 34, "one word for each tool"
         assert marked - leaves == expected
 
     def test_every_settings_override_names_something_real(self):
@@ -344,7 +344,8 @@ class TestTheRoundTripIsLossless:
         # had 62 switches, three words for five switches, the retired SSH
         # keys gone, 16 of the 19 keys that only settings.json had, and the
         # ten entries of three fixed tables.
-        assert touched == 212, f"{touched} settable scalars, expected 212"
+        # 214 with ROADMAP_v4 §165's `forget_memories` and `tools.forget`.
+        assert touched == 214, f"{touched} settable scalars, expected 214"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
@@ -460,7 +461,7 @@ class TestTheTablesCanBeAskedAbout:
     def test_a_table_is_found_and_explained(self):
         row = config_edit.find("tools")
         assert row is not None
-        assert "33 entries" in row.summary
+        assert "34 entries" in row.summary
         lines = " ".join(config_edit.explain("tools"))
         assert "not a key" not in lines
         assert "AUTHORITY" in lines

@@ -327,6 +327,7 @@ class ToolsModel(_Model):
     pin: AccessWord
     unpin: AccessWord
     remember: AccessWord
+    forget: AccessWord
     read_project_doc: AccessWord
     write_project_doc: AccessWord
     ask_user: AccessWord
@@ -702,6 +703,8 @@ class HarnessConfig(_Model):
     compaction_trigger_tokens: Literal["auto"] | PositiveInt
     compaction_strength: PositiveInt
     max_injected_memories: NonNegativeInt
+    # ROADMAP_v4 §165 (FM4). Off until what it does to a chat is measured.
+    forget_memories: StrictBool
     compaction_trigger_fraction: Unit
     compaction_min_headroom_tokens: PositiveInt
     compaction_max_headroom_fraction: Unit
@@ -1666,6 +1669,7 @@ _SHIPPED_DISABLED_TOOLS = frozenset({
 _SHIPPED_APPROVED_TOOLS = frozenset({
     "spawn_subagent",
     "remember",
+    "forget",
     "write_project_doc",
 })
 SHIPPED_TOOL_PERMISSIONS = MappingProxyType({

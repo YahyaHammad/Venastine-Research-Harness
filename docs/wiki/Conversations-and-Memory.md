@@ -61,6 +61,8 @@ Nothing read or argued in one conversation reaches another unless you choose it.
 
 A memory is deleted by its id, never by matching text, so one command can never remove a memory you did not name. The model is shown the 50 most recent memories and told when there are more. An agent with `use_memory: false` in its file is shown none.
 
+**`forget`** lets the model ask to delete one of its own memories when it stops being true. It is off until you set `forget_memories: true` in `config.yaml` or `/config`. Each memory the model is shown then starts with a short label, and the prompt you answer shows the memory itself and the model's reason. With it on, `remember` can also note when a fact will stop applying, such as "once PR #12 is merged", and `/memories` shows the note. Nothing is deleted by itself when that time comes.
+
 The [privacy page](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/docs/PRIVACY.md) lists everything the harness stores and how to delete each part.
 
 *Checked against release {release} (commit `{commit}`). The README's [Long conversations condense themselves](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/README.md#long-conversations-condense-themselves) and [Durable memory](https://github.com/YahyaHammad/Venastine-Research-Harness/blob/main/README.md#durable-memory) sections are the reference.*

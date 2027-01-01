@@ -60,6 +60,7 @@ from tools.builtin import (
     discrete_math,
     fetch_url,
     file_ops,
+    forget,
     geometry,
     get_time,
     linear_algebra,
@@ -133,6 +134,12 @@ _INJECTABLE_PARAMS = (
     # scope. Never populated from model arguments or an automatic decision.
     "approved_prompt",
 )
+
+
+def schema_now(spec: ToolSpec) -> dict:
+    """The schema `spec` offers now: its `current_schema()` where it
+    declares one, otherwise `schema` (ROADMAP_v4 §165, FM3)."""
+    return spec.current_schema() if spec.current_schema else spec.schema
 
 
 class ToolCallDenied(Exception):
@@ -345,7 +352,7 @@ class ToolRegistry:
         of this filter is not a promise about any particular call.
         """
         return [(shell.advertised_schema(spec.schema)
-                 if spec.approval_check is shell._shell_approval_check else spec.schema)
+                 if spec.approval_check is shell._shell_approval_check else schema_now(spec))
                 for name, spec in self._tools.items()
                 if self.is_advertised(name, context, callable_only,
                                       granted, images, supplied=supplied)]
@@ -1178,6 +1185,8 @@ registry.register(ToolSpec("todo_write", todo.TOOL_SCHEMA, todo.run, grant_polic
 registry.register(ToolSpec(
     "remember", remember.TOOL_SCHEMA, remember.run,
     available_check=remember.available,
+    # ROADMAP_v4 §165 (FM3): `forget_when` only while `forget_memories` is on.
+    current_schema=remember.schema,
     # D26 gates this in config.ToolApprovals; the notice is what makes
     # the gate worth having, since "remember wants to run" tells the
     # user nothing they can act on.
@@ -1195,6 +1204,19 @@ registry.register(ToolSpec(
     # child its set for the rest of the turn. A durable cross-session
     # write is exactly the authority that outlives the turn somebody was
     # watching.
+    grant_policy=GRANT_NEVER,
+    budget=BUDGET_IO))
+registry.register(ToolSpec(
+    "forget", forget.TOOL_SCHEMA, forget.run,
+    # ROADMAP_v4 §165. FM4: offered only when `forget_memories` is on. FM2:
+    # a label naming no single listed memory is refused before anyone is
+    # asked. FM1: gated in config.ToolApprovals, and the notice shows the
+    # memory's own text and the model's reason, not only its label.
+    available_check=forget.available,
+    refusal_check=forget.refusal_check,
+    approval_notice=forget.approval_notice,
+    # FM5, `remember`'s M17 argument: a delete outlives the turn as a write
+    # does, so no launch-time grant and no subagent sign-off may make one.
     grant_policy=GRANT_NEVER,
     budget=BUDGET_IO))
 registry.register(ToolSpec(

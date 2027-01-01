@@ -80,6 +80,57 @@ TOOL_SCHEMA = {
 
 _SCOPES = ("project", "global")
 
+#: ROADMAP_v4 §165 (FM3). The longest forget_when kept. A condition is a
+#: clause ("once PR #12 merges"), and the note rides on every turn beside
+#: its fact, so a paragraph here would cost every later conversation.
+FORGET_WHEN_MAX_CHARS = 200
+
+_FORGET_WHEN = {
+    "type": "string",
+    "description": "When this fact stops being true or useful, as a "
+                   "condition someone can check later: 'once PR #12 is "
+                   "merged', 'after the March release'. Leave it out for "
+                   "facts meant to last, such as the user's preferences "
+                   "and the project's conventions.",
+}
+
+
+def schema() -> dict:
+    """TOOL_SCHEMA as offered now (ToolSpec.current_schema, §165 FM3).
+
+    With `forget_memories` off this IS TOOL_SCHEMA, so the model is offered
+    what it was before. On, `forget_when` is added, and the description
+    says to use it, because a memory that says when it expires is one the
+    model can later forget on its own evidence rather than a guess.
+    """
+    if not config.FORGET_MEMORIES:
+        return TOOL_SCHEMA
+    properties = dict(TOOL_SCHEMA["input_schema"]["properties"])
+    properties["forget_when"] = _FORGET_WHEN
+    return {
+        **TOOL_SCHEMA,
+        "description": TOOL_SCHEMA["description"] + (
+            " If the fact will stop applying, say when in forget_when, so a "
+            "later conversation knows when to forget it."),
+        "input_schema": {**TOOL_SCHEMA["input_schema"],
+                         "properties": properties},
+    }
+
+
+def _forget_when(params: dict):
+    """The forget_when note to store, or None (§165 FM3).
+
+    None while `forget_memories` is off, whatever was sent: the parameter
+    is not offered then, and a note the list will not show would be a
+    stored claim nobody reads. One line, cut at FORGET_WHEN_MAX_CHARS.
+    """
+    if not config.FORGET_MEMORIES or not isinstance(params, dict):
+        return None
+    text = " ".join(str(params.get("forget_when") or "").split())
+    if len(text) > FORGET_WHEN_MAX_CHARS:
+        text = text[:FORGET_WHEN_MAX_CHARS - 1].rstrip() + "…"
+    return text or None
+
 
 def _scope(params: dict):
     """The scope asked for, with an explicit null read as ABSENT (batch 190).
@@ -111,7 +162,11 @@ def approval_notice(params: dict, context) -> str:
     where = ("every future conversation, in any project"
              if scope == "global"
              else f"future conversations in {manager.scope_path() or 'this project'}")
-    return f"Will remember, for {where}:\n  {params.get('content', '')!r}"
+    notice = f"Will remember, for {where}:\n  {params.get('content', '')!r}"
+    forget_when = _forget_when(params)
+    if forget_when:
+        notice += f"\n  forget when: {forget_when!r}"
+    return notice
 
 
 def run(params: dict, memory=None) -> dict:
@@ -156,6 +211,7 @@ def run(params: dict, memory=None) -> dict:
         scope=scope,
         category=params.get("category"),
         project_path=project_path,
+        forget_when=_forget_when(params),
     )
     where = "everywhere" if scope == "global" else "this project"
     return {"result": f"Remembered ({where}): {content}"}

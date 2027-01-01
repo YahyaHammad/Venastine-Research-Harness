@@ -202,7 +202,8 @@ def with_todos(system_prompt: str, memory: ConversationMemory) -> str:
     return f"{system_prompt}\n\n" + "\n".join(lines)
 
 
-def with_memories(system_prompt: str) -> str:
+def with_memories(system_prompt: str, callable_only: bool = False,
+                  granted=None) -> str:
     """Append §21b's durable-memory tier to a prompt. No-op when this run
     is opted out or nothing is in scope.
 
@@ -214,10 +215,14 @@ def with_memories(system_prompt: str) -> str:
     MUST NOT move inside prompts.system_prompts.with_catalogs() -- that
     feeds pass_prompt(), so memories would land in all ten research passes.
     §19's K6, second instance.
+
+    `callable_only` and `granted` are advertisement_facts()' answer, so the
+    list names `forget` only where the run is offered it (ROADMAP_v4 §165).
     """
     from memories.manager import manager as memory_manager
 
-    fragment = memory_manager.prompt_fragment()
+    fragment = memory_manager.prompt_fragment(
+        callable_only=callable_only, granted=granted)
     if not fragment:
         return system_prompt
     return f"{system_prompt}\n\n{fragment}"
@@ -325,7 +330,8 @@ SESSION_TIERS = ("goal", "memories", "refs", "todos", "file_mentions",
 
 def session_tiers(system_prompt: str, memory: ConversationMemory, *,
                   agent_built: bool, mentions: bool = True,
-                  mention_text: str | None = None, active_skills=()) -> str:
+                  mention_text: str | None = None, active_skills=(),
+                  callable_only: bool = False, granted=None) -> str:
     """Every session tier, in SESSION_TIERS' order: the ONE assembly a
     conversation prompt takes, in either shell (#9, J11, A80).
 
@@ -356,7 +362,7 @@ def session_tiers(system_prompt: str, memory: ConversationMemory, *,
 
     prompt = with_goal(system_prompt, memory)
     if not agent_built:
-        prompt = with_memories(prompt)
+        prompt = with_memories(prompt, callable_only, granted)
     prompt = with_refs(prompt, memory)
     prompt = with_todos(prompt, memory)
     if mentions:
@@ -3195,7 +3201,8 @@ class RunAgentLoop:
         return session_tiers(base, memory,
                              agent_built=system_prompt is not None,
                              mentions=memory.kind == THREAD_KIND_CHAT,
-                             active_skills=active_skills)
+                             active_skills=active_skills,
+                             callable_only=_callable_only, granted=_granted)
 
     @staticmethod
     def wake_conversation(

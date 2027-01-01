@@ -233,16 +233,17 @@ class AgentManager:
             base_prompt, active_skills, context,
             callable_only=callable_only, granted=granted)
         prompt = f"{prompt}\n\n## Agent: {agent.name}\n\n{agent.body}"
-        context = config_loader.context_for_agent(agent)
-        if context:
-            prompt = f"{prompt}\n\n## Project context\n\n{context}"
+        project = config_loader.context_for_agent(agent)
+        if project:
+            prompt = f"{prompt}\n\n## Project context\n\n{project}"
         # ROADMAP_v2 §21b: durable memories, the third context tier beside
         # the project's AGENTS.md and gated the same way (use_memory).
         # Appended HERE and not inside with_catalogs, which feeds
         # pass_prompt() -- injecting there would put every memory into all
         # ten research passes, which is §19's K6 trap in its second
         # instance.
-        memories = memory_manager.prompt_fragment(agent)
+        memories = memory_manager.prompt_fragment(
+            agent, context, callable_only, granted)
         if memories:
             prompt = f"{prompt}\n\n{memories}"
         return prompt
