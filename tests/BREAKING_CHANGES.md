@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## Prefer Markdown headings over opening metadata in the project manifest (#555, #570) (`docs/devlog/YahyaHammad/manifest-heading-570.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_first_heading` returns the first non-empty Markdown line immediately, or mistakes metadata, leading comments, fenced examples, 4-space indented code, or empty ATX headings for the title** | `test_first_heading_skips_document_metadata_and_examples` | In Markdown (`.md`/`.markdown`), search the 4 KB prefix for the first nonempty ATX heading after closed YAML front matter, leading HTML comments (`^ {0,3}<!--`, including `<!-->`), and fenced code blocks before falling back to the first visible non-heading line; keep first-line behavior for non-Markdown files (#555) |
+| **17815 tests** | `test_the_documented_count_is_the_real_one` | +15 over 0.4.14: `test_project_init.py` (+10 from #570, +5 from review follow-up) |
+
 ## The forget tool, and eight fixes from contributors (`docs/devlog/YahyaHammad/consolidate-347-561-568.md`)
 
 | Change | Test | Fix |
@@ -4133,8 +4140,7 @@ replaced by `_MANIFEST_TABLE`; `propose_kind`'s reason string now names the file
 | Remove `sorted()` from `_root_documents` or `_tree` | `test_the_manifest_is_stable_across_runs`, `test_the_layout_is_sorted_too` | Both hold the filesystem still with `_hand_back_reversed`, because NTFS returns sorted names anyway and the tests could not otherwise see the sort — which is how the versions they replace came to be green |
 | Drop `_PRUNED`, or drop the dotfile filter | `test_the_walk_prunes_the_directories_that_would_flood_it`, `test_the_walk_prunes_dotted_directories_too` | Two mutations, two tests. `node_modules` "turns a listing into a denial of service on the context window"; `.venastine` holds mcp.json and settings.json, neither covered by `_is_secret` |
 | Prune everything | `test_a_directory_that_should_be_walked_still_is` | The control |
-| Change `f.read(4096)` to `f.read()` | `test_a_heading_is_read_from_the_head_of_the_file` | Keep discovery bounded even when a heading appears after the prefix |
-| Return the first non-empty Markdown line immediately | `test_first_heading_skips_document_metadata_and_examples` | Front matter or a comment hides the heading. Search the bounded prefix before using the first visible line. |
+| Change `f.read(4096)` to `f.read()` | `test_a_heading_is_read_from_the_head_of_the_file` | ~1 MB of reads per manifest build in this repo. The padding is BLANK LINES: `_first_heading` returns on the first non-empty line, so `x`-padding cannot reach the cap at all |
 
 ### The two survivors, and why they are in this record
 

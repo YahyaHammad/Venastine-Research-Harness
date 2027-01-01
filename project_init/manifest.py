@@ -237,25 +237,32 @@ def _first_heading(path: str) -> str:
             fence = marker[1]
             continue
 
-        # Skip leading comments, not literal markers in prose or code spans.
-        while comment or line.lstrip().startswith("<!--"):
-            end = line.find("-->", 0 if comment else line.index("<!--") + 4)
+        # Skip leading comments, not literal markers in prose, code spans, or
+        # 4-space indented code blocks.
+        stripped_comment = False
+        while (comment
+               or (line.lstrip().startswith("<!--")
+                   if stripped_comment
+                   else re.match(r"^ {0,3}<!--", line))):
+            end = line.find("-->", 0 if comment else line.index("<!--") + 2)
             if end < 0:
                 comment = True
                 line = ""
                 break
             comment = False
+            stripped_comment = True
             line = line[end + 3:]
         stripped = line.strip()
         if not stripped:
             continue
-        if not fallback:
-            fallback = stripped[:100]
         heading = re.match(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)$", line)
         if heading:
             title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", heading[1] or "").strip()
             if title:
                 return title
+            continue
+        if not fallback:
+            fallback = stripped[:100]
     return fallback
 
 

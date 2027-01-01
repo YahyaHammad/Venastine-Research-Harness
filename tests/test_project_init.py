@@ -1359,6 +1359,11 @@ class TestDiscovery:
         ("guide.md", "---\ntitle: Other title\n---\n<!-- hidden -->\n\n"
          + "x" * 110 + "\nSecond line.\n", "x" * 100),
         ("guide.markdown", "\n  " + "x" * 110 + "  \nSecond line.\n", "x" * 100),
+        ("guide.md", "#\nFirst real line.\n", "First real line."),
+        ("guide.md", "## ###\nFirst real line.\n", "First real line."),
+        ("guide.md", "    <!-- indented code\n# Guide\n", "Guide"),
+        ("guide.md", "<!-->\n# Guide\n", "Guide"),
+        ("notes.txt", "---\ntitle: Other title\n---\n# Guide\n", "---"),
     ])
     def test_first_heading_skips_document_metadata_and_examples(
             self, tmp_path, filename, text, expected):
