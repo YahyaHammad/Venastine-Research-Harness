@@ -480,6 +480,15 @@ class TestWhatItAnswers:
         assert "arm pipeline was not graded" in text and "was cut off at" in text
         assert len(judge.calls) == 4 and "roofs/pipeline" not in _judged(st)
 
+    def test_one_its_provider_stopped_is_said_to_be(self, tmp_path, runs, judge):
+        """ROADMAP_v4 §179 (SF6): not asked again either, and the other cells go on."""
+        judge.replies.append((_reply()[:40], "refused"))
+        st = _study(tmp_path, runs)
+        text = "\n".join(_lines(_grade(st)))
+        assert "arm pipeline was not graded" in text
+        assert "provider stopped the reply for its content" in text
+        assert len(judge.calls) == 4 and "roofs/pipeline" not in _judged(st)
+
     def test_one_cut_off_after_its_grades_is_used_and_said(self, tmp_path, runs, judge):
         judge.replies.append((_reply(), OUTPUT_CEILING))
         st = _study(tmp_path, runs)

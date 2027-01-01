@@ -54,6 +54,7 @@ from core import (
 )
 from core.cancel import is_cancelled
 from core.client import (
+    CONTENT_STOP,
     OUTPUT_CEILING,
     ModelResponse,
     accepts_images,
@@ -716,16 +717,36 @@ def _already_said(notices, kind: str) -> bool:
 #: is what a person raises, and the fifth value core/events.py lists.
 MAX_TOKENS_STOP = "max_tokens"
 
+#: ROADMAP_v4 §179 (SF1). The stop reason of a reply the provider stopped for
+#: its content after some of it had arrived: the sixth value.
+REFUSED_STOP = CONTENT_STOP
 
-def stop_note(stop_reason, ceiling=None) -> str:
+
+def refusal_note(refusal) -> str:
+    """What a provider said about a reply it stopped, for the end of a
+    sentence that says it did (ROADMAP_v4 §179, SF2): its category or its own
+    word in brackets, then its sentence. One copy, for both shells, replay,
+    a research trace and a subagent's report."""
+    refusal = refusal or {}
+    word = refusal.get("category") or refusal.get("reason")
+    said = refusal.get("said")
+    return ((f" ({word})" if word else "")
+            + (f". It said: {said}" if said else ""))
+
+
+def stop_note(stop_reason, ceiling=None, refusal=None) -> str:
     """What both shells' `[stopped early: ...]` line adds to a stop reason
     (ROADMAP_v3 §104, OC7). For `max_tokens`, the ceiling the reply reached
     and the key that sets it: the bare reason reads like the turn's spend
     cap, which is `token_budget_exceeded`, and the remedy is a different
     setting. Nothing for any other reason. *ceiling* is the response's
-    (§127, OC8): the figure the call was sent."""
+    (§127, OC8): the figure the call was sent. *refusal* is the response's
+    too (ROADMAP_v4 §179, SF2), for a reply the provider stopped."""
     if stop_reason == MAX_TOKENS_STOP:
         return f" — the reply reached {output_ceiling(ceiling)}"
+    if stop_reason == REFUSED_STOP:
+        return (" — the provider stopped this reply for its content"
+                + refusal_note(refusal))
     return ""
 
 # ROADMAP_v3 §95. A REASONING-ONLY reply: the step returned readable
@@ -1877,6 +1898,35 @@ def _finish_cancelled(memory, response, *, partial_text, unrun, reason,
     yield LoopEvent(final_response=response, stop_reason="cancelled")
 
 
+#: What the model is told about a tool call of a reply its provider stopped
+#: (ROADMAP_v4 §179, SF3).
+REFUSED_CALL = ("Not run: the provider stopped this reply for its content "
+                "before it was finished, so none of its tool calls was made.")
+
+
+def _finish_refused(memory, response):
+    """End the turn on a reply the provider stopped for its content part way
+    (ROADMAP_v4 §179, SF1 and SF3).
+
+    NO TOOL CALL IN IT RUNS. A provider can stop a reply after a call was
+    already whole, and the stop then stands where "the model is waiting for
+    its tools" would have: the calls are part of a reply that was withdrawn,
+    and the last of them may have been cut anywhere. Each is answered with
+    an error, `_finish_cancelled`'s rule, because a call with no result
+    leaves a thread the provider refuses to continue (#42).
+
+    The text is kept, as §126's NR3 decided: D20 wrote the row before this
+    ran, and the row says it was stopped (SF4).
+    """
+    for call in response.tool_calls:
+        memory.add_tool_result(call.id, {"error": REFUSED_CALL})
+    for call in response.tool_calls:
+        yield LoopEvent(tool_result={"id": call.id,
+                                     "result": {"error": REFUSED_CALL}})
+    response.stop_reason = REFUSED_STOP
+    yield LoopEvent(final_response=response, stop_reason=response.stop_reason)
+
+
 #: What a resumed pass tells the model about a call its run never answered
 #: (ROADMAP_v3 §98, RS4). Worded for the model, which is who reads it.
 UNANSWERED_ON_RESUME = (
@@ -2420,6 +2470,13 @@ class RunAgentLoop:
             else:
                 memory.record_input_tokens(
                     response.usage.get("input_tokens", 0))
+
+            # ROADMAP_v4 §179 (SF1). ABOVE the budget stop and the tools: a
+            # reply that was also the one to cross the cap is told as what
+            # it is, because raising a cap does not bring back the rest.
+            if getattr(response, "finish_reason", None) == CONTENT_STOP:
+                yield from _finish_refused(memory, response)
+                return
 
             if max_total_tokens is not None and total_tokens_used >= max_total_tokens:
                 response.stop_reason = "token_budget_exceeded"

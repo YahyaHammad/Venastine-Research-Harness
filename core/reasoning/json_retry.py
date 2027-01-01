@@ -105,11 +105,45 @@ class CutOffAnswer(ValueError):
     not write JSON", which are two facts with two different remedies."""
 
 
-def _cut(response) -> bool:
-    """Whether the loop stopped `response` at the output ceiling."""
-    from core.loop import MAX_TOKENS_STOP
+class RefusedAnswer(ValueError):
+    """ROADMAP_v4 §179 (SF6). A pass's answer that its provider stopped for
+    its content before it finished, and that cannot be used as it stands.
 
-    return getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
+    NOT a `CutOffAnswer`, though the two are judged alike: a batched pass
+    asks a cut batch again in halves, because the ceiling is what cut it and
+    a half fits. Smaller questions are no answer to a provider that declined
+    the content, and would be a refusal each."""
+
+
+def _unfinished(response) -> bool:
+    """Whether `response` ended before the model was done with it: at the
+    output ceiling (ROADMAP_v3 §104), or because the provider stopped it for
+    its content (ROADMAP_v4 §179, SF6). Neither is sent a corrective."""
+    from core.loop import MAX_TOKENS_STOP, REFUSED_STOP
+
+    return getattr(response, "stop_reason", None) in (
+        MAX_TOKENS_STOP, REFUSED_STOP)
+
+
+def refused(label: str, response, why: str) -> RefusedAnswer:
+    """The failure for a pass whose provider stopped its reply."""
+    from core.loop import refusal_note
+
+    return RefusedAnswer(
+        f"{label}'s provider stopped the reply for its content before it "
+        f"finished{refusal_note(getattr(response, 'refusal', None))} -- "
+        f"{why}. It was not asked again: the same request to the same model "
+        f"usually gets the same answer. The run can be resumed, with another "
+        f"model if you choose one.")
+
+
+def _unusable(label: str, error: ValueError, response) -> ValueError:
+    from core.loop import REFUSED_STOP
+
+    if getattr(response, "stop_reason", None) == REFUSED_STOP:
+        return refused(label, response, f"what it returned is not usable "
+                                        f"({str(error).splitlines()[0]})")
+    return _cut_off(label, error, response)
 
 
 def _cut_off(label: str, error: ValueError, response=None) -> CutOffAnswer:
@@ -127,8 +161,15 @@ def _cut_off(label: str, error: ValueError, response=None) -> CutOffAnswer:
 def _used_although_cut(label: str, trace: Optional[list],
                        response=None) -> None:
     from core.client import output_ceiling
+    from core.loop import REFUSED_STOP, refusal_note
 
-    if trace is not None:
+    if trace is not None and getattr(
+            response, "stop_reason", None) == REFUSED_STOP:
+        trace.append(
+            f"{label}: its provider stopped the reply for its content"
+            f"{refusal_note(getattr(response, 'refusal', None))} -- what it "
+            f"returned still parses and passes its check; using it.")
+    elif trace is not None:
         trace.append(
             f"{label}: its reply was cut off at "
             f"{output_ceiling(getattr(response, 'ceiling', None))}, and what "
@@ -318,6 +359,9 @@ def stream_until_json(
     `CutOffAnswer` naming the ceiling. That holds for the first answer and
     for every corrective reply, here rather than in one caller, so §20's
     reviewer keeps the rule the pipeline keeps (SR6).
+
+    ROADMAP_v4 §179 (SF6). An answer the provider stopped for its content
+    is judged by the same rule, and raises `RefusedAnswer`.
     """
     current = response
     raw_text = response.text
@@ -325,12 +369,12 @@ def stream_until_json(
     for attempt in range(max_retries):
         try:
             _check(raw_text, validate)
-            if _cut(current):
+            if _unfinished(current):
                 _used_although_cut(label, trace, current)
             return raw_text
         except ValueError as e:
-            if _cut(current):
-                raise _cut_off(label, e, current) from e
+            if _unfinished(current):
+                raise _unusable(label, e, current) from e
             shape = isinstance(e, PayloadShapeError)
             if trace is not None:
                 # The parse wording is unchanged to the byte. A reader
@@ -360,10 +404,10 @@ def stream_until_json(
     try:
         _check(raw_text, validate)
     except ValueError as e:
-        if _cut(current):
-            raise _cut_off(label, e, current) from e
+        if _unfinished(current):
+            raise _unusable(label, e, current) from e
         raise
-    if _cut(current):
+    if _unfinished(current):
         _used_although_cut(label, trace, current)
     return raw_text
 

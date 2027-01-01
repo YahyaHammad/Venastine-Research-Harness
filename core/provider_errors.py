@@ -266,6 +266,48 @@ def open_stream_error_is_transient(body) -> bool:
     return True if verdict is None else verdict
 
 
+#: ROADMAP_v4 §179 (SF5). The error codes a provider declines CONTENT with,
+#: and the category each one names. `cyber_policy` is documented by OpenAI
+#: with no error type, so the open-stream rule above read it as weather and
+#: sent the same request again, twice. `bio_policy` and
+#: `misalignment_policy_violation` are in the pinned SDK's own list of codes.
+#: `content_filter` is Azure's and `content_policy_violation` is OpenAI's
+#: older one. `invalid_prompt` is left out: it names a malformed request too.
+_CONTENT_CODES = {
+    "cyber_policy": "cyber",
+    "bio_policy": "bio",
+    "misalignment_policy_violation": "misalignment",
+    "content_policy_violation": None,
+    "content_filter": None,
+}
+#: OpenRouter's two, in `error.metadata.error_type`: a filter that is not the
+#: model's, and the model itself.
+_CONTENT_ERROR_TYPES = frozenset({"content_policy_violation", "refusal"})
+
+
+def content_refusal(body) -> Optional[tuple]:
+    """(the provider's word, the category it names or None, its sentence)
+    for an error object that says the provider declined the content, or None
+    for any other (ROADMAP_v4 §179, SF5).
+
+    By CODE and never by the sentence: a sentence is for a person, no two
+    providers word it alike, and one misread here would turn a failure worth
+    a retry into the end of the turn. A moderation flag's other fields are
+    not read, because one of them quotes the person's own text back.
+    """
+    if not isinstance(body, dict):
+        return None
+    error = body["error"] if isinstance(body.get("error"), dict) else body
+    code, message = error.get("code"), error.get("message")
+    if isinstance(code, str) and code in _CONTENT_CODES:
+        return code, _CONTENT_CODES[code], message
+    metadata = error.get("metadata")
+    kind = metadata.get("error_type") if isinstance(metadata, dict) else None
+    if isinstance(kind, str) and kind in _CONTENT_ERROR_TYPES:
+        return kind, None, message
+    return None
+
+
 def retry_after_s(exc: BaseException) -> Optional[float]:
     """A server's `retry-after`, in seconds, when the failure carried one.
 

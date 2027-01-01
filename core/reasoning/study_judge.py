@@ -367,7 +367,8 @@ def _asked(st, case, text, *, activity, max_retries):
         validate=lambda payload: grades_in(payload, st.rubric), announce=announce)
     try:
         raw = yield from replies
-    except (PayloadShapeError, json_retry.CutOffAnswer) as e:
+    except (PayloadShapeError, json_retry.CutOffAnswer,
+            json_retry.RefusedAnswer) as e:
         raise _NotGrades(str(e)) from e
     except ValueError as e:
         if isinstance(e.__cause__, json.JSONDecodeError):

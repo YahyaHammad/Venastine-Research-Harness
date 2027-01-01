@@ -158,6 +158,16 @@ def replay_entries(thread_id: UUID) -> list[ReplayEntry]:
             else:
                 entries.extend(step_entries(
                     _reasoning_text(message.get("thinking")), text, calls))
+            if message.get("finish_reason") == "refused":
+                # ROADMAP_v4 §179 (SF4). The live turn's own line, so a
+                # reopened thread does not show half an answer, or a call
+                # that never ran, as if the turn had finished. Imported here
+                # because core/loop.py imports this module.
+                from core.loop import REFUSED_STOP, stop_note
+
+                note = stop_note(REFUSED_STOP, refusal=message.get("refusal"))
+                entries.append(("system", f"[stopped early: {REFUSED_STOP}"
+                                          f"{note}]", (), ()))
         # role == "tool": skipped by T4. Not a gap -- see the module
         # docstring. The CALL above is the record that it happened.
     return entries

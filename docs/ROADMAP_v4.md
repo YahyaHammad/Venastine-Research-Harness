@@ -66,6 +66,7 @@ is recorded as an owner decision in `DEVLOG.md`.
 - **§176. A tool call that failed twice, unchanged, is not run a third time** - **(DRAFT, short entry: #330)**
 - **§177. Settings that say what they do, all of them in `/config`** - **(BUILT)** (the owner asked for the `config.yaml` keys to be revised, since some overlap, some control too much at once and some confuse; one word replaces each pair of switches, about twenty misleading names change, shipped facts about models and websites leave the file, every setting has a place in `config.yaml`, and every one can be found and changed in `/config` without knowing its name; old names carry over on update; CV1-CV24)
 - **§178. A guided installer: Quick setup, Full setup, and what's new after an update** - **(BUILT)** (planned for Vigil, brought forward by the owner because it helps people now; a wizard in the terminal that opens by itself on the first launch, takes a provider and a model in Quick setup or walks every group in Full setup, opens after an update only for everyday or security settings, and never stops a launch; `--set` for scripts; GI1-GI20)
+- **§179. A reply the provider stopped for its content says so, and runs no tool call** - **(BUILT)** (#514: a reply a provider's filter ended after some text counted as a whole answer, on every provider, and its tool calls went ahead; it now ends the turn as `refused`, keeps its text, runs nothing, says why in both shells, on replay, in a research trace and to a subagent's parent, and OpenAI's policy codes are read as the same stop and not retried; amends ROADMAP_v3 §126's NR3; SF1-SF7)
 
 ---
 
@@ -1286,3 +1287,53 @@ Vigil adds its own steps: the background service, modes, notifications, and the 
 - **A person who uses only the CLI** gets `--setup`, which opens the TUI once.
 - **A provider whose list of models needs no key** would pass a wrong one. The wizard says that it couldn't check for the four that are known (OpenRouter, Hugging Face and ModelScope's two sites), and which providers belong there was not measured against each one.
 - **How long the steps take people** hasn't been measured.
+
+---
+
+## §179. A reply the provider stopped for its content says so, and runs no tool call
+
+**Asked by the owner on 2026-12-31 and built the same day (#514).** The owner asked how the harness handles a provider's refusal, and chose two parts: this one, which is honest about a reply that was stopped part way, and a second model to try, which is a section of its own.
+
+### What the code did (main `f8dd33f`, 0.4.12)
+
+ROADMAP_v3 §126's NR3 made a reply the provider withheld WHOLE a clear error, and kept one with text or a call in it, because what a filter cut short is the person's to read. Its gap register says that such a reply is not flagged. Driven through the real SDKs, branches, loop and storage, with a local server in the providers' place:
+
+| How the stream ended, after half an answer | `stop_reason` | Stored with the turn |
+|---|---|---|
+| Anthropic, `stop_reason: "refusal"` | `complete` | nothing |
+| OpenAI-compatible, `finish_reason: "content_filter"` | `complete` | nothing |
+| Google, `finishReason: "SAFETY"` | `complete` | nothing |
+| The ChatGPT plan, incomplete for `content_filter` | `complete` | nothing |
+
+- **A tool call in such a reply was run**, with its usual approval. Anthropic's page on streaming refusals says to wait for the stop reason before running a tool, because a refusal can come after a whole call and then stands in the place of `tool_use`.
+- **Anthropic's `stop_details` was never read**: the category and the sentence that say why.
+- **A policy code in an open stream was retried.** OpenAI documents `cyber_policy` and no error type for it, and an error with no known type inside an open stream is read as weather (§126 did not change that). So the declined request was sent twice more.
+
+### Decisions (SF1-SF7)
+
+| # | Decision |
+|---|---|
+| **SF1** | **A reply the provider stopped for its content after some of it had arrived ends the turn as `refused`** (owner). `ModelResponse.finish_reason` is `CONTENT_STOP` in all four branches, the second value of the field §104 added, and `stop_reason` gets its sixth. Read above the spend cap: raising a cap does not bring back the rest. **NR3 amended:** the text is still kept, and now says what it is |
+| **SF2** | **What the provider said is kept in one shape**, `{reason, category, said}`, each part only where it was sent: Anthropic's `stop_details`, Google's `finish_message`, an error's code and message. It goes through §126's excerpt rule, so it is redacted, on one line and at most 300 characters. Both shells print it on the stopped-early line, and NR3's error names the category |
+| **SF3** | **No tool call in such a reply runs** (owner), whole ones included. Each is answered with an error, written before anything is announced, because a call with no result leaves a thread that can't be continued (#42) |
+| **SF4** | **The stored turn says it was stopped, and why**, only when it was, so every other row is written as before. Replay draws the live turn's own line under it, and `resume.thread_tail` reads it as `refused`. Nothing sends it to a provider |
+| **SF5** | **An error code that declines content is the same stop, and is not retried.** `cyber_policy` (owner), and by the same reasoning `bio_policy` and `misalignment_policy_violation`, which are in the pinned SDK's list of codes, `content_filter` (Azure), `content_policy_violation`, and OpenRouter's `error_type` of `refusal` or `content_policy_violation`. By code, never by the sentence. In an open stream with text it ends the reply as SF1 does; with none, or on the request itself, it is NR3's error. `invalid_prompt` is left out, because it names a malformed request too |
+| **SF6** | **Everything that asked "did it finish?" is told.** A prose pass with text is traced as `STOPPED (refused)` and used, the locked rule for a pass that ended early; one with none fails. A JSON answer is used if it parses and passes its check, and otherwise fails with `RefusedAnswer`, never sent a corrective. It is not a `CutOffAnswer`, so a batch is not asked again in halves: smaller questions are no answer to a provider that declined the content. A resumed pass asks once for the whole answer. A subagent's parent, a study's cell and its judge say the provider stopped it |
+| **SF7** | **A stopped summary never replaces a conversation.** The compactor's reply is not asked for again; a whole one from an earlier try is used, and with none the fold is skipped |
+
+SF1 and SF3 are the owner's, from the plan's part 1. SF5's `cyber_policy` is too. The rest follows from them, and the devlog entry has what was turned down.
+
+### What §179 deliberately does not change
+
+- **A reply withheld whole** is NR3's error, with the category added.
+- **What the thread holds.** The question that was declined and the half answer stay in it, so later turns can be declined too, and NR3's error already says so. Anthropic's page advises taking the turn out of the history; NR3 chose to keep it.
+- **A model that declines in its own words.** No provider marks that reply, so nothing here can tell it from an answer.
+- **The spend cap and the output ceiling**, for every reply a provider did not stop.
+
+### Gap register (§179)
+
+- **No live refusal has been through this code.** The spellings are the pinned SDKs' own and the providers' documentation, driven offline.
+- **`cyber_policy` is documented without its error type or its HTTP status**, and is missing from the pinned SDK's list, which has `bio_policy`. The code alone is read, wherever it stands.
+- **The SDKs' `refusal` text field is not read.** An OpenAI model can put its own refusal there instead of in the answer. Such a reply holds no text and is asked about as an empty one (NR5).
+- **The usage of a stream that an error ended is not known**, so `/usage` shows it as not reported.
+- **A stopped reply's tool calls are drawn on replay** as every call is, with the stopped-early line under them.

@@ -72,6 +72,7 @@ _STOPS = {
     "max_steps_reached": "stopped at the step limit",
     "max_tokens": "cut off at the output ceiling",
     "cancelled": "cancelled",
+    "refused": "stopped by the provider for its content",
 }
 ANSWERED = _STOPS["complete"]
 

@@ -1762,8 +1762,16 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
     never asks for more than one reply holds, a cut reply is asked for again
     at half the length, and one that is cut to the last says so in the
     stored text. A whole summary that is too long beats a cut one.
+
+    NOR IS ONE THE PROVIDER STOPPED FOR ITS CONTENT (ROADMAP_v4 §179, SF7),
+    and that one is not asked for again: the text it was given is what was
+    declined. A whole summary from an earlier try is used, and with none the
+    fold is skipped, because the conversation it would replace is still there.
     """
-    from core.loop import MAX_TOKENS_STOP, advertisement_facts
+    from core.loop import MAX_TOKENS_STOP, REFUSED_STOP, advertisement_facts
+
+    def _stopped(reply) -> bool:
+        return getattr(reply, "stop_reason", None) == REFUSED_STOP
 
     context = manager.active_context(agent)
     # #228: the catalogs this prompt carries are decided by the run it is
@@ -1805,10 +1813,12 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
     )
     summary = (response.text or "").strip()
     cut = getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
-    whole = None if cut else summary
+    whole = None if cut or _stopped(response) else summary
     asked = target
 
     for _ in range(max_retries):
+        if _stopped(response):
+            break
         if cut:
             asked = max(1, asked // 2)
             message = (
@@ -1840,9 +1850,14 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
         )
         summary = (response.text or "").strip()
         cut = getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
-        if not cut:
+        if not cut and not _stopped(response):
             whole = summary
 
+    if _stopped(response):
+        logger.warning(
+            "The compactor's provider stopped its summary for its content; %s.",
+            "using the whole one before it" if whole else "compaction skipped")
+        return whole or None
     if cut and summary and not whole:
         logger.warning(
             "Every summary the compactor wrote was cut off at the output "

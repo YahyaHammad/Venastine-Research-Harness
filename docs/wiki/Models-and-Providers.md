@@ -103,6 +103,8 @@ A reply that was all reasoning, with no text and no tool call, is asked again on
 
 **A request that brings back no reply is an error that says what came back**, never an empty turn: an answer that is not a stream and held no reply, a stream that delivered nothing, or a reply the provider withheld for its content. Something in front of the model can answer that way to what a thread holds, so the error says so, and it is not retried.
 
+**A reply the provider stops partway keeps its text and says so.** The turn ends with `[stopped early: refused ...]` and the provider's own reason, when it gives one. No tool call in that reply is run. The same request to the same model usually gets the same answer, so try another model, or start a new conversation without what was declined.
+
 **A model that refuses the output ceiling is sent what fits, once.** Every call asks for up to `max_output_tokens` (32,000) of output. A model capped lower, or a server whose window must hold the prompt and the ceiling together, may refuse that; when its error names the ceiling, the call is sent again with what fits, and a cap the model states is kept for the session. A reply the ceiling cut names the figure it was sent.
 
 **A call waits up to `model_call_read_timeout_s` (600 seconds) for each byte.** That is per read, not per answer, so a long answer that keeps arriving is never cut off. Ten minutes is long because a thinking model on a busy server can be silent for minutes before its first word. Lower it in `config.yaml` if your provider is never that slow; it takes effect at the next launch. The lookups for a model's context window and effort levels wait 30 seconds.

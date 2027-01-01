@@ -331,7 +331,7 @@ class TestTheStream:
             final.tool_calls[0].parse_error
 
     @pytest.mark.parametrize("reason,cut", [
-        ("max_output_tokens", "length"), ("content_filter", None)])
+        ("max_output_tokens", "length"), ("content_filter", "refused")])
     def test_a_reply_the_output_limit_ended_says_so(self, reason, cut):
         """ROADMAP_v3 §104 (OC1): the signal the arguments above read, for
         the reply itself, in the one spelling every branch uses."""

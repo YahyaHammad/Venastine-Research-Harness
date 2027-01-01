@@ -325,6 +325,7 @@ def _stopped_early(response, max_steps: int) -> str:
     is opened by a person, not by the model.
     """
     from core.client import output_ceiling
+    from core.loop import refusal_note
 
     reason = getattr(response, "stop_reason", None) or "complete"
     if reason == "complete":
@@ -335,6 +336,8 @@ def _stopped_early(response, max_steps: int) -> str:
                       f"{output_ceiling(getattr(response, 'ceiling', None))}",
         "token_budget_exceeded": "it reached the token budget for one turn",
         "cancelled": "it was stopped",
+        "refused": "its provider stopped its last reply for its content"
+                   + refusal_note(getattr(response, "refusal", None)),
     }.get(reason, f"its run ended with {reason!r}")
     return (f"The subagent did not finish: {cause}. What it returned is its "
             f"last message, not a finished answer.")
