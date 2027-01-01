@@ -694,7 +694,9 @@ def run(params: dict, parent_run=None) -> dict:
             return _held_page(earlier, want)
 
     url = parsed.url
-    for _ in range(MAX_REDIRECTS):
+    # MAX_REDIRECTS redirects are followed, so up to MAX_REDIRECTS + 1 requests
+    # are made: the last one is the page the final redirect points at.
+    for _ in range(MAX_REDIRECTS + 1):
         refusal, addresses = permitted_addresses(url)
         if refusal:
             return {"error": refusal}
@@ -728,10 +730,10 @@ def run(params: dict, parent_run=None) -> dict:
                                              "Accept": _ACCEPT}) as response:
                 if response.is_redirect:
                     # .next_request is None on a redirect with no usable
-                    # Location; treat that as the end of the chain rather
-                    # than following nothing.
+                    # Location; say so, rather than following nothing or
+                    # blaming the length of the chain.
                     if response.next_request is None:
-                        break
+                        return {"error": f"Redirect without a usable Location header: {url}"}
                     url = str(response.next_request.url)
                     continue
                 response.raise_for_status()
