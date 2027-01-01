@@ -97,7 +97,9 @@ def _normalise(raw) -> tuple:
             return None, (f"todo_write item {index} is not an object with a "
                           f"'content' field.")
         content = entry.get("content")
-        if not content or not isinstance(content, str):
+        # Strip BEFORE the emptiness check: a whitespace-only string is empty
+        # once stored, and the check must judge what would be stored (#557).
+        if not isinstance(content, str) or not content.strip():
             return None, (f"todo_write item {index} needs a non-empty "
                           f"'content' string.")
         status = entry.get("status") or "pending"
