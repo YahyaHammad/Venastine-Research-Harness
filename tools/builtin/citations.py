@@ -46,7 +46,10 @@ MAX_WORK_CHARS = 300
 REFERENCES = "references"
 CITED_BY = "cited_by"
 
-_ARXIV_RE = re.compile(r"^(?:arxiv:\s*)?(\d{4}\.\d{4,5})(?:v\d+)?$", re.IGNORECASE)
+# `1706.03762`, or the form used before April 2007: `hep-th/9901001`, `math.GT/0309136`.
+_ARXIV_RE = re.compile(
+    r"^(?:arxiv:\s*)?(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})(?:v\d+)?$",
+    re.IGNORECASE)
 
 ORDER = ("Best first: OpenAlex's citation percentile within the work's own "
          "field and year where it has one, otherwise its citations per year "
@@ -91,7 +94,7 @@ def reference_for(text: str) -> str | None:
         return key
     match = _ARXIV_RE.match(text)
     if match:
-        return f"10.48550/arxiv.{match.group(1)}"
+        return f"10.48550/arxiv.{match.group(1)}".lower()
     return doi_for(text)
 
 

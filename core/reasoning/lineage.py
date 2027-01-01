@@ -150,8 +150,9 @@ STOPPED = "stopped"
 NO_SEEDS = "no_seeds"
 
 _URL_RE = re.compile(r"https?://[^\s<>()\[\]{}\"'`]+")
-_ARXIV_TEXT_RE = re.compile(r"\barxiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?\b",
-                            re.IGNORECASE)
+_ARXIV_TEXT_RE = re.compile(
+    r"\barxiv:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})(?:v\d+)?\b",
+    re.IGNORECASE)
 
 
 # ---------------------------------------------------------------------------
