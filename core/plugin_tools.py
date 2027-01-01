@@ -93,6 +93,11 @@ IDLE_EXIT_S = 1800
 #: envelope. A longer one is a runner not speaking the protocol.
 MAX_REPLY_BYTES = 1_100_000
 MAX_STDERR_CHARS = 4000
+#: How long to wait for the rest of what an exited runner printed. Its replies
+#: and its stderr are two pipes read by two threads, so the end of one says
+#: nothing about the other. Bounded, because a process the plugin started can
+#: hold stderr open after the runner is gone.
+LAST_OUTPUT_WAIT_S = 2
 #: How much of a tool's own error text a result keeps. The runner sends far
 #: more, so the output policy reads the text before this cuts it.
 MAX_ERROR_CHARS = 2000
@@ -550,6 +555,7 @@ class Runner:
         self.tmp = None
         self._replies = queue.Queue()
         self._stderr = collections.deque(maxlen=200)
+        self._stderr_reader = None
         self._next = 0
         self._call_lock = threading.Lock()
 
@@ -639,7 +645,9 @@ class Runner:
             self._cleanup()
             raise RunnerError(f"the runner did not start: {exc}") from exc
         threading.Thread(target=self._read_replies, daemon=True).start()
-        threading.Thread(target=self._read_stderr, daemon=True).start()
+        self._stderr_reader = threading.Thread(
+            target=self._read_stderr, args=(self.proc.stderr,), daemon=True)
+        self._stderr_reader.start()
         self._send(self._init())
         reply = self._wait(config.SANDBOX_TIMEOUT_SECONDS, None)
         if reply.get("type") == "refused":
@@ -720,8 +728,7 @@ class Runner:
                                    "reason": "a reply that is not JSON"})
                 return
 
-    def _read_stderr(self) -> None:
-        stream = self.proc.stderr
+    def _read_stderr(self, stream) -> None:
         for line in iter(lambda: stream.readline(4096), b""):
             self._stderr.append(line)
 
@@ -741,6 +748,8 @@ class Runner:
                               f"{self._exit_note()}") from exc
 
     def _exit_note(self) -> str:
+        if self._stderr_reader is not None:
+            self._stderr_reader.join(timeout=LAST_OUTPUT_WAIT_S)
         tail = self.stderr_tail().strip().splitlines()[-5:]
         return ("its last output: " + " | ".join(tail)) if tail else (
             "it printed nothing")

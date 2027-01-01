@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## A dead plugin runner's last output is waited for (`docs/devlog/YahyaHammad/plugin-last-output.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The exit note is written as soon as the replies end, before stderr is read** | `test_a_dead_runners_last_output_is_waited_for`, `test_what_a_runner_that_died_had_printed` (failed now and then) | `_exit_note` joins the stderr reader first |
+| **That wait has no upper limit** | `test_the_wait_for_a_dead_runners_output_ends` | Keep the `timeout` on the join: a process the plugin started can hold stderr open after the runner is gone |
+| **17817 tests** | `test_the_documented_count_is_the_real_one` | +2 over 0.4.16: `test_plugin_tools.py` |
+
 ## Prefer Markdown headings over opening metadata in the project manifest (#555, #570) (`docs/devlog/YahyaHammad/manifest-heading-570.md`)
 
 | Change | Test | Fix |

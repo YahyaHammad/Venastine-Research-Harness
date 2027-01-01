@@ -1023,6 +1023,21 @@ class TestRegistration:
 # ---- the runner (PN24) -----------------------------------------------------
 # ---------------------------------------------------------------------------
 
+#: Dies while a process it started still holds its stderr.
+LEAVES_A_CHILD = """import os
+import subprocess
+import sys
+
+
+def run(params, context):
+    sys.stderr.write("its last words\\n")
+    sys.stderr.flush()
+    subprocess.Popen([sys.executable, "-I", "-S", "-c",
+                      "import time; time.sleep(30)"])
+    os._exit(9)
+"""
+
+
 class TestTheRunner:
 
     @pytest.fixture
@@ -1078,6 +1093,28 @@ class TestTheRunner:
         pid = call({"action": "echo"})["pid"]
         assert "exited" in call({"action": "die"})["error"]
         assert call({"action": "echo"})["pid"] != pid
+
+    @needs_process
+    def test_a_dead_runners_last_output_is_waited_for(self, words, monkeypatch):
+        """Its replies end before its stderr has been read."""
+        read = plugin_tools.Runner._read_stderr
+
+        def late(self, stream):
+            time.sleep(1)
+            read(self, stream)
+        monkeypatch.setattr(plugin_tools.Runner, "_read_stderr", late)
+        monkeypatch.setattr(plugin_tools, "LAST_OUTPUT_WAIT_S", 30)
+        error = call({"action": "die"})["error"]
+        assert "the runner exited" in error and "this is stdout" in error
+
+    @needs_process
+    def test_the_wait_for_a_dead_runners_output_ends(self, tools_env, tmp_path):
+        """A process it started keeps its stderr open for 30 seconds."""
+        install(tmp_path, tool_files(workspace="none", code=LEAVES_A_CHILD))
+        started = time.monotonic()
+        error = call({})["error"]
+        assert time.monotonic() - started < 20
+        assert "the runner exited" in error and "its last words" in error
 
     @needs_process
     def test_a_silent_tool_is_stopped_at_the_timeout(self, words, monkeypatch):
