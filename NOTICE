@@ -15,6 +15,11 @@ visitors, with full browser notices in deploy/hosted/browser-NOTICES.txt and
 at /venastine-static/NOTICE.txt on the hosted service. See
 docs/THIRD_PARTY_NOTICES.md for dependency and distribution details.
 
+The optional benchmark runner (bench/) installs Harbor (Apache-2.0) and its
+dependencies from PyPI into an environment of its own, and downloads benchmark
+tasks at run time under each benchmark's own terms. None of them is
+distributed with this product.
+
 docs/CODE_OF_CONDUCT.md is adapted from the Contributor Covenant, version 3.0,
 stewarded by the Organization for Ethical Source, and is licensed under
 CC BY-SA 4.0 rather than the Apache License.

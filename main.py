@@ -894,6 +894,7 @@ def run_chat(
     provider_origin: str = "",
     model_origin: str = "",
     effort_origin: str = "",
+    usage_sink=None,
 ) -> None:
     """Interactive chat loop. If first_message is given (positional arg
     in chat mode), it's sent as the first user turn before dropping into
@@ -926,6 +927,10 @@ def run_chat(
         provider_origin=provider_origin,
         model_origin=model_origin,
         effort_origin=effort_origin)
+    if usage_sink is not None:
+        # --usage-json: main writes this session's ledger however the
+        # loop below ends.
+        usage_sink.attach(session)
 
     print("Venastine Research Harness — chat mode.")
     print(f"Provider: {provider_name} | Model: {model} | "
@@ -4123,6 +4128,15 @@ def build_parser() -> argparse.ArgumentParser:
              "nor --research-project -- it is the whole command, and runs "
              "no model call.",
     )
+    # The benchmark runner's (bench/). Chat mode only for now: a research
+    # run keeps its own totals in its record (§108, PW5).
+    parser.add_argument(
+        "--usage-json",
+        metavar="PATH",
+        help="Chat mode: when the run ends, write its token counts, by "
+             "source and model as /usage shows them, to PATH as JSON. "
+             "PATH must not exist yet.",
+    )
     # ROADMAP_v3 §109 (LC1, LC5, LC6). Read-only launch preview: prints the
     # resolved settings, posture, provider flags, tool permissions and sandbox
     # without prompting, creating app.db, connecting MCP or calling any model.
@@ -4725,6 +4739,7 @@ def _check_doctor_args(parser, args) -> None:
         (args.sweep_constants is not None, "--sweep-constants"),
         (bool(args.model_table), "--model-table"),
         (bool(args.study), "--study"),
+        (args.usage_json is not None, "--usage-json"),
     )
     for present, label in incompatible:
         if present:
@@ -5103,6 +5118,17 @@ def _check_mode_args(parser, args) -> None:
         parser.error(
             "--tui does not take a positional query; start the TUI and "
             "type your message, or drop --tui to send it directly.")
+    if args.usage_json is not None:
+        if args.tui:
+            parser.error("--tui does not take --usage-json; /usage shows "
+                         "the counts inside the TUI.")
+        if args.mode == "research" or args.study:
+            parser.error("--usage-json applies to chat mode; a research "
+                         "run keeps its own token totals in its record.")
+        from core import usage_export
+        problem = usage_export.check_path(args.usage_json)
+        if problem:
+            parser.error(problem)
     if args.attended and args.unattended:
         parser.error("--attended asks about every gated call and "
                      "--unattended asks nothing; choose one.")
@@ -5692,16 +5718,25 @@ def main(argv=None) -> int:
                 attach_cli_refs(thread_id, args.ref, provider, model)
             from core import doctor as _doctor
 
-            run_chat(
-                thread_id, provider, model, first_message=args.query,
-                effort=effort,
-                provider_origin=_doctor.describe_provider_origin(
-                    args.provider, settings),
-                model_origin=_doctor.describe_model_origin(
-                    args.model, settings),
-                effort_origin=_doctor.describe_effort_origin(
-                    args.effort, settings),
-            )
+            usage_sink = None
+            if args.usage_json is not None:
+                from core.usage_export import UsageSink
+                usage_sink = UsageSink(args.usage_json)
+            try:
+                run_chat(
+                    thread_id, provider, model, first_message=args.query,
+                    effort=effort,
+                    provider_origin=_doctor.describe_provider_origin(
+                        args.provider, settings),
+                    model_origin=_doctor.describe_model_origin(
+                        args.model, settings),
+                    effort_origin=_doctor.describe_effort_origin(
+                        args.effort, settings),
+                    usage_sink=usage_sink,
+                )
+            finally:
+                if usage_sink is not None:
+                    usage_sink.write()
     finally:
         # finally, not "at the end": run_research raises SystemExit(1) on a
         # failed pipeline, and Ctrl+C reaches here as KeyboardInterrupt.

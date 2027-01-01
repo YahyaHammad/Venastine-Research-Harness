@@ -7475,3 +7475,14 @@ the only reason it lands now is that the review happened now.
 | Change | Test | Fix |
 |---|---|---|
 | Edit `docs/assets/research-mode-birds-eye.mermaid` without README's copy, or the other way round | `test_readme_pipeline_diagram_is_the_asset_file` | Make README's `mermaid` block the file's text exactly: the file is the source |
+
+---
+
+## The benchmark runner (ROADMAP_v4 §167, batch set at merge)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`install.install(..., bench=True)`**, and `main()` passes `bench=` | `test_the_opt_out_comes_from_the_flag_or_the_environment`, `test_main_hands_over_the_uv_on_path_unless_told_not_to` | BI5. A stand-in `install` takes `bench` too; `main()` passes `bench=not args.no_bench` |
+| **`install_requirements(..., base=None)`** | `test_bi1_a_python_312_gets_the_runner_in_an_environment_of_its_own` | BI1. The venv is made from `base`, `sys.executable` when it is none, so every harness runtime is built as before |
+| **A source with `bench/requirements.txt` and `bench/cli.py` runs the bench step** | `TestTheBenchmarkRunner` | BI1-BI7. `source_zip()` has no `bench/`, so the older installer tests reach no Python search; a test that adds one stubs `bench_python` and `probe_python`, as the `bench` fixture does |
+| **`bench/venastine_bench/source.py` reads GitHub only** | `test_anything_else_is_refused_before_git`, `test_the_default_is_main_of_the_projects_repository` | The owner's choice: a run tests a pushed commit. A test that needs a repository points the GitHub URL at a temporary one through git's `url.<path>.insteadOf`, given in `GIT_CONFIG_*`, as the `upstream` fixture does |
