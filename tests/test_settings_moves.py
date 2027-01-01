@@ -39,6 +39,10 @@ def _old() -> dict:
             config_schema.read_document()["hf_oauth_client_id"]}
 
 
+#: The tools added since the old file, which it therefore cannot name.
+NEW_TOOLS = ("forget",)
+
+
 def _plain(value):
     """A constant's value as plain dicts and lists, in no order where the
     code reads it as a set."""
@@ -62,8 +66,13 @@ class TestAnUneditedFileMeansWhatItMeant:
     def test_it_becomes_the_file_this_release_ships(self):
         moved = config_moves.upgrade(_old(), _facts(), _old())
         shipped = config_schema.read_document()
-        # The new keys that no old file could hold are the only ones missing.
+        # The new keys that no old file could hold are the only ones missing,
+        # and the tools added since: an update writes an old file's values
+        # onto the shipped one, which has them (ROADMAP_v4 §165).
         assert not set(moved.document) - set(shipped)
+        for tool in NEW_TOOLS:
+            assert tool not in moved.document["tools"]
+            del shipped["tools"][tool]
         for name, value in moved.document.items():
             assert value == shipped[name], name
         assert moved.notes == () and moved.ssh == {}
@@ -188,8 +197,10 @@ class TestTheTablesOfFacts:
         del old["domain_authority_suffixes"][site]
         moved = config_moves.upgrade(old, _facts(), _old())
         assert moved.document["sites"]["domains"] == {site: None}
+        shipped = config_schema.read_document()
         cfg = config_schema.validate(
-            {**config_schema.read_document(), **moved.document})
+            {**shipped, **moved.document,
+             "tools": {**shipped["tools"], **moved.document["tools"]}})
         assert site not in config_schema.effective_facts(cfg)[
             "domain_authority_suffixes"]
 

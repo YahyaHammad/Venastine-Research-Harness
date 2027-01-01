@@ -8889,7 +8889,7 @@ class TestTheConfigPanelIsTheCommandPanel:
         """One word for each tool (ROADMAP_v4 §177, CV4), where two tables
         had two rows for one tool and `shell` alone could not say which."""
         names = [row.name for row in commands.matching("/config tools.")]
-        assert len(names) == 33
+        assert len(names) == 34
         assert names.count("config tools.shell") == 1
 
     def test_a_tool_offers_the_words_it_takes(self):

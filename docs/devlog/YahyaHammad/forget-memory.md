@@ -21,7 +21,8 @@ fact stayed in every later conversation until somebody noticed it.
   `forget`, in every prompt that lists memories. A subagent or a piped chat has no such tool. The list now asks the
   registry, as the skill and agent catalogues do.
 - **`tools.forget: ask`** is one word, where the branch had a row in each of the two tables that §177 joined.
-- **It sits under the advanced settings in `/config`,** so an update doesn't open the setup for it.
+- **`forget_memories` sits under the advanced settings in `/config`.** The setup still opens once after the update, because
+  `tools.forget` is a security setting that is new (GI3).
 - **Nothing from §153 or §164 came along.** The branch also checked calls against `remember`'s current schema and hid a
   tool outside research passes. Both belong to drafts that haven't merged.
 

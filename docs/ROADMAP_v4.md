@@ -236,6 +236,8 @@ so a memory about a deadline or a branch stays until someone notices it.
   owner's option B for FM1) is deferred, not dropped.
 - **The note is not enforced.** A note that names a date does not delete the memory on that date;
   the model reads the note and asks. Enforcing dates (option C for FM3) is deferred.
+- **An attended research run is offered `forget` too, as it is `remember`.** Its passes are shown no memories, so they
+  have no label to name, and a label that matches nothing is refused before anyone is asked.
 - **A label lasts as long as the list.** A memory added or removed can lengthen the labels; `find()`
   refuses a label that no longer names one memory, and the model reads the list again.
 
