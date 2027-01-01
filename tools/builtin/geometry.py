@@ -116,14 +116,16 @@ def run(params: dict) -> dict:
             if len(pts) == 3 and Point.is_collinear(*pts):
                 return {"error": f"{op}: degenerate polygon (collinear points) - at least 3 non-collinear points required."}
             poly = Polygon(*pts)
-            result = poly.area if op == "polygon_area" else poly.perimeter
+            # SymPy's Polygon.area is signed by orientation (#519); an area is not.
+            result = abs(poly.area) if op == "polygon_area" else poly.perimeter
         else:  # op == "triangle_properties"
             if len(pts) != 3:
                 return {"error": f"triangle_properties requires exactly 3 points (got {len(pts)})."}
             if Point.is_collinear(*pts):
                 return {"error": "triangle_properties: degenerate triangle (collinear points) - Segment2D has no triangle properties."}
             tri = Triangle(*pts)
-            area = tri.area.evalf(parsed.precision) if parsed.evaluate else tri.area
+            signed = abs(tri.area)  # Triangle.area is signed too (#519)
+            area = signed.evalf(parsed.precision) if parsed.evaluate else signed
             perimeter = tri.perimeter.evalf(parsed.precision) if parsed.evaluate else tri.perimeter
             result = {
                 "area": str(area),

@@ -546,6 +546,27 @@ def test_geometry_distance_3_4_to_hypotenuse_5():
     assert simplify(actual - expected) == 0
 
 
+@pytest.mark.parametrize("evaluate", [True, False])
+def test_geometry_polygon_area_does_not_depend_on_point_order(evaluate):
+    """SymPy's area is signed by orientation; the tool's is not (#519)."""
+    square = [["0", "0"], ["0", "1"], ["1", "1"], ["1", "0"]]
+    for points in (square, square[::-1]):
+        result = geometry.run({"operation": "polygon_area", "points": points,
+                               "evaluate": evaluate})
+        assert float(result["result"]) == 1.0
+
+
+@pytest.mark.parametrize("evaluate", [True, False])
+def test_geometry_triangle_area_does_not_depend_on_point_order(evaluate):
+    """The 3-4-5 triangle has area 6 whichever way round it is listed (#519)."""
+    triangle = [["0", "0"], ["0", "3"], ["4", "0"]]
+    for points in (triangle, triangle[::-1]):
+        result = geometry.run({"operation": "triangle_properties",
+                               "points": points, "evaluate": evaluate})
+        assert float(result["result"]["area"]) == 6.0
+        assert float(result["result"]["perimeter"]) == 12.0
+
+
 def test_geometry_circle_area_radius_5_pi_r_squared():
     """circle_area(center=[0,0], radius=5) should produce 25*pi -- a
     stable symbolic identity. Note the geometry tool's circle_area op
