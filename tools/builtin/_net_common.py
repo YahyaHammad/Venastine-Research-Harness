@@ -441,25 +441,32 @@ class MeterState:
 
 
 def format_bytes(n: int) -> str:
-    """`12.3 MB` -- decimal units, to match the ceiling's (IO9)."""
+    """`12.3 MB` -- decimal units, to match the ceiling's (IO9).
+
+    The unit is chosen from the rounded value, so a size just under a boundary reads
+    `1.0 MB`, not `1000.0 kB`.
+    """
     if n < 1000:
         return f"{n} B"
-    if n < MEGABYTE:
+    if round(n / 1000, 1) < 1000:
         return f"{n / 1000:.1f} kB"
-    if n < 1000 * MEGABYTE:
+    if round(n / MEGABYTE, 1) < 1000:
         return f"{n / MEGABYTE:.1f} MB"
     return f"{n / (1000 * MEGABYTE):.2f} GB"
 
 
 def format_bytes_short(n: int) -> str:
-    """`12M` -- the sidebar's spelling, which has 22 columns to work in."""
+    """`12M` -- the sidebar's spelling, which has 22 columns to work in.
+
+    As in `format_bytes`, the unit follows the rounded value: `1.0M`, never `1000k`.
+    """
     if n < 1000:
         return f"{n}"
-    if n < MEGABYTE:
+    if round(n / 1000) < 1000:
         return f"{n / 1000:.0f}k"
-    if n < 10 * MEGABYTE:
+    if round(n / MEGABYTE, 1) < 10:
         return f"{n / MEGABYTE:.1f}M"
-    if n < 1000 * MEGABYTE:
+    if round(n / MEGABYTE) < 1000:
         return f"{n / MEGABYTE:.0f}M"
     return f"{n / (1000 * MEGABYTE):.1f}G"
 
