@@ -123,7 +123,7 @@ class TestValidation:
         result = todo.run({"items": ["just a string"]}, memory=_FakeMemory())
         assert "error" in result and "1" in result["error"]
 
-    @pytest.mark.parametrize("bad", [{}, {"content": ""},
+    @pytest.mark.parametrize("bad", [{}, {"content": ""}, {"content": "   "},
                                      {"content": None}, {"content": 3}])
     def test_a_missing_content_is_an_error(self, bad):
         assert "error" in todo.run({"items": [bad]}, memory=_FakeMemory())
