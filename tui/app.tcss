@@ -919,15 +919,20 @@ Button:focus {
     width: 100%;
 }
 
-#question-help {
-    color: $text-muted;
-    padding-bottom: 1;
-    width: 100%;
-}
-
 #question-list {
     height: auto;
     max-height: 6;
+}
+
+/* The highlighted multi-select option, whole (#508). An option is at most
+   100 characters (MAX_OPTION_CHARS) and this dialog's interior is 60
+   columns, so word wrap takes it to at most three rows. Two rows clipped
+   the third, so the height follows the text up to three. */
+#question-detail {
+    height: auto;
+    min-height: 2;
+    max-height: 3;
+    width: 100%;
     margin-bottom: 1;
 }
 

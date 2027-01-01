@@ -4634,6 +4634,67 @@ class TestWhatFocusLooksLikeAndWhereItStarts:
             f"region, not merely that they agree with each other, which they "
             f"also did when they were all as wide as their labels")
 
+    @pytest.mark.asyncio
+    async def test_a_long_multi_select_option_is_shown_whole_as_the_highlight_moves(self):
+        """Issue #508. A multi-select option is a SelectionList row, which
+        clips at the list's width: a 78-character option showed about 52
+        characters and ended in an ellipsis, and two options that differ
+        only in their last word looked the same. The highlighted option is
+        now shown in full beneath the list, so moving the highlight must
+        show each option whole, and the two words that differ must both be
+        on screen.
+        """
+        from tui.screens import QuestionScreen
+
+        first = ("Create the virtual environment inside the workspace and "
+                 "keep it for later runs")
+        second = ("Create the virtual environment inside the workspace and "
+                  "keep it for later tasks")
+        # The 100-character case: a path that word-wraps to THREE rows at the
+        # dialog's 60-column interior, which two rows clipped.
+        path = ("Keep the existing configuration in ~/.config/venastine/"
+                "settings.json and merge new keys alongside it")
+        options = [first, second, path]
+        assert len(first) > 52 and len(second) <= 100
+        assert len(path) == 100
+
+        def drawn_detail(app) -> str:
+            # What the compositor draws, row by row, with the whitespace the
+            # wrap put between words taken out, so a word split across rows
+            # still compares whole. A clamped detail draws fewer rows, and
+            # the words in the rows it does not draw are missing here.
+            found = app.screen.query("#question-detail")
+            if not found:
+                return ""
+            detail = found.first()
+            assert detail.region.height > 0, (
+                "#question-detail is clamped to no rows on screen")
+            rows = [detail.render_line(y).text
+                    for y in range(detail.size.height)]
+            return "".join("".join(rows).split())
+
+        app = VenastineApp("ANTHROPIC", "test-model", {})
+        drawn = []
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.push_screen(
+                QuestionScreen("Where should the venv go?", options,
+                               True, False),
+                lambda _a: None)
+            await pilot.pause()
+            await pilot.pause()
+            drawn.append(drawn_detail(app))
+            for _ in options[1:]:
+                await pilot.press("down")
+                await pilot.pause()
+                drawn.append(drawn_detail(app))
+            app.screen.dismiss(None)
+            await pilot.pause()
+
+        for option, on_screen in zip(options, drawn):
+            assert "".join(option.split()) in on_screen, (
+                f"the highlighted option is not shown whole on screen: "
+                f"{option!r} drew as {on_screen!r}")
+
 # ---------------------------------------------------------------------------
 # ---- §46 (EP1/EP3): the modal's subject must be ON SCREEN -----------------
 # ---------------------------------------------------------------------------

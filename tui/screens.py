@@ -703,11 +703,22 @@ class QuestionScreen(ModalScreen[object]):
                              id="question-body-box")]
 
         if self._options and self._multi:
-            widgets.append(Static(
-                "Space toggles; several may be chosen.", id="question-help"))
-            widgets.append(SelectionList(
+            # A SelectionList row clips at the list's width, so an option
+            # over ~52 characters was cut with an ellipsis (#508). The
+            # highlighted option is therefore shown whole in the Static
+            # beneath the list, which is filled from
+            # on_selection_list_selection_highlighted. The hint that used
+            # to take a line of its own is the list's border title.
+            selection = SelectionList(
                 *[Selection(shown(o), o, False) for o in self._options],
-                id="question-list"))
+                id="question-list")
+            selection.border_title = "Space toggles; several may be chosen."
+            widgets.append(selection)
+            # A one-off clean through its own Shown, as the highlight handler
+            # does: the screen's `shown` already counted this option in the
+            # list above, and counting it again doubled the warning.
+            widgets.append(Static(Shown()(self._options[0]),
+                                  id="question-detail"))
         elif self._options:
             # Bounded and scrollable, like the multi-select branch's
             # SelectionList beside it (batch 49). Unbounded, four options
@@ -798,6 +809,13 @@ class QuestionScreen(ModalScreen[object]):
         # bottom. Through `_answer`, not a second dismissal: one shape of
         # answer, one place that builds it.
         self._answer([])
+
+    def on_selection_list_selection_highlighted(
+            self, event: SelectionList.SelectionHighlighted) -> None:
+        # The option under the highlight, whole (#508). Through `Shown`, as
+        # the rest of the window does: it is the model's text.
+        self.query_one("#question-detail", Static).update(
+            Shown()(event.selection.value))
 
     def _answer(self, chosen: list) -> None:
         if self._options and self._multi:
