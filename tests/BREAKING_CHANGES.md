@@ -15,6 +15,13 @@ other name.
 
 ---
 
+## Prefer Markdown headings over opening metadata in the project manifest (#555, #570) (`docs/devlog/YahyaHammad/manifest-heading-570.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_first_heading` returns the first non-empty Markdown line immediately, or mistakes metadata, leading comments, fenced examples, 4-space indented code, or empty ATX headings for the title** | `test_first_heading_skips_document_metadata_and_examples` | In Markdown (`.md`/`.markdown`), search the 4 KB prefix for the first nonempty ATX heading after closed YAML front matter, leading HTML comments (`^ {0,3}<!--`, including `<!-->`), and fenced code blocks before falling back to the first visible non-heading line; keep first-line behavior for non-Markdown files (#555) |
+| **17815 tests** | `test_the_documented_count_is_the_real_one` | +15 over 0.4.14: `test_project_init.py` (+10 from #570, +5 from review follow-up) |
+
 ## The forget tool, and eight fixes from contributors (`docs/devlog/YahyaHammad/consolidate-347-561-568.md`)
 
 | Change | Test | Fix |

@@ -193,7 +193,7 @@ def is_blank(project_path: str) -> bool:
 
 
 def _first_heading(path: str) -> str:
-    """The document's first markdown heading, or its first non-empty line.
+    """Prefer the first ATX heading in Markdown; fall back to the first visible line.
 
     Read a few kilobytes, not the file: this runs over every root document
     before the agent has chosen anything, and DEVLOG.md is 226KB in this
@@ -204,13 +204,66 @@ def _first_heading(path: str) -> str:
             head = f.read(4096)
     except OSError:
         return ""
-    for line in head.splitlines():
+    if os.path.splitext(path)[1].lower() not in (".md", ".markdown"):
+        for line in head.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                return stripped.lstrip("#").strip()
+            if stripped:
+                return stripped[:100]
+        return ""
+
+    lines = head.removeprefix("\ufeff").splitlines()
+    first = next((i for i, line in enumerate(lines) if line.strip()), len(lines))
+    if first < len(lines) and lines[first].rstrip() == "---":
+        # Only skip front matter with a closing delimiter inside the read cap.
+        for i, line in enumerate(lines[first + 1:], first + 1):
+            if line.rstrip() in ("---", "..."):
+                lines = lines[i + 1:]
+                break
+
+    fallback = ""
+    comment = False
+    fence = ""
+    for line in lines:
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if (marker and marker[1][0] == fence[0]
+                    and len(marker[1]) >= len(fence) and not marker[2].strip()):
+                fence = ""
+            continue
+        if (not comment and marker
+                and (marker[1][0] == "~" or "`" not in marker[2])):
+            fence = marker[1]
+            continue
+
+        # Skip leading comments, not literal markers in prose, code spans, or
+        # 4-space indented code blocks.
+        stripped_comment = False
+        while (comment
+               or (line.lstrip().startswith("<!--")
+                   if stripped_comment
+                   else re.match(r"^ {0,3}<!--", line))):
+            end = line.find("-->", 0 if comment else line.index("<!--") + 2)
+            if end < 0:
+                comment = True
+                line = ""
+                break
+            comment = False
+            stripped_comment = True
+            line = line[end + 3:]
         stripped = line.strip()
-        if stripped.startswith("#"):
-            return stripped.lstrip("#").strip()
-        if stripped:
-            return stripped[:100]
-    return ""
+        if not stripped:
+            continue
+        heading = re.match(r"^ {0,3}#{1,6}(?:[ \t]+(.*)|$)$", line)
+        if heading:
+            title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", heading[1] or "").strip()
+            if title:
+                return title
+            continue
+        if not fallback:
+            fallback = stripped[:100]
+    return fallback
 
 
 def _root_documents(project_path: str) -> list:

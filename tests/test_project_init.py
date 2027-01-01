@@ -1347,6 +1347,31 @@ class TestDiscovery:
         (pkg / "core.py").write_text("x\n", encoding="utf-8")
         assert "widgets" in manifest.build_manifest(str(project))
 
+    @pytest.mark.parametrize("filename,text,expected", [
+        ("guide.md", "---\ntitle: Other title\n# Fake heading\n---\n# Guide\n", "Guide"),
+        ("guide.markdown", "<!-- lint off\n# Fake heading\n-->\n# Guide\n", "Guide"),
+        ("guide.md", "Use `<!--` for comments.\n# Guide\n", "Guide"),
+        ("guide.md", "# The `<!-- note -->` marker\n", "The `<!-- note -->` marker"),
+        ("guide.md", "<!-- lint off -->\n# Guide\n", "Guide"),
+        ("guide.markdown", "Introductory text.\n\n## Guide\n", "Guide"),
+        ("guide.md", "```markdown\n# Fake heading\n```\n# Guide\n", "Guide"),
+        ("guide.markdown", "~~~markdown\n# Fake heading\n~~~\n# Guide\n", "Guide"),
+        ("guide.md", "---\ntitle: Other title\n---\n<!-- hidden -->\n\n"
+         + "x" * 110 + "\nSecond line.\n", "x" * 100),
+        ("guide.markdown", "\n  " + "x" * 110 + "  \nSecond line.\n", "x" * 100),
+        ("guide.md", "#\nFirst real line.\n", "First real line."),
+        ("guide.md", "## ###\nFirst real line.\n", "First real line."),
+        ("guide.md", "    <!-- indented code\n# Guide\n", "Guide"),
+        ("guide.md", "<!-->\n# Guide\n", "Guide"),
+        ("notes.txt", "---\ntitle: Other title\n---\n# Guide\n", "---"),
+    ])
+    def test_first_heading_skips_document_metadata_and_examples(
+            self, tmp_path, filename, text, expected):
+        """#555: a heading wins over plain text, but not a fake heading."""
+        path = tmp_path / filename
+        path.write_text(text, encoding="utf-8")
+        assert manifest._first_heading(str(path)) == expected
+
     def test_a_heading_is_read_from_the_head_of_the_file(self, project):
         """#98. `_first_heading` reads 4 KB, and its docstring names the
         cost it is avoiding: this runs over every root document before the
