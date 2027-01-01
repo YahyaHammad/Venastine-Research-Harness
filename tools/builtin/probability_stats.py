@@ -194,7 +194,12 @@ def run(params: dict) -> dict:
                 parsed.operation == "distribution_pdf"
                 and parsed.distribution in ("binomial", "poisson")
             )
-            if is_discrete_pdf and isinstance(x_arg, float) and not math.isnan(x_arg) and not x_arg.is_integer():
+            if (parsed.operation == "distribution_pdf"
+                    and parsed.distribution == "exponential" and x_arg < 0):
+                # SymPy evaluates the density formula without checking the
+                # support, so 2*exp(-2x) would come back for x < 0 (#520).
+                raw = sympy.Integer(0)
+            elif is_discrete_pdf and isinstance(x_arg, float) and not math.isnan(x_arg) and not x_arg.is_integer():
                 raw = sympy.Integer(0)
             else:
                 # Discrete distributions expect int; float 5.0 should be treated as 5

@@ -2142,6 +2142,29 @@ class TestTheBackstopFailsClosedPastItsDepthCap:
         assert "error" not in out
 
 
+class TestExponentialPdfSupport:
+    """The exponential density is 0 below 0, as its CDF is (#520)."""
+
+    @pytest.mark.parametrize("x", [-1, -0.5, -100])
+    def test_pdf_is_zero_below_the_support(self, x):
+        from tools.builtin import probability_stats
+
+        params = {"distribution": "exponential",
+                  "distribution_params": {"rate": 2}, "x": x}
+        pdf = probability_stats.run({"operation": "distribution_pdf", **params})
+        cdf = probability_stats.run({"operation": "distribution_cdf", **params})
+        assert pdf["result"] == "0"
+        assert cdf["result"] == "0"
+
+    def test_pdf_on_the_support_is_unchanged(self):
+        from tools.builtin import probability_stats
+
+        out = probability_stats.run({
+            "operation": "distribution_pdf", "distribution": "exponential",
+            "distribution_params": {"rate": 2}, "x": 0})
+        assert float(out["result"]) == pytest.approx(2.0)
+
+
 class TestPoissonPdfDiscreteSupport:
     """Discrete PMFs must be 0 outside non-negative integers."""
 
